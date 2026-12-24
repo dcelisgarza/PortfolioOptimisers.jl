@@ -255,6 +255,13 @@ PortfolioOptimisers.schur_repair_flag(::StatedSchur2985, flag::Bool, ::Number) =
             @test two.wl.k == inner.wl.k
             @test two.wl.c ≈ inner.wl.c
         end
+        # A measure with the scale zero gives two halves of zero risk no ratio.
+        zero_scale = Variance(; settings = RiskMeasureSettings(; scale = 0.0))
+        V3 = set(V0, 1 => 0, 2 => 0)
+        one3 = optimise(hrp(V3, nothing)).wl
+        two3 = optimise(hrp(V3, nothing; r = [zero_scale, Variance()],
+                            sca = MaximumScalariser())).wl
+        @test two3.k == one3.k && two3.c ≈ one3.c
         # A bound that clamps a split, against a small risk.
         for wb in
             (cap(3 => 0.2), WeightBounds(; lb = set(zeros(N), 5 => 0.1), ub = ones(N)),
@@ -480,6 +487,30 @@ PortfolioOptimisers.schur_repair_flag(::StatedSchur2985, flag::Bool, ::Number) =
         th = ThresholdWeightFinaliser(; lt = Threshold(; val = 0.1))
         @test isnothing(fin(th, cap(; n = 5))[3])
         @test fin(ThresholdWeightFinaliser(), cap(; n = 5))[3] === wl
+        # A programme that divides by the weights keeps the ratios of a small weight that no
+        # bound cuts. Its minimiser keeps them on each level when it scales the book.
+        jf(alg; kw...) = JuMPWeightFinaliser(; slv = Solver(; solver = nothing), alg = alg,
+                                             kw...)
+        rel(n) = jf(ErrorWeightFinaliser(; alg = n))
+        for wf in (jf(EntropicProjection()), jf(TsallisProjection()), rel(L1Norm()),
+                   rel(L2Norm()), rel(LpNorm(; p = 3)), rel(LInfNorm()))
+            rc, w, l = fin(wf, cap(3 => 0; n = 5))
+            @test w == w0 && l.c == [1, 2, 0, 3, 0] && l.k == [0, 1, 0, 2, 0]
+        end
+        for wf in (jf(EntropicProjection()), rel(LInfNorm()))
+            l = fin(wf, wb)[3]
+            @test l.k == [0, 0, 0, 1, 0] && l.c ≈ [0.4, 0.3, 0.3, 0.9, 0]
+        end
+        @test isnothing(fin(rel(L2Norm()), wb)[3])
+        @test isnothing(fin(jf(ErrorWeightFinaliser(; alg = L2Norm(),
+                                                    dev = AbsoluteWeightDeviation())),
+                            cap(3 => 0; n = 5))[3])
+        slot = jf(EntropicProjection(); lcse = LinearConstraintEstimator(; val = "a <= 1"))
+        @test isnothing(PO.moved_weight_levels(slot, cap(3 => 0; n = 5), w0, w0, wl))
+        # A member that excludes asset 1 gives it no weight in a mix.
+        res = stack([iv(; wb = cap(1 => 0), wf = rel(L2Norm()))], ub3)
+        c = set(ifelse.(iszero.(V0), 0.0, inv.(sqrt.(V0))), 1 => 0)
+        @test res.w ≈ set(0.8 * c / sum(c), 3 => 0.2) atol = atol
         # A negative coefficient under a lower bound of zero.
         neg = WL([1.0, 2, -1, 3, 0], [0, 1, 1, 2, 0])
         rc, w, l = PO.finalise_levelled_weights(IterativeWeightFinaliser(), cap(; n = 5),

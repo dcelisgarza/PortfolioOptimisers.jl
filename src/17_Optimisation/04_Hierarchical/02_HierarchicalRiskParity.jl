@@ -449,7 +449,9 @@ function split_part!(w::VecNum, wl::Option{<:WeightLevels}, wb::WeightBounds, lc
     if !isnothing(wl)
         c = w[lc[1]]
         clamped = l != alpha * c || r != (one(alpha) - alpha) * c
-        split_part_levels!(wl, wb, (lc, rc), (lrisk / u, rrisk / u), (l, r), clamped)
+        # The scales of the measures can be zero, and each risk is then zero.
+        n = iszero(u) ? one(u) : u
+        split_part_levels!(wl, wb, (lc, rc), (lrisk / n, rrisk / n), (l, r), clamped)
     end
     w[lc] .= l
     w[rc] .= r

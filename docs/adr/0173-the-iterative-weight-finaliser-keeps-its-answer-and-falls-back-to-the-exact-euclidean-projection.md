@@ -109,14 +109,21 @@ on one of the other assets it did not reach the fallback: that asset took the wh
 2. **Each finaliser gives the limit of its own answer** (`level_weights`). The loop and the
    entropic projection start from the exact limit of the book that keeps the ratios
    (`active_level_weights`). So does a `JuMPWeightFinaliser` whose objective divides by the input
-   weights, when bounds alone hold it: its minimiser is the same book for other coefficients
-   (`minimiser_levels`), and no solver runs. `ThresholdWeightFinaliser`, and such a programme with a
-   slot, start from a very small weight in place of each zero (`tail_level_weights`). The threshold rule reads ratios alone, so its levels are the machine
-   epsilon apart. The programme takes a larger ratio, about `1.5e-8` for one level, because a
-   solver refuses a coefficient near `1 / eps`. The entropic programme also divides its targets by
-   the largest small one (`target_scale`), which moves no minimiser. Clarabel gave a weight of 0.79
-   in place of 0.15 without it. A finaliser that is continuous in the weights, such as
-   `EuclideanWeightFinaliser`, keeps its input, because its answer there is its limit.
+   weights, when bounds alone hold it and a level above zero shares: its minimiser is the same book
+   for other coefficients (`minimiser_levels`), and no solver runs. `ThresholdWeightFinaliser`, and
+   such a programme with a slot, start from a very small weight in place of each zero
+   (`tail_level_weights`). The threshold rule reads ratios alone, so its levels are the machine
+   epsilon apart. A programme takes a larger ratio (`target_level_ratio`), because a solver refuses
+   a coefficient near `1 / eps`. The ratio keeps the smallest target near `1.5e-8` for each number
+   `K` of levels above zero, so it is `1.5e-8` for one level, `1.2e-4` for two and `2.5e-3` for
+   three. The answer misses the limit by a term of that order, and by more under a Tsallis or a
+   log-barrier divergence when two inverse risks are nearly equal. The entropic programme does not pay
+   it: it divides the targets of each level by the largest one of that level (`target_scale`), which
+   moves no minimiser, and its ratio stays `1.5e-8`. One scale for all levels does not do that: with
+   two levels above zero, Clarabel stopped or missed a weight by 0.2. A census of random books with
+   up to 20 assets solved each active level with one scale for each level, with an error of at most
+   `1e-4`. A finaliser that is continuous in the weights, such as `EuclideanWeightFinaliser`, keeps
+   its input, because its answer there is its limit.
 3. **The loop gives the exact limit under a floor.** At a small positive risk the loop pins an asset
    at a floor under its share and never frees it, so it has no sharp limit there. The exact limit
    gives the asset its share.
@@ -146,11 +153,15 @@ The product of an outer and an inner weight also lost the ratios of the outer bo
    gives the total to the next level (`combination_levels`).
 4. **A zero that is no limit is a true zero.** A solver, a Euclidean projection, an upper bound of
    zero, a threshold and an asset outside the universe give such a zero, and it never wins over a
-   level. A book that its finaliser does not change can hold such a zero, so
+   level of another member. A book that its finaliser does not change can hold such a zero, so
    `small_risk_moves_weights` asks the finaliser about the book at a very small risk.
 5. **`moved_weight_levels` gives the levels after a finaliser changed the book.** The loop and the
-   entropic projection keep them, and every other finaliser gives `nothing`. `nothing` is the answer
-   for a finaliser of a user, which then acts as before.
+   entropic projection keep them. So does a `JuMPWeightFinaliser` that divides by the weights under
+   bounds alone, when it scales the book or excludes a small weight alone. Every other finaliser
+   gives `nothing`, also a finaliser of a user, which then acts as before. All zeros of that member
+   then count alike. When a Euclidean, a threshold or an absolute JuMP member excludes one asset
+   with a bound of zero, a mix can thus give that asset an equal share of a cut weight, as it did
+   before. Issue #3105 holds that case.
 6. **A mix with a negative coefficient or a cancellation uses its levels only where they give the
    limit of the finaliser** (`exact_mix_levels`). That is under the loop alone, with no negative
    lower bound, an active level above zero, no positive lower bound that pins an asset under its

@@ -760,7 +760,7 @@ Gives the number of small risks that a cluster risk of exactly zero stands for.
 
 # Returns
 
-  - `u::Number`: The combination of the scales.
+  - `u::Number`: The combination of the scales, or one when it is zero. Each cluster risk is then zero, and the scales give no ratio.
 
 # Related
 
@@ -771,7 +771,8 @@ function zero_cluster_risk_unit(::Option{<:Scalariser}, ::OptimisationRiskMeasur
     return 1
 end
 function zero_cluster_risk_unit(sca::Option{<:Scalariser}, rs::VecOptRM)
-    return scalarise(r -> r.settings.scale, sca, rs)
+    u = scalarise(r -> r.settings.scale, sca, rs)
+    return iszero(u) ? one(u) : u
 end
 """
     herc_cluster_risk(sca::Option{<:Scalariser}, r::OptimisationRiskMeasure, rku::VecNum,

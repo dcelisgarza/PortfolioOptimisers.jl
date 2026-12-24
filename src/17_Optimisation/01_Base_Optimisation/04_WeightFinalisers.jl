@@ -687,11 +687,11 @@ A small risk ``e`` gives each asset a positive weight, and the finaliser has an 
 
 # Algorithm
 
- 1. `wf` is an [`IterativeWeightFinaliser`](@ref): return [`active_level_weights`](@ref), the exact limit of the book that keeps the ratios.
+ 1. `wf` is an [`IterativeWeightFinaliser`](@ref): return [`active_level_weights`](@ref), the exact limit of the book that keeps the ratios. It is the answer of a loop that converges. A loop that stops at a small `iter` before that has another answer at a small risk.
  2. `wf` is an [`EntropicWeightFinaliser`](@ref): return the same vector. Under a negative lower bound the entropic projection is not defined, so return `w`.
  3. `wf` is a [`ThresholdWeightFinaliser`](@ref): return [`tail_level_weights`](@ref), which its rule reads as held weights. When its rule is `nothing` on the long side, the mass goes to cash and not to the other assets, so return `w`.
  4. `wf` is a [`JuMPWeightFinaliser`](@ref) whose objective does not divide by the weights, see [`divides_by_target`](@ref): return `w`.
- 5. `wf` is a [`JuMPWeightFinaliser`](@ref) with no slot: return the exact minimiser, [`active_level_weights`](@ref) for the levels of [`minimiser_levels`](@ref). The programme then has nothing to solve. With a slot, with an objective of your own, or when level zero holds the budget, return [`tail_level_weights`](@ref).
+ 5. `wf` is a [`JuMPWeightFinaliser`](@ref) with no slot, and a level above zero shares the budget: return the exact minimiser, [`active_level_weights`](@ref) for the levels of [`minimiser_levels`](@ref). The programme then has nothing to solve. With a slot, with an objective of your own, or when level zero holds the budget, return [`tail_level_weights`](@ref).
  6. `wf` is any other finaliser: return `w`. The answer of a finaliser that is continuous in the weights, such as [`EuclideanWeightFinaliser`](@ref), is then its limit.
 
 A finaliser of your own that scales the weights adds a method that calls [`active_level_weights`](@ref).
@@ -880,7 +880,7 @@ Where:
 The answer of the finaliser differs from its limit by a term of the order of ``\\delta``, so the finaliser picks the ratio:
 
   - [`ThresholdWeightFinaliser`](@ref) moves mass by ratios alone, so it takes the machine epsilon of the weights. With many levels it takes a larger ratio, so that the last level does not underflow. An asset that gets no mass keeps a weight of at most this order, and not an exact zero, when it has no threshold.
-  - [`JuMPWeightFinaliser`](@ref) gives the solver coefficients of up to the inverse of the smallest weight. The solver works in `Float64`, and a solver such as HiGHS refuses a coefficient of ``10^{15}`` or more. With ``K`` levels above zero the ratio is ``\\epsilon_{64}^{1 / \\max(K, 2)}``, with ``\\epsilon_{64}`` the machine epsilon of `Float64`. It is about ``1.5 \\cdot 10^{-8}`` for one or two levels. When the machine epsilon of the weights is larger, the ratio is that number.
+  - [`JuMPWeightFinaliser`](@ref) gives the solver coefficients of up to the inverse of the smallest weight, and [`target_level_ratio`](@ref) picks the ratio that the solver can read.
 
 # Arguments
 
@@ -1028,7 +1028,7 @@ end
 
 Finalises a book with [`WeightLevels`](@ref) from its start [`level_weights`](@ref).
 
-The method for a [`JuMPWeightFinaliser`](@ref) also gives the programme the scale of the small targets, see [`target_scale`](@ref).
+The method for a [`JuMPWeightFinaliser`](@ref) also gives the programme a scale for each target, see [`target_scale`](@ref).
 
 # Arguments
 
@@ -1099,7 +1099,8 @@ A result keeps them, so that a mix of books reads the ratios that the zeros of a
 
  1. `wf` is an [`IterativeWeightFinaliser`](@ref): return [`bounded_weight_levels`](@ref).
  2. `wf` is an [`EntropicWeightFinaliser`](@ref): return the same levels. Under a negative lower bound the finaliser gives the Euclidean projection, so return `nothing`.
- 3. `wf` is any other finaliser: return `nothing`. The Euclidean projection makes true zeros, and a zero of a solver states no limit.
+ 3. `wf` is a [`JuMPWeightFinaliser`](@ref) with no slot whose objective divides by the weights, see [`minimiser_levels`](@ref): return the same levels when its minimiser keeps the ratios, as under the entropic divergence and the L-infinity norm. Under each other norm or divergence, return them when `w` equals `w0`. The finaliser then moves a small weight of an asset that its bounds exclude, and the assets of level zero take it.
+ 4. `wf` is any other finaliser: return `nothing`. Each zero of `w` then counts as a true zero. That is right for a zero that a slot of a solver makes. For a [`EuclideanWeightFinaliser`](@ref), a [`ThresholdWeightFinaliser`](@ref) and an absolute deviation it is a limit of the library: a mix does not read the ratios of a member that they change.
 
 A finaliser of your own that scales the weights adds a method that calls [`bounded_weight_levels`](@ref), beside its method of [`level_weights`](@ref).
 

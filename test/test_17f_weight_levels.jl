@@ -154,6 +154,13 @@ end
             @test sum(res.w[r] ./ c[r]) ≈ sum(w[r] ./ c[r]) rtol = 1e-12
             @test iv(V, cap; wf = jw(LogBarrierProjection())).w ≈ res.w atol = 1e-12
         end
+        # An order near one takes a very large power of the inverse risks, and it fills the
+        # largest one first, as the L1 norm does.
+        near = set(1e-4 * [2, 3, 1, 1.7, 4, 5, 6, 7], 3 => 0)
+        res = quiet(() -> iv(near, bounds(; ub = (3 => 0.2, 4 => 0.3)); sq = true,
+                             wf = rel(LpNorm(; p = 1.01))))
+        @test solved(res)
+        @test res.w ≈ set(zeros(N), 1 => 0.5, 3 => 0.2, 4 => 0.3) atol = 1e-12
         # An absolute deviation is continuous in the weights.
         wa = jw(ErrorWeightFinaliser(; alg = L2Norm(), dev = AbsoluteWeightDeviation()))
         @test iv(V0, wb; wf = wa).w ≈ set(fill(0.8 / 7, N), 3 => 0.2) atol = 1e-4
@@ -201,12 +208,15 @@ end
         @test [findall(==(i), assignments(three)) for i in 1:3] == collect.(c3)
         # The zero risks of the inner and of the outer measure are one small number `e`, at
         # each ratio that reads it, so the levels need no covariance of the small risk.
-        function herc(V, clr, cls, wb; r = Variance(), kwargs...)
+        function herc(V, clr, cls, wb; r = Variance(), wf = IterativeWeightFinaliser(),
+                      sets = nothing, kwargs...)
             pe = prior_of(sigma(V, cls))
             return optimise(HierarchicalEqualRiskContribution(; ri = r, cle = clr,
                                                               opt = HierarchicalOptimiser(;
                                                                                           pe = pe,
-                                                                                          wb = wb),
+                                                                                          wb = wb,
+                                                                                          wf = wf,
+                                                                                          sets = sets),
                                                               kwargs...))
         end
         A = [0.191760, 0.127840, 0.2, 0.225600, 0.040292, 0.115120, 0.032234, 0.067154]
@@ -245,12 +255,39 @@ end
         for sca in (nothing, SumScalariser(), MaximumScalariser(), MinimumScalariser())
             @test herc(V0, two, c2, ub3; r = two_scales, scai = sca, scao = sca).w ≈ A atol = 1e-6
         end
+        # A minimum selects a measure with the scale zero, so each cluster risk is zero and each
+        # cluster gets one half. The second cluster is at its caps, and the first shares.
+        zero_scale = [Variance(; settings = RiskMeasureSettings(; scale = 0.0)), Variance()]
+        sca = MinimumScalariser()
+        res = herc(V0, two, c2, bounds(; ub = (3 => 0.2, (i => 0.1 for i in 5:8)...));
+                   r = zero_scale, scai = sca, scao = sca)
+        c = set(c0 .^ 2, (i => 0 for i in 5:8)...)
+        @test solved(res)
+        @test res.w ≈ set(0.4 * c / sum(c), 3 => 0.2, (i => 0.1 for i in 5:8)...) atol = 1e-8
         # One measure in a vector is that measure under a log-sum-exp.
         for sca in (nothing, SumScalariser(), MaximumScalariser(), MinimumScalariser())
             @test herc(V0, two, c2, ub3; r = [Variance(), Variance()], scai = sca).w ≈ A atol = 1e-6
         end
         lse = LogSumExpScalariser(; gamma = 50.0)
         @test herc(V0, two, c2, ub3; r = [Variance()], scai = lse, scao = nothing).w ≈ A atol = 1e-6
+        # Three levels, and a slot in place of the bounds. The entropic programme gives the book
+        # of the exact projection, and the L2 programme the one of its closed form. Asset 7 has
+        # level zero, the assets 3, 6 and 8 have level one, and the rest has level two.
+        sets = UniverseSets(; dict = Dict("nx" => ["a$i" for i in 1:N]))
+        V7 = set(V0, 7 => 0)
+        for caps in ((7 => 0.3,), (3 => 0.1, 6 => 0.1, 7 => 0.3, 8 => 0.1)),
+            alg in (EntropicProjection(), ErrorWeightFinaliser(; alg = L2Norm()))
+
+            lcse = LinearConstraintEstimator(; val = ["a$i <= $u" for (i, u) in caps])
+            jf(; kwargs...) = JuMPWeightFinaliser(; slv = slv, alg = alg, kwargs...)
+            exact = herc(V7, three, c3, bounds(; ub = caps); wf = jf())
+            res = herc(V7, three, c3, bounds(); wf = jf(; lcse = lcse), sets = sets)
+            @test solved(exact) && solved(res)
+            @test res.w ≈ exact.w atol = 1e-3
+            if isa(alg, EntropicProjection)
+                @test exact.w ≈ herc(V7, three, c3, bounds(; ub = caps)).w atol = 1e-8
+            end
+        end
         # A log-sum-exp of two measures gives no share of zero, and it shares the cluster of the
         # asset of zero risk equally here. That cluster holds the budget.
         res = herc(V0, two, c2, ub3; r = [Variance(), Variance()], scai = lse,
@@ -285,18 +322,23 @@ end
         @test PO.tail_level_weights(w, WL([1.0, -1, -1, -1], [0, 1, 1, 1]), d) == w
         @test eltype(PO.tail_level_weights(Float32.(w), WL(ones(Float32, 4), [0, 1, 1, 1]),
                                            d)) === Float32
-        # Each finaliser picks the ratio of the levels. No target of the programme is under
-        # `1e-15` for equal coefficients on one level above zero, and the ratio of the
-        # threshold finaliser keeps the last level above an underflow.
+        # Each finaliser picks the ratio of the levels. The least target of a programme does not
+        # move with the number of levels, because a solver refuses a large coefficient. The
+        # entropic programme gives each level its own scale. The ratio of the threshold
+        # finaliser keeps the last level above an underflow.
         flat(T, K) = (T[1; zeros(T, K)], WL(ones(T, K + 1), collect(0:K)))
         # A slot leaves the programme to the solver.
-        jf = JuMPWeightFinaliser(; slv = slv,
-                                 lcse = LinearConstraintEstimator(; val = "a1 <= 0.2"))
+        lcse = LinearConstraintEstimator(; val = "a1 <= 0.2")
+        jf = JuMPWeightFinaliser(; slv = slv, lcse = lcse)
+        je = JuMPWeightFinaliser(; slv = slv, lcse = lcse, alg = EntropicProjection())
         tf = ThresholdWeightFinaliser(; lt = Threshold(; val = 0.1))
         least(wf, T, K) = minimum(PO.level_weights(wf, wb, flat(T, K)...))
-        @test least(jf, Float64, 1) ≈ sqrt(eps()) rtol = 1e-6
-        @test least(jf, Float64, 2) ≈ eps() rtol = 1e-6
+        for K in 1:3
+            @test least(jf, Float64, K) ≈ sqrt(eps()) rtol = 1e-2
+            @test least(je, Float64, K) ≈ sqrt(eps())^K rtol = 1e-6
+        end
         @test least(jf, Float32, 1) ≈ eps(Float32) rtol = 1e-5
+        @test least(je, Float32, 8) >= floatmin(Float32)
         @test least(tf, Float64, 1) ≈ eps() rtol = 1e-6
         @test least(tf, Float64, 2) ≈ eps()^2 rtol = 1e-6
         @test least(tf, Float32, 8) >= floatmin(Float32)
@@ -306,17 +348,26 @@ end
         rel(n) = ErrorWeightFinaliser(; alg = n)
         @test PO.minimiser_levels(rel(LInfNorm()), ml) === ml
         @test PO.minimiser_levels(rel(L2Norm()), ml).c == [0.25, 4, 9, 4, 1]
-        @test PO.minimiser_levels(rel(LpNorm(; p = 3)), ml).c ≈ ml.c .^ 1.5
-        for alg in (rel(L1Norm()), rel(LpNorm(; p = 1)), TsallisProjection())
+        # A power reads the ratios to the largest coefficient of each level.
+        ranked = PO.minimiser_levels(rel(LpNorm(; p = 3)), ml)
+        @test ranked.c ≈ [0.5, (2 / 3)^1.5, 1, (2 / 3)^1.5, 1] && ranked.k == ml.k
+        for alg in (rel(L1Norm()), TsallisProjection())
             ranked = PO.minimiser_levels(alg, ml)
-            @test ranked.c == ml.c && ranked.k == [0, 2, 1, 2, 3]
+            @test ranked.c == [0.5, 1, 1, 1, 1] && ranked.k == [0, 2, 1, 2, 3]
         end
+        # A ratio that underflows starts a new level. A coefficient that is not positive stays.
+        ranked = PO.powered_weight_levels(WL([1.0, 5e3, 6e3, 1e-3, -1], [0, 1, 1, 1, 1]),
+                                          101)
+        @test ranked.c ≈ [1, (5 / 6)^101, 1, 1, -1] && ranked.k == [0, 1, 1, 2, 1]
+        @test PO.powered_weight_levels(WL(Float32[1, 5, 6], [0, 1, 1]), 2.0).c isa
+              Vector{Float32}
         @test isnothing(PO.minimiser_levels(ErrorWeightFinaliser(; alg = L2Norm(),
                                                                  dev = AbsoluteWeightDeviation()),
                                             ml))
         @test isnothing(PO.minimiser_levels(EuclideanProjection(), ml))
-        @test isnothing(PO.target_scale(EntropicProjection(), [1.0, 0],
-                                        WL([1.0, 0], [0, 1])))
+        @test PO.target_scale(EntropicProjection(), [0.5, 0.25, 1e-8, 2e-8, 0],
+                              WL([2.0, 1, 1, 2, 0], [0, 0, 1, 1, 2])) ==
+              [0.5, 0.5, 2e-8, 2e-8, 1]
         @test isnothing(PO.target_scale(rel(L2Norm()), [1.0, 0], WL([1.0, 1], [0, 1])))
 
         @test PO.branch_level(0.0, 0.0) == (0.5, 0)
