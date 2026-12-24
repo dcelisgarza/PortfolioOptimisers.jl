@@ -30,27 +30,12 @@ include(joinpath(@__DIR__, "test18_setup.jl"))
     res = optimise(MeanRisk(; opt = opt))
     @test res.jor.cbr.card == 3
     @test count(res.w .> 1e-10) <= 3
-    # `RoundUp` gives the model of the integer four (#3018). The default absolute gap of Pajarito,
-    # `1e-4`, is as large as a daily variance, so the solvers of `mip_slv` can stop at the first
-    # portfolio that meets the cap (#2690). A relative gap makes the fourth asset show: the solve
-    # holds four, at less variance than the best three.
-    gap_slv = Solver(; name = :mip_gap,
-                     solver = optimizer_with_attributes(Pajarito.Optimizer,
-                                                        "verbose" => false,
-                                                        "tol_abs_gap" => 1e-10,
-                                                        "tol_rel_gap" => 1e-2,
-                                                        "oa_solver" =>
-                                                            optimizer_with_attributes(HiGHS.Optimizer,
-                                                                                      JuMP.MOI.Silent() =>
-                                                                                          true),
-                                                        "conic_solver" =>
-                                                            optimizer_with_attributes(Clarabel.Optimizer,
-                                                                                      "verbose" =>
-                                                                                          false)),
-                     check_sol = (; allow_local = true, allow_almost = true))
+    # `RoundUp` gives the model of the integer four (#3018). The fourth asset shows only when the
+    # solve closes its gap below the variance (#3034): it then holds four, at less variance than
+    # the best three.
     down, up, four = map((FractionOf(0.17), FractionOf(0.17; rounding = RoundUp), 4)) do card
         return optimise(MeanRisk(;
-                                 opt = JuMPOptimiser(; pe = pr, slv = gap_slv, card = card)))
+                                 opt = JuMPOptimiser(; pe = pr, slv = mip_slv, card = card)))
     end
     for (res, k) in ((down, 3), (up, 4), (four, 4))
         @test isa(res.retcode, OptimisationSuccess)
@@ -61,6 +46,8 @@ include(joinpath(@__DIR__, "test18_setup.jl"))
     end
     @test isapprox(up.w, four.w; rtol = 1e-6)
     @test JuMP.objective_value(up.model) < 0.99 * JuMP.objective_value(down.model)
+    # The best three assets hold a variance of 9.3e-5. A solve at the default gap holds 1.13e-4.
+    @test dot(down.w, pr.sigma, down.w) < 1e-4
     @test_throws DomainError JuMPOptimiser(; slv = mip_slv, card = 1.0)
     @test_throws DomainError JuMPOptimiser(; slv = mip_slv, card = 3.0)
 
@@ -601,6 +588,7 @@ end
                         0.15784094556549422, -4.439084812281355e-13,
                         -1.4843816960768885e-12, 0.1276616300735639, 0.0696639310927601];
                        rtol = 1e-6)
+    @test success
 
     plc = IntegerPhylogenyEstimator(; pl = ClustersEstimator(), B = [2, 1])
     opt = JuMPOptimiser(; pe = pr, slv = mip_slv, sbgt = 1, bgt = 1, ple = plc,

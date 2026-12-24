@@ -98,6 +98,9 @@ slv = [Solver(; name = :clarabel1, solver = Clarabel.Optimizer,
                               "reduced_tol_gap_rel" => 1e-4, "reduced_tol_ktratio" => 1e-3,
                               "reduced_tol_feas" => 1e-4, "reduced_tol_infeas_abs" => 1e-4,
                               "reduced_tol_infeas_rel" => 1e-4))]
+# The default absolute gap of Pajarito, `1e-4`, is as large as the daily variance of this panel, and
+# a solve then stops at its first feasible portfolio (#3034). `1e-6` is never looser than the
+# default, whatever the size of the objective.
 mip_slv = [Solver(; name = :mip1,
                   solver = optimizer_with_attributes(Pajarito.Optimizer, "verbose" => false,
                                                      "oa_solver" =>
@@ -108,6 +111,7 @@ mip_slv = [Solver(; name = :mip1,
                                                          optimizer_with_attributes(Clarabel.Optimizer,
                                                                                    "verbose" =>
                                                                                        false)),
+                  settings = "tol_abs_gap" => 1e-6,
                   check_sol = (; allow_local = true, allow_almost = true)),
            Solver(; name = :mip2,
                   solver = optimizer_with_attributes(Pajarito.Optimizer, "verbose" => false,
@@ -121,6 +125,7 @@ mip_slv = [Solver(; name = :mip1,
                                                                                        false,
                                                                                    "max_step_fraction" =>
                                                                                        0.95)),
+                  settings = "tol_abs_gap" => 1e-6,
                   check_sol = (; allow_local = true, allow_almost = true)),
            Solver(; name = :mip3,
                   solver = optimizer_with_attributes(Pajarito.Optimizer, "verbose" => false,
@@ -134,6 +139,7 @@ mip_slv = [Solver(; name = :mip1,
                                                                                        false,
                                                                                    "max_step_fraction" =>
                                                                                        0.90)),
+                  settings = "tol_abs_gap" => 1e-6,
                   check_sol = (; allow_local = true, allow_almost = true)),
            Solver(; name = :mip4,
                   solver = optimizer_with_attributes(Pajarito.Optimizer, "verbose" => false,
@@ -147,6 +153,7 @@ mip_slv = [Solver(; name = :mip1,
                                                                                        false,
                                                                                    "max_step_fraction" =>
                                                                                        0.85)),
+                  settings = "tol_abs_gap" => 1e-6,
                   check_sol = (; allow_local = true, allow_almost = true)),
            Solver(; name = :mip5,
                   solver = optimizer_with_attributes(Pajarito.Optimizer, "verbose" => false,
@@ -160,6 +167,7 @@ mip_slv = [Solver(; name = :mip1,
                                                                                        false,
                                                                                    "max_step_fraction" =>
                                                                                        0.80)),
+                  settings = "tol_abs_gap" => 1e-6,
                   check_sol = (; allow_local = true, allow_almost = true)),
            Solver(; name = :mip6,
                   solver = optimizer_with_attributes(Pajarito.Optimizer, "verbose" => false,
@@ -173,6 +181,7 @@ mip_slv = [Solver(; name = :mip1,
                                                                                        false,
                                                                                    "max_step_fraction" =>
                                                                                        0.75)),
+                  settings = "tol_abs_gap" => 1e-6,
                   check_sol = (; allow_local = true, allow_almost = true)),
            Solver(; name = :mip7,
                   solver = optimizer_with_attributes(Pajarito.Optimizer, "verbose" => false,
@@ -186,6 +195,7 @@ mip_slv = [Solver(; name = :mip1,
                                                                                        false,
                                                                                    "max_step_fraction" =>
                                                                                        0.7)),
+                  settings = "tol_abs_gap" => 1e-6,
                   check_sol = (; allow_local = true, allow_almost = true)),
            Solver(; name = :mip8,
                   solver = optimizer_with_attributes(Pajarito.Optimizer, "verbose" => false,
@@ -225,6 +235,7 @@ mip_slv = [Solver(; name = :mip1,
                                                                                        1e-4,
                                                                                    "reduced_tol_infeas_rel" =>
                                                                                        1e-4)),
+                  settings = "tol_abs_gap" => 1e-6,
                   check_sol = (; allow_local = true, allow_almost = true))]
 
 # At its default tolerances SCS stops far from the optimum of `mr_block5`'s programmes: the

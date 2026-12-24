@@ -377,6 +377,8 @@ end
                                                              JuMP.optimizer_with_attributes(Clarabel.Optimizer,
                                                                                             "verbose" =>
                                                                                                 false)),
+                 # The default absolute gap of Pajarito is as large as this variance (#3034).
+                 settings = "tol_abs_gap" => 1e-6,
                  check_sol = (; allow_local = true, allow_almost = true))
     pr = prior(EmpiricalPrior(), rd)
     A = [0 1 0; 1 0 0; 0 0 0]
