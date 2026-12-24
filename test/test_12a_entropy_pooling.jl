@@ -2700,6 +2700,10 @@ end
         e = @test_throws DomainError pair("(g, h) == $(term)")
         @test occursin(no_value, e.value.msg)
     end
+    # An error of another type reaches the caller as it is.
+    root = PO.prior_term_form("sqrt(prior(A))", "row", Float64)
+    @test_throws MethodError PO.prior_term_value(Returns("0.04"), "sqrt(prior(A))", root,
+                                                 "row", Float64)
     @test_throws Meta.ParseError lin("C == sin(prior(A))")
     # Only an entropy pooling view reads a prior value.
     for bl_flag in (false, true)
