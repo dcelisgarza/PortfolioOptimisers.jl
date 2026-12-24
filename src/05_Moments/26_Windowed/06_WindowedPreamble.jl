@@ -391,14 +391,16 @@ A plain estimator reduces the window to its Coverage Universe, and the panel met
 
 The function reads `pnl` through the panel route also when `pnl` is `nothing`. That route then reduces the window to the assets whose returns are finite, as it does for a matrix call. So the expanding series of a [`PortfolioOptimisersCovariance`](@ref) and the windowed series share this row.
 
-The first method takes a leaf estimator, a [`CorrelationCovariance`](@ref) or a [`GeodesicShrinkageCovariance`](@ref). A mask-aware one, by [`reads_active_mask`](@ref), takes the panel method of `var`. A plain leaf scans the window one time with [`coverage_keyword_flags`](@ref), and reduces it with those flags, as the reduce-and-expand root of `var` does. So a plain leaf pays no scan more than one fit of the root. The second method holds a wrapper, whose panel method of `var` cuts the window again or passes it to an inner estimator. It calls [`wrapper_series_row`](@ref), which asks [`covers_an_asset`](@ref) and then fits the panel method of `var`. That question follows the wrapper to the rows that the innermost fit reads. The first method makes the same call for a wrapper over a windowed plain estimator, for which [`reduces_each_window`](@ref) answers `false`.
+The first method takes a leaf estimator, a [`CorrelationCovariance`](@ref) or a [`GeodesicShrinkageCovariance`](@ref). A mask-aware one, by [`reads_active_mask`](@ref), takes the panel method of `var`. A plain leaf scans the window one time with [`coverage_keyword_flags`](@ref), and reduces it with those flags, as the reduce-and-expand root of `var` does. A plain leaf thus pays no scan more than one fit of the root.
+
+The second method holds a wrapper, whose panel method of `var` cuts the window again or passes it to an inner estimator. It calls [`wrapper_series_row`](@ref), which asks [`covers_an_asset`](@ref) and then fits the panel method of `var`. That question follows the wrapper to the rows that the innermost fit reads. The first method makes the same call for a wrapper over a windowed plain estimator, for which [`reduces_each_window`](@ref) answers `false`.
 
 # Algorithm
 
- 1. Cut `X`, the observation weights, `iv` and the two universe masks to `rows` with [`windowed_preamble`](@ref). The results are `inner`, `Xt`, `ivt` and `kw`. Cut the masks of `pnl` to `rows` with [`windowed_mask_panel`](@ref), which gives `pt`. An estimator that reads a Panel Field, by [`reads_panel_fields`](@ref), gets the whole panel, cut with [`windowed_panel`](@ref), and goes to step 4. A call with `groups`, the codes of Known Groups, goes to step 4 too, because a window in which no asset has a group can have no fit.
+ 1. Cut `X`, the observation weights, `iv` and the two universe masks to `rows` with [`windowed_preamble`](@ref). The results are `inner`, `Xt`, `ivt` and `kw`. Cut the masks of `pnl` to `rows` with [`windowed_mask_panel`](@ref), which gives `pt`. An estimator that reads a Panel Field, by [`reads_panel_fields`](@ref), gets the whole panel, cut with [`windowed_panel`](@ref), and goes to step 4. A call with `groups`, the codes of Known Groups, goes to step 4 too. A window in which no asset has a group can have no fit.
  2. A mask-aware estimator: return `Statistics.var(inner, Xt, pt; dims, iv = ivt, kw...)` as a vector.
  3. A plain leaf: flag the covered assets with [`coverage_keyword_flags`](@ref). Return a `NaN` vector with one entry for each asset when no flag is `true`. Otherwise slice `Xt`, `iv` and `ivpa` with [`coverage_keyword_columns`](@ref), fit the matrix method of `var` on the slice, and expand it with [`expand_moment`](@ref).
- 4. A wrapper that cuts the window or passes it on, with [`wrapper_series_row`](@ref): return the `NaN` vector when [`covers_an_asset`](@ref) answers `false`, and the panel method of `var` as a vector otherwise.
+ 4. A wrapper that cuts the window or passes it on goes to [`wrapper_series_row`](@ref). Return the `NaN` vector when [`covers_an_asset`](@ref) answers `false`, and the panel method of `var` as a vector otherwise.
 
 # Arguments
 
@@ -530,7 +532,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Fit the variance series of a wrapper over an Asset Panel, one refit for each observation.
 
-Row `t` is the row of [`panel_series_row`](@ref) on the observations `1` to `t`. So each window takes the panel route, also when `pnl` is `nothing`, and an asset with a gap is `NaN` where the inner estimator gives it no variance.
+Row `t` is the row of [`panel_series_row`](@ref) on the observations `1` to `t`. Each window is fitted as a panel, also when `pnl` is `nothing`. An asset with a gap is `NaN` where the inner estimator gives it no variance.
 
 # Algorithm
 

@@ -194,7 +194,7 @@ end
 
 Compute the correlation matrix with the wrapped estimator over an Asset Panel, and return it.
 
-The estimator gives the sample, the panel and the keywords to `ce.ce`, and `ce.ce` alone decides what a gap does. A mask-aware `ce.ce` reads the window itself, a windowed one cuts the panel to its window, and a plain one reduces the window to its Coverage Universe. The reduce-and-expand root of the verb would reduce the window whatever `ce.ce` is, so this method overrides it.
+The estimator gives the sample, the panel and the keywords to `ce.ce`, and `ce.ce` alone decides what a gap does. A mask-aware `ce.ce` reads the window itself, and a windowed one cuts the panel to its window. A plain one reduces the window to its Coverage Universe. The reduce-and-expand root of the verb reduces the window for every `ce.ce`, so this method overrides it.
 
 # Algorithm
 

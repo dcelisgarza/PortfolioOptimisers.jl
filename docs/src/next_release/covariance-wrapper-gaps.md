@@ -6,9 +6,9 @@ Description = "A covariance estimator that holds another one passes each gap, ma
 
 `CorrelationCovariance`, `GeodesicShrinkageCovariance`, `WindowedCovariance` and `ImpliedVolatility` hold another covariance estimator. That inner estimator now states the location that the forecast is about. In the first three, it also decides what a gap in the returns does. Before, the outer estimator answered some of these questions itself, and its answer was wrong. `ImpliedVolatility` still reduces a panel to the assets with no gap, and it still refuses a gapped matrix.
 
-With an inner estimator of the library and `dims = 1`, a sample with no gap and no mask keeps every bit of its `cov`, `cor`, `var` and `std`. One case with an inner estimator of your own moves. `var` and `std` of a `WindowedCovariance` over an Asset Panel now call the `var` of the inner estimator. Before, they took the diagonal of its `cov`. The two differ when your `var` is not that diagonal.
+With an inner estimator of the library and `dims = 1`, a sample with no gap and no mask keeps every bit of its `cov`, `cor`, `var` and `std`. One case with an inner estimator of your own moves. `var` and `std` of a `WindowedCovariance` over an asset panel now call the `var` of the inner estimator. Before, they took the diagonal of its `cov`. The two differ when your `var` is not that diagonal.
 
-**These numbers move**, on an Asset Panel with gaps or with a mask that excludes a cell:
+**These numbers move**, on an asset panel with gaps or with a mask that excludes a cell:
 
 - `var` and `std` of a `WindowedCovariance`. A gap outside the window no longer removes the asset, so the variance is the diagonal of the `cov` of the same estimator. With a regime-adjusted inner estimator, `var` now reads the estimation mask too.
 - Every verb of a `CorrelationCovariance` over a mask-aware or a windowed estimator, and a prior that holds one. The inner estimator now reads the gaps. Before, an asset with one gap was `NaN`.
@@ -30,22 +30,27 @@ With an inner estimator of the library and `dims = 1`, a sample with no gap and 
 
 | Estimator | Keywords |
 | --- | --- |
-| `PortfolioOptimisersCovariance` | `iv`, `estimation_mask`, `mean`, a matrix `groups`, and `active_mask` beside an Asset Panel |
+| `PortfolioOptimisersCovariance` | `iv`, `estimation_mask`, `mean`, a matrix `groups`, and `active_mask` beside an asset panel |
 | `GeodesicShrinkageCovariance` | `iv`, `active_mask`, `estimation_mask`, `mean`, a matrix `groups` |
 | `ImpliedVolatility` | `active_mask`, `estimation_mask`, `mean` and a matrix `groups`, for its inner estimator |
 | `GerberCovariance`, `SmythBrobyCovariance`, `GerberIQCovariance` | `active_mask` and `mean`, for a `ve` or a `me` that reads it |
 | `Coskewness`, `Cokurtosis` | `mean` |
 
-So change the call:
+So change the call from this form:
 
 ```julia
-cov(GeodesicShrinkageCovariance(; ce), transpose(X); dims = 2, active_mask = A)              # before
-cov(GeodesicShrinkageCovariance(; ce), transpose(X); dims = 2, active_mask = transpose(A))   # now
+cov(GeodesicShrinkageCovariance(; ce), transpose(X); dims = 2, active_mask = A)
+```
+
+to this one:
+
+```julia
+cov(GeodesicShrinkageCovariance(; ce), transpose(X); dims = 2, active_mask = transpose(A))
 ```
 
 A `mean` of `1 × assets` with `dims = 2` keeps its result.
 
-**These calls now raise an error:**
+**These calls now raise an error.** Before, each one gave a result:
 
 - A `Covariance` over a `GeodesicShrinkageCovariance`, a `CorrelationCovariance` or a `BlockDiagonalCovariance` that holds a robust estimator refuses a sample with too few observations for the centre of its `me`, with a `DomainError`. A `Covariance` over the robust estimator itself already refused it.
 - `ExpWeightedVolatility` and `ExpWeightedResidualVolatility`, and their downside forms, refuse a `ce` that is a `CorrelationCovariance` or holds one, with an `ArgumentError`. Each variance of a correlation matrix is one, so the Descriptor was constant. Pass the estimator inside the `CorrelationCovariance`.

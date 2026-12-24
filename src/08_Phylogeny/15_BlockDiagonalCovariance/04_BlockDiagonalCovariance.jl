@@ -458,7 +458,7 @@ Compute the block-diagonal covariance of the returns.
 
 # Algorithm
 
- 1. Compute the covariance of `ce.ce` over the same returns, with the panel when the call has one. With no panel, the call turns the returns and the keywords to `observations × assets` and names no `dims`, so `ce.ce` can be an estimator whose `cov` takes the matrix alone.
+ 1. Compute the covariance of `ce.ce` over the same returns, with the panel when the call has one. With no panel, the call turns the returns and the keywords to `observations × assets` and names no `dims`. `ce.ce` can then be an estimator whose `cov` takes the matrix alone.
  2. Reduce it to its blocks with [`block_diagonal!`](@ref).
 
 # Arguments

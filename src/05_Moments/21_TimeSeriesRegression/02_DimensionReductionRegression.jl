@@ -354,7 +354,7 @@ The fit discards the intercept of the reduced basis, and rebuilds it from the me
 The method that Julia selects is the algorithm.
 
  1. On a [`Covariance`](@ref), and on a [`SimpleVariance`](@ref) whose `me` is not `nothing`, return `ve.me`.
- 2. On a [`PortfolioOptimisersCovariance`](@ref), a [`GeodesicShrinkageCovariance`](@ref) or a [`BlockDiagonalCovariance`](@ref), return the mean estimator of its `ce`, because the processing, the shrinkage or the blocks of the matrix move no mean.
+ 2. On a [`PortfolioOptimisersCovariance`](@ref), a [`GeodesicShrinkageCovariance`](@ref) or a [`BlockDiagonalCovariance`](@ref), return the mean estimator of its `ce`. The processing, the shrinkage and the blocks of the matrix move no mean.
  3. On every other estimator, and on a [`SimpleVariance`](@ref) whose `me` is `nothing`, return a [`SimpleExpectedReturns`](@ref) with the weights `w`.
 
 # Arguments

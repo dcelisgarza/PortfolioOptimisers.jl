@@ -833,7 +833,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Return the keywords of a moment call with the observations of each matrix along the rows.
 
-A wrapper that orients the returns matrix with [`dims_oriented`](@ref) calls its inner estimator with `dims = 1`. The keywords that have the axes of the returns matrix must then turn with it. They are the two universe masks `active_mask` and `estimation_mask`, the implied volatilities `iv`, the codes `groups` of the Known Groups when they are a matrix, and the `mean`. Without this step the inner estimator reads them with their axes swapped.
+A wrapper that orients the returns matrix with [`dims_oriented`](@ref) calls its inner estimator with `dims = 1`. The keywords that have the axes of the returns matrix must then turn with it. They are the two universe masks `active_mask` and `estimation_mask`, the implied volatilities `iv`, and the `mean`. The codes `groups` of the Known Groups turn too when they are a matrix. Without this step the inner estimator reads them with their axes swapped.
 
 # Algorithm
 
@@ -877,7 +877,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Return the `mean` keyword of a moment call as one row, for a fit whose observations run along the rows.
 
-A fit with `dims = 1` reads a centre of `1 × assets`. A caller with `dims = 2` can state the centre of the assets as a column, as a vector, or as the row that an expected returns estimator gives under `dims = 1`. Each one holds one value for each asset, so each one gives the same row.
+A fit with `dims = 1` reads a centre of `1 × assets`. A caller with `dims = 2` can state that centre as a column or as a vector. It can also state the row that an expected returns estimator gives under `dims = 1`. Each one holds one value for each asset, so each one gives the same row.
 
 # Arguments
 
@@ -901,7 +901,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Return a universe mask that excludes a cell, and `nothing` in place of one that excludes none.
 
-An Asset Panel with no gap carries a mask that is `true` at every cell. A mask-aware fit gives the same result for that mask and for `nothing`, and `nothing` costs no pass over the mask at each observation. So a fit over such a panel costs what the fit over the matrix alone costs. The caller checks the size of the mask first, because `nothing` has no size to check.
+An Asset Panel with no gap carries a mask that is `true` at every cell. A mask-aware fit gives the same result for that mask and for `nothing`, and `nothing` costs no pass over the mask at each observation. A fit over such a panel then costs what the fit over the matrix alone costs. The caller checks the size of the mask first, because `nothing` has no size to check.
 
 # Arguments
 

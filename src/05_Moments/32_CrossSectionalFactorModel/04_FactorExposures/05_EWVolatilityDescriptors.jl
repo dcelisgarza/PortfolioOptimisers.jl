@@ -511,13 +511,13 @@ end
 
 Answer whether the covariance of an estimator is the correlation matrix of a [`CorrelationCovariance`](@ref), at any depth of its wrappers.
 
-The variance that such an estimator gives is one for each asset, so it states no scale. [`assert_variance_scale`](@ref) reads the answer for the volatility Descriptors, which would then be constant. The method that Julia selects is the rule:
+The variance that such an estimator gives is one for each asset, so it states no scale. [`assert_variance_scale`](@ref) reads the answer for the volatility Descriptors, which are constant over such an estimator. The method that Julia selects is the rule:
 
   - A [`CorrelationCovariance`](@ref) answers `true`.
   - An estimator that gives the matrix of its inner estimator, or a transform of it, asks its inner estimator.
   - Any other estimator answers `false`. An [`ImpliedVolatility`](@ref) is one, because it takes the variances from the implied volatilities.
 
-An estimator of your own that gives a correlation matrix adds a method that returns `true`. One that gives the matrix of its inner estimator, or a transform of it that keeps the unit diagonal, adds a method that asks its inner estimator, such as `PortfolioOptimisers.fits_correlation(ce::MyWrapper) = PortfolioOptimisers.fits_correlation(ce.ce)`. With no method, a Descriptor over it is constant and no error states the cause.
+An estimator of your own that gives a correlation matrix adds a method that returns `true`. One that gives the matrix of its inner estimator, or a transform of it that keeps the unit diagonal, asks its inner estimator. An example is `PortfolioOptimisers.fits_correlation(ce::MyWrapper) = PortfolioOptimisers.fits_correlation(ce.ce)`. With no method, a Descriptor over it is constant and no error states the cause.
 
 # Arguments
 
@@ -548,7 +548,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Refuse a variance estimator whose variances are all one, as the `ce` of a volatility Descriptor.
 
-A volatility Descriptor is the square root of the variance series of `ce`. A [`CorrelationCovariance`](@ref) gives a correlation matrix, so each of its variances is one. The Descriptor would then be one at every cell that it covers, and it would separate no assets.
+A volatility Descriptor is the square root of the variance series of `ce`. A [`CorrelationCovariance`](@ref) gives a correlation matrix, so each of its variances is one. The Descriptor is then one at every cell that it covers, and it separates no assets.
 
 # Arguments
 
