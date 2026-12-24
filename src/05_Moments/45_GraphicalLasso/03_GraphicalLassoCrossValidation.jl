@@ -352,6 +352,8 @@ Cut the sample of a cross validation to the window that the inner estimator fits
 
 The folds then split the rows that the estimate reads, and a fold has no row outside them. The observation weights of the window go with its rows.
 
+The `mp` of a [`PortfolioOptimisersCovariance`](@ref) can hold an algorithm that reads the observations. The estimate gives it all rows of the sample, and a fold gives it rows of the window alone.
+
 # Algorithm
 
 The method that Julia selects is the algorithm.

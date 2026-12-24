@@ -434,6 +434,17 @@ end
     for x in (-0.1, NaN, Inf), kw in ((;), (; strength = cvs))
         @test_throws Exception Base.invokelatest(cov, shift(x; kw...), X)
     end
+    # A penalty of the user on the diagonal gives a constant asset the exact answer, and a method
+    # of its own replaces it.
+    fs = Base.invokelatest(graphical_lasso, shift(0.2; scale = nothing), Xc)
+    @test fs.sigma[5, 5] == 0.2 && fs.theta[5, 5] == inv(0.2)
+    @test iszero(fs.sigma[5, k]) &&
+          isapprox(diag(fs.sigma)[k], diag(C) .+ 0.2; rtol = 1e-12)
+    @eval struct GLCash <: GLP.AbstractMatrixPenalty end
+    @eval GLP.diagonal_penalty(::GLCash, ::Number) = 0.2
+    @eval GLP.constant_asset_variance(::GLCash, delta::Number) = zero(delta)
+    fs = Base.invokelatest(graphical_lasso, raw(Base.invokelatest(GLCash)), Xc)
+    @test iszero(fs.sigma[5, :]) && fs.theta[5, 5] == Inf
     half = FullMatrixPenalty(; constant = Base.invokelatest(GLHalf))
     @test Base.invokelatest(cov, raw(half), Xc)[5, 5] == fz.gamma / 2
     # The variances are those of the fit, in each verb and each orientation.
@@ -457,6 +468,18 @@ end
     @test isapprox(ser[2:end, :], refit(ce, X)[2:end, :]; rtol = 1e-10)
     @test isapprox(GLP.variance_series(ce, X'; dims = 2)[:, 3:end], ser[3:end, :]';
                    rtol = 1e-8)
+    # The series gives a constant asset the strength of each row, or zero under the other rule.
+    ser = GLP.variance_series(raw(FullMatrixPenalty()), Xc)
+    @test isapprox(ser[3:end, :], refit(raw(FullMatrixPenalty()), Xc)[3:end, :];
+                   rtol = 1e-8)
+    @test all(>(0), ser[3:end, 5]) && isapprox(ser[end, 5], fz.gamma; rtol = 1e-8)
+    @test iszero(GLP.variance_series(raw(keep), Xc)[3:end, 5])
+    # A view solves the problem of its assets, and the constant asset takes that strength.
+    i = [2, 5, 7]
+    fv = graphical_lasso(GLP.port_opt_view(raw(FullMatrixPenalty()), i), Xc[:, i])
+    @test fv.sigma == graphical_lasso(raw(FullMatrixPenalty()), Xc[:, i]).sigma
+    @test fv.sigma[2, 2] == fv.gamma && fv.theta[2, 2] == inv(fv.gamma)
+    @test iszero(cov(GLP.port_opt_view(raw(keep), i), Xc[:, i])[2, :])
     # Under a panel with gaps, each kind of inner estimator gives the series of its refits.
     Xn = copy(X)
     Xn[1:8, 2] .= NaN
@@ -575,14 +598,18 @@ end
                    rtol = 1e-6)
     # A fold with a part that the inner estimator cannot fit is left out: here each test part has
     # as many rows as assets, and the robust scatter needs more.
-    fs = @test_logs (:warn, r"no fold to score") match_mode = :any graphical_lasso(GraphicalLassoCovariance(;
-                                                                                                            ce = TylerCovariance(),
-                                                                                                            strength = CrossValidatedStrength(;
-                                                                                                                                              cv = KFold(;
-                                                                                                                                                         n = 5))),
-                                                                                   X[1:30,
-                                                                                     :])
-    @test isdiag(fs.sigma) && isnothing(fs.curve)
+    # The weights change nothing: the count reads those of the part, not those of the sample.
+    w = pweights(ones(30))
+    for inner in (TylerCovariance(), TylerCovariance(; w = w),
+                  Covariance(; ce = TylerCovariance(), w = w))
+        cr = GraphicalLassoCovariance(; ce = inner,
+                                      strength = CrossValidatedStrength(;
+                                                                        cv = KFold(; n = 5)))
+        fs = @test_logs (:warn, r"no fold to score") match_mode = :any graphical_lasso(cr,
+                                                                                       X[1:30,
+                                                                                         :])
+        @test isdiag(fs.sigma) && isnothing(fs.curve)
+    end
     # Two equal columns put the rows on a hyperplane, which the fit alone can see.
     smp = GLP.GraphicalLassoSample(hcat(X[:, 1:2], X[:, 1]), (), (;))
     @test isnothing(GLP.graphical_lasso_fold_matrix(TylerCovariance(), smp, 1:40))

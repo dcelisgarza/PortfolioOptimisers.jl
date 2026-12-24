@@ -16,7 +16,7 @@ To add a rule, subtype `AbstractPenaltyScale`, keep its parameters in the fields
 ### Arguments
 
   - `scale`: The new rule.
-  - `sigma`: The covariance matrix of the assets with a finite positive variance. A [`FullMatrixPenalty`](@ref) can give a constant asset a variance. The estimator then also calls the method on a matrix that holds the constant assets, and reads their scales.
+  - `sigma`: The covariance matrix of the assets with a finite positive variance. A penalty on the diagonal can give a constant asset a variance. The estimator then also calls the method on a matrix that holds the constant assets, and reads their scales.
 
 ### Returns
 
@@ -107,12 +107,26 @@ To add a rule, subtype `AbstractMatrixPenalty`, keep its parameters in the field
 
   - `delta::Number`: The strength on the diagonal, finite and not negative.
 
+## `constant_asset_variance` (optional)
+
+  - `constant_asset_variance(penalty::MyMatrixPenalty, delta::Number) -> Number`: Return the variance of a constant asset on the scale of the problem. The fallback returns `delta`, the exact solution of the problem.
+
+### Arguments
+
+  - `penalty`: The new rule.
+  - `delta`: The strength on the diagonal, from `diagonal_penalty`.
+
+### Returns
+
+  - `v::Number`: The variance, finite and not negative.
+
 # Related
 
   - [`OffDiagonalPenalty`](@ref)
   - [`FullMatrixPenalty`](@ref)
   - [`GraphicalLassoCovariance`](@ref)
   - [`diagonal_penalty`](@ref)
+  - [`constant_asset_variance`](@ref)
 """
 abstract type AbstractMatrixPenalty <: AbstractAlgorithm end
 """
@@ -223,7 +237,7 @@ The method that Julia selects is the algorithm.
  1. [`PenalisedConstantAsset`](@ref): `delta`.
  2. [`UnpenalisedConstantAsset`](@ref): zero.
  3. [`FullMatrixPenalty`](@ref): the answer of its `constant` field.
- 4. Every other penalty: zero.
+ 4. Every other penalty: `delta`, the exact solution of the problem. It is zero under an [`OffDiagonalPenalty`](@ref).
 
 # Arguments
 
@@ -294,7 +308,7 @@ function FullMatrixPenalty(;
     return FullMatrixPenalty(constant)
 end
 function constant_asset_variance(::AbstractMatrixPenalty, delta::Number)
-    return zero(delta)
+    return delta
 end
 function constant_asset_variance(penalty::FullMatrixPenalty, delta::Number)
     return constant_asset_variance(penalty.constant, delta)
@@ -561,7 +575,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Holds the answer of a graphical lasso: the covariance matrix, its sparse inverse, the strength and the duality gap.
 
-[`graphical_lasso`](@ref) returns it. An asset with no finite variance has `NaN` in its row and its column of both matrices. An asset with a variance of zero has a zero row and column, and `Inf` on the diagonal of `theta`. A [`FullMatrixPenalty`](@ref) can give it a variance and a finite precision.
+[`graphical_lasso`](@ref) returns it. An asset with no finite variance has `NaN` in its row and its column of both matrices. An asset with a variance of zero has a zero row and column, and `Inf` on the diagonal of `theta`. A penalty on the diagonal can give it a variance and a finite precision.
 
 # Fields
 

@@ -26,9 +26,10 @@ that the elastic net and the graphical lasso share one family of strength rules.
    A constant asset has one exact answer under `FullMatrixPenalty()` with `scale = nothing`: the variance `γ`
    and the precision `1 / γ`. `PenalisedConstantAsset()`, the default of the field `constant`, gives it.
    `UnpenalisedConstantAsset()` keeps the variance of zero, for a universe that holds cash. A rule of the
-   user adds a method of `constant_asset_variance`. Under `CorrelationScale()` the variance is `(1 + γ)` times
-   zero, so each rule keeps zero. `GeodesicShrinkageCovariance` takes no rule, because each point of its
-   geodesic before the target holds the zero exactly.
+   user adds a method of `constant_asset_variance`. A penalty of the user gives the exact answer, its
+   strength on the diagonal, with no method of its own. Under `CorrelationScale()` the variance is
+   `(1 + γ)` times zero, so each rule keeps zero. `GeodesicShrinkageCovariance` takes no rule, because
+   each point of its geodesic before the target holds the zero exactly.
 3. **The scale is a rule.** `CorrelationScale()`, the default, solves on the correlations, so the answer
    moves with the units of the assets. `nothing` solves the published problem on the covariances, where
    a pair of two quiet assets is cut first. A rule of the user adds a method of `penalty_scale`.
@@ -88,6 +89,9 @@ cases, so it stays the default scale.
 - `CrossValidatedStrength`, `StrengthGrid`, `LowestError`, `StandardErrorRule` and `StrengthCurveResult` belong
   to the shared family. #2933 adds the score of the elastic net and the strength for each observation.
 - The default grid of the graphical lasso holds 20 strengths down to 1 % of the largest one, because each
-  strength is a whole solve for each fold. A `StrengthGrid` in the rule replaces it. A grid of 60 strengths
-  down to 0.1 % gave the same loss in the 12 cases of the simulation.
+  strength is a whole solve for each fold. A `StrengthGrid` in the rule replaces it. A second
+  simulation, with 10 assets, held it against a grid of 60 strengths down to 0.1 %. The loss was within 5 %
+  in each of the 12 cases, and the larger grid was better by 2 to 5 % in the three cases of 20 observations.
 - Nothing breaks. Each name is new.
+- `fit_rows_message` of a windowed estimator reads the inner estimator of the window, with its weights cut to
+  the rows. Before, it counted the weights of the whole sample, so a fold with too few rows raised.

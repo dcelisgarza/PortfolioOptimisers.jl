@@ -360,7 +360,7 @@ The limit reads the assets that the fit reads. A plain estimator fits the Covera
 Each step is one method, and Julia selects the method from the type of `est`.
 
  1. An estimator with a limit of its own returns its cause, through [`leaf_rows_message`](@ref). The robust scatters [`MinimumCovarianceDeterminant`](@ref), [`TylerCovariance`](@ref) and [`SCovariance`](@ref), the [`BodnarOkhrinParolya`](@ref) form of [`ShrunkExpectedReturns`](@ref), [`RankOneCovariance`](@ref), [`DistanceCovariance`](@ref) and the algorithm [`ImpliedVolatilityRegression`](@ref) take such a method.
- 2. Each other covariance, expected returns, coskewness or cokurtosis estimator returns the first cause of its fields, through [`fields_rows_message`](@ref). A [`Coskewness`](@ref) and a [`Cokurtosis`](@ref) answer for their mean estimator `me`. A windowed estimator answers for its inner estimator over the rows of its window. A wrapper, such as [`PortfolioOptimisersCovariance`](@ref) or [`MMCovariance`](@ref), answers for the estimator that it holds, and an [`ImpliedVolatility`](@ref) answers for its algorithm. An [`SCovariance`](@ref) answers for the estimator of its start [`RobustStartS`](@ref), which it fits at its own centre, see [`s_start_rows_message`](@ref). A [`Covariance`](@ref) answers for its `me`, and then for its inner estimator `ce`, which it fits at the centre of `me`, see [`fixed_centre_rows_message`](@ref). An [`EmpiricalPrior`](@ref) and a clustering, network, seriation, centrality or phylogeny estimator answer for their fields the same way.
+ 2. Each other covariance, expected returns, coskewness or cokurtosis estimator returns the first cause of its fields, through [`fields_rows_message`](@ref). A [`Coskewness`](@ref) and a [`Cokurtosis`](@ref) answer for their mean estimator `me`. A windowed estimator answers for its inner estimator over the rows of its window, with the observation weights of those rows. A wrapper, such as [`PortfolioOptimisersCovariance`](@ref) or [`MMCovariance`](@ref), answers for the estimator that it holds, and an [`ImpliedVolatility`](@ref) answers for its algorithm. An [`SCovariance`](@ref) answers for the estimator of its start [`RobustStartS`](@ref), which it fits at its own centre, see [`s_start_rows_message`](@ref). A [`Covariance`](@ref) answers for its `me`, and then for its inner estimator `ce`, which it fits at the centre of `me`, see [`fixed_centre_rows_message`](@ref). An [`EmpiricalPrior`](@ref) and a clustering, network, seriation, centrality or phylogeny estimator answer for their fields the same way.
  3. Each other value returns `nothing`.
 
 # Interfaces
@@ -542,6 +542,9 @@ end
     variance_count(ve::PortfolioOptimisersCovariance{<:Any,
                                                      <:MatrixProcessing{<:Any, <:Any, <:Any,
                                                                         Nothing}}, X::MatNum,
+                   amsk::Option{<:AbstractMatrix{<:Bool}} = nothing)
+    variance_count(ve::GraphicalLassoCovariance{<:Any, <:Any, <:Any, <:Any,
+                                                <:OffDiagonalPenalty}, X::MatNum,
                    amsk::Option{<:AbstractMatrix{<:Bool}} = nothing)
 
 Return the effective count and the divisor of the variance that `ve` measures on each column of `X`.

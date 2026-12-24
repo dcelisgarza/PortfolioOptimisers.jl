@@ -3254,6 +3254,34 @@ end
     @test isnothing(PO.fit_rows_message(wtc, X; active_mask = trues(size(X)))) ==
           isnothing(PO.fit_rows_message(TylerCovariance(), X[(end - 3):end, :]))
     @test isnothing(PO.high_order_rows_message(nothing, nothing, X[1:2, :], nothing))
+    # The limit counts the weights of the window alone, as the fit does, for the weights of the
+    # inner estimator and for those of the window (#2770).
+    T = size(X, 1)
+    w1 = PO.StatsBase.pweights(ones(T))
+    cause4 = PO.fit_rows_message(TylerCovariance(; w = PO.StatsBase.pweights(ones(4))),
+                                 X[(end - 3):end, :])
+    @test !isnothing(cause4)
+    for ce in (WindowedCovariance(; ce = TylerCovariance(; w = w1), window = 4),
+               WindowedCovariance(; ce = TylerCovariance(), w = w1, window = 4),
+               WindowedCovariance(; ce = TylerCovariance(; w = w1), window = collect((T - 3):T)))
+        @test PO.fit_rows_message(ce, X) == cause4
+        @test_throws DomainError cov(ce, X)
+        # A prior reads the limit before its fit, so it gives the `NaN` estimate and no raise.
+        prw = with_logger(NullLogger()) do
+            return prior(EmpiricalPrior(; ce = ce), rd)
+        end
+        @test PO.prices_no_asset(prw)
+    end
+    # A weight of zero in a window that is long enough takes its row out of the count.
+    w0 = PO.StatsBase.pweights([t > T - 3 ? 1.0 : 0.0 for t in 1:T])
+    wz = WindowedCovariance(; ce = TylerCovariance(), w = w0, window = 20)
+    @test !isnothing(PO.fit_rows_message(wz, X))
+    @test_throws DomainError cov(wz, X)
+    # A window that is long enough states no limit, with weights and without a window.
+    @test isnothing(PO.fit_rows_message(WindowedCovariance(; ce = TylerCovariance(; w = w1),
+                                                           window = 20), X))
+    @test isnothing(PO.fit_rows_message(WindowedCovariance(; ce = TylerCovariance(),
+                                                           w = w1), X))
     # A direct call keeps its named error.
     @test_throws DomainError cokurtosis(Cokurtosis(; me = bop), rd4.X)
     @test_throws DomainError cov(wtc, X)
