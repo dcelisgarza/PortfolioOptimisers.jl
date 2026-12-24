@@ -51,10 +51,19 @@ const WEIGHTED = Covariance(; w = WTS, cvg = CoveragePolicy())
 
 # The least that an estimator of a user can define: `cov` of a matrix, with no keyword.
 struct MatrixOnlyCov <: PO.AbstractCovarianceEstimator end
-Statistics.cov(::MatrixOnlyCov, X::AbstractMatrix) = cov(Matrix(X); dims = 1)
+Statistics.cov(::MatrixOnlyCov, X::PO.MatNum) = cov(Matrix(X); dims = 1)
 # The same estimator, which accepts each keyword and reads none, not even `dims`.
 struct DeafCov <: PO.AbstractCovarianceEstimator end
-Statistics.cov(::DeafCov, X::AbstractMatrix; kwargs...) = cov(Matrix(X); dims = 1)
+Statistics.cov(::DeafCov, X::PO.MatNum; kwargs...) = cov(Matrix(X); dims = 1)
+# A mean whose count reads the keywords of the fit, which must have the axes of the sample.
+struct CountingMean <: PO.AbstractExpectedReturnsEstimator end
+function Statistics.mean(::CountingMean, X::PO.MatNum; dims::Int = 1, kwargs...)
+    return mean(X; dims = dims)
+end
+function PO.effective_observation_count(::CountingMean, X::PO.MatNum; iv, kwargs...)
+    @assert size(iv) == size(X)
+    return count(>(0.2), view(iv, :, 1))
+end
 # Weights that resolve on the window, and refuse the centre of a fit.
 struct RampNoMean <: PO.DynamicAbstractWeights end
 function PO.get_observation_weights(::RampNoMean, X::AbstractMatrix; dims::Int = 1,
@@ -185,6 +194,12 @@ end
         end
         @test same(f(est, turned(X); dims = 2, mean = turned(m)), f(est, X; mean = m))
         @test same(f(est, turned(X); dims = 2, mean = m), f(est, X; mean = m))
+    end
+    # The count of a shrunk mean reads the keywords that turned.
+    for alg in (JamesStein(), BayesStein(), BodnarOkhrinParolya())
+        est = ShrunkExpectedReturns(; me = CountingMean(), ce = PLAIN, alg = alg)
+        @test same(mean(est, turned(X); dims = 2, iv = turned(IV)),
+                   turned(mean(est, X; iv = IV)))
     end
     # The helper turns the four keywords that have the axes of the sample.
     kw = (; active_mask = AMSK, estimation_mask = EMSK, iv = IV, mean = m, ivpa = 1.1,
@@ -387,14 +402,26 @@ end
         # A mask that excludes a cell is still read.
         @test !isequal(verb(est, Z; active_mask = part), ref)
     end
+    # The estimation mask alone. Only the regime-adjusted estimators read it.
+    for (verb, est) in ((cov, covs[3]), (cov, covs[4]), (var, vars[2])),
+        Z in (X, X_OUT, X_IN)
+
+        @test isequal(verb(est, Z; estimation_mask = full), verb(est, Z))
+        @test_throws DimensionMismatch verb(est, Z; estimation_mask = trues(T, N + 1))
+    end
     # An online step from a state in which an asset is inactive.
-    for est in (EW, REGIME, POLICY, first(vars), first(means))
+    for est in (EW, REGIME, covs[4], POLICY, first(vars), first(means))
         a = partial_fit!(partial_fit(est, X[1:30, :]; active_mask = part[1:30, :]),
                          X[31:T, :])
         b = partial_fit!(partial_fit(est, X[1:30, :]; active_mask = part[1:30, :]),
                          X[31:T, :]; active_mask = full[31:T, :])
         verb = est === first(means) ? mean : est === first(vars) ? var : cov
         @test isequal(verb(a), verb(b))
+        if est in (REGIME, covs[4])
+            c = partial_fit!(partial_fit(est, X[1:30, :]; active_mask = part[1:30, :]),
+                             X[31:T, :]; estimation_mask = full[31:T, :])
+            @test isequal(cov(a), cov(c))
+        end
     end
     @test isnothing(PO.excluding_mask(nothing)) && isnothing(PO.excluding_mask(full))
     @test PO.excluding_mask(part) === part
@@ -410,8 +437,8 @@ end
         # correlation has no variance to read, whatever its window is.
         @test_throws ArgumentError ExpWeightedResidualVolatility(; ce = wrap(PLAIN))
         if wrap === correlation
-            @test_throws "holds a `CorrelationCovariance`" ExpWeightedResidualVolatility(;
-                                                                                         ce = wrap(EW))
+            @test_throws "PortfolioOptimisers.fits_correlation" ExpWeightedResidualVolatility(;
+                                                                                              ce = wrap(EW))
         else
             @test ExpWeightedResidualVolatility(; ce = wrap(windowed(PLAIN))) isa
                   ExpWeightedResidualVolatility
@@ -426,9 +453,17 @@ end
     for wrap in (processed, geodesic, windowed, geodesic ∘ windowed,
                  x -> Covariance(; ce = GeneralCovariance(; ce = x)))
         @test PO.fits_correlation(wrap(correlation(EW))) && !PO.fits_correlation(wrap(EW))
-        @test_throws "holds a `CorrelationCovariance`" ExpWeightedResidualVolatility(;
-                                                                                     ce = wrap(correlation(EW)))
+        @test_throws "PortfolioOptimisers.fits_correlation" ExpWeightedResidualVolatility(;
+                                                                                          ce = wrap(correlation(EW)))
+        @test_throws "gives a correlation matrix" ExpWeightedVolatility(;
+                                                                        ce = wrap(correlation(EW)))
+        @test ExpWeightedVolatility(; ce = wrap(EW)) isa ExpWeightedVolatility
     end
+    @test_throws "gives a correlation matrix" ExpWeightedDownsideVolatility(;
+                                                                            ce = correlation(EW))
+    # The variances of a correlation are all one, which is the reason of the refusal.
+    vs = PO.variance_series(correlation(EW), X, PNL)
+    @test all(v -> isnan(v) || v ≈ 1, vs) && any(isfinite, vs)
     # The share of a window is no share of the sample, so a windowed policy states no floor.
     @test isnothing(PO.coverage_floor(windowed(POLICY)))
     me = MedianExpectedReturns()

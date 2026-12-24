@@ -16,7 +16,7 @@ ExpWeightedVolatilityState
 ew_variance_estimator
 ew_volatility_input
 assert_mask_aware_variance
-fits_correlation
+assert_variance_scale
 window_leaves_warmup
 ew_residual_returns
 ew_residual_unresolved!

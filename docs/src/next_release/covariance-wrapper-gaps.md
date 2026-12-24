@@ -4,7 +4,9 @@ Description = "A covariance estimator that holds another one passes each gap, ma
 
 # [The gaps and the location of a nested covariance estimator](@id migration-next-covariance-wrapper-gaps)
 
-`CorrelationCovariance`, `GeodesicShrinkageCovariance`, `WindowedCovariance` and `ImpliedVolatility` hold another covariance estimator. That inner estimator now decides what a gap in the returns does, and it states the location that the forecast is about. Before, the outer estimator answered some of these questions itself, and its answer was wrong. A sample with no gap and no mask keeps every bit of its `cov`, `cor`, `var` and `std`.
+`CorrelationCovariance`, `GeodesicShrinkageCovariance`, `WindowedCovariance` and `ImpliedVolatility` hold another covariance estimator. That inner estimator now states the location that the forecast is about. In the first three, it also decides what a gap in the returns does. Before, the outer estimator answered some of these questions itself, and its answer was wrong. `ImpliedVolatility` still reduces a panel to the assets with no gap, and it still refuses a gapped matrix.
+
+With an inner estimator of the library and `dims = 1`, a sample with no gap and no mask keeps every bit of its `cov`, `cor`, `var` and `std`. One case with an inner estimator of your own moves. `var` and `std` of a `WindowedCovariance` over an Asset Panel now call the `var` of the inner estimator. Before, they took the diagonal of its `cov`. The two differ when your `var` is not that diagonal.
 
 **These numbers move**, on an Asset Panel with gaps or with a mask that excludes a cell:
 
@@ -18,6 +20,32 @@ Description = "A covariance estimator that holds another one passes each gap, ma
 
 **The intercept of a `DimensionReductionRegression` moves** when its `ve` is a `GeodesicShrinkageCovariance` over a `Covariance` with a mean estimator of its own. The regression now standardises about that mean.
 
-**These calls now have an answer.** With `dims = 2`, a mask, a matrix of implied volatilities and a `mean` turn with the returns matrix. Before, such a call raised an error, or read the keyword with its axes swapped when the number of observations was the number of assets.
+**These calls now have an answer.** Before, each one raised an error:
 
-**This call now raises an error.** A `Covariance` over a `GeodesicShrinkageCovariance` or a `CorrelationCovariance` that holds a robust estimator refuses a sample with too few observations for the centre of its `me`, with a `DomainError`. A `Covariance` over the robust estimator itself already refused it.
+- `cov` and `cor` of a `PortfolioOptimisersCovariance` around a `WindowedCovariance` over a gap-aware estimator, on returns with gaps.
+- `forecast_location` of a weighted `Covariance` with a `CoveragePolicy`, and an evaluation of it. The location is the weighted mean of each asset over its own valid observations.
+- A call with `dims = 2` and a keyword of the table below, with the axes of the returns matrix that you pass. When the number of observations is the number of assets, the call raised no error and read the keyword with its axes swapped.
+
+**With `dims = 2`, turn each mask and `iv` as you turn the returns matrix.** The estimators of the table read a mask or an `iv` of `observations × assets` before, also with `dims = 2`. Such a call now raises a `DimensionMismatch`. When the number of observations is the number of assets, it raises no error and the result is wrong.
+
+| Estimator | Keywords |
+| --- | --- |
+| `PortfolioOptimisersCovariance` | `iv`, `estimation_mask`, `mean`, and `active_mask` beside an Asset Panel |
+| `GeodesicShrinkageCovariance` | `iv`, `active_mask`, `estimation_mask`, `mean` |
+| `ImpliedVolatility` | `active_mask`, `estimation_mask` and `mean`, for its inner estimator |
+| `GerberCovariance`, `SmythBrobyCovariance`, `GerberIQCovariance` | `active_mask` and `mean`, for a `ve` or a `me` that reads it |
+| `Coskewness`, `Cokurtosis` | `mean` |
+
+So change the call:
+
+```julia
+cov(GeodesicShrinkageCovariance(; ce), transpose(X); dims = 2, active_mask = A)              # before
+cov(GeodesicShrinkageCovariance(; ce), transpose(X); dims = 2, active_mask = transpose(A))   # now
+```
+
+A `mean` of `1 × assets` with `dims = 2` keeps its result.
+
+**These calls now raise an error:**
+
+- A `Covariance` over a `GeodesicShrinkageCovariance` or a `CorrelationCovariance` that holds a robust estimator refuses a sample with too few observations for the centre of its `me`, with a `DomainError`. A `Covariance` over the robust estimator itself already refused it.
+- `ExpWeightedVolatility` and `ExpWeightedResidualVolatility`, and their downside forms, refuse a `ce` that is a `CorrelationCovariance` or holds one, with an `ArgumentError`. Each variance of a correlation matrix is one, so the Descriptor was constant. Pass the estimator inside the `CorrelationCovariance`.
