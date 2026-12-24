@@ -1726,24 +1726,29 @@ end
         s10 = collect(1.0:10.0)
         @test count(PO.rule_keep(RankRule(; best = FractionOf(0.05)), s10, false)) == 1
         @test count(PO.rule_keep(RankRule(; best = FractionOf(0.04)), s10, false)) == 0
-        @test PO.rule_tail_count(FractionOf(0.625), 4, RoundNearestTiesUp) == 3
+        @test PO.rule_tail_count(FractionOf(0.625), 4) == 3
         # An exact half is found where the product rounds it away: 0.575 * 100 is
         # 57.49999999999999.
-        @test all(k -> PO.rule_tail_count(FractionOf(k / 100), 100, RoundNearestTiesUp) == k,
-                  1:100)
-        @test all(k -> PO.rule_tail_count(FractionOf((2k - 1) / 200), 100,
-                                          RoundNearestTiesUp) == k, 1:100)
-        @test PO.rule_tail_count(FractionOf(prevfloat(0.575)), 100, RoundNearestTiesUp) ==
-              57
-        @test PO.rule_tail_count(FractionOf(1 // 2), 0, RoundNearestTiesUp) == 0
-        @test PO.rule_tail_count(CountOf(50), 30, RoundNearestTiesUp) == 50
-        @test isnothing(PO.rule_tail_count(nothing, 30, RoundNearestTiesUp))
-        # The `rounding` of the rule picks the mode of a fraction (#2876): half of five
-        # assets is three under the default, and two under `RoundDown`.
-        @test PO.rule_tail_count(FractionOf(0.625), 4, RoundDown) == 2
+        @test all(k -> PO.rule_tail_count(FractionOf(k / 100), 100) == k, 1:100)
+        @test all(k -> PO.rule_tail_count(FractionOf((2k - 1) / 200), 100) == k, 1:100)
+        @test PO.rule_tail_count(FractionOf(prevfloat(0.575)), 100) == 57
+        @test PO.rule_tail_count(FractionOf(1 // 2), 0) == 0
+        @test PO.rule_tail_count(CountOf(50), 30) == 50
+        @test isnothing(PO.rule_tail_count(nothing, 30))
+        # The mode of a tail replaces the default (#2876, #3018): half of five assets is three
+        # under the default, and two under `RoundDown`. The rule has no mode of its own.
+        @test PO.rule_tail_count(FractionOf(0.625; rounding = RoundDown), 4) == 2
         @test count(PO.rule_keep(RankRule(; best = FractionOf(0.5)), s, false)) == 3
-        @test count(PO.rule_keep(RankRule(; best = FractionOf(0.5), rounding = RoundDown),
-                                 s, false)) == 2
+        dn = FractionOf(0.5; rounding = RoundDown)
+        @test count(PO.rule_keep(RankRule(; best = dn), s, false)) == 2
+        @test fieldnames(RankRule) == (:best, :worst, :action)
+        @test_throws MethodError RankRule(; best = 2, rounding = RoundDown)
+        # Each tail rounds by its own mode: 2.5 assets round down to two at one end, and half
+        # of an asset rounds up to one at the other. One mode of the rule gave two or four.
+        @test count(PO.rule_keep(RankRule(; best = dn, worst = FractionOf(0.1)), s, false)) ==
+              3
+        @test count(PO.rule_keep(RankRule(; best = FractionOf(0.1), worst = dn), s, false)) ==
+              3
 
         # `:drop` is the exact complement of `:keep` on the same rule and scores
         @test PO.rule_keep(RankRule(; best = 2, action = :drop), s, false) ==
@@ -1805,12 +1810,12 @@ end
     end
 
     @testset "selection rule validators" begin
-        @test_throws PO.IsNothingError RankRule(nothing, nothing, :keep, RoundNearestTiesUp)
-        @test_throws DomainError RankRule(-1, nothing, :keep, RoundNearestTiesUp)
-        @test_throws DomainError RankRule(nothing, -1, :keep, RoundNearestTiesUp)
+        @test_throws PO.IsNothingError RankRule(nothing, nothing, :keep)
+        @test_throws DomainError RankRule(-1, nothing, :keep)
+        @test_throws DomainError RankRule(nothing, -1, :keep)
         # Issue #2013: a count is at least one, so a tail of zero is refused, and
         # `nothing` states a tail that takes no asset.
-        @test_throws DomainError RankRule(0, 2, :keep, RoundNearestTiesUp)
+        @test_throws DomainError RankRule(0, 2, :keep)
         @test findall(PO.rule_keep(RankRule(; worst = 2), [1.0, 2.0, 3.0, 4.0], false)) ==
               [3, 4]
 
@@ -2593,6 +2598,53 @@ end
         @test TrainTestSplit(; train_size = 10, test_size = 0.2).test_size ===
               FractionOf(0.2)
         @test safe_index(CountOf(80), FractionOf(0.2), 100) == (1:80, 81:100)
+    end
+
+    @testset "the rounding mode of a split (#3018)" begin
+        split_count = PortfolioOptimisers.split_count
+
+        # 2.5 and 0.1 of ten rows: each mode gives at least one row
+        for (r, a) in ((nothing, 2), (RoundDown, 2), (RoundToZero, 2), (RoundNearest, 2),
+                       (RoundNearestTiesUp, 3), (RoundUp, 3), (RoundFromZero, 3))
+            @test split_count(FractionOf(0.25; rounding = r), 10) == a
+            @test split_count(FractionOf(0.01; rounding = r), 10) == 1
+            @test split_count(FractionOf(0.99; rounding = r), 1) == 1
+        end
+
+        # the fraction of each side states its own mode, on each branch
+        up(f) = FractionOf(f; rounding = RoundUp)
+        near(f) = FractionOf(f; rounding = RoundNearest)
+        @test safe_index(nothing, 0.25, 10) == (1:8, 9:10)
+        @test safe_index(nothing, up(0.25), 10) == (1:7, 8:10)
+        @test safe_index(up(0.25), nothing, 10) == (1:3, 4:10)
+        @test safe_index(nothing, nothing, 10, up(0.75)) == (1:8, 9:10)
+        @test safe_index(up(0.25), 0.25, 10) == (1:3, 9:10)
+
+        # 5.6 and 1.4 of seven rows: the floor leaves a row out, the nearest mode partitions
+        # the rows, and the ceiling makes the windows overlap
+        @test safe_index(0.8, 0.2, 7) == (1:5, 7:7)
+        @test safe_index(near(0.8), near(0.2), 7) == (1:6, 7:7)
+        @test safe_index(up(0.8), 0.2, 7) == (1:6, 7:7)
+        @test_throws ArgumentError safe_index(up(0.8), up(0.2), 7)
+        # a mode that rounds up to every row leaves no row for the other window
+        @test_throws ArgumentError safe_index(up(0.75), nothing, 2)
+
+        # the mode reaches the split through the estimator, and through a pipeline
+        tts = TrainTestSplit(; test_size = up(0.255))
+        @test tts.test_size === up(0.255)
+        for (data, nr) in ((make_returns(), rd -> size(rd.X, 1)),
+                           (make_prices(), pr -> size(values(pr.X), 1)))
+            tr, te = train_test_split(data; test_size = up(0.255))
+            @test (nr(tr), nr(te)) == (74, 26)
+            res = train_test_split(tts, data)
+            @test (nr(res.train), nr(res.test)) == (74, 26)
+            res = PortfolioOptimisers.fit_preprocessing(TrainTestSplit(; test_size = 0.255),
+                                                        data)
+            @test (nr(res.train), nr(res.test)) == (75, 25)
+        end
+        res = fit(Pipeline(; steps = (tts, EmpiricalPrior(), EqualWeighted())),
+                  make_returns())
+        @test size(res.results[1].test.X, 1) == 26
     end
 
     @testset "train_test_split free function" begin

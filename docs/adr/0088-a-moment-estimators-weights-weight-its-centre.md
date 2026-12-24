@@ -260,3 +260,28 @@ cancels from all of them.
   one kernel, and the rule is the kernel's.
 - **`calc_pairwise_dists` loses its weighted method.** Its signature is
   `calc_pairwise_dists(ce, v1, v2)`, and the API page entry moves with it.
+
+## Amendment (2026-12-23)
+
+The decision says that `ce.w` of a `Covariance` weights the whole estimate, and that a
+`StatsBase.CovarianceEstimator` that the library does not own passes through unchanged. The two
+disagree when `ce.ce` is such an estimator: the centre had the weights and the deviations did not
+([#3001](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/3001)).
+
+**The first statement wins, for every slot.** `factory(ce, w)` on a bare estimator of another package
+returns a `GeneralCovariance` that holds `ce` and `w`. The weights of a prior thus reach a bare
+estimator in any `@fprop` slot, such as the `ce` of a `PortfolioOptimisersCovariance`, of an
+`EmpiricalPrior` or of a `CorrelationCovariance`, and the `ve` of a `GerberCovariance`. The `w` of a
+`Covariance` or a `WindowedCovariance` takes the same route. The maintainer decided this on
+2026-12-23.
+
+- **A rule for the `Covariance` and the `WindowedCovariance` alone.** Rejected: every other slot still
+  gives an unweighted matrix with no message.
+- **One method holds the rule.** A wrap in each reader of a slot needs a rule for each of them, and a
+  reader that misses it drops the weights with no message.
+- **A `GeneralCovariance` keeps its own `ce` bare.** Its field `w` holds the weights, and a second
+  wrapper inside it has no weighted method. It has a `factory` method for observation weights for
+  this reason.
+- **An estimator with no weighted method raises.** Before, it gave the unweighted matrix.
+- **Other runtime values pass it by.** `factory` with a prior result, or with a vector of portfolio
+  weights, still returns a bare estimator unchanged.

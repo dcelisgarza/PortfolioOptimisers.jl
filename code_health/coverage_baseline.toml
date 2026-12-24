@@ -192,6 +192,7 @@ commit = "391be5e"
 "src/05_Moments/32_CrossSectionalFactorModel/07_ReturnForecasts/13_ForecastCalibration.jl" = { lines = 72, misses = 0 }
 "src/05_Moments/32_CrossSectionalFactorModel/07_ReturnForecasts/14_ForecastSummary.jl" = { lines = 128, misses = 0 }
 "src/05_Moments/32_CrossSectionalFactorModel/07_ReturnForecasts/15_TargetReturnForecastStep.jl" = { lines = 102, misses = 2 }
+"src/05_Moments/32_CrossSectionalFactorModel/07_ReturnForecasts/16_TargetForecastPaths.jl" = { lines = 40, misses = 0 }
 "src/05_Moments/32_CrossSectionalFactorModel/08_CrossSectionalRegressionDiagnostics_a.jl" = { lines = 335, misses = 0 }
 "src/05_Moments/32_CrossSectionalFactorModel/08_CrossSectionalRegressionDiagnostics_b.jl" = { lines = 23, misses = 0 }
 "src/05_Moments/32_CrossSectionalFactorModel/09_CrossSectionalExposureDiagnostics.jl" = { lines = 302, misses = 0 }
@@ -221,6 +222,7 @@ commit = "391be5e"
 "src/05_Moments/40_RobustCovariance/11_SRho.jl" = { lines = 61, misses = 0 }
 "src/05_Moments/40_RobustCovariance/12_SCovariance.jl" = { lines = 92, misses = 0 }
 "src/05_Moments/40_RobustCovariance/13_MMCovariance.jl" = { lines = 44, misses = 0 }
+"src/05_Moments/40_RobustCovariance/14_TylerSubspaceShare.jl" = { lines = 194, misses = 0 }
 "src/05_Moments/41_FittedCentre.jl" = { lines = 15, misses = 0 }
 "src/05_Moments/42_ObservationLaw.jl" = { lines = 21, misses = 0 }
 "src/06_Distance/01_Base_Distance.jl" = { lines = 12, misses = 0 }
