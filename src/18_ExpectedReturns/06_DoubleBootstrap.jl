@@ -512,16 +512,15 @@ function StandardisedTrials(R::MatNum, rf::Number)
     M = 0
     for (j, r) in enumerate(eachcol(R))
         x = filter(!isnan, r)
-        if length(x) < 3
-            continue
-        end
-        m = sample_mean(x)
-        s = std(x; mean = m)
-        if s > zero(s)
-            M += 1
-            view(Z, :, M) .= ifelse.(isnan.(r), zero(s), (r .- m) ./ s)
-            sr[M] = (m - rf) / s
-            t_stats[j] = sr[M] * sqrt(length(x))
+        if length(x) > 2
+            m = sample_mean(x)
+            s = std(x; mean = m)
+            if s > zero(s)
+                M += 1
+                view(Z, :, M) .= ifelse.(isnan.(r), zero(s), (r .- m) ./ s)
+                sr[M] = (m - rf) / s
+                t_stats[j] = sr[M] * sqrt(length(x))
+            end
         end
     end
     @argcheck(M > 0,
@@ -850,7 +849,7 @@ end
 
 Find the hurdle that the t-statistic of a trial must exceed, when a search tests many trials on one sample.
 
-The null of each trial is that the mean of its returns is `rf`, and the alternative is a larger mean. The t-statistic of a trial is its mean excess return over the standard error of the mean. [`mean_test`](@ref) tests one series alone, against both alternatives.
+The null of each trial is that the mean of its returns is `rf`, and the alternative is a larger mean. The t-statistic of a trial is its mean excess return over the standard error of the mean. [`mean_test`](@ref) reads one series alone, and its p-value is two-sided.
 
 A trial with fewer than three entries that are not `NaN`, or with a constant series, is not tested. All the trials share the periods of a resample, and trials of different lengths keep their dependence. A resample that holds no spread of a trial does not reject it.
 
