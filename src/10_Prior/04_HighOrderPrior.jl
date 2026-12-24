@@ -793,7 +793,7 @@ The low order block can give the probabilities ``\\mathbf{w}`` of its scenarios.
 
  1. Orient `X` and `F` to `observations × variables` with [`dims_oriented`](@ref). Orient the keywords with [`dims_oriented_keywords`](@ref).
  2. Compute the low order block `pr` with `pe.pe`, and pass `F` to it.
- 3. Read the probabilities `w = pr.w` of its scenarios. Cut `X` and `pnl` to the rows that `w` weighs, with [`scenario_rows`](@ref).
+ 3. Read the probabilities `w = pr.w` of its scenarios. Cut `X` and `pnl` to the rows that `w` weighs, with [`scenario_rows`](@ref), and the keywords with [`scenario_keywords`](@ref).
     The mean estimator of `pe.kte` or `pe.ske` can need more observations than these rows hold. Then return the `NaN` estimate with a warning that names the cause, see [`high_order_rows_message`](@ref).
  4. Compute the square cokurtosis `kt` with `factory(pe.kte, w)`. A `nothing` estimator gives a `nothing` moment.
  5. Compute the coskewness `sk` and its negative spectral form `V` with `factory(pe.ske, w)`. A `nothing` estimator gives `nothing` for both.
@@ -840,18 +840,20 @@ function prior(pe::HighOrderPriorEstimator, X::MatNum, F::Option{<:MatNum} = not
     # A prior result that answers `w` weighs its scenarios with it, so the co-moments are
     # those of the same distribution as `mu` and `sigma` (#1650).
     w = pr.w
+    t = size(X, 1)
     X, pnl = scenario_rows(w, X, pnl)
+    kw = scenario_keywords(w, t; kwargs...)
     # A co-moment whose mean estimator needs more observations than the window holds gives the
     # `NaN` estimate with its cause, as a member of an `EmpiricalPrior` does (#2604, #2613).
-    msg = high_order_rows_message(pe.kte, pe.ske, X, pnl; kwargs...)
+    msg = high_order_rows_message(pe.kte, pe.ske, X, pnl; kw...)
     if !isnothing(msg)
         return high_order_no_asset_prior("HighOrderPriorEstimator", msg, @log_id(), pr)
     end
     # A robust mean of a co-moment that cannot fit the values of the window gives the `NaN`
     # estimate too (#2647).
     kt, (sk, V) = try
-        cokurtosis(factory(pe.kte, w), X, pnl; kwargs...),
-        coskewness(factory(pe.ske, w), X, pnl; kwargs...)
+        cokurtosis(factory(pe.kte, w), X, pnl; kw...),
+        coskewness(factory(pe.ske, w), X, pnl; kw...)
     catch err
         if !(isa(err, SingularFitError))
             rethrow()
@@ -864,7 +866,7 @@ function prior(pe::HighOrderPriorEstimator, X::MatNum, F::Option{<:MatNum} = not
     if !isnothing(msg)
         return high_order_no_asset_prior("HighOrderPriorEstimator", msg, @log_id(), pr)
     end
-    eoc = high_order_moment_counts(pe.ske, pe.kte, w, X, size(pr.X, 1); kwargs...)
+    eoc = high_order_moment_counts(pe.ske, pe.kte, w, X, size(pr.X, 1); kw...)
     return assemble_high_order_prior(pe, pr, kt, sk, V, eoc)
 end
 """
@@ -1019,6 +1021,7 @@ A prior result gives `w` on the rows of its own `X`, and it can hold fewer rows 
 
   - [`HighOrderPriorEstimator`](@ref)
   - [`HighOrderFactorPriorEstimator`](@ref)
+  - [`scenario_keywords`](@ref)
   - [`port_opt_view`](@ref)
   - [`read_comoment`](@ref)
 """
@@ -1035,6 +1038,42 @@ function scenario_rows(w::ObsWeights, X::MatNum, pnl::Option{<:AssetPanel})
     end
     idx = (t - s + 1):t
     return view(X, idx, :), port_opt_view(pnl, idx, :, nothing)
+end
+"""
+    scenario_keywords(w::Nothing, t::Integer; kwargs...) -> NamedTuple
+    scenario_keywords(w::ObsWeights, t::Integer; kwargs...) -> NamedTuple
+
+Cut the keywords of a co-moment to the scenarios that the probabilities `w` of a prior result weigh.
+
+[`scenario_rows`](@ref) cuts the returns and the panel to those rows. A mask or the implied volatilities of the caller have one row for each row of the returns, so they take the same cut. If they do not, an asset that is inactive only before the scenarios has no co-moment.
+
+# Algorithm
+
+ 1. When `w` is `nothing`, return the keywords with no change.
+ 2. Otherwise cut the keywords to the last `length(w)` rows of the `t` rows, with [`windowed_keywords`](@ref).
+
+# Arguments
+
+  - `w`: The probabilities of the scenarios of the prior result, or `nothing`.
+  - `t`: Number of rows of the returns that the caller passed.
+  - `kwargs...`: The keywords of the call, with the observations on the rows.
+
+# Returns
+
+  - `kw::NamedTuple`: The keywords over the rows that `w` weighs.
+
+# Related
+
+  - [`scenario_rows`](@ref)
+  - [`windowed_keywords`](@ref)
+  - [`HighOrderPriorEstimator`](@ref)
+  - [`read_comoment`](@ref)
+"""
+function scenario_keywords(::Nothing, ::Integer; kwargs...)
+    return values(kwargs)
+end
+function scenario_keywords(w::ObsWeights, t::Integer; kwargs...)
+    return windowed_keywords((t - length(w) + 1):t, 1; kwargs...)
 end
 """
     high_order_rows_message(kte, ske, X::MatNum, pnl::Option{<:AssetPanel};
@@ -1154,7 +1193,7 @@ When the prior result gives no `w`, it weighs every row the same. Then the funct
 # Algorithm
 
  1. When `w` is `nothing`, read the member with [`read_member`](@ref).
- 2. Otherwise cut `X` and `pnl` to the rows that `w` weighs, with [`scenario_rows`](@ref).
+ 2. Otherwise cut `X` and `pnl` to the rows that `w` weighs, with [`scenario_rows`](@ref), and the keywords with [`scenario_keywords`](@ref).
  3. Give `w` to the member with [`factory`](@ref), and call `f` on the result over the cut rows. The batch verb does not read the state of the member.
 
 # Arguments
@@ -1186,8 +1225,9 @@ function read_comoment(f::F, est, ::Nothing, X::MatNum, pnl::Option{<:AssetPanel
 end
 function read_comoment(f::F, est, w::ObsWeights, X::MatNum, pnl::Option{<:AssetPanel};
                        kwargs...) where {F}
+    t = size(X, 1)
     X, pnl = scenario_rows(w, X, pnl)
-    return f(factory(est, w), X, pnl; dims = 1, kwargs...)
+    return f(factory(est, w), X, pnl; dims = 1, scenario_keywords(w, t; kwargs...)...)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -1472,7 +1512,8 @@ function prior(pe::HighOrderPriorEstimator; kwargs...)
     kt = read_comoment(cokurtosis, kte, pr.w, X, pnl; kwargs...)
     sk, V = read_comoment(coskewness, ske, pr.w, X, pnl; kwargs...)
     eoc = high_order_moment_counts(ske, kte, pr.w, scenario_rows(pr.w, X, pnl)[1],
-                                   size(pr.X, 1); kwargs...)
+                                   size(pr.X, 1);
+                                   scenario_keywords(pr.w, size(X, 1); kwargs...)...)
     return stamp_returns_source(assemble_high_order_prior(pe, pr, kt, sk, V, eoc), pe)
 end
 

@@ -1,5 +1,5 @@
 ```@meta
-Description = "Windowed preamble, private API of PortfolioOptimisers.jl: windowed_preamble, windowed_inner, windowed_rows, windowed_keywords, windowed_panel, …"
+Description = "Windowed preamble, private API of PortfolioOptimisers.jl: windowed_preamble, windowed_inner, windowed_rows, windowed_keywords, assert_keyword_rows, …"
 ```
 
 # [Windowed preamble: private API](@id private-api-windowed-preamble)
@@ -11,6 +11,7 @@ windowed_preamble
 windowed_inner
 windowed_rows
 windowed_keywords
+assert_keyword_rows
 windowed_panel
 windowed_mask_panel
 windowed_series_rows

@@ -612,6 +612,12 @@ end
     # Refusals: no panel, another kind of field, and no such field.
     @test_throws ArgumentError cov(ce, X)
     @test_throws ArgumentError cov(ce, X, nothing)
+    # An estimator that fits the covered assets alone passes no panel, and the error says so.
+    for wrap in (Covariance(; ce = ce), GeneralCovariance(; ce = ce))
+        @test_throws "gives none to the estimator that it holds" cov(wrap, X, pnl(M))
+        @test cov(wrap, X, pnl(M); groups = [1, 1, 2, 3]) ≈
+              cov(wrap, X; groups = [1, 1, 2, 3])
+    end
     @test_throws ArgumentError cov(ce, X,
                                    asset_panel([NumericPanelInput(; name = "issuer",
                                                                   vals = ones(T, 4))];

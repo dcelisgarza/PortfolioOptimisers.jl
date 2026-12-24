@@ -188,8 +188,10 @@ time doubles.
   labels are read over the whole sample.
 - `links = nothing` with no Known Group at the last observation is refused at the fit, and not by the
   constructor, because a call with codes alone is valid.
-- A wrapper that reduces the panel itself, such as a `Covariance` with no `CoveragePolicy`, gives the inner estimator
-  no panel. The field `group` then raises an error, and the keyword `groups` works.
+- A `Covariance` and a `GeneralCovariance` fit the covered assets alone, and give the inner estimator no
+  panel. The field `group` then raises an error that states this, and the keyword `groups` works. An
+  `ImpliedVolatility` gives the fields of the covered assets, so `group` works in it (#3042). Issue #3088
+  holds the decision that each plain estimator is to pass the cut panel in the same way.
 - The entries of the two exponentially weighted estimators read the variances of the shared rows by
   default (#3005). Under `PreCentred()` a refit then repeats the entry, and only a pair of a Known Group
   whose label starts later still needs one. Under `EstimatedCentring()` the refit also takes the location

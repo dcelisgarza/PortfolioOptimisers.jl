@@ -1400,6 +1400,7 @@ Where:
   - $(val_dict[:dims])
   - $(val_dict[:nan_frame]) The series writes its frame before its first row, so it needs this type for every sample, with or without a gap.
   - The active mask of `pnl` must have the size of the oriented `X`.
+  - Each condition that [`assert_keyword_rows`](@ref) refuses.
 
 # Returns
 
@@ -1729,6 +1730,7 @@ It fits each window over the whole universe, and does not reduce it to its own C
 
   - $(val_dict[:dims])
   - The active mask of `pnl` must have the size of the oriented `X`.
+  - Each condition that [`assert_keyword_rows`](@ref) refuses.
 
 # Returns
 
@@ -1746,6 +1748,7 @@ function variance_series(ce::Union{Covariance{<:Any, <:Any, <:Any, <:Any, <:Cove
                          X::MatNum, pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)
     X = dims_oriented(dims, X)
     kw = dims_oriented_keywords(dims; kwargs...)
+    assert_keyword_rows(X, 1; kw...)
     val, amsk = coverage_series_frame(X, pnl)
     for t in axes(X, 1)
         val[t, :] = vec(Statistics.var(obs_weights_view(ce, 1:t), view(X, 1:t, :); dims = 1,

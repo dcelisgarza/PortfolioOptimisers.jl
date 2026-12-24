@@ -506,7 +506,7 @@ The reduce-and-expand series of [`variance_series(ce::AbstractCovarianceEstimato
 
 # Algorithm
 
- 1. Orient `X`, and the masks, to `observations × assets` with [`dims_oriented`](@ref). The panel method orients its keywords with [`dims_oriented_keywords`](@ref). It allocates the `NaN` frame with [`coverage_series_frame`](@ref), which checks the size of the active mask.
+ 1. Orient `X`, and the masks, to `observations × assets` with [`dims_oriented`](@ref). The panel method orients its keywords with [`dims_oriented_keywords`](@ref). It allocates the `NaN` frame with [`coverage_series_frame`](@ref), which checks the size of the active mask. The keywords `active_mask` and `estimation_mask` take the place of the masks of the panel. [`assert_keyword_rows`](@ref) checks the rows of the masks.
  2. If [`series_folds`](@ref) answers `true`, compute the series with [`fold_variance_series`](@ref).
  3. Otherwise refit. The matrix method returns the expanding windowed series. The panel method returns the series of [`coverage_variance_series`](@ref) when [`reduces_each_window`](@ref) answers `true` for the inner estimator and the call has no `groups`, and otherwise the series of [`expanding_panel_series`](@ref).
  4. Return the series, transposed when `dims == 2`.
@@ -518,12 +518,13 @@ The reduce-and-expand series of [`variance_series(ce::AbstractCovarianceEstimato
   - $(arg_dict[:pnl_moment])
   - $(arg_dict[:dims])
   - `groups`: Codes of the Known Groups of a [`BlockDiagonalCovariance`](@ref) inner estimator, or `nothing`. With codes, the panel method refits each row.
-  - `kwargs...`: More keyword arguments for the inner estimator, which can carry `active_mask` and `estimation_mask` in the matrix method.
+  - `kwargs...`: More keyword arguments for the inner estimator, which can carry `active_mask` and `estimation_mask`.
 
 # Validation
 
   - $(val_dict[:dims])
   - The active mask of `pnl` must have the size of the oriented `X`.
+  - Each condition that [`assert_keyword_rows`](@ref) refuses.
 
 # Returns
 
@@ -544,6 +545,7 @@ function variance_series(ce::PortfolioOptimisersCovariance, X::MatNum; dims::Int
     kw = values(kwargs)
     X, amsk, emsk = dims_oriented(dims, X, get(kw, :active_mask, nothing),
                                   get(kw, :estimation_mask, nothing))
+    assert_keyword_rows(X, 1; active_mask = amsk, estimation_mask = emsk)
     val = fold_variance_series(ce, X, amsk, emsk;
                                Base.structdiff(kw,
                                                NamedTuple{(:active_mask, :estimation_mask)})...)
@@ -562,10 +564,13 @@ function variance_series(ce::PortfolioOptimisersCovariance, X::MatNum,
         end
     end
     X = dims_oriented(dims, X)
-    kwargs = dims_oriented_keywords(dims; kwargs...)
-    # The frame checks the size of the active mask.
+    kw = dims_oriented_keywords(dims; kwargs...)
+    # The frame checks the size of the active mask. A mask of the caller takes the place of
+    # the one of the panel, as in one fit.
     coverage_series_frame(X, pnl)
-    val = fold_variance_series(ce, X, panel_moment_masks(pnl)...; kwargs...)
+    amsk, emsk = panel_moment_masks(pnl)
+    val = variance_series(ce, X; dims = 1, active_mask = amsk, estimation_mask = emsk,
+                          kw...)
     return isone(dims) ? val : permutedims(val)
 end
 """

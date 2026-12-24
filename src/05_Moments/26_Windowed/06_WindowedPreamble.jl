@@ -28,6 +28,7 @@ A window that is an `Int` or an index vector cuts `iv`, `active_mask` and `estim
 # Validation
 
   - $(val_dict[:dims])
+  - Each condition that [`assert_keyword_rows`](@ref) refuses.
 
 # Returns
 
@@ -51,6 +52,7 @@ function windowed_preamble(est, w::Option{<:ObsWeights}, window::Option{<:Int_Ve
                            X::MatNum; iv::Option{<:MatNum} = nothing, dims::Int = 1,
                            kwargs...)
     assert_dims(dims)
+    assert_keyword_rows(X, dims; iv = iv, kwargs...)
     win = get_window(window, X, dims)
     X, w_new = moment_window_and_weights(X, w, win; dims = dims, kwargs...)
     inner = windowed_inner(est, w_new, win)
@@ -227,6 +229,45 @@ function windowed_keywords(win, dims::Int; kwargs...)
         end
     end
     return NamedTuple{keys(kw)}(cut)
+end
+"""
+    assert_keyword_rows(X::MatNum, dims::Int; kwargs...) -> Nothing
+
+Refuse a keyword of a moment call that does not hold one row for each observation of the returns.
+
+A windowed fit and a variance series cut the returns, the masks, the implied volatilities `iv` and a matrix `groups` to the same observations. They pair the rows by position. A keyword with more rows than the returns gives a cut of the right size, which can hold the wrong observations. No later check finds that. The function reads the observation axis alone. The estimator that reads the keyword checks the asset axis.
+
+# Arguments
+
+  - `X`: The returns before the cut.
+  - $(arg_dict[:dims])
+  - `kwargs...`: The keywords of the call, before the cut and with the orientation of `X`.
+
+# Validation
+
+  - Each matrix among `active_mask`, `estimation_mask`, `iv` and `groups` holds as many observations along `dims` as `X`. A `DimensionMismatch` is thrown otherwise.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`windowed_keywords`](@ref)
+  - [`windowed_preamble`](@ref)
+  - [`coverage_variance_series`](@ref)
+  - [`coverage_series_frame`](@ref)
+"""
+function assert_keyword_rows(X::MatNum, dims::Int; kwargs...)::Nothing
+    kw = values(kwargs)
+    # The names are in the type of `kw`, so a call with none of these keywords checks nothing.
+    names = filter(in((:active_mask, :estimation_mask, :iv, :groups)), keys(kw))
+    map(names, values(kw[names])) do k, v
+        @argcheck(!isa(v, AbstractMatrix) || size(v, dims) == size(X, dims),
+                  DimensionMismatch("the keyword `$k` holds one row for each observation of the returns, and the fit cuts both to the same observations, got $(size(v, dims)) observations for `$k` and $(size(X, dims)) for the returns"))
+        return nothing
+    end
+    return nothing
 end
 """
     windowed_panel(pnl::Option{<:AssetPanel}, win::Colon) -> Option{<:AssetPanel}
@@ -562,6 +603,7 @@ Row `t` is the row of [`panel_series_row`](@ref) on the observations `1` to `t`.
 
   - $(val_dict[:dims])
   - The active mask of `pnl` must have the size of the oriented `X`.
+  - Each condition that [`assert_keyword_rows`](@ref) refuses.
 
 # Returns
 
@@ -598,6 +640,12 @@ The root method states the rule, and steps 2 to 8 of its `# Algorithm` are this 
   - $(arg_dict[:dims])
   - `kwargs...`: Additional keyword arguments passed to the estimator.
 
+# Validation
+
+  - $(val_dict[:dims])
+  - The active mask of `pnl` must have the size of the oriented `X`.
+  - Each condition that [`assert_keyword_rows`](@ref) refuses.
+
 # Returns
 
   - `val::Matrix{<:Number}`: The variance series, as the root method returns it.
@@ -611,6 +659,7 @@ function coverage_variance_series(ce::AbstractCovarianceEstimator, X::MatNum,
                                   pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)
     X = dims_oriented(dims, X)
     kw = dims_oriented_keywords(dims; kwargs...)
+    assert_keyword_rows(X, 1; kw...)
     val, pmsk = coverage_series_frame(X, pnl)
     amsk = isnothing(get(kw, :active_mask, nothing)) ? pmsk : kw.active_mask
     kw = Base.structdiff(kw, NamedTuple{(:active_mask,)})
@@ -969,6 +1018,7 @@ Where:
 
   - $(val_dict[:dims])
   - $(val_dict[:nan_series_window])
+  - Each condition that [`assert_keyword_rows`](@ref) refuses.
 
 # Returns
 
@@ -1062,6 +1112,7 @@ The vector method folds one observation as a matrix of one row. It also changes 
   - `est.w` is `nothing`, because a vector of observation weights gives a new weight to each past observation when a new observation arrives. The function throws an `ArgumentError` otherwise.
   - The inner estimator folds, by [`supports_partial_fit`](@ref). The function throws an `ArgumentError` otherwise.
   - $(val_dict[:dims])
+  - Each condition that [`assert_keyword_rows`](@ref) refuses.
 
 # Returns
 
@@ -1082,6 +1133,7 @@ function partial_fit!(est::SeedWindowed, X::MatNum; dims::Int = 1, kwargs...)
     @argcheck(supports_partial_fit(inner),
               ArgumentError("`$(typeof(est).name.name)` under a `SeedWindow` folds its inner estimator, and `$(typeof(inner).name.name)` does not fold. Use an inner estimator that folds, such as `ExpWeightedCovariance`, or set the rule to `RollingWindow()`, so that a prior that carries the observations refits the estimator over its carried rows."))
     assert_dims(dims)
+    assert_keyword_rows(X, dims; kwargs...)
     win = get_window(est.window, X, dims)
     inner = partial_fit!(inner, windowed_rows(X, win, dims); dims = dims,
                          windowed_keywords(win, dims; kwargs...)...)

@@ -15,7 +15,8 @@ forecast location was the column means whatever its inner estimator was. Issue #
 `std` of a `WindowedCovariance` over a panel reduced the whole sample, so a gap before the window
 removed the asset, and the gap fill value of the window was the one of a plain estimator.
 Issue #3042: the reduce-and-expand route of a plain estimator cut the sample to the covered assets,
-and some of its keywords kept each asset and each observation.
+and some of its keywords kept each asset and each observation. The co-moments of the factors of a
+prior read the keywords of the assets.
 =#
 using Test, PortfolioOptimisers, Statistics, LinearAlgebra, StableRNGs, StatsBase
 
@@ -517,6 +518,49 @@ const KEEP = [1, 2, 4]
     @test same(vs[T, KEEP], vec(var(PLAIN, X[:, KEEP]; mean = m[:, KEEP])))
 end
 
+@testset "A keyword with other rows than the returns is refused before a cut" begin
+    longer(A) = vcat(A, A[1:10, :])
+    shorter(A) = A[1:50, :]
+    kw(iv) = (; iv = iv, ivpa = 1.1)
+    for cut in (longer, shorter)
+        iv, A = cut(IV), cut(AMSK)
+        for ce in (implied(PLAIN), windowed(implied(PLAIN)), geodesic(implied(PLAIN)),
+                   processed(implied(PLAIN)))
+            @test_throws DimensionMismatch PO.variance_series(ce, X; kw(iv)...)
+            @test_throws DimensionMismatch PO.variance_series(ce, X, PNL; kw(iv)...)
+            @test_throws DimensionMismatch PO.variance_series(ce, turned(X), PNL; dims = 2,
+                                                              kw(turned(iv))...)
+        end
+        for ce in (PLAIN, POLICY, processed(EW), processed(PLAIN), windowed(EW)),
+            pnl in (nothing, PNL)
+
+            @test_throws DimensionMismatch PO.variance_series(ce, X, pnl; active_mask = A)
+        end
+        @test_throws DimensionMismatch PO.variance_series(processed(EW), X; active_mask = A)
+        # One windowed fit cuts its keywords in the same way.
+        @test_throws "the keyword `iv`" cov(windowed(implied(PLAIN)), X; kw(iv)...)
+        @test_throws "the keyword `active_mask`" cov(windowed(EW), X; active_mask = A)
+        @test_throws "the keyword `active_mask`" cov(windowed(EW), turned(X); dims = 2,
+                                                     active_mask = turned(A))
+        seeded = WindowedCovariance(; ce = EW, window = W, rule = SeedWindow())
+        @test_throws "the keyword `active_mask`" PO.partial_fit!(seeded, X; active_mask = A)
+    end
+    # A vector of codes and a scalar have no rows, and a keyword of the right size passes.
+    @test isnothing(PO.assert_keyword_rows(X, 1; groups = [1, 1, 2, 3], iv = IV, ivpa = 1.1,
+                                           active_mask = nothing))
+    @test_throws "the keyword `groups`" PO.assert_keyword_rows(X, 1;
+                                                               groups = ones(Int, 70, N))
+    # The series that folds reads a mask of the caller in the place of the one of the panel.
+    for ce in (processed(EW), processed(REGIME))
+        kws = (; active_mask = AMSK, estimation_mask = EMSK)
+        vs = PO.variance_series(ce, X_IN, PNL_GAPS)
+        @test isequal(PO.variance_series(ce, X_IN, PNL; kws...), vs)
+        @test isequal(PO.variance_series(ce, turned(X_IN), PNL; dims = 2,
+                                         map(turned, kws)...), turned(vs))
+        @test !isequal(PO.variance_series(ce, X_IN, PNL), vs)
+    end
+end
+
 @testset "One fit over a panel cuts the centre and the estimation mask to its assets" begin
     m = mean(X; dims = 1) .+ 0.001
     kw = (; iv = IV, ivpa = [1.1, 1.2, 1.3, 1.4])
@@ -586,6 +630,27 @@ end
         b = prior(pe, turned(X), turned(F); dims = 2, kt(kw)...)
         @test same(b.mu, a.mu) && same(b.sigma, a.sigma)
         @test any(isfinite, a.mu) && any(isfinite, a.sigma)
+    end
+    # The keywords describe the assets, so the co-moments of the factors read none of them. With
+    # as many factors as assets no size check tells the two axes apart.
+    Fn = 0.5 .* X .+ 0.01 .* randn(StableRNG(30420), T, N)
+    kte, ske = Cokurtosis(; cvg = CoveragePolicy()), Coskewness(; cvg = CoveragePolicy())
+    h = prior(HighOrderFactorPriorEstimator(; pe = fp, kte = kte, ske = ske), X, Fn;
+              kw_am...)
+    @test same(h.fpr.kt, cokurtosis(kte, Fn)) && same(h.fpr.sk, coskewness(ske, Fn)[1])
+    @test !same(h.fpr.kt, cokurtosis(kte, Fn; kw_am...))
+    @test any(isfinite, h.kt) && any(isfinite, h.sk)
+    # Asset 4 is active at each scenario, so its co-moments are finite. A mask of the caller
+    # takes the cut of the scenarios, as the one of the panel does.
+    pc = EntropyPoolingPrior(; pe = EmpiricalPrior(; me = me, ce = EW, max_scenarios = 40))
+    for cvg in (nothing, CoveragePolicy())
+        ho = HighOrderPriorEstimator(; pe = pc, kte = Cokurtosis(; cvg = cvg),
+                                     ske = Coskewness(; cvg = cvg))
+        a = prior(ho, X; kw_am...)
+        b = prior(ho, X, nothing, AssetPanel(; amsk = AMSK, emsk = AMSK))
+        @test length(a.pr.w) == 40 && all(isfinite, a.kt) && all(isfinite, a.sk)
+        @test same(a.kt, b.kt) && same(a.sk, b.sk) && same(a.V, b.V)
+        @test same(prior(ho, turned(X); dims = 2, kt(kw_am)...).kt, a.kt)
     end
     # The fold of a prior turns its mask too.
     pe = EmpiricalPrior(; me = me, ce = EW)

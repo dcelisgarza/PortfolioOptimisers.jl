@@ -644,7 +644,9 @@ the next such keyword has one place. `ImpliedVolatility` cut its own keywords be
 `mean` and `groups`.
 
 **Row `t` of a variance series is the fit of the rows `1` to `t`, in its keywords too.**
-`windowed_keywords` cuts the rows of `iv` as it cuts the rows of a mask. The Coverage Universe of
+`windowed_keywords` cuts the rows of `iv` as it cuts the rows of a mask. The cut pairs rows by position,
+so `assert_keyword_rows` refuses a keyword with another number of rows than the returns before any cut.
+A longer keyword otherwise gives the wrong rows with no message. The Coverage Universe of
 the row reads the implied volatilities when the estimator does, and a keyword `active_mask` takes
 the place of the mask of the panel. A row whose codes give a part of the estimator no fit is `NaN`.
 
@@ -653,3 +655,11 @@ the place of the mask of the panel. A row whose codes give a part of the estimat
 the covered assets, with masks that exclude no cell. The field then gives the matrix that the same
 codes give in `groups`. A `Covariance` or a `GeneralCovariance` around such an estimator passes no
 panel, so its fit still raises an `ArgumentError`, which names the keyword `groups`.
+Issue #3088 holds the decision that each plain estimator is to pass the cut panel.
+
+**A cut to the scenarios of a prior cuts the keywords too, and a fit over the factors reads none of
+them.** A `HighOrderPriorEstimator` over a prior with a Scenario Cap fits its co-moments on the last
+rows. `scenario_rows` cuts the returns and the panel, and `scenario_keywords` cuts the masks and `iv`
+to the same rows, so a keyword mask gives what a panel gives. The keywords of a prior describe the asset
+axis. `HighOrderFactorPriorEstimator` gave them to the co-moments of the factors, and gives them none now,
+as `FactorPrior` gives none to its factor prior.
