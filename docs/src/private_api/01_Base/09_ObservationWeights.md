@@ -15,6 +15,7 @@ observation_weight
 weighted_moment_correction
 weighted_moment
 weighted_moment_guard
+weight_product_root
 observed_sample
 assert_observation_mask
 observed_weights
