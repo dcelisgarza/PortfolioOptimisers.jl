@@ -6,7 +6,7 @@
 [provenance]
 julia = "1.13.5"
 julia_syntax = "1.0.2"
-commit = "af68bce3bd"
+commit = "05919c0e44"
 
 [file]
 "ext/PortfolioOptimisersCovarianceEstimationExt.jl" = { code = 128 }
@@ -116,7 +116,7 @@ commit = "af68bce3bd"
 "src/05_Moments/06_DistanceCovariance.jl" = { code = 119 }
 "src/05_Moments/07_LowerTailDependenceCovariance.jl" = { code = 88 }
 "src/05_Moments/08_RankCovariance.jl" = { code = 148 }
-"src/05_Moments/09_Histogram.jl" = { code = 327 }
+"src/05_Moments/09_Histogram.jl" = { code = 331 }
 "src/05_Moments/10_MutualInfoCovariance.jl" = { code = 36 }
 "src/05_Moments/11_DenoiseCovariance.jl" = { code = 12 }
 "src/05_Moments/12_DetoneCovariance.jl" = { code = 12 }

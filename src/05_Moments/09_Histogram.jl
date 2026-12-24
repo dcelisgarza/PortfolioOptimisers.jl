@@ -611,16 +611,14 @@ end
 
 Return the root of an equation, at least zero, rounded to a count by the mode `r`.
 
-The number `x` is the closed form of the root, and it can be one rounding below or above a whole root. A plain `round(Int, x, RoundDown)` then gives one less than the root, and `RoundUp` gives one more. This function reads the equation itself at a count next to `x`, through `side`, and it needs no tolerance.
-
-The two modes that send a half up, the default of the library among them, read `x` alone, and [`round_count`](@ref) rounds it. They recover each whole root. A root that is an exact half can round down there, because `x` can be one rounding below the half.
+The number `x` is the closed form of the root, and it can be one rounding below or above the root. When the root is a whole number, `round(Int, x, RoundDown)` can thus give one less than the root, and `RoundUp` one more. When the root is an exact half, a nearest mode can send it to the wrong side. This function reads the equation itself at a count or a half next to `x`, through `side`, and it needs no tolerance.
 
 # Algorithm
 
  1. For `RoundDown` or `RoundToZero`, round `x` to the nearest integer `c`. Return `c - 1` when `c` is above the root, and `c` otherwise.
  2. For `RoundUp` or `RoundFromZero`, round `x` to the nearest integer `c`. Return `c + 1` when `c` is below the root, and `c` otherwise.
  3. For `RoundNearest`, take the floor `c` of `x`, and compare `c + 1/2` with the root. Return `c + 1` when the half is below the root, and `c` when it is above. A half that equals the root goes to the even one of `c` and `c + 1`.
- 4. For `RoundNearestTiesUp` or `RoundNearestTiesAway`, return [`round_count`](@ref)`(x, r)`.
+ 4. For `RoundNearestTiesUp` or `RoundNearestTiesAway`, take `c` and compare the half as in step 3. A half that equals the root goes to `c + 1`.
 
 # Arguments
 
@@ -634,13 +632,16 @@ The two modes that send a half up, the default of the library among them, read `
 
 # Examples
 
-The root of `m^3 = 27` is 3.
+The root of `m^3 = 27` is 3, and the root of `4 m = 10` is 2.5.
 
 ```jldoctest
 julia> PortfolioOptimisers.round_root(h -> cmp(h^3, 8 * 27), prevfloat(3.0), RoundDown)
 3
 
 julia> PortfolioOptimisers.round_root(h -> cmp(h^3, 8 * 27), nextfloat(3.0), RoundUp)
+3
+
+julia> PortfolioOptimisers.round_root(h -> cmp(2 * h, 10), prevfloat(2.5), RoundNearestTiesUp)
 3
 ```
 
@@ -665,9 +666,10 @@ function round_root(side, x::Real, ::RoundingMode{:Nearest})::Int
     # An exact half goes to the even neighbour.
     return s < 0 || (iszero(s) && isodd(c)) ? c + 1 : c
 end
-function round_root(::Any, x::Real,
-                    r::Union{RoundingMode{:NearestTiesUp}, RoundingMode{:NearestTiesAway}})::Int
-    return round_count(x, r)
+function round_root(side, x::Real,
+                    ::Union{RoundingMode{:NearestTiesUp}, RoundingMode{:NearestTiesAway}})::Int
+    c = floor(Int, x)
+    return side(2 * c + 1) > 0 ? c : c + 1
 end
 """
     axis_bin_count(bins::BinWidthBins, x::VecNum,
@@ -703,7 +705,7 @@ Where:
  1. Read the range of `x` into `rx`. Return one bin when it is zero, because the width of a constant is zero too, and their quotient is `NaN`.
  2. In the general method, divide `rx` by the width, and round the quotient with [`round_count`](@ref).
  3. In the [`FreedmanDiaconis`](@ref) method, take the width from [`interquartile_range`](@ref). Return five bins when it is zero, the count that [`bin_width`](@ref) states for this case.
- 4. Otherwise, round the quotient with [`round_root`](@ref), which compares the two sides of the equation. Each side is one product, so two sides that are equal round to the same number.
+ 4. Otherwise, round the quotient with [`round_root`](@ref), which compares the two sides of the equation. The comparison reads the rounding error of each product with `fma`.
 
 # Arguments
 
@@ -748,7 +750,10 @@ function axis_bin_count(bins::FreedmanDiaconis, x::VecNum,
     if iszero(dx)
         return 5
     end
-    return round_root(h -> cmp(h * iqr, c * rx), rx / dx, bins.rounding)
+    # `fma` gives the difference of each product from the rounded one, so two products that
+    # differ by less than one rounding still compare.
+    p = c * rx
+    return round_root(h -> cmp(fma(h, iqr, -p), fma(c, rx, -p)), rx / dx, bins.rounding)
 end
 """
     calc_num_bins(bins::BinWidthBins, xj::VecNum, xi::VecNum, j::Integer, i::Integer,
@@ -846,10 +851,10 @@ function calc_num_bins(bins::HacineGharbiRavier, xj::VecNum, xi::VecNum, j::Inte
     into the singular branch, where `24T/0` is `Inf` and `round(Int, Inf)` raises an
     `InexactError`.
     =#
+    # `T` is the sum of the weights under frequency weights, and `729 * T^2` leaves `Int` from a
+    # sum of about 1.1e8.
+    n = convert(float_if_integer(typeof(T)), T)
     if isone(abs(corr))
-        # `T` is the sum of the weights under frequency weights, and `729 * T^2` leaves `Int`
-        # from a sum of about 1.1e8.
-        n = convert(float_if_integer(typeof(T)), T)
         z = cbrt(8 + 324 * n + 12 * sqrt(36 * n + 729 * n^2))
         #=
         The root `M` solves `M^2 * (M - 1) = 3 * T`. A count of `h` half bins thus compares
@@ -857,19 +862,22 @@ function calc_num_bins(bins::HacineGharbiRavier, xj::VecNum, xi::VecNum, j::Inte
         `24 * T` can round for a Kish count, and `8 * T` and `16 * T` cannot.
         =#
         return round_root(z / 6 + 2 / (3 * z) + 1 / 3, bins.rounding) do h
-            return cmp(widen_if_integer(h)^2 * (h - 2) - 16 * widen_if_integer(T),
-                       8 * widen_if_integer(T))
+            Tw = widen_if_integer(T)
+            hw = oftype(Tw, h)
+            return cmp(hw^2 * (hw - 2) - 16 * Tw, 8 * Tw)
         end
     end
     #=
     The root `M` solves `M^2 * (M^2 - 1) * (1 - corr^2) = 6 * T`. A count of `h` half bins thus
     compares `k * (1 - corr^2)` with `32 * T`, where `k = h^2 * (h^2 - 4) / 3` is a whole number.
-    The product `k * corr^2` alone reads the correlation, so a zero correlation compares integers.
+    The `fma` rounds once, after the subtraction, so its sign is exact while a float holds `k`.
+    The form `k - 32 * T` against `k * corr^2` loses the sign near a correlation of one.
     =#
-    return round_root(sqrt(1 + sqrt(1 + 24 * one(corr) * T / (1 - corr^2))) / sqrt(2),
-                      bins.rounding) do h
-        k = div(widen_if_integer(h)^2 * (widen_if_integer(h)^2 - 4), 3)
-        return cmp(k - 32 * widen_if_integer(T), k * corr^2)
+    d = 1 - corr^2
+    M = sqrt(1 + sqrt(1 + 24 * one(corr) * T / d)) / sqrt(2)
+    return round_root(M, bins.rounding) do h
+        h2 = float(h)^2
+        return cmp(fma(h2 * (h2 - 4) / 3, d, -32 * n), 0)
     end
 end
 function calc_num_bins(bins::Integer, args...)
