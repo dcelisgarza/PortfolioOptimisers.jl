@@ -1652,7 +1652,7 @@ The matrix form of [`partial_fit!`](@ref) and the step over a [`ReturnsResult`](
 # Algorithm
 
  1. Take the unmarked observations and their masks with [`shared_series_member_rows`](@ref). Under the horizon method, take `log1p` of them.
- 2. Append every arithmetic observation, with its marks `gaps` and with `rows`, to the carry state through [`fold_carry`](@ref). A member can fold in place, so the carry state checks the step first. A step that it refuses leaves `pe` as it was.
+ 2. Append every arithmetic observation, with its marks `gaps` and with the part of `rows` that [`carry_record_kwargs`](@ref) keeps, to the carry state through [`fold_carry`](@ref). A member can fold in place, so the carry state checks the step first. A step that it refuses leaves `pe` as it was.
  3. Fold `pe.me` and `pe.ce` over the observations of step 1 through [`fold_carry_members`](@ref).
  4. Under the horizon method, join the Coverage Universe of the log-returns to the record of the carry state with [`fold_coverage`](@ref).
  5. Pin the first choice of a prior in `pe.me` under a [`PinnedChoice`](@ref), with [`pin_buffer_choice`](@ref).
@@ -1663,7 +1663,7 @@ The matrix form of [`partial_fit!`](@ref) and the step over a [`ReturnsResult`](
   - `X`: The arithmetic returns of the block, `observations × assets`.
   - `rd`: The returns data of the block, which a prior in `pe.me` folds under [`FoldOnStep`](@ref), or `nothing` for the matrix form.
   - `gaps`: One mark for each observation, `true` at an observation with a Shared Series gap, or `nothing`.
-  - `rows`: The keywords that the carry state alone records, such as `iv`, `ivpa`, `estimation_mask`, `panel_fields`, `E` and `ts`. See the block method of [`partial_fit!`](@ref) for a [`SampleBufferState`](@ref).
+  - `rows`: The parts of the step that a plain member does not fold, such as `iv`, `ivpa`, `estimation_mask`, `panel_fields`, `E` and `ts`. See the block method of [`partial_fit!`](@ref) for a [`SampleBufferState`](@ref).
   - `kwargs...`: Additional keyword arguments, such as `active_mask`, forwarded to the two members and to the carry state.
 
 # Validation
@@ -1687,7 +1687,8 @@ function fold_carry_block(pe::EmpiricalPrior{<:Any, <:Any, Nothing}, X::MatNum,
     Xm, kw = shared_series_member_rows(X, gaps; kwargs...,
                                        member_estimation_kwargs(rows)...)
     # The carry state refuses a step before a member folds in place.
-    cache = fold_carry(pe.cache, X; dims = 1, gaps = gaps, kwargs..., rows...)
+    cache = fold_carry(pe.cache, X; dims = 1, gaps = gaps, kwargs...,
+                       carry_record_kwargs(pe, rows)...)
     pe = fold_carry_members(pe, Xm, rd, gaps, rows; dims = 1, kw...)
     return pin_buffer_choice(rebuild_struct(pe, (; cache = cache)))
 end
@@ -1697,7 +1698,8 @@ function fold_carry_block(pe::EmpiricalPrior{<:Any, <:Any, <:Number}, X::MatNum,
     Xm, kw = shared_series_member_rows(X, gaps; kwargs...,
                                        member_estimation_kwargs(rows)...)
     Xl = log1p.(Xm)
-    cache = fold_carry(pe.cache, X; dims = 1, gaps = gaps, kwargs..., rows...)
+    cache = fold_carry(pe.cache, X; dims = 1, gaps = gaps, kwargs...,
+                       carry_record_kwargs(pe, rows)...)
     pe = fold_carry_members(pe, Xl, rd, gaps, rows; dims = 1, kw...)
     # The members fold the log-returns, and a return of -1 has no finite log.
     cache = fold_coverage(cache, Xl; dims = 1, kw...)
@@ -1758,14 +1760,14 @@ end
 
 Reads the parts of an Asset Panel that the carry of an [`EmpiricalPrior`](@ref) records at a step, and refuses a Panel Field that it does not read.
 
-The carry state records the Panel Fields when the `me` of the prior reads them, as [`reads_panel_fields`](@ref) answers. [`step_panel_fields`](@ref) refuses a Panel Field for any other prior. The carry state records the estimation mask when [`records_estimation_mask`](@ref) answers `true`. For a plain prior it records the active mask alone, and the step costs no byte more.
+The carry state records the Panel Fields when the `me` of the prior reads them, as [`reads_panel_fields`](@ref) answers. [`step_panel_fields`](@ref) refuses a Panel Field for any other prior. The step reads the estimation mask when a member of the prior reads it, or when the carry state records it. The carry state records it when [`records_estimation_mask`](@ref) answers `true`, see [`carry_record_kwargs`](@ref). For a plain prior it records the active mask alone, and the step costs no byte more.
 
 # Algorithm
 
 The method that Julia selects is the algorithm.
 
  1. `pnl` is `nothing` or static: return an empty `NamedTuple`.
- 2. `pnl` is time-varying: ask [`step_panel_fields`](@ref) whether the carry records the Panel Fields. When it does, return `estimation_mask = pnl.emsk` and `panel_fields = pnl.pf`, because a buffer that records them records both masks. Otherwise return `estimation_mask = pnl.emsk` when [`records_estimation_mask`](@ref) answers `true`, and an empty `NamedTuple` when it answers `false`.
+ 2. `pnl` is time-varying: ask [`step_panel_fields`](@ref) whether the carry records the Panel Fields. When it does, return `estimation_mask = pnl.emsk` and `panel_fields = pnl.pf`, because a buffer that records them records both masks. Otherwise return `estimation_mask = pnl.emsk` when [`reads_estimation_mask`](@ref) or [`records_estimation_mask`](@ref) answers `true`, and an empty `NamedTuple` when both answer `false`.
 
 # Arguments
 
@@ -1786,6 +1788,7 @@ The method that Julia selects is the algorithm.
   - [`refit_step_kwargs`](@ref)
   - [`step_panel_fields`](@ref)
   - [`records_estimation_mask`](@ref)
+  - [`carry_record_kwargs`](@ref)
 """
 function carry_step_kwargs(::EmpiricalPrior, ::Nothing)
     return (;)
@@ -1797,7 +1800,11 @@ function carry_step_kwargs(pe::EmpiricalPrior, pnl::AssetPanel)
     if step_panel_fields(pe, pnl, "the carry of `EmpiricalPrior`")
         return (; estimation_mask = pnl.emsk, panel_fields = pnl.pf)
     end
-    return records_estimation_mask(pe) ? (; estimation_mask = pnl.emsk) : (;)
+    return if reads_estimation_mask(pe) || records_estimation_mask(pe)
+        (; estimation_mask = pnl.emsk)
+    else
+        (;)
+    end
 end
 """
     step_active_kwargs(pnl::Nothing) -> NamedTuple
@@ -1838,4 +1845,4 @@ function step_active_kwargs(pnl::AssetPanel)
     return (; active_mask = pnl.amsk)
 end
 
-public reads_timestamps
+public reads_timestamps, fold_prior_step

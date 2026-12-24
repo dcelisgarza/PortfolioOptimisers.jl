@@ -3,10 +3,11 @@ The online step takes an Asset Panel whose estimation mask differs from its acti
 
 A plain prior reads the active mask alone, so it takes the step and stores one mask. A covariance
 that reads the estimation mask folds it. The carry records it for a member that the call with no
-data fits, and `RecordEstimationMask()` records it at each step. Each check compares the stream
+data fits. `RecordEstimationMask()` records it at each step, and the step of an optimiser sets that
+rule for a fallback or an inner optimiser that reads the mask. Each check compares the stream
 with the batch fit over the same rows.
 =#
-using PortfolioOptimisers, LinearAlgebra, StableRNGs, Statistics, Test
+using PortfolioOptimisers, Clarabel, LinearAlgebra, StableRNGs, Statistics, Test
 
 @testset "The online step takes a narrower estimation mask (#3070)" begin
     PO = PortfolioOptimisers
@@ -53,7 +54,9 @@ using PortfolioOptimisers, LinearAlgebra, StableRNGs, Statistics, Test
         @test reads(["m" => regime]) && !reads(["m" => Covariance()])
         @test !reads([0.1, 0.2]) && !reads(nothing) && !reads("m")
         records = PO.records_estimation_mask
-        @test !records(EmpiricalPrior()) && records(EmpiricalPrior(; ce = composite))
+        # A member that folds keeps what it read, and a member that is fitted again does not.
+        @test !records(EmpiricalPrior()) && !records(EmpiricalPrior(; ce = composite))
+        @test records(EmpiricalPrior(; ce = WindowedCovariance(; ce = regime, window = 80)))
         @test records(EmpiricalPrior(; mask_record = RecordEstimationMask()))
         @test !records(HighOrderPriorEstimator())
         @test records(PO.update_online_estimator(Online(EmpiricalPrior())))
@@ -87,7 +90,8 @@ using PortfolioOptimisers, LinearAlgebra, StableRNGs, Statistics, Test
             o = folded(pe)
             @test agrees(prior(o), b)
             @test agrees(prior(folded(Online(pe))), b)
-            @test PO.sample_buffer_kwargs(o.cache.buf).estimation_mask == emsk
+            # The covariance folded the mask, so the carry stores none.
+            @test isnothing(o.cache.buf.M)
             # Equal masks give the batch fit too.
             @test agrees(prior(folded(pe, equal)), prior(pe, equal))
             # The matrix form gives the two masks as keywords.
@@ -99,7 +103,9 @@ using PortfolioOptimisers, LinearAlgebra, StableRNGs, Statistics, Test
         # A member that does not fold reads the mask that the carry recorded.
         w = EmpiricalPrior(; ce = WindowedCovariance(; ce = regime, window = 80))
         @test !supports_partial_fit(w.ce)
-        @test agrees(prior(folded(w)), prior(w, narrow))
+        ow = folded(w)
+        @test PO.sample_buffer_kwargs(ow.cache.buf).estimation_mask == emsk
+        @test agrees(prior(ow), prior(w, narrow))
         # A row with a Shared Series gap leaves the estimate, with its row of each mask.
         gaps = falses(T)
         gaps[[20, 60]] .= true
@@ -107,29 +113,105 @@ using PortfolioOptimisers, LinearAlgebra, StableRNGs, Statistics, Test
         o = partial_fit!(pe, Xg; gaps = gaps, active_mask = amsk, estimation_mask = emsk)
         @test agrees(prior(o), prior(pe, rows(narrow, findall(!, gaps))))
     end
-    @testset "The step of an optimiser refuses a mask that a member reads and no state records" begin
-        cle = ClustersEstimator(; ce = composite)
-        hrp(pe; cle = cle) = HierarchicalRiskParity(;
-                                                    opt = HierarchicalOptimiser(; pe = pe),
-                                                    ser = HierarchicalSeriation(;
-                                                                                cle = cle))
-        msg = message(() -> folded(hrp(EmpiricalPrior())))
-        @test occursin("reads the estimation mask", msg)
-        @test occursin("mask_record = RecordEstimationMask()", msg)
-        @test occursin("$(count(view(emsk, 1:90, :) .!= view(amsk, 1:90, :))) cell(s)", msg)
-        # The record, the refit, and a prior that reads the mask itself give the batch weights.
-        for pe in (EmpiricalPrior(; mask_record = RecordEstimationMask()),
-                   Online(EmpiricalPrior()), EmpiricalPrior(; ce = composite))
-            o = folded(hrp(pe))
-            b = hrp(isa(pe, Online) ? EmpiricalPrior() : pe)
-            @test isapprox(optimise(o).w, optimise(b, narrow).w; rtol = 1e-8)
+    @testset "The step of an optimiser records the mask for the optimisers that it holds" begin
+        reader = EmpiricalPrior(; ce = composite)
+        ivr = InverseVolatility(; pe = reader)
+        slv(; k...) = Solver(; name = :clarabel, solver = Clarabel.Optimizer,
+                             settings = Dict("verbose" => false, k...),
+                             check_sol = (; allow_local = true, allow_almost = true))
+        bad = JuMPOptimiser(; slv = slv("max_iter" => 0))
+        weights(o) = optimise(o).w
+        batch(opt, rd = narrow) = optimise(opt, rd).w
+        # The panel that a member reads has the mask of the stream, and the weights are those
+        # of the batch call. A second panel with equal masks gives other weights.
+        for opt in (MeanRisk(; opt = bad, fb = ivr),
+                    HierarchicalRiskParity(; opt = HierarchicalOptimiser(), fb = ivr),
+                    InverseVolatility(; fb = ivr), EqualWeighted(; fb = ivr),
+                    Stacking(; opti = [ivr, EqualWeighted()], opto = InverseVolatility()),
+                    Stacking(; opti = [EqualWeighted(), InverseVolatility()], opto = ivr),
+                    NestedClustered(; opti = ivr, opto = InverseVolatility()),
+                    SubsetResampling(; opt = ivr, seed = 3, n_subsets = 3, subset_size = 3))
+            o = folded(opt)
             @test PO.returns_result(o).pnl.emsk == emsk
+            @test isapprox(weights(o), batch(opt); rtol = 1e-8)
         end
-        # No member reads the mask, or the two masks are equal: the step passes.
-        plain = hrp(EmpiricalPrior(); cle = ClustersEstimator())
-        @test isapprox(optimise(folded(plain)).w, optimise(plain, narrow).w; rtol = 1e-8)
-        @test isapprox(optimise(folded(hrp(EmpiricalPrior()), equal)).w,
-                       optimise(hrp(EmpiricalPrior()), equal).w; rtol = 1e-8)
+        fails = MeanRisk(; opt = bad, fb = ivr)
+        @test isapprox(batch(fails), batch(ivr); rtol = 1e-10)
+        @test !isapprox(batch(fails), batch(fails, equal); rtol = 1e-6)
+        # The rule goes on the prior at the first step, and no other member pays for a mask.
+        o = folded(fails)
+        @test o.opt.pe.mask_record === RecordEstimationMask()
+        @test isnothing(fails.opt.pe.mask_record)
+        ho = folded(InverseVolatility(; pe = HighOrderPriorEstimator(), fb = ivr))
+        @test ho.pe.pe.mask_record === RecordEstimationMask()
+        @test isapprox(weights(ho), batch(InverseVolatility()); rtol = 1e-8)
+        # A clustering reads no mask, so the step stores one mask and equals the batch call.
+        cle = ClustersEstimator(; ce = composite)
+        for opt in (HierarchicalRiskParity(; opt = HierarchicalOptimiser(),
+                                           ser = HierarchicalSeriation(; cle = cle)),
+                    NestedClustered(; cle = cle, opti = InverseVolatility(),
+                                    opto = InverseVolatility()))
+            @test !PO.members_read_estimation_mask(opt)
+            o = folded(opt)
+            pe = hasproperty(opt, :ser) ? o.opt.pe : o.pe
+            @test isnothing(PO.prior_returns_buffer(pe).M)
+            @test isapprox(weights(o), batch(opt); rtol = 1e-8)
+        end
+        # A prior that reads the mask itself, and a refit, serve the member too.
+        for (pe, b) in ((reader, reader), (Online(EmpiricalPrior()), EmpiricalPrior()))
+            opt(p) = InverseVolatility(; pe = p, fb = ivr)
+            @test PO.returns_result(folded(opt(pe))).pnl.emsk == emsk
+            @test isapprox(weights(folded(opt(pe))), batch(opt(b)); rtol = 1e-8)
+        end
+        # Under the Excess Frame the buffer of the prior holds the gaps of the benchmark in
+        # its mask, and the context keeps the raw one.
+        B = 0.001 .* randn(StableRNG(3_071), T, N)
+        B[60:65, 4] .= NaN
+        rb = PO.rebuild_struct(narrow, (; nb = nx, B = B))
+        for pe in (EmpiricalPrior(; x_src = ExcessSource()),
+                   Online(EmpiricalPrior(; x_src = ExcessSource())))
+            o = folded(InverseVolatility(; pe = pe, fb = ivr), rb)
+            @test PO.returns_result(o).pnl.emsk == emsk
+            @test isnothing(folded(InverseVolatility(; pe = pe), rb).cache.X.M)
+        end
+        # The view and the merge of a context keep the mask.
+        ew = EqualWeighted(; fb = ivr)
+        c = folded(ew).cache
+        @test PO.returns_result(PO.port_opt_view(c, [1, 3]),
+                                PO.port_opt_view(c, [1, 3]).X).pnl.emsk == emsk[:, [1, 3]]
+        m = PO.merge_states(folded(ew, rows(narrow, 1:90); cuts = (1:90,)).cache,
+                            folded(ew, rows(narrow, 91:T); cuts = (1:70,)).cache)
+        @test PO.returns_result(m, m.X).pnl.emsk == emsk
+        @test isnothing(folded(EqualWeighted()).cache.X.M)
+        # A block with no panel states its universe by its finite returns.
+        bare = ReturnsResult(; nx = nx, X = X[1:20, :])
+        o = partial_fit!(partial_fit!(ew, bare), rows(narrow, 21:T))
+        @test PO.returns_result(o).pnl.emsk == vcat(trues(20, N), emsk[21:T, :])
+    end
+    @testset "A Pipeline and a Blend record the mask for a later reader" begin
+        ivr = InverseVolatility(; pe = EmpiricalPrior(; ce = composite))
+        bl(fb) = Blend(; members = [EqualWeighted(), InverseVolatility()], fb = fb)
+        @test PO.returns_result(folded(bl(ivr))).pnl.emsk == emsk
+        @test isnothing(folded(bl(nothing)).cache.X.M)
+        @test isapprox(optimise(folded(bl(ivr))).w, optimise(bl(ivr), narrow).w;
+                       rtol = 1e-10)
+        for (pe, own) in
+            ((EmpiricalPrior(), false), (EmpiricalPrior(; x_src = ExcessSource()), true))
+            rd = PO.rebuild_struct(narrow,
+                                   (; nb = ["b"], B = 0.001 .* randn(StableRNG(3_072), T)))
+            pipe(fb) = Pipeline(;
+                                steps = ["prior" => pe,
+                                         "opt" => InverseVolatility(; fb = fb)])
+            for (fb, stored) in ((ivr, true), (nothing, false))
+                p = folded(pipe(fb), rd)
+                buf = if own
+                    p.cache.X
+                else
+                    PO.prior_returns_buffer(PO.step_estimator(p.steps[1]))
+                end
+                @test isnothing(buf.M) == !stored
+            end
+        end
     end
     @testset "The step of a covariance estimator takes the masks of its batch fit" begin
         plain = Covariance(; cvg = CoveragePolicy())
@@ -149,5 +231,13 @@ using PortfolioOptimisers, LinearAlgebra, StableRNGs, Statistics, Test
         @test step_mask(nothing) == amsk
         @test step_mask(OnlinePortfolioSelection()) == amsk
         @test occursin("reads the estimation mask", message(() -> step_mask(regime)))
+        me = PriorExpectedReturns(; pe = EmpiricalPrior(; ce = regime))
+        @test occursin("reads the estimation mask",
+                       message(() -> step_mask(OnlinePortfolioSelection(;
+                                                                        alg = ForecastReversion(;
+                                                                                                me = me)))))
+        # The fallback steps itself, with both masks.
+        ivr = InverseVolatility(; pe = EmpiricalPrior(; ce = regime))
+        @test step_mask(OnlinePortfolioSelection(; fb = ivr)) == amsk
     end
 end

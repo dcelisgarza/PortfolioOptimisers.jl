@@ -1349,10 +1349,54 @@ function partial_fit!(pe::HighOrderPriorEstimator, X::VecNum_MatNum,
     cache = online_entry_state(pe.pe)
     assert_cold_carry_entry(pe, cache, "HighOrderPriorEstimator")
     assert_carry_members(pe, cache)
+    Xm, kw = comoment_step(X; kwargs...)
     return rebuild_struct(pe,
                           (; pe = partial_fit!(pe.pe, X, F; kwargs...),
-                           kte = fold_member(pe.kte, X; kwargs...),
-                           ske = fold_member(pe.ske, X; kwargs...)))
+                           kte = fold_member(pe.kte, Xm; kw...),
+                           ske = fold_member(pe.ske, Xm; kw...)))
+end
+"""
+    comoment_step(x::VecNum; active_mask = nothing, kwargs...) -> Tuple{VecNum, NamedTuple}
+    comoment_step(X::MatNum; dims::Int = 1, active_mask = nothing, gaps = nothing, kwargs...)
+        -> Tuple{MatNum, NamedTuple}
+
+Give the observations and the keywords that the co-moments of a [`HighOrderPriorEstimator`](@ref) fold at a matrix step.
+
+The embedded prior records the implied volatilities, the estimation mask and the marks of a step. A co-moment folds the returns and the active mask alone, so the function drops every other keyword. A co-moment does not see an observation that `gaps` marks, as in the step over a [`ReturnsResult`](@ref).
+
+# Algorithm
+
+ 1. One observation: return it with its active mask.
+ 2. A matrix: orient it and its active mask to `observations × assets` with [`dims_oriented`](@ref). Return the rows that `gaps` does not mark with [`shared_series_member_rows`](@ref).
+
+# Arguments
+
+  - `x`, `X`: The observations of the step.
+  - `dims`: The dimension of `X` that holds the observations.
+  - `active_mask`: The active mask of the observations, or `nothing`.
+  - `gaps`: One mark for each observation, `true` at an observation with a Shared Series gap, or `nothing`.
+  - `kwargs...`: The other keywords of the step, which only the embedded prior reads.
+
+# Returns
+
+  - `(X′, kwargs′)`: The observations that a co-moment folds, and the keywords of its fold.
+
+# Related
+
+  - [`HighOrderPriorEstimator`](@ref)
+  - [`fold_member`](@ref)
+  - [`shared_series_member_rows`](@ref)
+"""
+function comoment_step(x::VecNum; active_mask::Option{<:AbstractVector{<:Bool}} = nothing,
+                       kwargs...)
+    return x, isnothing(active_mask) ? (;) : (; active_mask = active_mask)
+end
+function comoment_step(X::MatNum; dims::Int = 1,
+                       active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
+                       gaps::Option{<:AbstractVector{Bool}} = nothing, kwargs...)
+    X, A = dims_oriented(dims, X, active_mask)
+    kw = isnothing(A) ? (;) : (; active_mask = A)
+    return shared_series_member_rows(X, gaps; dims = 1, kw...)
 end
 """
     fold_prior_step(pe::HighOrderPriorEstimator, rd::ReturnsResult,

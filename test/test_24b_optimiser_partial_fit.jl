@@ -220,7 +220,7 @@ end
         @test same_fields(po.returns_result(o), b)
         @test isapprox(optimise(o).w, optimise(opt, b).w; rtol = 1e-12)
         seeded = po.update_online_estimator(po.Online(probe))
-        pe, cache = po.fold_pipeline_owner(seeded, nothing, b, nothing)
+        pe, cache = po.fold_pipeline_owner(seeded, nothing, b, nothing, false)
         @test !isnothing(cache.X)
         @test isequal(po.returns_result(cache, po.prior_returns_buffer(pe)).X, b.X)
     end

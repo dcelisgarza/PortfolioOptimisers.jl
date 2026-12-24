@@ -307,7 +307,9 @@ reads the estimate. So the choice goes to the caller, behind a type.
   of the step into the prior, which keeps a state of its own. Both equal the batch fit up to rounding.
 - **The inner prior folds what its batch fit reads.** The step gives it the returns that the member
   reads, `log1p` of them under a horizon, with the panel, the volatilities, the Exogenous Series and
-  the timestamps, and no factor returns. An observation with a Shared Series gap does not reach it.
+  the timestamps, and no factor returns. An observation with a Shared Series gap reaches it with its
+  mark, so its fits drop the row and cut the fixed observation weights, as an outer prior does.
+  `fold_prior_step` takes the step and is public, because a prior of a caller adds a method of it.
 - **The constructor refuses a prior that does not fold with no `Online`**, with `folds_unwrapped`. The
   message names `RefitOnRead()`. An inner `EmpiricalPrior` folds always, because it fits a member that
   does not fold over its own rows.

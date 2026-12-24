@@ -5,7 +5,7 @@ The rule of a prior inside the expected returns, under an online step (#3074).
 into it. Each check folds a stream in several steps and compares the call with no data with the
 batch fit over the same rows, and with the other rule.
 =#
-using PortfolioOptimisers, Dates, LinearAlgebra, StableRNGs, Statistics, Test
+using PortfolioOptimisers, Dates, LinearAlgebra, StableRNGs, Statistics, StatsBase, Test
 include(joinpath(@__DIR__, "test06c_setup.jl"))
 
 # A prior of a caller that does not fold with no wrapper.
@@ -28,6 +28,22 @@ function PortfolioOptimisers.prior(pe::MeanProbe; kwargs...)
     mu = vec(mean(pe.me))
     N = length(mu)
     return LowOrderPrior(; X = zeros(2, N), mu = mu, sigma = Matrix(1.0I, N, N))
+end
+
+# A prior of a caller that folds every part of a step, through the method of `fold_prior_step`.
+struct HostProbe{T} <: PortfolioOptimisers.AbstractLowOrderPriorEstimator_Asset
+    pe::T
+end
+HostProbe(; pe = EmpiricalPrior()) = HostProbe(pe)
+PortfolioOptimisers.folds_unwrapped(::HostProbe) = true
+function PortfolioOptimisers.fold_prior_step(pe::HostProbe, rd::ReturnsResult,
+                                             gaps::PortfolioOptimisers.Option{<:AbstractVector{Bool}})
+    return HostProbe(PortfolioOptimisers.fold_prior_step(pe.pe, rd, gaps))
+end
+PortfolioOptimisers.prior(pe::HostProbe; kwargs...) = prior(pe.pe; kwargs...)
+function PortfolioOptimisers.prior(pe::HostProbe, X::PortfolioOptimisers.MatNum,
+                                   F = nothing, pnl = nothing; kwargs...)
+    return prior(pe.pe, X, F, pnl; kwargs...)
 end
 
 @testset "A prior in the expected returns takes a step rule (#3074)" begin
@@ -123,7 +139,9 @@ end
         vol = EmpiricalPrior(;
                              ce = ImpliedVolatility(; ppy = 252,
                                                     alg = ImpliedVolatilityPremium()))
-        for (p, kw) in ((EmpiricalPrior(), (;)), (vol, (; ivpa = 1.1))),
+        for (p, kw) in ((EmpiricalPrior(), (;)), (vol, (; ivpa = 1.1)),
+                        (HighOrderPriorEstimator(), (;)),
+                        (HighOrderPriorEstimator(; pe = vol), (; ivpa = 1.1))),
             horizon in (nothing, 5)
 
             pe = outer(p, FoldOnStep(); horizon = horizon)
@@ -133,19 +151,35 @@ end
             @test agrees(prior(o), prior(pe, X; surface(1:T)...))
         end
         # One observation at a time.
-        for horizon in (nothing, 5)
-            pe = outer(EmpiricalPrior(), FoldOnStep(); horizon = horizon)
+        for p in (EmpiricalPrior(), HighOrderPriorEstimator()), horizon in (nothing, 5)
+            pe = outer(p, FoldOnStep(); horizon = horizon)
             o = foldl((e, t) -> partial_fit!(e, X[t, :]), 1:40; init = pe)
             @test agrees(prior(o), prior(pe, X[1:40, :]))
         end
-        # A marked row reaches neither prior.
+        # No fit of either prior reads a marked row.
         gaps = falses(T)
         gaps[[7, 80]] .= true
         kept = findall(!, gaps)
         pe = outer(vol, FoldOnStep())
         o = partial_fit!(pe, X; gaps = gaps, iv = iv, ivpa = 1.1)
         @test agrees(prior(o), prior(pe, X[kept, :]; iv = iv[kept, :], ivpa = 1.1))
-        @test PO.prior_returns_buffer(o.me.pe).n == length(kept)
+        @test PO.buffer_fit_count(PO.prior_returns_buffer(o.me.pe)) == length(kept)
+        # The co-moments of a High Order Prior read the returns and the active mask alone.
+        for d in (1, 2)
+            ho = HighOrderPriorEstimator(; pe = vol)
+            side(A) = d == 1 ? A : permutedims(A)
+            o = partial_fit!(ho, side(X); dims = d, iv = side(iv), ivpa = 1.1)
+            a, b = prior(o), prior(ho, X; iv = iv, ivpa = 1.1)
+            @test agrees(a, b) &&
+                  isapprox(a.kt, b.kt; rtol = 1e-8) &&
+                  isapprox(a.sk, b.sk; rtol = 1e-8)
+        end
+        ho = HighOrderPriorEstimator(; pe = vol)
+        a = prior(partial_fit!(ho, X; gaps = gaps, iv = iv, ivpa = 1.1))
+        b = prior(ho, X[kept, :]; iv = iv[kept, :], ivpa = 1.1)
+        @test agrees(a, b) &&
+              isapprox(a.kt, b.kt; rtol = 1e-8) &&
+              isapprox(a.sk, b.sk; rtol = 1e-8)
         # A matrix carries no panel.
         @test occursin("Panel Fields",
                        message(() -> partial_fit!(outer(csfp, FoldOnStep()), X)))
@@ -156,8 +190,34 @@ end
         rg = PO.rebuild_struct(full, (; nb = ["bench"], B = B))
         for p in (csfp, dated)
             pe = outer(p, FoldOnStep(); x_src = ExcessSource())
-            # The third step of the stream is one marked row, and the inner prior folds nothing.
+            # The third step of the stream is one marked row, and the inner prior computes
+            # nothing for it.
             @test agrees(prior(folded(pe, rg)), prior(pe, rg))
+        end
+        # Fixed observation weights have one entry for each observation, and lose the marked
+        # ones with the rows.
+        w = StatsBase.pweights(range(0.5, 1.5; length = T))
+        rp = PO.rebuild_struct(plain, (; nb = ["bench"], B = B))
+        gaps = isnan.(B)
+        kept = findall(!, gaps)
+        wce = PortfolioOptimisersCovariance(;
+                                            ce = Covariance(;
+                                                            me = SimpleExpectedReturns(;
+                                                                                       w = w),
+                                                            ce = GeneralCovariance(; w = w)))
+        for p in (EmpiricalPrior(; me = SimpleExpectedReturns(; w = w)),
+                  EmpiricalPrior(; me = SimpleExpectedReturns(; w = w), ce = wce),
+                  HighOrderPriorEstimator(;
+                                          pe = EmpiricalPrior(; me = SimpleExpectedReturns(; w = w)))),
+            horizon in (nothing, 5), rule in (RefitOnRead(), FoldOnStep())
+
+            pe = outer(p, rule; horizon = horizon, x_src = ExcessSource())
+            @test agrees(prior(folded(pe, rp)), prior(pe, rp))
+            # The matrix form states the marks.
+            pm = outer(p, rule; horizon = horizon)
+            o = partial_fit!(pm, Matrix(plain.X); gaps = gaps)
+            b = prior(PO.obs_weights_view(pm, kept), plain.X[kept, :])
+            @test agrees(prior(o), b)
         end
     end
     @testset "A member of the outer prior reads more than the inner prior" begin
@@ -175,6 +235,9 @@ end
                   occursin("RefitOnRead()", msg)
             @test PriorExpectedReturns(; pe = p).rule === RefitOnRead()
         end
+        # A prior of the caller that folds a whole step through `fold_prior_step`.
+        pe = outer(HostProbe(), FoldOnStep())
+        @test agrees(prior(folded(pe, plain)), prior(pe, plain))
         # A prior of the caller with an exact fold of its own takes both rules.
         me = PriorExpectedReturns(; pe = MeanProbe(), rule = FoldOnStep())
         @test PO.folds_unwrapped(me.pe)
@@ -239,6 +302,31 @@ end
         n = PO.partial_fit(o, rows(plain, 101:T))
         @test agrees(prior(o), b; rtol = 0) && agrees(prior(n), prior(pe, plain))
         @test PO.obs_weights_view(o.me, 1:5).rule === FoldOnStep()
+        # The states of two blocks merge under both rules.
+        function merged(x, y)
+            if isa(x, PO.AbstractPartialFitState)
+                return PO.merge_states(x, y)
+            elseif !isa(x, Union{PO.AbstractEstimator, StatsBase.CovarianceEstimator})
+                return x
+            end
+            new = Dict(f => merged(getfield(x, f), getfield(y, f))
+                       for f in fieldnames(typeof(x)))
+            moved = filter(f -> new[f] !== getfield(x, f), fieldnames(typeof(x)))
+            return if isempty(moved)
+                x
+            else
+                PO.rebuild_struct(x, NamedTuple{moved}(map(f -> new[f], moved)))
+            end
+        end
+        for rule in (RefitOnRead(), FoldOnStep()), horizon in (nothing, 5)
+            pe = outer(EmpiricalPrior(), rule; horizon = horizon)
+            m = merged(folded(pe, plain; cuts = (1:70,)), folded(pe, plain; cuts = (71:T,)))
+            @test isnothing(PO.online_entry_state(m.me)) == (rule === RefitOnRead())
+            @test agrees(prior(m), prior(pe, plain))
+        end
+        pe = outer(csfp, FoldOnStep())
+        @test_throws ArgumentError merged(folded(pe, full; cuts = (1:60,)),
+                                          folded(pe, full; cuts = (61:T,)))
         # The state of a Cross-Sectional Factor Prior has no view of the assets.
         @test_throws ArgumentError PO.port_opt_view(folded(outer(csfp, FoldOnStep()), full;
                                                            cuts = (1:100,)), i)

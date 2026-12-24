@@ -231,7 +231,8 @@ function fold_blend(bl::Blend, cache::Option{<:ReturnsBufferState}, rd::ReturnsR
                                                        for (k, m) in pairs(members)]
     bl = rebuild_struct(bl,
                         (; members = members,
-                         cache = fold_context(cache, rd, nothing, true, true, true)))
+                         cache = fold_context(cache, rd, nothing, true, true, true,
+                                              members_read_estimation_mask(bl))))
     return step_head_finaliser(bl, rd)
 end
 function fold_blend(bl::Blend, cache::PipelineBufferState, rd::ReturnsResult)

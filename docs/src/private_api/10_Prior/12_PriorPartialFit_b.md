@@ -1,5 +1,5 @@
 ```@meta
-Description = "Prior partial fit (b), private API of PortfolioOptimisers.jl: assert_carry_covers_an_asset, fold_coverage, member_estimation_kwargs, fold_carry_members, …"
+Description = "Prior partial fit (b), private API of PortfolioOptimisers.jl: assert_carry_covers_an_asset, fold_coverage, refit_reads_estimation_mask, pin_mask_record, …"
 ```
 
 # Prior partial fit (b): private API
@@ -7,6 +7,9 @@ Description = "Prior partial fit (b), private API of PortfolioOptimisers.jl: ass
 ```@docs
 PortfolioOptimisers.assert_carry_covers_an_asset
 PortfolioOptimisers.fold_coverage
+PortfolioOptimisers.refit_reads_estimation_mask
+PortfolioOptimisers.pin_mask_record
+PortfolioOptimisers.carry_record_kwargs
 PortfolioOptimisers.member_estimation_kwargs
 PortfolioOptimisers.fold_carry_members
 PortfolioOptimisers.update_online_estimator(pe::Union{HighOrderPriorEstimator, BlackLittermanPrior})

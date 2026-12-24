@@ -477,8 +477,9 @@ but the carry of a prior did not ask that of a member that it refits. The pin of
   the posterior weights drops the same member with no pin.
 - **The first step of a prior refuses a seed window in a member that it refits**, by the path of the
   rule. This holds for the two members of an `EmpiricalPrior`, for the co-moments of a
-  `HighOrderPriorEstimator`, and for `ve`, `ce` and `pe` of a `CrossSectionalFactorPrior`. A refit has no
-  first fit to remember, so no exact repair exists there. `FoldOnStep()` keeps the window of a prior in
+  `HighOrderPriorEstimator`, and for `ve`, `ce` and `pe` of a `CrossSectionalFactorPrior`. The state
+  records no start of the window, so the refit cannot find it. A state that records that start could
+  keep the window, here and under `Online`. `FoldOnStep()` keeps the window of a prior in
   the expected returns, because that prior folds.
 - A seed window in a Descriptor is outside the rule. The carry reads the panel rows of each new
   observation again, and the window of a Descriptor belongs to that observation.

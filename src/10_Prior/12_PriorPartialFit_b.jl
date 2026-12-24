@@ -383,7 +383,7 @@ end
 
 Answer whether the online step of a prior records the estimation mask of its Asset Panel.
 
-A prior under [`Online`](@ref) and the carry of a [`CrossSectionalFactorPrior`](@ref) record both masks at each step. The carry of an [`EmpiricalPrior`](@ref) follows its field `mask_record`, so a plain prior stores one mask. The step of an optimiser asks the question before it folds, because its members read the mask that the prior recorded.
+A prior under [`Online`](@ref) and the carry of a [`CrossSectionalFactorPrior`](@ref) record both masks at each step. The carry of an [`EmpiricalPrior`](@ref) follows its field `mask_record`, so a plain prior stores one mask. The step of an optimiser asks the question before it folds. [`pin_mask_record`](@ref) turns the record on when an optimiser that the head holds reads the mask.
 
 # Algorithm
 
@@ -392,7 +392,7 @@ The method that Julia selects is the algorithm.
  1. Any other prior: `true`.
  2. A prior that forwards its fold: the answer of the prior that it embeds.
  3. An [`EmpiricalPrior`](@ref) with a [`SampleBufferState`](@ref): `true`, because [`Online`](@ref) gave it the buffer, which records both masks. Otherwise the answer of its `mask_record`.
- 4. `mask_record` is `nothing`: `true` when [`reads_panel_fields`](@ref) or [`reads_estimation_mask`](@ref) answers `true` for the prior.
+ 4. `mask_record` is `nothing`: `true` when [`reads_panel_fields`](@ref) answers `true` for the prior, or [`refit_reads_estimation_mask`](@ref) answers `true` for `me` or `ce`. A member that folds keeps what it read, so the carry stores no mask for it.
  5. `mask_record` is [`RecordEstimationMask`](@ref): `true`.
 
 # Arguments
@@ -420,7 +420,7 @@ function records_estimation_mask(pe::EmpiricalPrior)::Bool
     return isa(pe.cache, SampleBufferState) || records_estimation_mask(pe.mask_record, pe)
 end
 function records_estimation_mask(::Nothing, pe::EmpiricalPrior)::Bool
-    return reads_panel_fields(pe) || reads_estimation_mask(pe)
+    return reads_panel_fields(pe) || any(refit_reads_estimation_mask, (pe.me, pe.ce))
 end
 function records_estimation_mask(::RecordEstimationMask, ::EmpiricalPrior)::Bool
     return true
@@ -428,11 +428,108 @@ end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Give the estimation mask that a step of a carry records as the keyword that the members fold with.
+Answer whether the call with no data fits a member of a carry over the estimation mask of the carried rows.
+
+A member that folds reads the mask at the step and keeps it in its own state, so the carry records nothing for it.
 
 # Arguments
 
-  - `rows`: The keywords that the carry state records, see [`fold_carry_block`](@ref).
+  - `est`: The member of the prior.
+
+# Returns
+
+  - `reads::Bool`: `true` when `est` does not fold and reads the estimation mask.
+
+# Related
+
+  - [`records_estimation_mask`](@ref)
+  - [`reads_estimation_mask`](@ref)
+  - [`supports_partial_fit`](@ref)
+"""
+function refit_reads_estimation_mask(est)::Bool
+    return !supports_partial_fit(est) && reads_estimation_mask(est)
+end
+"""
+    pin_mask_record(pe) -> typeof(pe)
+    pin_mask_record(pe::Union{HighOrderPriorEstimator, BlackLittermanPrior})
+    pin_mask_record(pe::EmpiricalPrior) -> EmpiricalPrior
+
+Return a prior whose online step records the estimation mask of its Asset Panel.
+
+The step of an optimiser calls it when an optimiser that the head holds, such as its fallback, reads the mask. The rebuilt returns data then has the mask that the batch call reads. The rule stays in the prior after the step, as the choice of a [`PinnedChoice`](@ref) does.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. Any other prior: return `pe`. Its step records both masks, or it takes no step.
+ 2. A prior that forwards its fold: rebuild it around the pinned prior that it embeds.
+ 3. An [`EmpiricalPrior`](@ref): return `pe` when [`records_estimation_mask`](@ref) answers `true`. Otherwise rebuild it with [`RecordEstimationMask`](@ref) in `mask_record`.
+
+# Arguments
+
+  - `pe`: The prior of an optimiser, before the step.
+
+# Returns
+
+  - `pe`: The prior that the step folds.
+
+# Related
+
+  - [`records_estimation_mask`](@ref)
+  - [`members_read_estimation_mask`](@ref)
+  - [`RecordEstimationMask`](@ref)
+"""
+function pin_mask_record(pe)
+    return pe
+end
+function pin_mask_record(pe::Union{HighOrderPriorEstimator, BlackLittermanPrior})
+    return rebuild_struct(pe, (; pe = pin_mask_record(pe.pe)))
+end
+function pin_mask_record(pe::EmpiricalPrior)
+    return if records_estimation_mask(pe)
+        pe
+    else
+        rebuild_struct(pe, (; mask_record = RecordEstimationMask()))
+    end
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Give the parts of a step that the carry state of an [`EmpiricalPrior`](@ref) records.
+
+A covariance that folds reads the estimation mask of the step, and no later call reads it again. The carry state drops the mask unless [`records_estimation_mask`](@ref) answers `true`.
+
+# Arguments
+
+  - `pe`: The prior that carries its rows.
+  - `rows`: The parts of the step, see [`fold_carry_block`](@ref).
+
+# Returns
+
+  - `rows::NamedTuple`: `rows`, without `estimation_mask` when the carry does not record it.
+
+# Related
+
+  - [`fold_carry_block`](@ref)
+  - [`carry_step_kwargs`](@ref)
+  - [`records_estimation_mask`](@ref)
+"""
+function carry_record_kwargs(pe::EmpiricalPrior, rows::NamedTuple)
+    return if haskey(rows, :estimation_mask) && !records_estimation_mask(pe)
+        Base.structdiff(rows, NamedTuple{(:estimation_mask,)})
+    else
+        rows
+    end
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Give the estimation mask that a step of a carry holds as the keyword that the members fold with.
+
+# Arguments
+
+  - `rows`: The parts of the step, see [`fold_carry_block`](@ref).
 
 # Returns
 
@@ -470,7 +567,7 @@ A covariance gets the masks that its batch fit reads, which [`fold_mask_keywords
   - `X`: The observations that the members fold, one observation as a vector or one per row of a matrix.
   - `rd`: The returns data of the step, or `nothing` for the matrix form of the step.
   - `gaps`: One mark for each observation of `rd` and of `rows`, `true` at an observation with a Shared Series gap, or `nothing`. `X` holds no marked observation.
-  - `rows`: The keywords that the carry state records, see [`fold_carry_block`](@ref).
+  - `rows`: The parts of the step that a plain member does not fold, see [`fold_carry_block`](@ref).
   - `kwargs...`: Additional keyword arguments, forwarded to the two folds.
 
 # Validation

@@ -369,17 +369,27 @@ records both. An `EmpiricalPrior` can hold, in `me`, a prior that reads the esti
 
 - **The carry of `EmpiricalPrior` records the mask that a member reads.** `reads_estimation_mask(est)`
   answers from the tree, as the other questions of the step do. The field `mask_record` of the prior
-  states the rule. `nothing`, the default, records the estimation mask only when a member reads it, so
-  a plain prior stores one mask, as before. `RecordEstimationMask()` records it at each step.
+  states the rule. `nothing`, the default, records the estimation mask only when a member that the call
+  with no data fits again reads it, so a plain prior stores one mask, as before. A covariance that folds
+  keeps what it read, and stores no mask either. `RecordEstimationMask()` records it at each step.
 - **A covariance folds the masks of its batch fit.** `fold_mask_keywords` gives them, for the carry
   and for the step of `covariance_forecast_evaluation`.
-- **The optimiser refuses one case.** `optimise(opt)` rebuilds the panel for each member from what the
-  prior recorded. When a member outside the prior reads the estimation mask, the prior did not record
-  it, and the two masks differ, the step refuses by name. The message names
-  `mask_record = RecordEstimationMask()` and `Online`. The head of an online portfolio selection has no
-  prior, and its buffer records the active mask alone. So it refuses the same case, with the batch fit
-  as the cure.
+- **The step of an optimiser records the mask for the optimisers that the head holds.** `optimise(opt)`
+  gives the rebuilt panel to the fallback of a head and to the inner optimisers of a meta-optimiser.
+  Each fits a prior of its own, and that prior can read the estimation mask.
+  `members_read_estimation_mask` asks the head, because the bundle of a JuMP head or of a hierarchical
+  head does not see the fallback. The answer reads types alone. When it is `true`, the step sets
+  `RecordEstimationMask()` on a prior that folds the raw returns. A context that keeps the raw rows
+  records the mask itself. That is the case under `ExcessSource()`, for a head with no prior and for a
+  `Blend`. A `Pipeline` asks the steps after its prior step. A head with no such member pays one question.
+- **No other field reads the mask.** A clustering estimator and an uncertainty set get the returns with
+  no panel, in batch and online.
+- **The head of an online portfolio selection refuses the mask.** Its buffer records the active mask
+  alone, and its rule reads that buffer at each row. So it refuses a mask that a member of the rule
+  reads, with the batch fit as the cure. Its fallback steps itself, and gets both masks.
 
 The other form was a record of both masks at each step. A plain prior would then store a second mask
-of the whole stream that nothing reads. Option 5 above does not return: each member gets the masks that
+of the whole stream that nothing reads. A refusal of a member that reads an unrecorded mask was the
+first form of the step of an optimiser. The head can answer before it folds, so the step records the
+mask, and no call fails. Option 5 above does not return: each member gets the masks that
 its own batch fit reads, so no plain member meets a keyword that it does not take.

@@ -1,12 +1,12 @@
 ```@meta
-Description = "Prior expected returns, private API of PortfolioOptimisers.jl: fold_step_member, unmarked_rows, inner_prior_step, fold_rule_path, assert_carry_members, …"
+Description = "Prior expected returns, private API of PortfolioOptimisers.jl: fold_step_member, whole_step_rows, inner_prior_step, fold_rule_path, assert_carry_members, …"
 ```
 
 # Prior expected returns: private API
 
 ```@docs
 PortfolioOptimisers.fold_step_member
-PortfolioOptimisers.unmarked_rows
+PortfolioOptimisers.whole_step_rows
 PortfolioOptimisers.inner_prior_step
 PortfolioOptimisers.fold_rule_path
 PortfolioOptimisers.assert_carry_members

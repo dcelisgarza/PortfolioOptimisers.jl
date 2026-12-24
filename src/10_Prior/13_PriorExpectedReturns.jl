@@ -113,7 +113,7 @@ Answer whether [`partial_fit!`](@ref) folds a prior that no [`Online`](@ref) wra
 
 The question is not [`supports_partial_fit`](@ref). That one answers `false` for an [`EmpiricalPrior`](@ref), because an outer estimator that holds the rows can fit it again. An `EmpiricalPrior` folds all the same: it folds the members that fold, and it fits the other members over the rows that it keeps.
 
-A prior of your own that folds a [`ReturnsResult`](@ref) with no wrapper adds a method that returns `true`, and [`FoldOnStep`](@ref) then takes it.
+A prior of your own that folds with no wrapper adds a method that returns `true`, and [`FoldOnStep`](@ref) then takes it. The step folds a [`ReturnsResult`](@ref) into the prior with [`fold_prior_step`](@ref), so the prior also adds a method of that function.
 
 # Algorithm
 
@@ -135,7 +135,7 @@ The method that Julia selects is the algorithm.
 
   - [`FoldOnStep`](@ref)
   - [`supports_partial_fit`](@ref)
-  - [`partial_fit!`](@ref)
+  - [`fold_prior_step`](@ref)
 """
 function folds_unwrapped(pe::AbstractPriorEstimator)::Bool
     return supports_partial_fit(pe)
@@ -450,8 +450,9 @@ An expected returns estimator folds the returns and the active mask. A [`PriorEx
 
  1. Any estimator but a [`PriorExpectedReturns`](@ref) that [`folds_on_step`](@ref): fold `X` and `kwargs`, less the estimation mask, through [`fold_member`](@ref).
  2. Such an estimator whose prior answers [`supports_partial_fit`](@ref): the same. That prior folds the returns alone.
- 3. Such an estimator with no `rd`: fold `X`, `kwargs` and the implied volatilities of `rows` into the prior with [`partial_fit!`](@ref).
- 4. Such an estimator with `rd`: drop the observations that `gaps` marks with [`shared_series_step`](@ref). When none remains, return `me`. Otherwise fold the data of [`inner_prior_step`](@ref) into the prior with [`fold_prior_step`](@ref).
+ 3. Otherwise put the marked observations back in `X` with [`whole_step_rows`](@ref), so that the inner prior gets every observation with its mark. Its buffer keeps the marks, and its fits cut the rows and the fixed observation weights together, as the outer prior does.
+ 4. With no `rd`: fold `X`, `kwargs`, the implied volatilities of `rows` and `gaps` into the prior with [`partial_fit!`](@ref). The method passes the parts that the step holds.
+ 5. With `rd`: fold the data of [`inner_prior_step`](@ref) and `gaps` into the prior with [`fold_prior_step`](@ref).
 
 # Arguments
 
@@ -484,46 +485,54 @@ function fold_step_member(me::PriorExpectedReturns, rd::Option{<:ReturnsResult},
         return fold_member(me, X;
                            Base.structdiff(values(kwargs),
                                            NamedTuple{(:estimation_mask,)})...)
-    elseif isnothing(rd)
-        return partial_fit!(me, X; iv = unmarked_rows(rows.iv, gaps), ivpa = rows.ivpa,
-                            kwargs...)
     end
-    step = shared_series_step(rd, gaps)
-    if isnothing(step)
-        return me
+    X = whole_step_rows(X, gaps)
+    if isnothing(rd)
+        # A prior of the caller can take none of these keywords, so the step gives what it has.
+        given = (; iv = rows.iv, ivpa = rows.ivpa, gaps = gaps)
+        given = NamedTuple(k => v for (k, v) in pairs(given) if !isnothing(v))
+        return partial_fit!(me, X; map(A -> whole_step_rows(A, gaps), values(kwargs))...,
+                            given...)
     end
-    pe = fold_prior_step(me.pe, inner_prior_step(me.pe, step, X), nothing)
+    pe = fold_prior_step(me.pe, inner_prior_step(me.pe, rd, X), gaps)
     return PriorExpectedReturns(; pe = pe, rule = me.rule)
 end
 """
-    unmarked_rows(iv, gaps::Nothing)
-    unmarked_rows(iv::Nothing, gaps::AbstractVector{Bool}) -> nothing
-    unmarked_rows(iv::MatNum, gaps::AbstractVector{Bool}) -> MatNum
+    whole_step_rows(A, gaps) -> typeof(A)
+    whole_step_rows(A::AbstractMatrix, gaps::AbstractVector{Bool}) -> AbstractMatrix
 
-Cut the implied volatilities of a step at the observations with no Shared Series gap.
+Put the marked observations of a step back in a matrix that [`shared_series_member_rows`](@ref) cut.
+
+A prior inside the expected returns folds every observation of the step with its mark, and no fit reads a marked row. The function writes zeros there.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. No mark, or a value that is not a matrix: return `A`.
+ 2. A matrix: write the rows of `A` at the observations that `gaps` does not mark, and zeros at the others.
 
 # Arguments
 
-  - `iv`: The implied volatilities, `observations × assets`, or `nothing`.
-  - `gaps`: One mark for each observation, `true` at an observation with a Shared Series gap, or `nothing`.
+  - `A`: The returns or a mask at the observations with no mark, `observations × assets`.
+  - `gaps`: One mark for each observation of the step, `true` at an observation with a Shared Series gap, or `nothing`.
 
 # Returns
 
-  - `iv`: The rows of `iv` that `gaps` does not mark, or `iv` when there is no mark.
+  - `A`: The matrix of every observation of the step.
 
 # Related
 
   - [`fold_step_member`](@ref)
   - [`shared_series_member_rows`](@ref)
 """
-function unmarked_rows(iv, ::Nothing)
-    return iv
+function whole_step_rows(A, ::Option{<:AbstractVector{Bool}})
+    return A
 end
-function unmarked_rows(::Nothing, ::AbstractVector{Bool})
-    return nothing
-end
-function unmarked_rows(iv::MatNum, gaps::AbstractVector{Bool})
-    return view(iv, findall(!, gaps), :)
+function whole_step_rows(A::AbstractMatrix, gaps::AbstractVector{Bool})
+    B = fill!(similar(A, length(gaps), size(A, 2)), zero(eltype(A)))
+    B[findall(!, gaps), :] = A
+    return B
 end
 """
     inner_prior_step(pe::AbstractPriorEstimator, rd::ReturnsResult, X::MatNum) -> ReturnsResult
@@ -538,7 +547,7 @@ Build the returns data that the prior inside a [`PriorExpectedReturns`](@ref) fo
 # Arguments
 
   - `pe`: The inner prior.
-  - `rd`: The returns data of the step, with no marked observation.
+  - `rd`: The returns data of the step.
   - `X`: The returns that the inner prior reads, `observations × assets`.
 
 # Returns
@@ -678,7 +687,7 @@ Refuse a rule in a member of a prior that the online step of the prior cannot ke
 # Validation
 
   - No estimator in the tree of `est` holds a [`FoldOnStep`](@ref), see [`fold_rule_path`](@ref). The step folds only the prior that the `me` of an [`EmpiricalPrior`](@ref) holds directly. An `ArgumentError` that names the path is thrown otherwise.
-  - When `folds` is `false`, no windowed estimator in the tree of `est` holds a [`SeedWindow`](@ref), see [`seed_window_path`](@ref). A new fit has no first fit to remember, so it reads the last rows and not the window of the first fit. An `ArgumentError` that names the path is thrown otherwise. [`Online`](@ref) refuses such a tree too.
+  - When `folds` is `false`, no windowed estimator in the tree of `est` holds a [`SeedWindow`](@ref), see [`seed_window_path`](@ref). The step records no start of the window, so a new fit reads the last rows and not the window of the first fit. An `ArgumentError` that names the path is thrown otherwise. [`Online`](@ref) refuses such a tree too.
 
 # Returns
 
@@ -699,7 +708,7 @@ function assert_member_rules(est, field::Symbol, name::AbstractString, folds::Bo
     end
     path = seed_window_path(est)
     @argcheck(isnothing(path),
-              ArgumentError("`$name` holds a `SeedWindow` at `$(tree_path(field, path))`, and each call with no data fits that member again over the rows. A refit has no first fit to remember, so it cannot keep the window of the first fit alone. Set the rule to `RollingWindow()`. For a prior that a `PriorExpectedReturns` holds in the `me` of an `EmpiricalPrior`, `rule = FoldOnStep()` keeps the window."))
+              ArgumentError("`$name` holds a `SeedWindow` at `$(tree_path(field, path))`, and each call with no data fits that member again over the rows. The step records no start of the window, so the refit cannot keep the window of the first fit. Set the rule to `RollingWindow()`. For a prior that a `PriorExpectedReturns` holds in the `me` of an `EmpiricalPrior`, `rule = FoldOnStep()` keeps the window."))
     return nothing
 end
 # The methods of `pending_choice`, `pin_prior_choice` and `adopt_pinned_choice`, which

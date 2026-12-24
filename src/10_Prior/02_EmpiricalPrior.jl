@@ -3,7 +3,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Abstract supertype for the rules that state when the online step of an empirical prior records the estimation mask.
 
-The estimation mask of an [`AssetPanel`](@ref) says which assets enter an estimate at each observation. Few estimators read it, and a record of it costs the bytes of a second mask at each step. The field `mask_record` of an [`EmpiricalPrior`](@ref) holds the rule, and `nothing` is its default. The online step then records the mask only when a member of the prior reads it, as [`reads_estimation_mask`](@ref) answers.
+The estimation mask of an [`AssetPanel`](@ref) says which assets enter an estimate at each observation. Few estimators read it, and a record of it costs the bytes of a second mask at each step. The field `mask_record` of an [`EmpiricalPrior`](@ref) holds the rule, and `nothing` is its default. The online step then records the mask only when a member that the call with no data fits again reads it, as [`reads_estimation_mask`](@ref) answers.
 
 # Interfaces
 
@@ -22,7 +22,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Records the estimation mask at each online step of an empirical prior, also when no member of the prior reads it.
 
-The field `mask_record` of an [`EmpiricalPrior`](@ref) takes it. Use it in two cases. A later change can give the prior a member that reads the mask, and that member then has the mask of the earlier steps. An optimiser can hold a member outside its prior that reads the mask. That member reads the returns data that the call with no data rebuilds, and this rule puts the mask into them.
+The field `mask_record` of an [`EmpiricalPrior`](@ref) takes it. Use it when a later change can give the prior a member that reads the mask. That member then has the mask of the earlier steps. The online step of an optimiser sets it when an optimiser that the head holds, such as a fallback, reads the mask.
 
 # Constructors
 
@@ -79,7 +79,7 @@ Keywords correspond to the struct's fields.
 
 The empirical prior folds its moments and carries its rows. [`partial_fit!`](@ref) folds each observation into each member of `me` and `ce` that folds, and appends the row to a [`PriorCarryState`](@ref) of its own. The one-argument [`prior`](@ref) reads `mu` and `sigma` off the state of a folded member, and `X` off the carried rows. A member that does not fold runs its batch verb over the carried rows, see [`read_member`](@ref). When both members fold, the cost of a step grows with the square of the number of assets, and not with the number of observations folded. The prior carries the rows because [`LowOrderPrior`](@ref) holds `X` for the scenario risk measures.
 
-A step takes an Asset Panel whose estimation mask differs from its active mask. The carry folds the estimation mask into a covariance that reads it, and it records the mask when a member reads it. `mask_record = RecordEstimationMask()` records the mask at each step.
+A step takes an Asset Panel whose estimation mask differs from its active mask. The carry folds the estimation mask into a covariance that reads it. It records the mask when a member that does not fold reads it. `mask_record = RecordEstimationMask()` records the mask at each step.
 
 ## Two caps, two names
 
@@ -184,7 +184,7 @@ EmpiricalPrior
     """
     x_src
     """
-    The rule that states when the online step records the estimation mask. `nothing` records it only when a member of the prior reads it.
+    The rule that states when the online step records the estimation mask. `nothing` records it only when a member that the prior fits again reads it.
     """
     mask_record
     function EmpiricalPrior(ce::StatsBase.CovarianceEstimator,
