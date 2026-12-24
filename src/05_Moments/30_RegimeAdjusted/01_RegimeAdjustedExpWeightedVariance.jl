@@ -1559,7 +1559,7 @@ function regime_adjusted_variance_pass!(f, ce::RegimeAdjustedExpWeightedVariance
         RegimeAdjustedVarianceState(zeros(Tf, N), zeros(Tf, N), fill(convert(Tf, NaN), N),
                                     fill(convert(Tf, NaN), N), zeros(Int, N), zeros(Int, N),
                                     trues(N), nothing, zero(Tf), regime_bias_state(ce, Tf),
-                                    hac_state(ce.hac_lags, Tf, N, N),
+                                    hac_state(ce.hac_lags, OwnRowVariance(), Tf, N, N),
                                     centring_lag_records(ce.centring, ce.hac_lags, nothing))
     else
         @argcheck(length(state.variance) == N,

@@ -342,7 +342,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Abstract supertype for the rules that give the correlations inside the blocks of a block-diagonal covariance.
 
-Two assets with different histories share only a part of their observations. A covariance estimator can divide the covariance of the shared part by the variances of the whole histories. The correlation is then too small or too large. A rule of this family states which observations give the correlation. `nothing` in the field `bcor` is the rule that keeps the entries of the covariance estimator.
+Two assets with different histories share only a part of their observations. A covariance estimator can divide the covariance of the shared part by the variances of the whole histories, as [`OwnRowVariance`](@ref) does. The correlation is then too small or too large. An estimator that reads the variances of the shared part, as [`SharedRowVariance`](@ref) does, can still take its deviations from the locations of the whole histories. A rule of this family states which observations give the correlation. `nothing` in the field `bcor` is the rule that keeps the entries of the covariance estimator.
 
 # Interfaces
 
@@ -410,12 +410,18 @@ $(DocStringExtensions.TYPEDEF)
 
 Keep the entry of the covariance estimator for an unfitted pair, the default rule.
 
-The entry reads the shared observations of the pair and the variances of the two whole histories. It is a number from the data, and its error is large for few shared observations.
+The rule keeps the correlation that the covariance estimator states, and the estimator decides which observations the variances of that correlation read:
+
+  - An [`ExpWeightedCovariance`](@ref) and a [`RegimeAdjustedExpWeightedCovariance`](@ref) with [`SharedRowVariance`](@ref), their default, read the shared observations of the pair. The entry is then close to a refit. Under [`EstimatedCentring`](@ref), the default, it is not equal to one, because each deviation is taken from a location that reads the whole history of its asset. A refit takes it from a location over the shared observations. Under [`PreCentred`](@ref) no location is estimated, and the two are equal up to rounding, before the repair of the whole matrix. With one shared observation the entry is one in size, and its sign is the sign of one product.
+  - The same estimators with [`OwnRowVariance`](@ref), and a [`Covariance`](@ref) with a [`CoveragePolicy`](@ref), read the variances of the two whole histories. A change of volatility outside the shared observations then moves the entry.
+
+The entry is a number from the data, and its error is large for few shared observations under each of them. [`StatedCorrelation`](@ref) gives a pair of a Known Group a number that chance does not move.
 
 # Related
 
   - [`AbstractUnfittedPairRule`](@ref)
   - [`StatedCorrelation`](@ref)
+  - [`AbstractPairVarianceRule`](@ref)
 """
 struct KeepInnerEntry <: AbstractUnfittedPairRule end
 """
@@ -561,7 +567,7 @@ A pair with fewer shared observations than `min_obs`, or with no finite correlat
 
 The rule in `unfitted` gives the correlation of a pair with no refit. [`KeepInnerEntry`](@ref), the default, keeps the entry too, and [`StatedCorrelation`](@ref) gives a pair of a Known Group a number of the caller. Its field `inferred` can give another pair a number too. The pairs of one block read different observations, so the block need not be positive definite. The field `pdm` of the block estimator repairs it.
 
-The default `min_obs` is `10`. At that count a refit is not worse than the entry of the covariance estimator for true correlations of `0`, `0.5` and `0.95`. A pair of a high correlation gains from three shared observations on. The `min_obs` of an exponentially weighted estimator does not refuse a refit that the `min_obs` of the rule admits, see [`refit_estimator`](@ref).
+The default `min_obs` is `10`. At that count the error of a refit is at most 10 % above that of the entry of an [`ExpWeightedCovariance`](@ref), for true correlations of `0`, `0.5` and `0.95`. From 20 observations on the two are equal within 3 % at the first two of them. Against an entry that reads the variances of the whole histories, a pair of a high correlation gains from three shared observations on. The `min_obs` of an exponentially weighted estimator does not refuse a refit that the `min_obs` of the rule admits, see [`refit_estimator`](@ref).
 
 # Mathematical definition
 
@@ -961,7 +967,7 @@ Refit the correlation of the pairs of assets that `takes` selects, each on the o
 
 For each pair `(i, j)` where `takes(i, j)` is `true`:
 
- 1. Keep the entry of `R` when [`shares_every_row`](@ref) answers `true` and the pair has as many rows as `bcor.min_obs` asks for. A fraction is a part of the observations of the sample, and rounds up.
+ 1. Keep the entry of `R` when [`shares_every_row`](@ref) answers `true` and the pair has as many rows as `bcor.min_obs` asks for. A fraction is a part of the observations of the sample, and rounds up by default, see [`cross_sectional_least_count`](@ref).
  2. Mark the shared rows with [`shared_rows!`](@ref). With enough rows, fit `ce` on the pair with [`shared_row_correlation`](@ref), and write a finite result, clamped to the closed interval from minus one to one.
  3. With too few rows, or a result that is not finite, write [`unfitted_correlation`](@ref) of the entry under `bcor.unfitted` for a pair of one Known Group. Write `NaN` for another pair, which then makes no link.
 
@@ -981,6 +987,7 @@ For each pair `(i, j)` where `takes(i, j)` is `true`:
 
   - [`PairwiseRows`](@ref)
   - [`shared_row_correlation`](@ref)
+  - [`cross_sectional_least_count`](@ref)
 """
 function refit_pairs(takes, bcor::Union{PairwiseRows, JointRows},
                      ce::StatsBase.CovarianceEstimator, R::MatNum, smp::SharedRowSample)

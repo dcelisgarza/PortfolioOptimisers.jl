@@ -10,7 +10,7 @@ A size is a [`CountOf`](@ref) of observations or a [`FractionOf`](@ref) of the o
 The method that Julia selects is the first step, because a count and a fraction mean different things.
 
  1. `s` is a [`CountOf`](@ref) of rows. Return `min(Int(s.val), N)`.
- 2. `s` is a [`FractionOf`](@ref) of the rows. Take `n` from [`fraction_floor`](@ref), the largest count whose share of the rows does not exceed the fraction.
+ 2. `s` is a [`FractionOf`](@ref) of the rows. Take `n` from [`fraction_count`](@ref), which rounds down by default. The count is then the largest one whose share of the rows does not exceed the fraction.
  3. Return `clamp(n, 1, N)`. The clamp stops a small fraction of a short window from resolving to zero rows.
 
 # Arguments
@@ -24,7 +24,7 @@ The method that Julia selects is the first step, because a count and a fraction 
 
 # Related
 
-  - [`fraction_floor`](@ref)
+  - [`fraction_count`](@ref)
   - [`safe_index`](@ref)
   - [`TrainTestSplit`](@ref)
 """
@@ -32,14 +32,14 @@ function split_count(s::CountOf, N::Integer)::Int
     return min(Int(s.val), N)
 end
 function split_count(s::FractionOf, N::Integer)::Int
-    return clamp(fraction_floor(s.val, N), 1, N)
+    return clamp(fraction_count(s, N, RoundDown), 1, N)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
 Return the `(train, test)` observation ranges of a holdout split over `N` time-ordered rows.
 
-The training window is the first rows of the data and the test window is the last rows, so the test window is always the most recent one. Each size is a row count or a fraction of the observations, and [`split_count`](@ref) resolves it to a count.
+The training window is the first rows of the data and the test window is the last rows, so the test window is always the most recent one. Each size is a row count or a fraction of the observations, and [`split_count`](@ref) resolves it to a count. A fraction rounds down by default, so its window takes no more than the stated part of the rows. Two fractions that add to one can overlap when both round up, and the function refuses that split.
 
   - If neither size is given, the training window takes the fraction `D` of the rows, 75 % by default, and the test window takes the rest.
   - If one size is given, the other window takes the remaining rows. The two windows then partition the data.
@@ -141,6 +141,11 @@ julia> train, test = train_test_split(rd; test_size = 0.2);
 
 julia> size(train.X, 1), size(test.X, 1)
 (8, 2)
+
+julia> train, test = train_test_split(rd; test_size = FractionOf(0.25; rounding = RoundUp));
+
+julia> size(train.X, 1), size(test.X, 1)
+(7, 3)
 ```
 
 # Related

@@ -367,6 +367,10 @@ end
     # The estimator of a refit lowers `min_obs` and never raises it.
     @test BDC.refit_estimator(ew, 1:T, CountOf(10))[1].min_obs == 10
     @test BDC.refit_estimator(ew, 1:T, FractionOf(0.1))[1].min_obs == 20
+    # A fraction rounds up, unless it states a mode.
+    @test BDC.refit_estimator(ew, 1:205, FractionOf(0.1))[1].min_obs == 21
+    @test BDC.refit_estimator(ew, 1:205, FractionOf(0.1; rounding = RoundDown))[1].min_obs ==
+          20
     @test BDC.refit_estimator(ew, 1:T, CountOf(90))[1] === ew
     @test BDC.refit_estimator(ew, 1:T, nothing)[1] === ew
     @test isnothing(BDC.refit_min_obs(nothing)) &&
@@ -858,10 +862,12 @@ end
     ew = ExpWeightedCovariance()
     # The rules to compare with. Each divides the covariance over the shared rows by the variances
     # over the own rows, and takes its cutoff from the smaller count of own rows. `raw = false`
-    # reads the entry of the inner estimator. `raw = true` keeps the weights of a recursion that
-    # starts at zero, so the sums of the shared weights and of the own weights do not cancel.
+    # reads the entry of the inner estimator under `OwnRowVariance`. `raw = true` keeps the weights
+    # of a recursion that starts at zero, so the sums of the shared weights and of the own weights
+    # do not cancel.
+    own_rows = ExpWeightedCovariance(; pair_variance = OwnRowVariance())
     function entry_link(X; raw = false)
-        S = cov(ew, X)
+        S = cov(own_rows, X)
         V = isfinite.(X)
         w(rows) = 1 - ew.decay^count(rows)
         f = raw ? w(V[:, 1] .& V[:, 2]) / sqrt(w(V[:, 1]) * w(V[:, 2])) : 1.0
@@ -1021,6 +1027,38 @@ end
         @test issymmetric(S)
     end
     @test !allequal(covariance_blocks(few_rows(0.5), X)[1:2])
+    # The entry that a pair with no refit keeps is the one that the inner estimator states, under
+    # each rule of its variances. A refit reads shared rows alone, so the rule does not move it.
+    X = calendars(1, 0.6, 8; v = 3.0)
+    keep = map((ew, own_rows)) do inner
+        local S0, ce, r
+        S0 = cov(inner, X)
+        ce = BlockDiagonalCovariance(; ce = inner, links = nothing, weak = nothing,
+                                     pdm = nothing)
+        r = cor(ce, X; groups = [1, 1])[1, 2]
+        @test r ≈ clamp(S0[1, 2] / sqrt(S0[1, 1] * S0[2, 2]), -1, 1)
+        return r
+    end
+    @test !isapprox(keep[1], keep[2]; atol = 0.01)
+    Y = listing(1, 0.6, 45, 3.0)
+    fits = map((ew, own_rows)) do inner
+        return cor(BlockDiagonalCovariance(; ce = inner, links = nothing), Y;
+                   groups = [1, 1])[1, 2]
+    end
+    @test fits[1] ≈ fits[2] ≈ bdc_refit(ew, Y, 356:400, 1:2)[1, 2]
+    # Under `PreCentred` the default entry is a refit already. With an estimated location it is not.
+    pre = ExpWeightedCovariance(; centring = PreCentred())
+    @test cor(pre, Y)[1, 2] ≈ bdc_refit(pre, Y, 356:400, 1:2)[1, 2]
+    @test !isapprox(cor(ew, Y)[1, 2], fits[1]; atol = 1e-4)
+    # One shared row gives the default entry a size of one, and `StatedCorrelation` replaces it.
+    X = calendars(1, 0.0, 1)
+    @test abs(cor(ew, X)[1, 2]) ≈ 1 && abs(cor(own_rows, X)[1, 2]) < 0.9
+    for (rule, want) in
+        ((KeepInnerEntry(), cor(ew, X)[1, 2]), (StatedCorrelation(; rho = 0.3), 0.3))
+        ce = BlockDiagonalCovariance(; links = nothing, weak = nothing, pdm = nothing,
+                                     bcor = PairwiseRows(; unfitted = rule))
+        @test cor(ce, X; groups = [1, 1])[1, 2] ≈ want
+    end
     # In a Known Group the pair holds that entry to the last bit.
     X = calendars(1, 0.95, 8)
     X[393:400, 2] = 0.7 * X[393:400, 1]

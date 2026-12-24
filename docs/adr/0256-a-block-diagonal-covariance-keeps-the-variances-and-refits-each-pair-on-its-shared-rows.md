@@ -11,10 +11,14 @@ the depositary receipts of one issuer are not. A diagonal residual covariance gi
 of them too much risk. A full one gives each other pair an estimation error in place of a zero.
 Issue #3006 adds `BlockDiagonalCovariance`, which keeps the correlations inside small blocks.
 
-Two assets of one issuer often have different histories. An exponentially weighted covariance
-divides the product of a pair by the variances of the two assets, and each variance reads the whole
-history of its own asset. The correlation of a late listing with an old one then compares two
-samples.
+Two assets of one issuer often have different histories. A covariance that divides the product of a
+pair by the variances of the two assets, where each variance reads the whole history of its own
+asset, compares two samples in the correlation of a late listing with an old one. `Covariance` with
+a `CoveragePolicy` does so. The two exponentially weighted estimators do so under
+`OwnRowVariance()`. Their default, `SharedRowVariance()` (#3005, ADR 0181), reads the variances of
+the shared rows, but under `EstimatedCentring()` it still takes each deviation from the location of
+a whole history. A wrapper takes any estimator, so it has a rule of its own for the correlation of
+a pair.
 
 ## Decision
 
@@ -55,8 +59,8 @@ samples.
    A pair with no refit makes no Correlation Link, under each count rule and under a fixed cutoff: it
    shares fewer rows than `min_obs`, or its fit gives no finite correlation. Such a pair is in a block
    only through the links of other assets, which `CompleteLinkage()` does not allow. With few shared rows, its
-   entry is a few products over the variances of two whole histories, and a stated number is no
-   evidence. A smaller `min_obs` admits such a link. The rule holds for two assets with the same
+   entry is a few products, over the variances of the same few rows or of two whole histories, and a
+   stated number is no evidence. A smaller `min_obs` admits such a link. The rule holds for two assets with the same
    valid rows too, because chance does not depend on the pattern of the rows. It moves no pair of a
    Known Group. `bcor = nothing` has no `min_obs`, so it refuses no pair. The refit already counts the
    shared rows, so it takes this decision, with no second pass. The cost for a Known Group is that one
@@ -77,38 +81,50 @@ samples.
 
 ## Measurements
 
+The entry of `ce` has two forms, one for each `pair_variance` of `ExpWeightedCovariance`: "own" is
+`OwnRowVariance()`, and "shared" is `SharedRowVariance()`, the default. The columns of the refit are
+the same under both, because all the rows of a refit are shared. The tables of the two entries and
+the refit ran the kernels of the library on the same draws.
+
 The root mean squared error of the correlation of two assets of Normal returns over 400 draws, with
 400 observations of the first asset, `n` of the second, and a half-life of 40:
 
-| Volatility | True correlation | `n` | Entry of `ce` | Refit on the shared rows |
-| --- | --- | --- | --- | --- |
-| Constant | 0.6 | 45 | 0.121 | 0.098 |
-| Constant | 0.6 | 80 | 0.087 | 0.077 |
-| Constant | 0.6 | 300 | 0.0585 | 0.0584 |
-| Constant | 0.95 | 45 | 0.065 | 0.016 |
-| Constant | 0.95 | 80 | 0.0375 | 0.0125 |
-| Constant | 0 | 45 | 0.1445 | 0.1433 |
-| Three times higher in the last 60 rows | 0.6 | 45 | 0.178 | 0.098 |
-| Three times higher in the last 60 rows | 0.95 | 45 | 0.050 | 0.016 |
-| Three times higher in the last 60 rows | 0.95 | 80 | 0.050 | 0.014 |
+| Volatility | True correlation | `n` | Entry, own | Entry, shared | Refit on the shared rows |
+| --- | --- | --- | --- | --- | --- |
+| Constant | 0 | 45 | 0.161 | 0.161 | 0.158 |
+| Constant | 0.6 | 45 | 0.119 | 0.105 | 0.101 |
+| Constant | 0.6 | 80 | 0.084 | 0.079 | 0.078 |
+| Constant | 0.6 | 300 | 0.060 | 0.060 | 0.060 |
+| Constant | 0.95 | 45 | 0.058 | 0.030 | 0.016 |
+| Constant | 0.95 | 80 | 0.034 | 0.017 | 0.012 |
+| Three times higher in the last 60 rows | 0.6 | 45 | 0.186 | 0.105 | 0.101 |
+| Three times higher in the last 60 rows | 0.6 | 80 | 0.128 | 0.086 | 0.086 |
+| Three times higher in the last 60 rows | 0.95 | 45 | 0.050 | 0.030 | 0.016 |
+| Three times higher in the last 60 rows | 0.95 | 80 | 0.050 | 0.014 | 0.013 |
 
-In the row with the higher volatility and a correlation of 0.6, the mean of the entry of `ce` is
-0.72. With the default cutoff, no pair of a true correlation of zero was linked in 200 draws, and
-each pair of 0.95 was, in each of the cases.
+In the row with the higher volatility, 45 rows and a correlation of 0.6, the mean of the own entry is
+0.73, and that of the other two is 0.60. The refit has half the error of the shared entry for a high
+correlation and a late listing, because the location of the older asset reads 355 rows that the pair
+does not share. Under `PreCentred()` the shared entry and the refit are equal to 2e-16. With the default
+cutoff, no pair of a true correlation of zero was linked in 200 draws, and each pair of 0.95 was, in
+each of the cases.
 
 The fewest shared rows of a refit, `min_obs`, comes from the error of the variance of the difference of
-two assets with a variance of one, which is two times the error of the correlation. Each asset has
-250 observations and the pair shares `n` of them, over 4000 draws, with a half-life of 40:
+two assets with a variance of one, which is two times the error of the correlation. The two assets are
+on two calendars that share the last `n` of 400 rows, with about 200 rows of each, over 4000 draws,
+with a constant volatility and a half-life of 40. No refit has a correlation on one row.
 
-| `n` | Entry, 0 | Refit, 0 | Entry, 0.5 | Refit, 0.5 | Entry, 0.95 | Refit, 0.95 |
-| --- | --- | --- | --- | --- | --- | --- |
-| 3 | 1.09 | 1.42 | 1.01 | 1.29 | 1.00 | 0.55 |
-| 5 | 0.92 | 1.00 | 0.83 | 0.86 | 0.79 | 0.23 |
-| 6 | 0.84 | 0.89 | 0.76 | 0.74 | 0.72 | 0.16 |
-| 8 | 0.74 | 0.75 | 0.68 | 0.62 | 0.61 | 0.12 |
-| 10 | 0.66 | 0.66 | 0.64 | 0.53 | 0.57 | 0.09 |
-| 20 | 0.47 | 0.46 | 0.49 | 0.36 | 0.40 | 0.05 |
-| 40 | 0.33 | 0.33 | 0.35 | 0.25 | 0.28 | 0.04 |
+| `n` | Own, 0 | Shared, 0 | Refit, 0 | Own, 0.5 | Shared, 0.5 | Refit, 0.5 | Own, 0.95 | Shared, 0.95 | Refit, 0.95 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 1.20 | 2.00 | - | 1.18 | 1.91 | - | 1.22 | 1.24 | - |
+| 2 | 1.10 | 1.43 | 2.00 | 1.02 | 1.31 | 1.93 | 1.01 | 0.60 | 1.25 |
+| 3 | 1.00 | 1.17 | 1.41 | 0.91 | 1.03 | 1.27 | 0.87 | 0.37 | 0.54 |
+| 5 | 0.84 | 0.89 | 1.00 | 0.76 | 0.75 | 0.84 | 0.71 | 0.20 | 0.22 |
+| 6 | 0.79 | 0.82 | 0.90 | 0.72 | 0.69 | 0.75 | 0.65 | 0.17 | 0.18 |
+| 8 | 0.70 | 0.71 | 0.76 | 0.65 | 0.58 | 0.62 | 0.57 | 0.12 | 0.12 |
+| 10 | 0.62 | 0.63 | 0.67 | 0.60 | 0.51 | 0.53 | 0.51 | 0.10 | 0.09 |
+| 20 | 0.45 | 0.45 | 0.46 | 0.43 | 0.35 | 0.35 | 0.33 | 0.06 | 0.05 |
+| 40 | 0.32 | 0.32 | 0.33 | 0.29 | 0.25 | 0.25 | 0.20 | 0.04 | 0.03 |
 
 The two counts of the cutoff differ for two calendars. The table gives the share of the pairs that
 link over 400 draws, with about 200 rows of each asset, `n` shared rows, a constant volatility and a
@@ -123,7 +139,9 @@ half-life of 40:
 | 60 | 0.0 % | 0.0 % | 21.8 % | 88.0 % | 100.0 % | 100.0 % |
 | 120 | 0.0 % | 0.0 % | 87.5 % | 93.5 % | 100.0 % | 100.0 % |
 
-At 10 rows the refit is not worse at any of the three correlations. Under `SharedObservationCount()`,
+At 10 rows the error of the refit is at most 9 % above that of each entry, and below the own entry
+for a correlation that is not zero. Below 10 rows the entry of `KeepInnerEntry()` is the better one
+against the refit. Under `SharedObservationCount()`,
 the adaptive cutoff of a link is one or more for fewer than 26 rows, so such a refit makes no link of
 its own there. The rule that a pair below `min_obs` makes no link then changes no result of the
 default estimator.
@@ -140,17 +158,18 @@ time doubles.
   moves every asset.
 - **The entry of `ce` makes the link of a pair below `min_obs`.** It finds a true link from a few
   shared rows, and it links by chance. The table gives the share of the pairs with a true correlation
-  of zero that link, over 2000 draws of the library with the two calendars above, under
-  `OwnObservationCount()`. A fixed cutoff of 0.5 gives the same numbers. A larger `min_obs` does not
-  help, because more pairs keep the entry: at 10 shared rows and the higher volatility, `min_obs = 40`
-  gives 41.3 %, and the refit 14.3 %.
+  of zero that link, over 2000 draws with the two calendars above, under `OwnObservationCount()`. A
+  fixed cutoff of 0.5 gives the same numbers. A larger `min_obs` does not help the own entry, because
+  more pairs keep it: at 10 shared rows and the higher volatility, `min_obs = 40` gives 41.3 %, and the
+  refit 14.3 %. The shared entry does not read the higher volatility, and it links more pairs from few
+  rows: one shared row gives a correlation of one in size, so each pair links.
 
-  | Shared rows | Constant volatility | Three times higher in the last 60 rows |
-  | --- | --- | --- |
-  | 1 | 44.5 % | 64.4 % |
-  | 3 | 32.4 % | 60.9 % |
-  | 5 | 23.6 % | 54.5 % |
-  | 8 | 16.6 % | 44.6 % |
+  | Shared rows | Own, constant volatility | Own, three times higher in the last 60 rows | Shared, constant volatility | Shared, three times higher |
+  | --- | --- | --- | --- | --- |
+  | 1 | 44.5 % | 64.4 % | 100.0 % | 100.0 % |
+  | 3 | 32.4 % | 60.9 % | 50.8 % | 50.5 % |
+  | 5 | 23.6 % | 54.5 % | 33.4 % | 33.3 % |
+  | 8 | 16.6 % | 44.6 % | 17.7 % | 17.2 % |
 
 - **Average linkage as the default.** The mean distance of two groups can be under the cut when one
   pair of them is no link.
@@ -171,7 +190,12 @@ time doubles.
   constructor, because a call with codes alone is valid.
 - A wrapper that reduces the panel itself, such as `CorrelationCovariance`, gives the inner estimator
   no panel. The field `group` then raises an error, and the keyword `groups` works.
-- When the entries of `ExpWeightedCovariance` read the shared rows themselves (#3005), a refit of a
-  linked pair repeats them. Only a Known Group pair whose label starts later still needs one.
+- The entries of the two exponentially weighted estimators read the variances of the shared rows by
+  default (#3005). Under `PreCentred()` a refit then repeats the entry, and only a pair of a Known Group
+  whose label starts later still needs one. Under `EstimatedCentring()` the refit also takes the location
+  over the shared rows, and the first table shows what that gains. The refit runs under both.
+- `KeepInnerEntry()` keeps what `ce` states. With one shared row, the default `ce` states a correlation of
+  one in size, and a wrong sign in 10 % of the draws at a true correlation of 0.95.
+  `StatedCorrelation(; rho)` is the rule for a caller who knows the relation of the group.
 - An online fit is not part of this decision. Until it exists, `Online` keeps a buffer of the rows
   and refits.

@@ -393,11 +393,16 @@ end
 """
     cross_sectional_core_rows(mincore::Nothing, n::Integer)
     cross_sectional_core_rows(mincore::CountOf, n::Integer)
+    cross_sectional_core_rows(mincore::FractionOf{<:Any, Nothing}, n::Integer)
     cross_sectional_core_rows(mincore::FractionOf, n::Integer)
 
 Returns the least number of the `n` kept rows at which a robust idiosyncratic scatter needs the column of an asset to be finite.
 
-This is the reader of the Core Bound `mincore` of [`CrossSectionalFactorPrior`](@ref). A fraction asks for more than its part of the kept rows. The column of an asset that is finite at exactly half of them holds one value at the other half. An estimator of breakdown point one half can fit those rows on a hyperplane. It asks for every kept row at `FractionOf(1)`. A count clamps to the kept rows, so a count above `n` asks for every kept row too.
+This is the reader of the Core Bound `mincore` of [`CrossSectionalFactorPrior`](@ref). A fraction that states no mode is a strict bound: it asks for more than its part of the kept rows. The column of an asset that is finite at exactly half of them holds one value at the other half. An estimator of breakdown point one half can fit those rows on a hyperplane. The bound asks for every kept row at `FractionOf(1)`.
+
+A fraction that states a mode asks for its part of the kept rows, rounded by that mode. `FractionOf(0.5; rounding = RoundUp)` admits an asset that is finite at exactly half of an even number of rows. State a mode for an estimator that tolerates such a column.
+
+A count clamps to the kept rows, so a count above `n` asks for every kept row too.
 
 # Algorithm
 
@@ -405,7 +410,8 @@ The method that Julia selects is the algorithm.
 
  1. `nothing`: return zero. No bound leaves out no asset.
  2. [`CountOf`](@ref): return `min(mincore.val, n)`.
- 3. [`FractionOf`](@ref): return `min(fraction_floor(mincore.val, n) + 1, n)`, the least count whose share of the kept rows is more than the fraction, see [`fraction_floor`](@ref).
+ 3. [`FractionOf`](@ref) with no mode: return `min(fraction_floor(mincore.val, n) + 1, n)`, the least count whose share of the kept rows is more than the fraction, see [`fraction_floor`](@ref).
+ 4. [`FractionOf`](@ref) with a mode: return `clamp(fraction_round(mincore.val, n, mincore.rounding), 1, n)`, see [`fraction_round`](@ref).
 
 # Arguments
 
@@ -422,6 +428,9 @@ The method that Julia selects is the algorithm.
 julia> PortfolioOptimisers.cross_sectional_core_rows(FractionOf(0.5), 10)
 6
 
+julia> PortfolioOptimisers.cross_sectional_core_rows(FractionOf(0.5; rounding = RoundUp), 10)
+5
+
 julia> PortfolioOptimisers.cross_sectional_core_rows(FractionOf(1), 10)
 10
 
@@ -433,6 +442,7 @@ julia> PortfolioOptimisers.cross_sectional_core_rows(CountOf(40), 10)
 
   - [`cross_sectional_scatter_assets`](@ref)
   - [`fraction_floor`](@ref)
+  - [`fraction_round`](@ref)
   - [`CrossSectionalFactorPrior`](@ref)
 """
 function cross_sectional_core_rows(::Nothing, ::Integer)
@@ -441,8 +451,13 @@ end
 function cross_sectional_core_rows(mincore::CountOf, n::Integer)
     return min(mincore.val, n)
 end
-function cross_sectional_core_rows(mincore::FractionOf, n::Integer)
+# With no stated mode the bound is strict, and no `RoundingMode` gives a strict bound: each
+# leaves a whole number as it is, and half of an even `n` is one.
+function cross_sectional_core_rows(mincore::FractionOf{<:Any, Nothing}, n::Integer)
     return min(fraction_floor(mincore.val, n) + 1, n)
+end
+function cross_sectional_core_rows(mincore::FractionOf, n::Integer)
+    return clamp(fraction_round(mincore.val, n, mincore.rounding), 1, n)
 end
 """
     cross_sectional_complete_scatter(scomp::DiagonalCompletion,
@@ -621,7 +636,9 @@ end
 
 Returns the least number of members of a set of `n` members that a floor of a Cross-Sectional Factor Prior asks for.
 
-The floors `minra` of [`CrossSectionalFactorPrior`](@ref) and `minobs` of [`PairwiseCompletion`](@ref) take a [`CountOf`](@ref) or a [`FractionOf`](@ref). A count gives its number, and is not clamped to the set, so a count above `n` admits no member. A fraction rounds up with [`fraction_ceil`](@ref), because a floor that rounds down asks for less than the stated part.
+The floors `minra` of [`CrossSectionalFactorPrior`](@ref) and `minobs` of [`PairwiseCompletion`](@ref) take a [`CountOf`](@ref) or a [`FractionOf`](@ref). A count gives its number, and is not clamped to the set, so a count above `n` admits no member. A fraction rounds with [`fraction_count`](@ref) to at least one member, also on a set with no member.
+
+A joint fit with no asset in its core has no row. A fraction in `minobs` then asks for one shared row, and a pair with no shared row is not fitted. The default direction is up, because a floor that rounds down can ask for less than the stated part.
 
 # Arguments
 
@@ -644,7 +661,7 @@ julia> PortfolioOptimisers.cross_sectional_least_count(CountOf(30), 10)
 
 # Related
 
-  - [`fraction_ceil`](@ref)
+  - [`fraction_count`](@ref)
   - [`cross_sectional_minra`](@ref)
   - [`cross_sectional_complete_scatter`](@ref)
 """
@@ -652,7 +669,7 @@ function cross_sectional_least_count(part::CountOf, ::Integer)
     return part.val
 end
 function cross_sectional_least_count(part::FractionOf, n::Integer)
-    return fraction_ceil(part.val, n)
+    return max(fraction_count(part, n, RoundUp), 1)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
