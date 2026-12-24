@@ -128,7 +128,7 @@ julia> cov(ce, X)[3, 1:2]
     """
     pdm
     """
-    Least absolute correlation that a pair of a Known Group is expected to have. The fit warns once with the groups that hold a smaller one. `nothing` skips the check.
+    Least absolute correlation that a pair of a Known Group is expected to have. The fit warns once with the groups that hold a smaller one. It reads no number of a [`BlockAverageCorrelation`](@ref) and no stated number. `nothing` skips the check.
     """
     weak
     """

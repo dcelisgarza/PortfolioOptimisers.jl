@@ -1,0 +1,171 @@
+#=
+The average correlation of a block for a pair with too few shared rows (#3065).
+
+The reference of each check is a direct computation in this file: the mean or the median of the
+correlations of the fitted pairs, each from `Statistics.cor` or from the rule `KeepInnerEntry`,
+which moves no fitted pair.
+=#
+const BAC = PortfolioOptimisers
+
+bac_off(R) = [R[i, j] for j in axes(R, 2) for i in 1:(j - 1)]
+# Returns of `N` assets whose true correlation is `rho` at each pair.
+function bac_returns(rng, T, N, rho)
+    return 0.01 * (sqrt(rho) * randn(rng, T) .+ sqrt(1 - rho) * randn(rng, T, N))
+end
+# One Known Group, no link and no repair, so that a test reads the numbers of the rule.
+function bac_block(bcor; ce = Covariance(; cvg = CoveragePolicy()), links = nothing,
+                   weak = nothing, pdm = nothing)
+    return BlockDiagonalCovariance(; ce = ce, links = links, bcor = bcor, pdm = pdm,
+                                   weak = weak)
+end
+
+@testset "1. The constructor, and the verb of one pair" begin
+    u = BlockAverageCorrelation()
+    @test u.rho === MeanValue() && u.unfitted === KeepInnerEntry()
+    @test_throws ArgumentError BlockAverageCorrelation(; unfitted = u)
+    # A number is the rule `StatedCorrelation`.
+    @test_throws TypeError BlockAverageCorrelation(; rho = 0.5)
+    # The verb reads one pair, so it has no number for a rule that reads the block.
+    st = StatedCorrelation(; rho = 0.9, inferred = u)
+    for rule in (u, st), known in (true, false)
+        @test BAC.unfitted_correlation(rule, 0.3f0, known) === NaN32
+    end
+    # With the average, each rule gives its number in the type of the entry.
+    f = BAC.block_unfitted_correlation
+    @test f(u, 0.4, 0.3f0, true) === f(u, 0.4, 0.3f0, false) === 0.4f0
+    @test f(st, 0.4, 0.3f0, true) === 0.9f0 && f(st, 0.4, 0.3f0, false) === 0.4f0
+    # Without one, the inner rule does.
+    @test f(u, NaN, 0.3, true) === 0.3 && f(st, NaN, 0.3, false) === 0.3
+    in9 = BlockAverageCorrelation(; unfitted = StatedCorrelation(; rho = 0.9))
+    @test f(in9, NaN, 0.3, true) === 0.9 && f(in9, NaN, 0.3, false) === 0.3
+    @test f(in9, 0.4, 0.3, true) === 0.4
+    # A rule that states numbers for the two kinds of pair, with the average inside.
+    nest = BlockAverageCorrelation(; unfitted = st)
+    @test f(nest, NaN, 0.3, true) === 0.9 && f(nest, NaN, 0.3, false) === 0.3
+end
+
+@testset "2. The unfitted pairs take the average, and the fitted pairs do not move" begin
+    # The three older assets share four rows, and the fourth asset has two.
+    X = [1.0 2 1 NaN; 2 1 3 NaN; 3 4 2 1; 4 3 5 3]
+    g = [1, 1, 1, 1]
+    r = [0.6, 5.5 / sqrt(43.75), 0.5 / sqrt(43.75)]
+    @test bac_off(cor(X[:, 1:3])) ≈ r
+    late = CartesianIndex.([1, 2, 3], 4)
+    for rule in (PairwiseRows, JointRows)
+        keep = cov(bac_block(rule(; min_obs = 3)), X; groups = g)
+        for (rho, want) in
+            ((MeanValue(), sum(r) / 3), (MedianValue(), 0.6), (maximum, r[2]))
+            c = bac_block(rule(; min_obs = 3,
+                               unfitted = BlockAverageCorrelation(; rho = rho)))
+            S = cov(c, X; groups = g)
+            @test S[1:3, 1:3] == keep[1:3, 1:3] && diag(S) == diag(keep)
+            @test issymmetric(S)
+            @test cor(c, X; groups = g)[late] ≈ fill(want, 3)
+            F = cov(c, Float32.(X); groups = g)
+            @test eltype(F) === Float32
+            @test F ≈ S rtol = 1e-5
+        end
+        @test !(cor(bac_block(rule(; min_obs = 3)), X; groups = g)[late] ≈
+                fill(sum(r) / 3, 3))
+        # A reduction outside the interval is no correlation.
+        c = bac_block(rule(; min_obs = 3,
+                           unfitted = BlockAverageCorrelation(; rho = SumValue())))
+        @test_throws DomainError cov(c, X; groups = g)
+        # A block with no unfitted pair reduces nothing, and is that of the default.
+        for h in (g[1:3], [1, 1, 0])
+            @test cov(c, X[:, 1:3]; groups = h) ==
+                  cov(bac_block(rule(; min_obs = 3)), X[:, 1:3]; groups = h)
+        end
+        # A block with no fitted pair takes the inner rule.
+        for u in (KeepInnerEntry(), StatedCorrelation(; rho = 0.9))
+            c = bac_block(rule(; min_obs = 5,
+                               unfitted = BlockAverageCorrelation(; unfitted = u)))
+            @test cov(c, X; groups = g) ==
+                  cov(bac_block(rule(; min_obs = 5, unfitted = u)), X; groups = g)
+        end
+        # The default repair runs after the rule.
+        c = BlockDiagonalCovariance(; ce = Covariance(; cvg = CoveragePolicy()),
+                                    links = nothing, weak = nothing,
+                                    bcor = rule(; min_obs = 3,
+                                                unfitted = BlockAverageCorrelation()))
+        P = cov(c, X; groups = g)
+        @test issymmetric(P) && isposdef(P) && diag(P) == diag(keep)
+        # The common correlation of a block reads the same pairs.
+        a = CommonCorrelation(;
+                              bcor = rule(; min_obs = 3,
+                                          unfitted = BlockAverageCorrelation()))
+        @test bac_off(cor(bac_block(a), X; groups = g)) ≈ fill(sum(r) / 3, 6)
+    end
+end
+
+@testset "3. The check of `weak` reads the fitted pairs" begin
+    # Two assets with a correlation of 0.08 over four rows.
+    X = [2.0 1; 1 3; 4 2; 3 5]
+    g = [1, 1]
+    for rule in (PairwiseRows, JointRows)
+        u = BlockAverageCorrelation()
+        fit = bac_block(rule(; min_obs = 3, unfitted = u); weak = 0.2)
+        @test_logs (:warn, r"below 0.2: 1\.") cov(fit, X; groups = g)
+        few = bac_block(rule(; min_obs = 5); weak = 0.2)
+        @test_logs (:warn, r"below 0.2: 1\.") cov(few, X; groups = g)
+        few = bac_block(rule(; min_obs = 5, unfitted = u); weak = 0.2)
+        @test_logs cov(few, X; groups = g)
+    end
+end
+
+@testset "4. Known Groups, inferred pairs and stated numbers in one block" begin
+    # Asset 2 has each row, and links assets 1, 3 and 4. Asset 3 shares 4 rows with assets 1 and
+    # 4. Single linkage joins them with no link of the pair (1, 3), and (3, 4) is a Known Group.
+    rng = StableRNG(3065)
+    T = 260
+    Z = bac_returns(rng, T, 4, 0.9)
+    Z[1:2:(T - 4), [1, 4]] .= NaN
+    Z[2:2:(T - 4), 3] .= NaN
+    g = [0, 0, 5, 5]
+    links = CorrelationLinks(; linkage = SingleLinkage(), t = 0.5)
+    fitted = CartesianIndex.([1, 1, 2, 2], [2, 4, 3, 4])
+    u = BlockAverageCorrelation()
+    for rule in (PairwiseRows, JointRows),
+        ce in (Covariance(; cvg = CoveragePolicy()), ExpWeightedCovariance())
+
+        fit(v) = bac_block(rule(; unfitted = v); ce = ce, links = links)
+        keep = cor(fit(KeepInnerEntry()), Z; groups = g)
+        a = sum(keep[fitted]) / 4
+        for (v, known, inferred) in
+            ((u, a, a), (StatedCorrelation(; rho = 0.2, inferred = u), 0.2, a),
+             (StatedCorrelation(; rho = 0.2), 0.2, keep[1, 3]))
+            c = fit(v)
+            # The rule moves no link.
+            @test covariance_blocks(c, Z; groups = g) == [1, 1, 1, 1]
+            R = cor(c, Z; groups = g)
+            @test R[3, 4] ≈ known && R[1, 3] ≈ inferred && issymmetric(R)
+            @test R[fitted] ≈ keep[fitted]
+        end
+        # Under complete linkage the pair (1, 3) keeps the units apart, under each rule.
+        b = map((KeepInnerEntry(), u)) do v
+            c = bac_block(rule(; unfitted = v); ce = ce,
+                          links = CorrelationLinks(; t = 0.5))
+            covariance_blocks(c, Z; groups = g)
+        end
+        @test b[1] == b[2] && b[2][1] != b[2][3] == b[2][4]
+    end
+end
+
+@testset "5. The error at the pairs with few rows" begin
+    # Ten assets with one true correlation. Five of them have five rows, and the others 400.
+    rng = StableRNG(65)
+    g = ones(Int, 10)
+    rules = (KeepInnerEntry(), BlockAverageCorrelation())
+    e = zeros(2)
+    for _ in 1:20
+        X = bac_returns(rng, 400, 10, 0.6)
+        X[1:395, 6:10] .= NaN
+        for (k, v) in enumerate(rules)
+            R = cor(bac_block(PairwiseRows(; unfitted = v)), X; groups = g)
+            e[k] += sum(abs2, bac_off(R) .- 0.6)
+        end
+    end
+    # The simulation of ADR 0256 gives 0.344 and 0.025.
+    rmse = sqrt.(e ./ 900)
+    @test 0.2 < rmse[1] < 0.5 && rmse[2] < 0.06
+end

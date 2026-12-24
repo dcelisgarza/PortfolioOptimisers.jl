@@ -6,7 +6,7 @@
 [provenance]
 julia = "1.13.5"
 julia_syntax = "1.0.2"
-commit = "2a6fee3d74"
+commit = "e665ca459a"
 
 [file]
 "ext/PortfolioOptimisersCovarianceEstimationExt.jl" = { code = 128 }
@@ -270,7 +270,8 @@ commit = "2a6fee3d74"
 "src/08_Phylogeny/15_BlockDiagonalCovariance/02_KnownGroups.jl" = { code = 182 }
 "src/08_Phylogeny/15_BlockDiagonalCovariance/03_BlockCorrelation.jl" = { code = 364 }
 "src/08_Phylogeny/15_BlockDiagonalCovariance/04_BlockDiagonalCovariance.jl" = { code = 260 }
-"src/08_Phylogeny/15_BlockDiagonalCovariance/05_CommonCorrelation.jl" = { code = 101 }
+"src/08_Phylogeny/15_BlockDiagonalCovariance/05_CommonCorrelation.jl" = { code = 97 }
+"src/08_Phylogeny/15_BlockDiagonalCovariance/06_BlockAverageCorrelation.jl" = { code = 61 }
 "src/09_ConstraintGeneration/01_Base_ConstraintGeneration.jl" = { code = 58 }
 "src/09_ConstraintGeneration/02_LinearConstraintGeneration_a.jl" = { code = 493 }
 "src/09_ConstraintGeneration/02_LinearConstraintGeneration_b.jl" = { code = 427 }

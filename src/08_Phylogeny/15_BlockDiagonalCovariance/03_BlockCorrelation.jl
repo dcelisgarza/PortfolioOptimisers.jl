@@ -403,6 +403,7 @@ Abstract supertype for the rules that give the correlation of a pair with too fe
 
   - [`KeepInnerEntry`](@ref)
   - [`StatedCorrelation`](@ref)
+  - [`BlockAverageCorrelation`](@ref)
   - [`AbstractAlgorithm`](@ref)
 """
 abstract type AbstractUnfittedPairRule <: AbstractAlgorithm end
@@ -416,7 +417,7 @@ The rule keeps the correlation that the covariance estimator states, and the est
   - An [`ExpWeightedCovariance`](@ref) and a [`RegimeAdjustedExpWeightedCovariance`](@ref) with [`SharedRowVariance`](@ref), their default, read the shared observations of the pair. The entry is then close to a refit. Under [`EstimatedCentring`](@ref), the default, it is not equal to one. The entry takes each deviation from a location that reads the whole history of its asset, and a refit from one over the shared observations. Under [`PreCentred`](@ref) no location is estimated, and the two are equal up to rounding, before the repair of the whole matrix. With one shared observation the entry is one in size, and its sign is the sign of one product.
   - The same estimators with [`OwnRowVariance`](@ref), and a [`Covariance`](@ref) with a [`CoveragePolicy`](@ref), read the variances of the two whole histories. A change of volatility outside the shared observations then moves the entry.
 
-The entry is a number from the data, and its error is large for few shared observations under each of them. [`StatedCorrelation(; rho)`](@ref StatedCorrelation) gives a pair of a Known Group a number that chance does not move.
+The entry is a number from the data, and its error is large for few shared observations under each of them. [`StatedCorrelation(; rho)`](@ref StatedCorrelation) gives a pair of a Known Group a number that chance does not move. [`BlockAverageCorrelation`](@ref) gives the pair the mean correlation of the fitted pairs of its block.
 
 # Related
 
@@ -432,7 +433,7 @@ Give each unfitted pair of a Known Group a correlation that the caller states.
 
 Two share classes of one issuer have a known relation before their returns show it. The caller can state that relation as a number, and `rho = 0` gives the pair no covariance.
 
-The number `rho` acts for a pair of one Known Group. The field `inferred` holds the rule for an inferred pair, which is any other unfitted pair of a block. [`KeepInnerEntry`](@ref), the default, keeps the entry of the covariance estimator, and a second `StatedCorrelation` states another number. The two numbers can be equal, and each unfitted pair of a block then takes the one number.
+The number `rho` acts for a pair of one Known Group. The field `inferred` holds the rule for an inferred pair, which is any other unfitted pair of a block. [`KeepInnerEntry`](@ref), the default, keeps the entry of the covariance estimator, and a second `StatedCorrelation` states another number. The two numbers can be equal, and each unfitted pair of a block then takes the one number. A [`BlockAverageCorrelation`](@ref) there gives the mean of the fitted pairs of the block.
 
 [`CommonCorrelation(; rho)`](@ref CommonCorrelation) states one number for every pair of a block, the fitted pairs too.
 
@@ -478,6 +479,7 @@ StatedCorrelation
 
   - [`AbstractUnfittedPairRule`](@ref)
   - [`KeepInnerEntry`](@ref)
+  - [`BlockAverageCorrelation`](@ref)
   - [`PairwiseRows`](@ref)
 """
 @concrete struct StatedCorrelation <: AbstractUnfittedPairRule
@@ -504,6 +506,7 @@ end
 """
     unfitted_correlation(rule::KeepInnerEntry, r::Number, known::Bool) -> Number
     unfitted_correlation(rule::StatedCorrelation, r::Number, known::Bool) -> Number
+    unfitted_correlation(rule::BlockAverageCorrelation, r::Number, known::Bool) -> Number
 
 Return the correlation of a pair that has no refit.
 
@@ -513,6 +516,7 @@ The method that Julia selects is the algorithm.
 
  1. [`KeepInnerEntry`](@ref): return `r`.
  2. [`StatedCorrelation`](@ref): return `rule.rho` for a pair of one Known Group. For another pair, ask the rule in `rule.inferred`, which speaks of that pair as `rule` speaks of a pair of a Known Group.
+ 3. [`BlockAverageCorrelation`](@ref), or a [`StatedCorrelation`](@ref) that holds one: return `NaN`. The number needs the other pairs of the block, and [`complete_block!`](@ref) writes it when the block is known.
 
 # Arguments
 
@@ -522,7 +526,7 @@ The method that Julia selects is the algorithm.
 
 # Returns
 
-  - `r′::Number`: The correlation, in the type of `r`.
+  - `r′::Number`: The correlation, in the type of `r`, or `NaN` for a rule that reads the block.
 
 # Related
 
@@ -569,7 +573,7 @@ A pair whose two assets have the same valid rows, and at least `min_obs` of them
 
 A pair with fewer shared observations than `min_obs`, or with no finite correlation from its fit, makes no inferred link, at any cutoff. With few shared observations, the correlation reads a few products, and chance alone makes it large. That holds for two assets with the same few valid rows too. A smaller `min_obs` admits such links. A pair of a Known Group needs no link, so the rule does not reach it.
 
-The rule in `unfitted` gives the correlation of a pair with no refit. [`KeepInnerEntry`](@ref), the default, keeps the entry too, and [`StatedCorrelation`](@ref) gives a pair of a Known Group a number of the caller. Its field `inferred` can give another pair a number too. The pairs of one block read different observations, so the block need not be positive definite. The field `pdm` of the block estimator repairs it.
+The rule in `unfitted` gives the correlation of a pair with no refit. [`KeepInnerEntry`](@ref), the default, keeps the entry too, and [`StatedCorrelation`](@ref) gives a pair of a Known Group a number of the caller. Its field `inferred` can give another pair a number too. [`BlockAverageCorrelation`](@ref) gives each unfitted pair the mean of the fitted pairs of its block. The pairs of one block read different observations, so the block need not be positive definite. The field `pdm` of the block estimator repairs it.
 
 The default `min_obs` is `10`. At that count the error of a refit is at most 10 % above that of the entry of an [`ExpWeightedCovariance`](@ref). This holds for true correlations of `0`, `0.5` and `0.95`. From 20 observations on the two are equal within 3 % at the first two of them. Against an entry that reads the variances of the whole histories, a pair of a high correlation gains from three shared observations on. The `min_obs` of an exponentially weighted estimator does not refuse a refit that the `min_obs` of the rule admits, see [`refit_estimator`](@ref).
 
@@ -647,7 +651,7 @@ Fit the correlations of each block on the observations that all its assets share
 
 One fit gives the whole block, so its matrix is a matrix that the covariance estimator returns. An estimator that gives positive definite matrices needs no repair. The price is the sample. One asset with a gap or a late listing takes its missing rows from each pair of the block.
 
-A block forms before its joint fit, so the links read the pairwise correlations of [`PairwiseRows`](@ref) at the same `min_obs`. A pair with fewer shared observations makes no inferred link. A block whose assets all have the same valid rows keeps the entries of the covariance estimator, with no refit. A block with fewer shared observations than `min_obs` keeps them too, and so does a block whose fit gives a correlation that is not finite. Inside such a block, the rule in `unfitted` gives the correlation of each pair that itself shares fewer observations than `min_obs`.
+A block forms before its joint fit, so the links read the pairwise correlations of [`PairwiseRows`](@ref) at the same `min_obs`. A pair with fewer shared observations makes no inferred link. A block whose assets all have the same valid rows keeps the entries of the covariance estimator, with no refit. A block with fewer shared observations than `min_obs` keeps them too, and so does a block whose fit gives a correlation that is not finite. Inside such a block, the rule in `unfitted` gives the correlation of each pair that itself shares fewer observations than `min_obs`. The other pairs keep their entries, and [`BlockAverageCorrelation`](@ref) takes the mean of those.
 
 # Fields
 
@@ -820,7 +824,7 @@ Return the correlation of the assets of one block.
 The method that Julia selects is the algorithm.
 
  1. `bcor` is `nothing`: return the block of `L`, which holds the entries of the covariance estimator.
- 2. [`PairwiseRows`](@ref): return the block of `L`, which holds the correlation of each fitted pair already. An inferred pair with no fit has `NaN` in `L`. A chain of links can still put it in the block, and it then takes [`unfitted_correlation`](@ref) of its entry in `R`.
+ 2. [`PairwiseRows`](@ref): return the block of `L`, which holds the correlation of each fitted pair already. An inferred pair with no fit has `NaN` in `L`. A chain of links can still put it in the block, and it then takes [`unfitted_correlation`](@ref) of its entry in `R`. Under a [`BlockAverageCorrelation`](@ref), an unfitted pair keeps `NaN` until [`complete_block!`](@ref).
  3. [`JointRows`](@ref):
      1. Take the rows of [`joint_rows`](@ref). When there are enough, and they are all the valid rows of each asset of the block, return the block of `R`.
      2. With fewer rows than `bcor.min_obs` asks for, return the block of `R`, with the unfitted pairs of [`unfitted_pairs!`](@ref).

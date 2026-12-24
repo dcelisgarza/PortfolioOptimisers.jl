@@ -117,7 +117,7 @@ end
     # The rule of `unfitted` reads whether the pair is in one Known Group.
     two = StatedCorrelation(; rho = 0.9, inferred = StatedCorrelation(; rho = 0.5))
     n = NaN
-    P = CBC.write_unfitted!(PairwiseRows(; unfitted = two), [1 n n; n 1 0.2; n 0.2 1],
+    P = CBC.write_unfitted!(PairwiseRows(; unfitted = two), [1 n n; n 1 0.2; n 0.2 1], n,
                             fill(0.3, 4, 4), [5, 0, 0, 5], [1, 4, 2])
     @test P == [1 0.9 0.5; 0.9 1 0.2; 0.5 0.2 1]
     # The joint fit of a block with a late asset that has enough rows.

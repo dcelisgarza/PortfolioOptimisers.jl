@@ -179,6 +179,8 @@
     `StatedCorrelation` subtype it, and the field `unfitted` of the two rules holds one.
     `CommonCorrelation` joined the subtypes of `AbstractBlockCorrelation` on 2026-12-24
     (issue #3036), and its field `bcor` holds another member or `nothing`.
+    `BlockAverageCorrelation` joined the subtypes of `AbstractUnfittedPairRule` with it
+    (issue #3065).
     `AbstractLinkCountRule` joined with them too: `SharedObservationCount` and
     `OwnObservationCount` subtype it, and the field `count` of an `AdaptiveLinkThreshold`
     holds one.

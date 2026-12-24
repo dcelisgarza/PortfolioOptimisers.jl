@@ -254,3 +254,39 @@ Refused forms:
   number.
 - **A mean weighted by the shared rows.** It is better for a block of 10 assets of which half have 10
   rows, and worse for a block of 3 assets with groups. It needs the counts in the reduction.
+
+### The block average for an unfitted pair
+
+1. **`BlockAverageCorrelation(; rho, unfitted)` is a member of `AbstractUnfittedPairRule`.** It gives an
+   unfitted pair the mean of the fitted pairs of its block, and the fitted pairs keep their own numbers.
+   `rho` is the reduction, as in `CommonCorrelation`. `KeepInnerEntry()` stays the default of
+   `PairwiseRows` and `JointRows`.
+2. **The public verb `unfitted_correlation` still reads one pair.** The rule needs the block, so the verb
+   returns `NaN` for it, and `complete_block!` writes the number when the block is known. For each other
+   rule that step does nothing.
+3. **A block with no fitted pair takes the rule in the field `unfitted` of the rule**, `KeepInnerEntry()`
+   by default. A second block average there is refused, because it has no pairs to read either.
+4. **`StatedCorrelation(; rho, inferred = BlockAverageCorrelation())` works.** The stated number of a
+   Known Group does not enter the mean.
+5. **Under `JointRows()` the rule acts in a block with too few joint rows.** Such a block keeps the entries
+   of `ce`. A pair that itself shares `min_obs` rows counts as fitted, and the mean of these entries goes
+   to the other pairs. A block whose joint fit runs has no unfitted pair.
+6. **The check of `weak` reads the fitted pairs alone.** An average of other pairs says nothing about the
+   label of an unfitted pair. A block with no fitted pair gives no warning, also when `KeepInnerEntry()`
+   then gives a small number.
+
+The root mean squared error of the correlations over 400 draws with the true correlations above. Half of
+the block has `n` rows and the other half has 400, and `min_obs` is 10:
+
+| Assets | `n` | True | `KeepInnerEntry()` | `CommonCorrelation()` | `BlockAverageCorrelation()` |
+| --- | --- | --- | --- | --- | --- |
+| 3 | 5 | Equal | 0.312 | 0.032 | 0.032 |
+| 3 | 5 | Range | 0.348 | 0.192 | 0.192 |
+| 3 | 5 | Groups | 0.304 | 0.290 | 0.290 |
+| 10 | 5 | Equal | 0.344 | 0.022 | 0.025 |
+| 10 | 5 | Range | 0.358 | 0.158 | 0.148 |
+| 10 | 5 | Groups | 0.323 | 0.251 | 0.223 |
+
+The entry of `KeepInnerEntry()` divides by the variances of the two whole histories here. The mean at the
+unfitted pairs alone has the smaller error where the pairs of the block differ, and the mean at every pair
+where they are equal.
