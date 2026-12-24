@@ -318,6 +318,8 @@ struct UncalledRobustTail <: PortfolioOptimisers.RobustTailFormulation end
         JuMP.optimize!(c)
         @test weights(c)[3] == 0
     end
+    # A smoke test of the readers of a solve. No solve here is known to leave a weight below zero,
+    # so it can pass without `solved_weights`. The test of the long-only rows above covers that function.
     @testset "A solve at default tolerances gives a finite risk" begin
         rng = StableRNG(2981)
         X = 0.02 .* randn(rng, 60, 8) .+ range(-0.002, 0.002; length = 8)'

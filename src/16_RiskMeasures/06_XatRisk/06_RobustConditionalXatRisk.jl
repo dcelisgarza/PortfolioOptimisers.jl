@@ -444,6 +444,8 @@ Return whether a portfolio holds a short position, a weight below minus the tole
 
 A solver leaves a weight at a bound of zero only to its tolerance, and such a weight is no short position.
 
+The tolerance is about `1.5e-8` for `Float64` and about `3.5e-4` for `Float32`. It is zero for an exact number type, an `Integer` or a `Rational`. A true short smaller than the tolerance reads as no short, so a measure that is infinite at a short has a finite value there.
+
 # Arguments
 
   - `w::VecNum`: Portfolio weights, ``N \\times 1``.

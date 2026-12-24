@@ -285,7 +285,9 @@ for the tail views of Entropy Pooling.
   tolerance, `1e-7` by default in HiGHS, and a division by `k` can enlarge it. `solved_weights`
   raises each weight by the violation of the rows. A `Frontier`, a centring, an online step and the
   user then read a finite risk. The risk expression of the model does not replace the functor
-  there, because it is only an upper bound at the corner of maximum return.
+  there, because it is only an upper bound at the corner of maximum return. The raise moves the sum of the
+  weights by the same amount. It has no cap, and it is not redistributed over the other weights,
+  because that can break a row of an active weight.
 - **The functor reads a short with `weights_bound_tolerance`.** Weights that no such model solved can
   hold a rounding error below zero. The tolerance is the rule that the library has for a weight at
   its bound, so no measure takes a field for it.
