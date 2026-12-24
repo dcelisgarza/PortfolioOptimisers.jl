@@ -1005,11 +1005,11 @@ Each head and each mix of books that can hold a level calls it in place of [`fin
   - [`mixed_weight_levels`](@ref)
 """
 function finalise_levelled_weights(wf::WeightFinaliser, wb::WeightBounds, w::VecNum,
-                                   wl::Option{<:WeightLevels}, ctx...)
-    if isnothing(wl)
-        retcode, w = finalise_weight_bounds(wf, wb, w, ctx...)
-        return retcode, w, nothing
-    end
+                                   ::Nothing, ctx...)
+    return finalise_weight_bounds(wf, wb, w, ctx...)..., nothing
+end
+function finalise_levelled_weights(wf::WeightFinaliser, wb::WeightBounds, w::VecNum,
+                                   wl::WeightLevels, ctx...)
     moves = finaliser_moves_weights(wf, wb, w)
     w0 = moves ? level_weights(wf, wb, w, wl) : w
     retcode, wn = finalise_weight_bounds(wf, wb, w0, ctx...)
