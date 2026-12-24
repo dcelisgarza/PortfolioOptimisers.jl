@@ -70,7 +70,8 @@ end
             w0 = AnalyticWeights([0.0; collect(ew)])
             @test isapprox(r(y), BrownianDistanceVariance(; w = w0)([z; y]); rtol = 1e-12)
         end
-        # The square of the sum of these integers is above the largest `Int64`.
+        # The square of the sum of these integers is above the largest `Int64`. The functor divides
+        # by the sum first, and this check guards that order. The models have a check of their own.
         big_w = FrequencyWeights(rand(rng, 0:3, T) .* 10^9)
         @test isapprox(BrownianDistanceVariance(; w = big_w)(y), bdv(y, Float64.(big_w));
                        rtol = 1e-12)
@@ -132,7 +133,8 @@ end
     count = rand(rng, 0:3, T)
     count[1:4] .= (0, 1, 2, 3)
     pos = findall(!iszero, count)
-    rd = ReturnsResult(; nx = string.(1:N), X = X)
+    nx = ["A", "B", "C", "D"]
+    rd = ReturnsResult(; nx = nx, X = X)
     function prior_of(X, w = nothing)
         return LowOrderPrior(; X = X, mu = vec(mean(X; dims = 1)), sigma = cov(X), w = w)
     end
@@ -226,8 +228,8 @@ end
             @test abs(JuMP.value(res.model[:bdvariance_risk_1])) < 1e-8
         end
         # The case of the issue: the posterior weights of an entropy pooling prior.
-        view = LinearConstraintEstimator(; val = "1 == $(1.5 * maximum(abs, pr0.mu))")
-        ep = EntropyPoolingPrior(; sets = UniverseSets(; dict = Dict("nx" => string.(1:N))),
+        view = LinearConstraintEstimator(; val = "A == $(1.5 * maximum(abs, pr0.mu))")
+        ep = EntropyPoolingPrior(; sets = UniverseSets(; dict = Dict("nx" => nx)),
                                  mu_views = view)
         post = prior(ep, rd)
         @test maximum(post.w) > 1.01 * minimum(post.w)

@@ -491,9 +491,8 @@ using PortfolioOptimisers, StatsBase, Clarabel, Test, StableRNGs, LinearAlgebra,
             end
         end
         @testset "Weights that hold a range" begin
-            n = size(TX, 1)
             for alg in (exact, ApproximateOrderedWeightsArray())
-                a, b = map((aweights(1:n), aweights(collect(1:n)))) do v
+                a, b = map((aweights(1:TX), aweights(collect(1:TX)))) do v
                     return solve(OrderedWeightsArray(; alg = alg, w = v), opt0)
                 end
                 @test isa(a.retcode, OptimisationSuccess)
