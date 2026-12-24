@@ -53,8 +53,8 @@ FactorRiskBudgeting = { 2 = ["rkb"] }
 FactorSpace = { 1 = ["re"] }
 FeatureDistance = { 2 = ["alg"], 4 = ["ape"] }
 FollowTheLeader = { 2 = ["opt"] }
-FractionOf = { 2 = ["rounding"] }
 FourthMoment = { 1 = ["alg"] }
+FractionOf = { 2 = ["rounding"] }
 GeneralCovariance = { 1 = ["ce"], 3 = ["cache"] }
 GenericValueatRiskRange = { 2 = ["loss"], 3 = ["gain"] }
 GeodesicShrinkageCovariance = { 5 = ["cache"] }
@@ -152,8 +152,8 @@ StandardDeviationValue = { 1 = ["w"] }
 SteinShrinkage = { 1 = ["alg"] }
 StepwiseRegression = { 1 = ["crit"], 2 = ["alg"], 4 = ["choice"] }
 StressCentrality = { 3 = ["ov"] }
-ThresholdedCovariance = { 4 = ["cache"] }
 ThirdCentralMoment = { 2 = ["w"], 3 = ["mu"], 4 = ["ve"] }
+ThresholdedCovariance = { 4 = ["cache"] }
 TimeDependent = { 1 = ["val"] }
 TrackingError = { 1 = ["tr"], 3 = ["alg"] }
 TrackingRiskMeasure = { 2 = ["tr"], 3 = ["alg"] }
