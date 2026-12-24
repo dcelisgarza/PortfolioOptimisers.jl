@@ -157,7 +157,7 @@ end
 
 Return the number of observations that a sample of `T` rows under the weights `w` is worth.
 
-The function dispatches on the weight type, as [`simple_variance_count`](@ref) and [`glm_weights`](@ref) do. Frequency weights count replicated observations, so their count is their sum. Every other weight vector states the relative weight of each observation and no count, so its count is the Kish count. With no weights the count is `T`. A number is a count, and the function returns it.
+The function dispatches on the weight type, as [`simple_variance_count`](@ref) and [`kish_frequency_weights`](@ref) do. Frequency weights count replicated observations, so their count is their sum. Every other weight vector states the relative weight of each observation and no count, so its count is the Kish count. With no weights the count is `T`. A number is a count, and the function returns it.
 
 # Mathematical definition
 
@@ -202,6 +202,60 @@ function observation_weight_count(w::AbstractVector, ::Integer)
 end
 function observation_weight_count(w::Number, ::Integer)
     return w
+end
+"""
+    kish_frequency_weights(w::StatsBase.AbstractWeights) -> StatsBase.FrequencyWeights
+    kish_frequency_weights(w::Nothing) -> Nothing
+
+Return the frequency weights that state the observation weights `w` as a count of observations, or `nothing` for a fit with no weights.
+
+`GLM` and CovarianceEstimation.jl read a weight vector as frequency weights, so the number of observations of a weighted fit is ``\\sum_t w_t``. `StatsBase.FrequencyWeights` state a count, so the method returns them unchanged. Every other kind of weights states the relative weight of each observation and no count. For example, `GLM` reads probability weights that sum to one as one observation. The fit then has a residual degree of freedom at or below zero, and a p-value of one for every coefficient. To prevent this, the method scales the other kinds to sum to their Kish effective sample size.
+
+The scale does not change a weighted mean, an uncorrected weighted covariance or the coefficients of a regression. It sets the count that a correction of the bias, an inference or a shrinkage intensity reads. The Kish count is the correct count for observations that are drawn alike and then reweighted. The scenario probabilities and the decay weights of the library are such weights. The count is ``T`` under uniform weights, so the fit equals the unweighted fit. It is ``k`` under equal weights on ``k`` of the rows, so the fit equals the fit of those rows alone.
+
+Scale the weights of the rows that the fit reads, after a window or a fold cuts them. The Kish count of a part of the rows is not the sum of the scaled weights of that part.
+
+A caller who wants another count states it with `StatsBase.fweights`.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+T_{e} &= \\frac{\\left(\\sum_{t} w_{t}\\right)^2}{\\sum_{t} w_{t}^2}\\,,\\\\
+\\tilde{w}_{t} &= w_{t} \\frac{T_{e}}{\\sum_{s} w_{s}} = w_{t} \\frac{\\sum_{s} w_{s}}{\\sum_{s} w_{s}^2}\\,.
+\\end{align}
+```
+
+Where:
+
+  - $(math_dict[:w_t_obs])
+  - $(math_dict[:cal_T_e])
+  - ``\\tilde{w}_{t}``: Frequency weight of observation ``t``. The frequency weights sum to ``T_{e}``.
+
+# Arguments
+
+  - `w`: The resolved observation weights, one for each row that the fit reads, or `nothing`.
+
+# Returns
+
+  - `w::Option{StatsBase.FrequencyWeights}`: `w` itself when it is `StatsBase.FrequencyWeights` or `nothing`, otherwise ``\\tilde{w}``.
+
+# Related
+
+  - [`observation_weight_count`](@ref)
+  - [`covariance_fit_weights`](@ref)
+  - [`glm_fit_kwargs`](@ref)
+  - [`StatsAPI.fit(::LinearModel, ::MatNum, ::VecNum)`](@ref)
+  - [`StatsAPI.fit(::GeneralisedLinearModel, ::MatNum, ::VecNum)`](@ref)
+"""
+function kish_frequency_weights(w::StatsBase.FrequencyWeights)
+    return w
+end
+function kish_frequency_weights(w::StatsBase.AbstractWeights)
+    return StatsBase.fweights(w .* (sum(w) / sum(abs2, w)))
+end
+function kish_frequency_weights(::Nothing)
+    return nothing
 end
 """
     replicated_observation_count(w::Option{<:AbstractVector}, T::Integer) -> Integer
