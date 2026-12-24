@@ -21,10 +21,10 @@ end
 
 @testset "1. The constructor, and the verb of one pair" begin
     u = BlockAverageCorrelation()
-    @test u.rho === MeanValue() && u.unfitted === KeepInnerEntry()
+    @test u.measure === MeanValue() && u.unfitted === KeepInnerEntry()
     @test_throws ArgumentError BlockAverageCorrelation(; unfitted = u)
     # A number is the rule `StatedCorrelation`.
-    @test_throws TypeError BlockAverageCorrelation(; rho = 0.5)
+    @test_throws TypeError BlockAverageCorrelation(; measure = 0.5)
     # The verb reads one pair, so it has no number for a rule that reads the block.
     st = StatedCorrelation(; rho = 0.9, inferred = u)
     for rule in (u, st), known in (true, false)
@@ -55,7 +55,7 @@ end
         for (rho, want) in
             ((MeanValue(), sum(r) / 3), (MedianValue(), 0.6), (maximum, r[2]))
             c = bac_block(rule(; min_obs = 3,
-                               unfitted = BlockAverageCorrelation(; rho = rho)))
+                               unfitted = BlockAverageCorrelation(; measure = rho)))
             S = cov(c, X; groups = g)
             @test S[1:3, 1:3] == keep[1:3, 1:3] && diag(S) == diag(keep)
             @test issymmetric(S)
@@ -68,7 +68,7 @@ end
                 fill(sum(r) / 3, 3))
         # A reduction outside the interval is no correlation.
         c = bac_block(rule(; min_obs = 3,
-                           unfitted = BlockAverageCorrelation(; rho = SumValue())))
+                           unfitted = BlockAverageCorrelation(; measure = SumValue())))
         @test_throws DomainError cov(c, X; groups = g)
         # A block with no unfitted pair reduces nothing, and is that of the default.
         for h in (g[1:3], [1, 1, 0])
@@ -129,7 +129,8 @@ end
     end
     # The average of the fitted pairs says nothing about the label of an unfitted pair.
     Y = [1.0 2 1 NaN; 2 1 3 NaN; 3 4 2 1; 4 3 5 3]
-    c = PairwiseRows(; min_obs = 3, unfitted = BlockAverageCorrelation(; rho = v -> 0.01))
+    c = PairwiseRows(; min_obs = 3,
+                     unfitted = BlockAverageCorrelation(; measure = v -> 0.01))
     @test_logs cov(bac_block(c; weak = 0.05), Y; groups = ones(Int, 4))
     @test_logs (:warn, r"below 0.2: 1\.") cov(bac_block(c; weak = 0.2), Y;
                                               groups = ones(Int, 4))

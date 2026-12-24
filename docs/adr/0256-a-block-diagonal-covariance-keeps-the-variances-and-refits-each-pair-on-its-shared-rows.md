@@ -217,15 +217,16 @@ pair.
 
 ### One correlation for each block
 
-1. **`CommonCorrelation(; rho, bcor)` is a member of `AbstractBlockCorrelation`.** `rho` is a reduction
-   of the correlations of the fitted pairs, `MeanValue()` by default, or a number. `bcor` is the rule
+1. **`CommonCorrelation(; measure, bcor)` is a member of `AbstractBlockCorrelation`.** `measure` is a
+   reduction of the correlations of the fitted pairs, `MeanValue()` by default, or a number. `bcor` is the rule
    that measures the pairs and decides the links, `PairwiseRows()` by default. One struct holds the two
    forms, because both need the measuring rule for the links.
 2. **An unfitted pair is left out of the reduction and takes the number of its block.** A block with no
    fitted pair takes the rule in the field `unfitted` of `bcor`. With `bcor = nothing`, a pair is
    unfitted when `ce` gives it no finite entry, or when one of the two assets has a single value over the
-   rows that they share and that `ce` reads. `ExpWeightedCovariance` writes zero for a pair with no shared row, and the mean
-   of 0, 0.6 and 0.6 would be 0.4. A pair with one shared row is unfitted by the same rule.
+   rows that they share and that `ce` reads. `ExpWeightedCovariance` writes zero for a pair with no shared
+   row, and the mean of 0, 0.6 and 0.6 would be 0.4. A pair with one shared row is unfitted by the same
+   rule.
 3. **The check of `weak` reads the measured correlations.** The mean would hide the one low correlation
    that a wrong label gives. So the rule writes its number after the check, in `complete_block!`, and
    before the repair.
@@ -270,10 +271,10 @@ Refused forms:
 
 ### The block average for an unfitted pair
 
-1. **`BlockAverageCorrelation(; rho, unfitted)` is a member of `AbstractUnfittedPairRule`.** It gives an
+1. **`BlockAverageCorrelation(; measure, unfitted)` is a member of `AbstractUnfittedPairRule`.** It gives an
    unfitted pair the mean of the fitted pairs of its block, and the fitted pairs keep their own numbers.
-   `rho` is the reduction, as in `CommonCorrelation`. `KeepInnerEntry()` stays the default of
-   `PairwiseRows` and `JointRows`.
+   `measure` is the reduction, as in `CommonCorrelation`, `PairwiseCorrelation` and `CorrelationComponents`.
+   `KeepInnerEntry()` stays the default of `PairwiseRows` and `JointRows`.
 2. **The public verb `unfitted_correlation` still reads one pair.** The rule needs the block, so the verb
    returns `NaN` for it, and `complete_block!` writes the number when the block is known. For each other
    rule that step does nothing.

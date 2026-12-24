@@ -449,7 +449,7 @@ Two share classes of one issuer have a known relation before their returns show 
 
 The number `rho` acts for a pair of one Known Group. The field `inferred` holds the rule for an inferred pair, which is any other unfitted pair of a block. [`KeepInnerEntry`](@ref), the default, keeps the entry of the covariance estimator, and a second `StatedCorrelation` states another number. The two numbers can be equal, and each unfitted pair of a block then takes the one number. A [`BlockAverageCorrelation`](@ref) there gives the mean of the fitted pairs of the block.
 
-[`CommonCorrelation(; rho)`](@ref CommonCorrelation) states one number for every pair of a block, the fitted pairs too.
+[`CommonCorrelation(; measure = 0.9)`](@ref CommonCorrelation) states one number for every pair of a block, the fitted pairs too.
 
 A stated number is no evidence that two assets correlate, so it makes no link. An inferred pair with no fit is in a block only through the links of other assets. [`CompleteLinkage`](@ref), the default of [`CorrelationLinks`](@ref), asks for a link of each such pair, so `inferred` acts under another linkage alone. The check of `weak` in [`BlockDiagonalCovariance`](@ref) reads the pairs of Known Groups, and no stated number.
 
@@ -798,7 +798,7 @@ The method that Julia selects is the algorithm. Each refit is the one of [`refit
  3. [`PairwiseRows`](@ref) with links: refit each pair.
  4. [`JointRows`](@ref) with no links: return `R`. The units are the blocks, and the joint fit gives their correlations.
  5. [`JointRows`](@ref) with links: refit each pair of two different units. A pair of one unit takes no decision.
- 6. [`CommonCorrelation`](@ref) with a number in `rho` and no links: return `R`. The units are the blocks, and the number gives their correlations.
+ 6. [`CommonCorrelation`](@ref) with a number in `measure` and no links: return `R`. The units are the blocks, and the number gives their correlations.
  7. [`CommonCorrelation`](@ref) in each other case: the correlation under the rule in `bcor.bcor`, with `NaN` at an unfitted pair of one unit too, see [`leave_unfitted`](@ref).
 
 # Arguments
@@ -862,7 +862,7 @@ The method that Julia selects is the algorithm.
      2. When they are all the valid rows of each asset of the block, and the block of `R` is finite, return it.
      3. Otherwise fit `ce` on the assets of the block over them with [`refit_correlation`](@ref). When each entry of the fit is finite, return it.
      4. The block has no joint fit. Return the block of `R`, with the unfitted pairs of [`unfitted_pairs!`](@ref).
- 4. [`CommonCorrelation`](@ref): with a number in `rho`, return the matrix with that number at each pair. Otherwise return the correlation of the rule in `bcor.bcor`, with `NaN` at an unfitted pair. [`complete_block!`](@ref) then reduces it to one number, after the check of `weak`.
+ 4. [`CommonCorrelation`](@ref): with a number in `measure`, return the matrix with that number at each pair. Otherwise return the correlation of the rule in `bcor.bcor`, with `NaN` at an unfitted pair. [`complete_block!`](@ref) then reduces it to one number, after the check of `weak`.
 
 # Arguments
 

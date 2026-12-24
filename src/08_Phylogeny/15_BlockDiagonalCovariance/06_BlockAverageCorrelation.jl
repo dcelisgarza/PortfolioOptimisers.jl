@@ -22,7 +22,7 @@ $(DocStringExtensions.TYPEDFIELDS)
 # Constructors
 
     BlockAverageCorrelation(;
-        rho::Union{VectorToScalarMeasure, Function} = MeanValue(),
+        measure::Union{VectorToScalarMeasure, Function} = MeanValue(),
         unfitted::AbstractUnfittedPairRule = KeepInnerEntry()
     ) -> BlockAverageCorrelation
 
@@ -37,7 +37,7 @@ Keywords correspond to the struct's fields.
 ```jldoctest
 julia> BlockAverageCorrelation(; unfitted = StatedCorrelation(; rho = 0.9))
 BlockAverageCorrelation
-       rho ┼ MeanValue
+   measure ┼ MeanValue
            │   w ┴ nothing
   unfitted ┼ StatedCorrelation
            │        rho ┼ Float64: 0.9
@@ -55,22 +55,22 @@ BlockAverageCorrelation
     """
     Reduction of the correlations of the fitted pairs of a block to one number, a [`VectorToScalarMeasure`](@ref) or a function. Its value must lie in the closed interval from minus one to one. Fixed weights of a measure hold one weight for each pair of a block, in the order that [`CommonCorrelation`](@ref) states.
     """
-    rho
+    measure
     """
     Rule of each pair of a block with no fitted pair, an [`AbstractUnfittedPairRule`](@ref).
     """
     unfitted
-    function BlockAverageCorrelation(rho::Union{VectorToScalarMeasure, Function},
+    function BlockAverageCorrelation(measure::Union{VectorToScalarMeasure, Function},
                                      unfitted::AbstractUnfittedPairRule)
         @argcheck(!isa(unfitted, BkA_StcBkA),
                   ArgumentError("the rule in `unfitted` of a `BlockAverageCorrelation` acts for a block with no fitted pair, which has no average. Give it `KeepInnerEntry()`, or a `StatedCorrelation` with no `BlockAverageCorrelation` inside."))
-        return new{typeof(rho), typeof(unfitted)}(rho, unfitted)
+        return new{typeof(measure), typeof(unfitted)}(measure, unfitted)
     end
 end
 function BlockAverageCorrelation(;
-                                 rho::Union{VectorToScalarMeasure, Function} = MeanValue(),
+                                 measure::Union{VectorToScalarMeasure, Function} = MeanValue(),
                                  unfitted::AbstractUnfittedPairRule = KeepInnerEntry())::BlockAverageCorrelation
-    return BlockAverageCorrelation(rho, unfitted)
+    return BlockAverageCorrelation(measure, unfitted)
 end
 """
     const BkA_StcBkA = Union{BlockAverageCorrelation,
@@ -107,14 +107,14 @@ Return the reduction of the fitted pairs that a rule for an unfitted pair reads.
 
 # Returns
 
-  - `rho::Union{VectorToScalarMeasure, Function}`: The field `rho` of the [`BlockAverageCorrelation`](@ref).
+  - `measure::Union{VectorToScalarMeasure, Function}`: The field `measure` of the [`BlockAverageCorrelation`](@ref).
 
 # Related
 
   - [`complete_block!`](@ref)
 """
 function block_reduction(rule::BlockAverageCorrelation)
-    return rule.rho
+    return rule.measure
 end
 function block_reduction(rule::StatedCorrelation{<:Any, <:BlockAverageCorrelation})
     return block_reduction(rule.inferred)

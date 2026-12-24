@@ -21,7 +21,7 @@ ClusterNode = { 1 = ["id", "left", "right"], 2 = ["left", "right", "height"] }
 Clusters = { 1 = ["res"] }
 ClustersEstimator = { 3 = ["alg"] }
 Cokurtosis = { 3 = ["alg"], 4 = ["w"], 5 = ["cvg"], 6 = ["cache"] }
-CommonCorrelation = { 1 = ["rho"], 2 = ["bcor"] }
+CommonCorrelation = { 1 = ["measure"], 2 = ["bcor"] }
 ConditionalValueatRisk = { 3 = ["w"] }
 ConditionalValueatRiskRange = { 4 = ["w"] }
 ConstantRebalancedPortfolio = { 1 = ["w"] }

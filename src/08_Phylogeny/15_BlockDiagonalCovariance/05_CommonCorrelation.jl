@@ -39,7 +39,7 @@ Where:
   - ``\\mathcal{F}_{b}``: Fitted pairs of the block ``b``.
   - ``\\hat{r}_{kl}``: Correlation of the pair ``(k, l)`` under the rule `bcor`.
 
-Another reduction in `rho` takes the place of the mean.
+Another reduction in `measure` takes the place of the mean.
 
 # Fields
 
@@ -48,7 +48,7 @@ $(DocStringExtensions.TYPEDFIELDS)
 # Constructors
 
     CommonCorrelation(;
-        rho::Num_VecToScaM = MeanValue(),
+        measure::Num_VecToScaM = MeanValue(),
         bcor::Option{<:AbstractBlockCorrelation} = PairwiseRows()
     ) -> CommonCorrelation
 
@@ -56,19 +56,19 @@ Keywords correspond to the struct's fields.
 
 ## Validation
 
-  - If `rho` is a number, `-1 <= rho <= 1`. A `DomainError` is thrown otherwise.
+  - If `measure` is a number, `-1 <= measure <= 1`. A `DomainError` is thrown otherwise.
   - `bcor` is not a `CommonCorrelation`. An `ArgumentError` is thrown otherwise, because a second reduction has no pairs to read.
 
 # Examples
 
 ```jldoctest
-julia> CommonCorrelation(; rho = 0.9)
+julia> CommonCorrelation(; measure = 0.9)
 CommonCorrelation
-   rho ┼ Float64: 0.9
-  bcor ┼ PairwiseRows
-       │    min_obs ┼ CountOf
-       │            │   val ┴ Int64: 10
-       │   unfitted ┴ KeepInnerEntry()
+  measure ┼ Float64: 0.9
+     bcor ┼ PairwiseRows
+          │    min_obs ┼ CountOf
+          │            │   val ┴ Int64: 10
+          │   unfitted ┴ KeepInnerEntry()
 ```
 
 # Related
@@ -85,24 +85,25 @@ CommonCorrelation
     """
     The one correlation of a block. A [`VectorToScalarMeasure`](@ref) or a function reduces the correlations of the fitted pairs to it. A number is the correlation of each block. Each value must lie in the closed interval from minus one to one.
     """
-    rho
+    measure
     """
     Rule that measures the correlation of each pair and decides the links, a member of [`AbstractBlockCorrelation`](@ref). `nothing` reads the entries of the covariance estimator.
     """
     bcor
-    function CommonCorrelation(rho::Num_VecToScaM, bcor::Option{<:AbstractBlockCorrelation})
-        if isa(rho, Number)
-            @argcheck(-one(rho) <= rho <= one(rho),
-                      DomainError(rho, "rho must lie in [-1, 1]"))
+    function CommonCorrelation(measure::Num_VecToScaM,
+                               bcor::Option{<:AbstractBlockCorrelation})
+        if isa(measure, Number)
+            @argcheck(-one(measure) <= measure <= one(measure),
+                      DomainError(measure, "measure must lie in [-1, 1]"))
         end
         @argcheck(!isa(bcor, CommonCorrelation),
                   ArgumentError("`bcor` of a `CommonCorrelation` measures the correlation of each pair, and a `CommonCorrelation` gives one number for each block. Give it `PairwiseRows()`, `JointRows()` or `nothing`."))
-        return new{typeof(rho), typeof(bcor)}(rho, bcor)
+        return new{typeof(measure), typeof(bcor)}(measure, bcor)
     end
 end
-function CommonCorrelation(; rho::Num_VecToScaM = MeanValue(),
+function CommonCorrelation(; measure::Num_VecToScaM = MeanValue(),
                            bcor::Option{<:AbstractBlockCorrelation} = PairwiseRows())::CommonCorrelation
-    return CommonCorrelation(rho, bcor)
+    return CommonCorrelation(measure, bcor)
 end
 """
     leave_unfitted(bcor::Option{<:AbstractBlockCorrelation}) -> Option{<:AbstractBlockCorrelation}
@@ -137,7 +138,7 @@ function refit_min_obs(bcor::CommonCorrelation)
     return refit_min_obs(bcor.bcor)
 end
 function stated_correlation(bcor::CommonCorrelation{<:Number})
-    return bcor.rho
+    return bcor.measure
 end
 function link_correlation(bcor::CommonCorrelation, links::Option{<:CorrelationLinks},
                           ce::StatsBase.CovarianceEstimator, R::MatNum,
@@ -157,7 +158,7 @@ end
 function block_correlation(bcor::CommonCorrelation{<:Number},
                            ::StatsBase.CovarianceEstimator, R::MatNum, ::MatNum,
                            ::SharedRowSample, mem::VecInt)
-    return fill_correlation!(similar(R, length(mem), length(mem)), bcor.rho)
+    return fill_correlation!(similar(R, length(mem), length(mem)), bcor.measure)
 end
 function block_correlation(::CommonCorrelation{<:Union{VectorToScalarMeasure, Function},
                                                Nothing}, ::StatsBase.CovarianceEstimator,
@@ -250,7 +251,7 @@ function complete_block!(::Option{<:AbstractBlockCorrelation}, P::MatNum, ::MatN
 end
 function complete_block!(bcor::CommonCorrelation{<:Union{VectorToScalarMeasure, Function}},
                          P::MatNum, R::MatNum, code::VecInt, mem::VecInt)
-    r = common_correlation(bcor.rho, P)
+    r = common_correlation(bcor.measure, P)
     return if isnan(r)
         write_unfitted!(unfitted_rule(bcor.bcor), P, r, R, code, mem)
     else
@@ -266,7 +267,7 @@ Reduce the correlations of the fitted pairs of a block to one number.
 
 # Arguments
 
-  - `rho`: The reduction, a [`VectorToScalarMeasure`](@ref) or a function.
+  - `measure`: The reduction, a [`VectorToScalarMeasure`](@ref) or a function.
   - `P`: The correlation of the block. An entry of `NaN` is an unfitted pair.
 
 # Validation
@@ -282,16 +283,16 @@ Reduce the correlations of the fitted pairs of a block to one number.
   - [`complete_block!`](@ref)
   - [`finite_vec_to_real_measure`](@ref)
 """
-function common_correlation(rho::Union{VectorToScalarMeasure, Function}, P::MatNum)
+function common_correlation(measure::Union{VectorToScalarMeasure, Function}, P::MatNum)
     T = eltype(P)
     v = T[P[p, q] for q in axes(P, 2) for p in 1:(q - 1)]
     if !any(isfinite, v)
         return T(NaN)
     end
-    r = finite_vec_to_real_measure(rho, v)
+    r = finite_vec_to_real_measure(measure, v)
     @argcheck(-one(r) <= r <= one(r),
               DomainError(r,
-                          "the reduction `rho` of the correlations of a block must give a number in [-1, 1]"))
+                          "the reduction `measure` of the correlations of a block must give a number in [-1, 1]"))
     return T(r)
 end
 """

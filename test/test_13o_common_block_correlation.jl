@@ -49,15 +49,16 @@ end
 
 @testset "1. The constructor" begin
     c = CommonCorrelation()
-    @test c.rho === MeanValue() && c.bcor === PairwiseRows()
-    @test CommonCorrelation(; rho = 1).rho === 1 && CommonCorrelation(; rho = -1).rho === -1
+    @test c.measure === MeanValue() && c.bcor === PairwiseRows()
+    @test CommonCorrelation(; measure = 1).measure === 1 &&
+          CommonCorrelation(; measure = -1).measure === -1
     @test isnothing(CommonCorrelation(; bcor = nothing).bcor)
     for rho in (-1.1, nextfloat(1.0), NaN)
-        @test_throws DomainError CommonCorrelation(; rho = rho)
+        @test_throws DomainError CommonCorrelation(; measure = rho)
     end
     @test_throws ArgumentError CommonCorrelation(; bcor = c)
     # The rule passes a view and a factory with no change.
-    ce = BlockDiagonalCovariance(; bcor = CommonCorrelation(; rho = 0.3))
+    ce = BlockDiagonalCovariance(; bcor = CommonCorrelation(; measure = 0.3))
     @test CBC.port_opt_view(ce, 1:2).bcor === ce.bcor
     @test factory(ce, StatsBase.AnalyticWeights(ones(4))).bcor === ce.bcor
     # The `min_obs` of a refit is that of the rule that measures.
@@ -79,27 +80,29 @@ end
         @test diag(S) == diag(cov(Covariance(), X)) && issymmetric(S)
         # The same model as the shrinkage target of a whole matrix.
         @test S ≈ CBC.shrinkage_target(ConstantCorrelationTarget(), cov(Covariance(), X))
-        c = cbc_block(CommonCorrelation(; rho = MedianValue(), bcor = bcor);
+        c = cbc_block(CommonCorrelation(; measure = MedianValue(), bcor = bcor);
                       ce = Covariance())
         @test cbc_off(cor(c, X; groups = g)) ≈ fill(0.6, 3)
-        c = cbc_block(CommonCorrelation(; rho = maximum, bcor = bcor); ce = Covariance())
+        c = cbc_block(CommonCorrelation(; measure = maximum, bcor = bcor);
+                      ce = Covariance())
         @test cbc_off(cor(c, X; groups = g)) ≈ fill(maximum(r), 3)
-        c = cbc_block(CommonCorrelation(; rho = 0.1, bcor = bcor); ce = Covariance())
+        c = cbc_block(CommonCorrelation(; measure = 0.1, bcor = bcor); ce = Covariance())
         @test cbc_off(cor(c, X; groups = g)) ≈ fill(0.1, 3)
         # A reduction outside the interval is no correlation.
-        c = cbc_block(CommonCorrelation(; rho = SumValue(), bcor = bcor); ce = Covariance())
+        c = cbc_block(CommonCorrelation(; measure = SumValue(), bcor = bcor);
+                      ce = Covariance())
         @test_throws DomainError cov(c, X; groups = g)
     end
     # The check of `weak` reads the measured correlations. The pair (2, 3) has 0.08, and the mean
     # is above the limit. A stated number below the limit is no evidence.
     c = cbc_block(CommonCorrelation(; bcor = rows); ce = Covariance(), weak = 0.2)
     @test_logs (:warn, r"below 0.2: 1\.") cov(c, X; groups = g)
-    c = cbc_block(CommonCorrelation(; rho = 0.1, bcor = rows); ce = Covariance(),
+    c = cbc_block(CommonCorrelation(; measure = 0.1, bcor = rows); ce = Covariance(),
                   weak = 0.2)
     @test_logs cov(c, X; groups = g)
     # The numbers take the type of the returns.
     for rho in (MeanValue(), 0.1)
-        c = cbc_block(CommonCorrelation(; rho = rho, bcor = rows); ce = Covariance())
+        c = cbc_block(CommonCorrelation(; measure = rho, bcor = rows); ce = Covariance())
         S = cov(c, Float32.(X); groups = g)
         @test eltype(S) === Float32
         @test S ≈ cov(c, X; groups = g) rtol = 1e-5
@@ -163,7 +166,7 @@ end
     rng = StableRNG(4)
     for (N, rho) in ((3, -0.9), (10, -0.5))
         Y = cbc_returns(rng, 50, N, 0.2)
-        rule = CommonCorrelation(; rho = rho)
+        rule = CommonCorrelation(; measure = rho)
         g = ones(Int, N)
         @test all(≈(rho), cbc_off(cor(cbc_block(rule), Y; groups = g)))
         R = cor(cbc_block(rule; pdm = pdm), Y; groups = g)
@@ -183,7 +186,7 @@ end
         ce = BlockDiagonalCovariance(; bcor = bcor, pdm = nothing, weak = nothing,
                                      ce = Covariance(; cvg = CoveragePolicy()))
         c = BlockDiagonalCovariance(; ce = ce.ce, pdm = nothing, weak = nothing,
-                                    bcor = CommonCorrelation(; rho = rho, bcor = bcor))
+                                    bcor = CommonCorrelation(; measure = rho, bcor = bcor))
         b = covariance_blocks(ce, X; groups = g)
         @test covariance_blocks(c, X; groups = g) == b
         @test b[1:6] == [1, 1, 1, 1, 2, 2]
@@ -192,7 +195,7 @@ end
         @test rho === 0.4 ? R[1, 3] ≈ 0.4 : R[1, 3] > 0.7
     end
     # A stated number with no links needs no refit.
-    fits = map((PairwiseRows(), CommonCorrelation(), CommonCorrelation(; rho = 0.9))) do bcor
+    fits = map((PairwiseRows(), CommonCorrelation(), CommonCorrelation(; measure = 0.9))) do bcor
         ce = CBCCounted(Ref(0))
         cov(cbc_block(bcor; ce = ce), X[:, 1:3]; groups = [1, 1, 1])
         ce.n[]
@@ -263,8 +266,8 @@ end
         @test_logs @test cbc_off(cor(b, X; groups = g)) ≈ fill(a, 3)
         # A stated number has the links of the rule that measures.
         links(v) = BlockDiagonalCovariance(; ce = CBCGap(), bcor = v, weak = nothing)
-        @test covariance_blocks(links(CommonCorrelation(; rho = 0.4, bcor = bcor)), X) ==
-              covariance_blocks(links(bcor), X)
+        @test covariance_blocks(links(CommonCorrelation(; measure = 0.4, bcor = bcor)),
+                                X) == covariance_blocks(links(bcor), X)
     end
     # A pair counts by the rows that the estimator reads. Asset 1 is inactive in the rows 51 to
     # 60, and asset 2 has no return after row 55. An estimator that keeps the history measures
@@ -303,7 +306,7 @@ end
     want = (r[1] + 2 * r[2] + 3 * r[3]) / 6
     for rule in (PairwiseRows, JointRows)
         # The pairs of the fourth asset are unfitted, so their weights are cut.
-        b = cbc_block(CommonCorrelation(; rho = rho, bcor = rule(; min_obs = 3)))
+        b = cbc_block(CommonCorrelation(; measure = rho, bcor = rule(; min_obs = 3)))
         @test cbc_off(cor(b, X; groups = ones(Int, 4))) ≈ fill(want, 6)
         # The weights fit a block of four assets alone.
         @test_throws DimensionMismatch cov(b, X; groups = [1, 1, 1, 0])
