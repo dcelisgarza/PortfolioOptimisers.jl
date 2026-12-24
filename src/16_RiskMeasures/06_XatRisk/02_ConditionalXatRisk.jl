@@ -166,7 +166,7 @@ Selects how the compact form of a Wasserstein-robust tail programme writes its e
 
 All formulations give the same optimal value, and they differ in the size of the model. The time of the solve moves in opposite directions on an interior-point solver and on a simplex solver. An entry of the ambiguity matrix below zero puts its observation outside the support of the ball. The model then projects the sample onto the support first, see [`robust_tail_support_distance`](@ref), so the compact form and its formulation apply to every sample.
 
-At the significance level one the loss has one piece, and the programme has no exceedance row. [`set_robust_mean_loss!`](@ref) writes it, and the model does not read the formulation.
+At the significance levels zero and one the programme reads no difference of dual vectors. [`set_robust_mean_loss!`](@ref) and [`set_robust_worst_loss!`](@ref) write it, and the model does not read the formulation.
 
 A concrete type that states the difference of the dual vectors must subtype `RobustTailFormulation`.
 
@@ -341,7 +341,15 @@ Three consequences follow. The first two contradict a reading of the measure as 
   - The loss carries a mean term that ``l`` does not scale. At ``r = 0`` the ball holds ``\\hat{\\mathbb{P}}`` alone, and the measure is ``-\\mathbb{E}_{\\hat{\\mathbb{P}}}[\\boldsymbol{w}^{\\intercal} \\boldsymbol{\\xi}] + l \\, \\mathrm{CVaR}_{\\alpha}(\\boldsymbol{w}^{\\intercal} \\boldsymbol{\\xi})``, not ``\\mathrm{CVaR}_{\\alpha}`` alone.
   - As ``r`` grows, the long-only, fully invested portfolio of minimum measure goes to the equally weighted portfolio. This is Proposition 7.2 of [drcvar](@cite), for this support.
 
-At ``\\alpha = 1`` the loss is linear, and the measure is ``1 + l`` times the worst mean loss of the ball. [`robust_mean_loss`](@ref) gives it in closed form. The level `alpha` cannot be zero, because the second piece of the loss divides by it. The library states no limit of the programme at that level.
+At ``\\alpha = 1`` the loss is linear, and the measure is ``1 + l`` times the worst mean loss of the ball. [`robust_mean_loss`](@ref) gives it in closed form.
+
+At ``\\alpha = 0`` the measure is the limit of the definition as ``\\alpha`` falls, which [`robust_worst_case_value`](@ref) gives. The tail then reads one point of the distribution. The ball moves a vanishing mass to the corner of its support, where each asset loses all of its value.
+
+  - For ``r > \\bar{d}`` and no short position, the measure is the worst mean loss of the ball plus ``l`` times the tail term. The tail term is the sum of the weights plus the largest fee of a scenario with positive weight.
+  - For ``r > \\bar{d}`` and a short position, the measure is infinite, because an asset can rise with no limit. The model holds each weight at zero or above. A budget that forces a short makes it infeasible.
+  - For ``r = \\bar{d}``, the ball holds the projected sample alone. The measure is the mean loss plus ``l`` times the largest loss, for each sign of the weights.
+
+The value jumps where ``r`` reaches ``\\bar{d}``. Under a fixed budget and no fee the tail term is a constant, and ``l`` does not change the portfolio. The measure of the active weights of an [`IndependentVariableTracking`](@ref) is finite only where no asset is below the benchmark.
 
 # Fields
 
@@ -362,7 +370,7 @@ Keywords correspond to the struct's fields.
 
 ## Validation
 
-  - If `alpha` is a number: `0 < alpha <= 1`.
+  - If `alpha` is a number: `0 <= alpha <= 1`.
   - If `l` is a number: `l > 0` and finite.
   - If `r` is a number: `r >= 0` and finite.
   - $(val_dict[:oow_rm])
@@ -457,7 +465,7 @@ DistributionallyRobustConditionalValueatRisk
                                                           r::Num_AmbRadCal,
                                                           w::Option{<:ObsWeights},
                                                           alg::RobustTailFormulation)
-        assert_half_open_unit_interval(alpha, :alpha)
+        assert_closed_unit_interval(alpha, :alpha)
         assert_nonempty_gt0_finite_val(l, :l)
         assert_nonempty_nonneg_finite_val(r, :r)
         assert_nonempty_nonneg_finite_val(w, :w)
@@ -750,7 +758,9 @@ Each radius is in the units of the returns, as the radius of [`DistributionallyR
 
 As both radii go to zero, the two mean terms cancel, and the measure goes to ``l_a \\, \\mathrm{CVaR}_{\\alpha}(\\boldsymbol{x}) + l_b \\, \\mathrm{CVaR}_{\\beta}(-\\boldsymbol{x})``, with ``\\boldsymbol{x}`` the portfolio returns of the scenarios.
 
-A tail at the level one is ``1 + l`` times the worst mean loss of its ball, with the ``l`` of the tail. Neither level can be zero, because the second piece of the loss of each tail divides by its level. The library states no limit of the programme at that level.
+A tail at the level one is ``1 + l`` times the worst mean loss of its ball, with the ``l`` of the tail.
+
+A tail at the level zero is the limit that [`DistributionallyRobustConditionalValueatRisk`](@ref) states, on the scenarios of the tail. The tail term of the loss tail is the sum of the weights plus the largest fee. The tail term of the gain tail is that sum less the smallest fee, because a fee lowers the gain. One tail at the level zero with a radius above its distance refuses each short position of the portfolio.
 
 # Fields
 
@@ -774,8 +784,8 @@ Keywords correspond to the struct's fields.
 
 ## Validation
 
-  - If `alpha` is a number: `0 < alpha <= 1`.
-  - If `beta` is a number: `0 < beta <= 1`. At `alpha = beta = 1` the range is zero.
+  - If `alpha` is a number: `0 <= alpha <= 1`.
+  - If `beta` is a number: `0 <= beta <= 1`. At `alpha = beta = 1` the range is zero.
   - Each of `l_a` and `l_b` that is a number: `> 0` and finite.
   - Each of `r_a` and `r_b` that is a number: `>= 0` and finite.
   - $(val_dict[:oow_rm])
@@ -887,8 +897,8 @@ DistributionallyRobustConditionalValueatRiskRange
                                                                r_b::Num_AmbRadCal,
                                                                w::Option{<:ObsWeights},
                                                                alg::RobustTailFormulation)
-        assert_half_open_unit_interval(alpha, :alpha)
-        assert_half_open_unit_interval(beta, :beta)
+        assert_closed_unit_interval(alpha, :alpha)
+        assert_closed_unit_interval(beta, :beta)
         assert_nonempty_gt0_finite_val(l_a, :l_a)
         assert_nonempty_nonneg_finite_val(r_a, :r_a)
         assert_nonempty_gt0_finite_val(l_b, :l_b)
@@ -1222,7 +1232,9 @@ Three consequences follow.
   - The rows read ``d_{t}(\\boldsymbol{w})``, and the robust premium reads the linear function ``-\\boldsymbol{w}^{\\intercal} \\mathbf{D}_{t}``. For long-only weights ``d_{t}(\\boldsymbol{w}) \\leq -\\boldsymbol{w}^{\\intercal} \\mathbf{D}_{t}``, with equality when every asset with a positive weight has its peak in the same period as the portfolio.
   - The sample lies inside the support when no asset's cumulative return falls more than one below its running peak. Otherwise the measure projects the asset drawdowns onto the support, with the radius ``r - \\bar{d}``, and refuses ``r < \\bar{d}``, as [`DistributionallyRobustConditionalValueatRisk`](@ref) does.
 
-At ``\\alpha = 1`` the loss is linear, and the measure is ``1 + l`` times the worst mean loss of the ball. [`robust_mean_loss`](@ref) gives it in closed form. The level `alpha` cannot be zero, because the second piece of the loss divides by it. The library states no limit of the programme at that level.
+At ``\\alpha = 1`` the loss is linear, and the measure is ``1 + l`` times the worst mean loss of the ball. [`robust_mean_loss`](@ref) gives it in closed form.
+
+At ``\\alpha = 0`` the measure is the limit of the program as ``\\alpha`` falls, with the three cases of [`DistributionallyRobustConditionalValueatRisk`](@ref). The tail term is the largest ``d_{t}(\\boldsymbol{w}) + \\boldsymbol{w}^{\\intercal} (\\mathbf{D}_{t} + \\boldsymbol{1})`` over the periods with positive weight. A short position has no finite value when ``r > \\bar{d}``.
 
 # Fields
 
@@ -1243,7 +1255,7 @@ Keywords correspond to the struct's fields.
 
 ## Validation
 
-  - If `alpha` is a number: `0 < alpha <= 1`.
+  - If `alpha` is a number: `0 <= alpha <= 1`.
   - If `l` is a number: `l > 0` and finite.
   - If `r` is a number: `r >= 0` and finite.
   - $(val_dict[:oow_rm])
@@ -1338,7 +1350,7 @@ DistributionallyRobustConditionalDrawdownatRisk
                                                              r::Num_AmbRadCal,
                                                              w::Option{<:ObsWeights},
                                                              alg::RobustTailFormulation)
-        assert_half_open_unit_interval(alpha, :alpha)
+        assert_closed_unit_interval(alpha, :alpha)
         assert_nonempty_gt0_finite_val(l, :l)
         assert_nonempty_nonneg_finite_val(r, :r)
         assert_nonempty_nonneg_finite_val(w, :w)

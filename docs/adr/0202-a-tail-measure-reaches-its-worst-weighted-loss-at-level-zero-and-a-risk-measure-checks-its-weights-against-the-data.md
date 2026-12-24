@@ -260,3 +260,29 @@ this amendment replaces the last bullet of the amendment of #2880.
   a value that is too low when the radius is larger than the sum of the mean gross returns.
 - **The functor solves the primal**, a fractional knapsack: the ball spends its radius on the assets
   in the order of their weights.
+
+## Amendment (2026-12-24) — from [#2981](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/2981)
+
+The distributionally robust measures take `0 <= alpha <= 1`, as the maintainer ruled on 2026-12-22.
+`DistributionValueatRisk` is the one exception that is left. `assert_half_open_unit_interval` stays
+for the tail views of Entropy Pooling.
+
+- **Level zero is the limit of the programme as `alpha` falls.** A mass `alpha` moves to the corner
+  of the support, where each asset loses all of its value, at a cost of at most `alpha` times a
+  constant. The value is the worst mean loss plus `l` times the largest of `a_t' w - y_t` over the
+  observations of positive weight. For the CVaR that term is the sum of the weights plus the fee on
+  the loss tail, and less the fee on the gain tail.
+- **A short position has an infinite value** when the radius is above the distance of the sample to
+  the support, because an asset can rise with no limit. The functor returns infinity, and the model
+  holds `w >= 0`. The value jumps where the radius reaches the distance: the ball then holds the
+  projected sample alone, and a short has a finite value.
+- **The functor reads a short with `weights_bound_tolerance`.** A solver leaves a long-only weight at
+  about `-1e-10`. A strict test gave infinity there, where the model has a number, and a `Frontier`
+  then had an infinite span. The tolerance is the rule that the library has for a weight at its
+  bound, so no measure takes a field for it.
+- **At a zero weight the gradient is the derivative of the long side** (ruled by the maintainer on
+  2026-12-23). `worst_case_distribution` returns `LongSideDerivative()`, and `linearised_risk`
+  continues the measure below zero by a reflection, `2 R(max(w, 0)) - R(|w|)`. The two-sided finite
+  difference is then the one-sided one, for each tail and for a generic range. A form that only
+  leaves out the sign test was rejected: below a zero weight the worst mean loss of the ball prices
+  the rise of the short, so the difference mixes the two sides.

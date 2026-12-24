@@ -331,6 +331,7 @@ function set_risk_constraints!(model::JuMP.Model, i::Any,
                                                  cgu_ub = :cgu_drcvar_ub_,
                                                  cgv_lb = :cgv_drcvar_lb_,
                                                  cgv_ub = :cgv_drcvar_ub_, ce = :ce_drcvar_,
+                                                 cw_lb = :cw_drcvar_lb_,
                                                  risk = :drcvar_risk_); prefix = prefix)
 end
 """
@@ -374,6 +375,8 @@ Let ``P_{kt}`` be the left side of piece ``k``, and write ``s_{t} = P_{1t} + e_{
 
 At ``\\alpha = 1`` the coefficient ``b_{2}`` is zero, and ``b_{1} = l`` is positive. The first piece falls with ``\\tau`` and the second does not read it, so the infimum over ``\\tau`` leaves the second piece alone. The loss is then ``-(1 + l) \\hat{r}_{t}``, and [`set_robust_mean_loss!`](@ref) writes its worst mean, with no ``\\tau``, no exceedance and no use of `alg`.
 
+At ``\\alpha = 0`` the programme is the limit of the general one as ``\\alpha`` falls. It is the worst mean of the loss ``-\\hat{r}_{t}``, plus ``l`` times the largest loss that [`set_robust_worst_loss!`](@ref) writes. A short position has no finite value when ``\\varepsilon > 0``, so the model then holds ``\\boldsymbol{w} \\geq \\boldsymbol{0}``. A constraint that forces a short makes the model infeasible.
+
 A ball with ``\\varepsilon = 0`` holds the empirical measure alone. ``\\lambda`` then costs nothing, so each norm bound is slack and ``\\boldsymbol{\\gamma}_{k} = \\boldsymbol{0}`` is optimal. [`set_dr_conditional_empirical_constraints!`](@ref) writes the programme without them.
 
 Where:
@@ -394,11 +397,11 @@ Where:
 
   - `w`: read, the portfolio weights.
   - `lb` (the name in `keys.lb`): created when the radius is positive, ``\\lambda``, the bound of the infinity norms.
-  - `tau` (the name in `keys.tau`): created below the level one, ``\\tau``.
+  - `tau` (the name in `keys.tau`): created below the level one, ``\\tau``. At the level zero it is the largest loss.
 
 ## Expressions
 
-  - `risk` (the name in `keys.risk`): ``\\varepsilon \\lambda + m``, and ``m`` alone when the radius is zero. At the level one it is the value that [`set_robust_mean_loss!`](@ref) returns.
+  - `risk` (the name in `keys.risk`): ``\\varepsilon \\lambda + m``, and ``m`` alone when the radius is zero. At the level one it is the value that [`set_robust_mean_loss!`](@ref) returns. At the level zero it is that value plus ``l \\tau``.
 
 Where:
 
@@ -431,7 +434,8 @@ Where:
   - [`set_robust_tail_projection!`](@ref): the projection of a sample outside the support.
   - [`set_dr_conditional_compact_constraints!`](@ref): the form of the programme.
   - [`set_dr_conditional_empirical_constraints!`](@ref): the form for a radius of zero.
-  - [`set_robust_mean_loss!`](@ref): the form at the level one.
+  - [`set_robust_mean_loss!`](@ref): the form at the level one, and the mean term at the level zero.
+  - [`set_robust_worst_loss!`](@ref): the tail term at the level zero.
   - [`risk_series`](@ref)
   - [`set_risk_bounds_and_expression!`](@ref)
 """
@@ -447,6 +451,12 @@ function set_dr_conditional_risk_constraints!(model::JuMP.Model, i::Any, r::Risk
     risk = if isone(r.alpha)
         set_robust_mean_loss!(model, i, -(one(r.l) + r.l), radius, w, series, ambiguity, wi,
                               keys; prefix = prefix)
+    elseif iszero(r.alpha)
+        mean_loss = set_robust_mean_loss!(model, i, -one(r.l), radius, w, series, ambiguity,
+                                          wi, keys; prefix = prefix)
+        tau = set_robust_worst_loss!(model, i, radius, w, series, ambiguity, wi, keys;
+                                     prefix = prefix)
+        JuMP.@expression(model, mean_loss + r.l * tau)
     elseif iszero(radius)
         # The bound costs nothing on a ball of no width, so it is a free direction of the
         # programme. Without it and the dual vectors the programme is exact and bounded.
@@ -777,7 +787,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Write the worst mean of the linear loss `a * series` over the Wasserstein ball, and return its value.
 
-[`set_dr_conditional_risk_constraints!`](@ref) calls it on the output of [`set_robust_tail_projection!`](@ref). At the significance level one, the loss of a robust tail measure is linear, so this value is the measure. The programme is the first piece of [`set_dr_conditional_compact_constraints!`](@ref) alone. It has ``N + 1`` variables and ``2N`` rows, and no row for an observation.
+[`set_dr_conditional_risk_constraints!`](@ref) calls it on the output of [`set_robust_tail_projection!`](@ref). At the significance level one, the loss of a robust tail measure is linear, so this value is the measure. At the level zero, it is the mean term. The programme is the first piece of [`set_dr_conditional_compact_constraints!`](@ref) alone. It has ``N + 1`` variables and ``2N`` rows, and no row for an observation.
 
 # Mathematical definition
 
@@ -845,6 +855,91 @@ function set_robust_mean_loss!(model::JuMP.Model, i::Any, a::Number, radius::Num
                                 (; g = keys.gu, lb = keys.cgu_lb, ub = keys.cgu_ub);
                                 prefix = prefix)
     return JuMP.@expression(model, radius * lb + a * mseries + LinearAlgebra.dot(abar, gu))
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Write the largest loss that a robust tail measure reads at the significance level zero, and return its variable.
+
+[`set_dr_conditional_risk_constraints!`](@ref) calls it on the output of [`set_robust_tail_projection!`](@ref). At the level zero the tail reads one point of the distribution. The ball moves a vanishing mass of one observation to the corner of its support, where each asset loses all of its value. That move costs no radius. A ball with no radius moves nothing, so the tail reads the sample.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+\\tau &\\geq \\begin{cases}
+\\boldsymbol{A}_{t}^{\\intercal} \\boldsymbol{w} - \\hat{r}_{t} & \\varepsilon > 0\\,, \\\\
+-\\hat{r}_{t} & \\varepsilon = 0\\,,
+\\end{cases} \\quad \\forall\\, t \\,:\\, q_{t} > 0\\,.
+\\end{align}
+```
+
+A short position gains with no limit as its asset falls, and loses with no limit as its asset rises. For ``\\varepsilon > 0`` its loss at the level zero is infinite, so the rows of the weights refuse it.
+
+Where:
+
+  - ``\\tau``: The largest loss.
+  - ``\\varepsilon``: The radius of the ball about the projected sample.
+  - ``q_{t}``: The weight of observation ``t``.
+  - $(math_dict[:A_t_rtf])
+  - $(math_dict[:r_hat_rtf])
+  - $(math_dict[:w_port])
+
+# JuMP formulation
+
+## Variables
+
+  - `w`: read, the portfolio weights.
+  - `tau` (the name in `keys.tau`): created, ``\\tau``.
+
+## Constraints
+
+  - `cw_lb` (the name in `keys.cw_lb`): ``s_c \\boldsymbol{w} \\geq 0``, written when the radius is positive.
+  - `ce` (the name in `keys.ce`): ``s_c \\left(\\boldsymbol{A}_{t}^{\\intercal} \\boldsymbol{w} - \\hat{r}_{t} - \\tau\\right) \\leq 0`` when the radius is positive, and ``s_c \\left(\\hat{r}_{t} + \\tau\\right) \\geq 0`` when it is zero. An observation of zero weight has no row.
+
+Where:
+
+  - $(math_dict[:sc_scale])
+
+# Arguments
+
+  - $(arg_dict[:model])
+  - $(arg_dict[:ci])
+  - `radius::Number`: The radius of the ball about the projected sample.
+  - `w`: The portfolio weight variables, read under the *outer* prefix.
+  - `series`: The per-observation return series, after the projection.
+  - `ambiguity`: The `T × N` matrix the ambiguity ball is measured against, with no negative entry.
+  - `wi`: The checked observation weights, or `nothing` for none.
+  - `keys::NamedTuple`: Bare Model State entry names, read for `tau`, `ce` and `cw_lb`.
+  - `prefix::Symbol`: Model State namespace (default: empty, i.e. the bare key).
+
+# Returns
+
+  - `tau`: The variable of the largest loss.
+
+# Related
+
+  - [`set_dr_conditional_risk_constraints!`](@ref)
+  - [`set_robust_mean_loss!`](@ref)
+  - [`set_worst_loss_constraints!`](@ref): the largest loss of the measures with no ball.
+  - [`robust_worst_case_value`](@ref): the value at fixed weights.
+"""
+function set_robust_worst_loss!(model::JuMP.Model, i::Any, radius::Number, w, series,
+                                ambiguity, wi, keys::NamedTuple;
+                                prefix::Symbol = Symbol(""))
+    sc = get_constraint_scale(model)
+    rows = positive_weight_rows(wi, length(series))
+    y = view(series, rows)
+    tau = state_set!(model, prefix, keys.tau, i, JuMP.@variable(model))
+    if iszero(radius)
+        state_set!(model, prefix, keys.ce, i, JuMP.@constraint(model, sc * (y .+ tau) >= 0))
+        return tau
+    end
+    A = view(ambiguity, rows, :)
+    state_set!(model, prefix, keys.cw_lb, i, JuMP.@constraint(model, sc * w >= 0))
+    state_set!(model, prefix, keys.ce, i,
+               JuMP.@constraint(model, sc * ((A * w - y) .- tau) <= 0))
+    return tau
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -1072,6 +1167,7 @@ function set_risk_constraints!(model::JuMP.Model, i::Any,
                                                  cgu_ub = :cgu_drcdar_ub_,
                                                  cgv_lb = :cgv_drcdar_lb_,
                                                  cgv_ub = :cgv_drcdar_ub_, ce = :ce_drcdar_,
+                                                 cw_lb = :cw_drcdar_lb_,
                                                  risk = :drcdar_risk_); prefix = prefix)
 end
 public set_robust_tail_difference!

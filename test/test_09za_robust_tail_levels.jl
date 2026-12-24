@@ -1,5 +1,5 @@
-# The exact forms of the distributionally robust tail measures at the ends of the level (#2980).
-# Each expected value is computed by hand from the worst mean loss of the ball.
+# The exact forms of the distributionally robust tail measures at the ends of the level (#2980,
+# #2981). Each expected value is computed by hand from the worst mean loss of the ball.
 using PortfolioOptimisers, StatsBase, Clarabel, HiGHS, JuMP, StableRNGs, Test
 # A formulation with no method of `set_robust_tail_difference!`, which a programme that has no
 # exceedance row never calls.
@@ -41,6 +41,7 @@ struct UncalledRobustTail <: PortfolioOptimisers.RobustTailFormulation end
     end
     entries(m) = string.(keys(JuMP.object_dictionary(m)))
     holds(m, names...) = any(k -> any(n -> occursin(n, k), names), entries(m))
+    rowcount(c) = length(JuMP.constraint_object(c).func)
     @testset "Level one is the worst mean loss" begin
         @test near(drc(1)(w3, X4), 0.022)
         @test near(gain(drc(1), w3, X4), 0.018)
@@ -127,5 +128,151 @@ struct UncalledRobustTail <: PortfolioOptimisers.RobustTailFormulation end
         @test JuMP.coefficient(m[:drcvar_risk_1], m[:lb_drcvar_1]) ≈ 0.25
         solved(drc(1), clarabel; wb = WeightBounds(; lb = -1, ub = 1), sbgt = 1, bgt = 1)
         solved(drc(1; r = 0.1), clarabel; X = X4 .+ 0.02, obj = MaximumRatio())
+    end
+    @testset "Level zero is the limit of the programme" begin
+        @test near(drc(0)(w3, X4), 1.011)
+        @test near(gain(drc(0), w3, X4), 1.009)
+        @test near(drd(0)(w3, X4), 1.007)
+        @test near(drr(0, 0)(w3, X4), 2.02)
+        # A fee raises the largest loss and lowers the largest gain.
+        @test near(drc(0)(w3, X4, fees), 1.013)
+        @test near(gain(drc(0), w3, X4, fees), 1.007)
+        # The first row has a zero weight, so it sets no largest loss.
+        @test near(drc(0; l = 3, w = wt)(w3, X4), 3.0145)
+        @test near(drd(0; l = 3, w = wt)(w3, X4), 2.98275)
+        @test near(drc(0; r = 1.5)([0.5, 0.5, 0], X4), 1.7525)
+        @test near(drc(0; r = 5)(w3, X4), 2)
+        # The value jumps where the radius passes the distance to the support.
+        @test near(drc(0; r = 0.25)([0.5, 0.5], X2), 0.74)
+        @test near(drc(0; r = 0.5)([0.5, 0.5], X2), 1.37)
+        @test near(drc(0; r = 0)(w3, X4), 0.014)
+        # A generic range takes the value of each tail.
+        g = GenericValueatRiskRange(; loss = drc(0), gain = drc(0))
+        @test near(expected_risk(g, w3, X4), 2.02)
+        # A level near zero is near the limit.
+        for w in (w3, [0.5, 0.5, 0]), rd in (0.0, 0.02, 1.5, 5)
+            for f in (drc, drd), ow in (nothing, wt)
+                @test isapprox(f(0; r = rd, w = ow)(w, X4), f(1e-6; r = rd, w = ow)(w, X4);
+                               atol = 1e-5)
+            end
+            @test isapprox(drr(0, 0; r_a = rd, r_b = rd)(w, X4),
+                           drr(1e-6, 1e-6; r_a = rd, r_b = rd)(w, X4); atol = 1e-5)
+        end
+    end
+    @testset "A short has no finite value at level zero" begin
+        ws = [0.8, 0.6, -0.4]
+        for r in (drc(0), drd(0), drr(0, 0), drr(0, 0.05), drr(0.05, 0),
+                  GenericValueatRiskRange(; gain = drc(0)))
+            @test expected_risk(r, ws, X4) == Inf
+        end
+        # The general value grows at the rate `r * l * 0.4 / alpha`.
+        @test isapprox(1e-6 * drc(1e-6)(ws, X4), 0.02 * 0.4; rtol = 1e-3)
+        # A ball with no radius left reads the sample, for each sign of the weights.
+        @test near(drc(0; r = 0.25)([1.5, -0.5], X2), 2.24)
+        @test isfinite(drc(0; r = 0)(ws, X4))
+        # A solver leaves a long-only weight just below zero, which is no short.
+        @test isapprox(drc(0)([0.6, 0.4, -1e-10], X4), drc(0)([0.6, 0.4, 0], X4);
+                       atol = 1e-9)
+        # An exact number has no such tolerance.
+        q = Rational{BigInt}
+        Xq = q.(rationalize.(X4))
+        rq = drc(0; l = 1 // 1, r = 1 // 50)
+        v = rq(q[1 // 2, 3 // 10, 1 // 5], Xq)
+        @test v isa q
+        @test v == 1011 // 1000
+        @test isinf(rq(q[3 // 5, 2 // 5 + 1 // 10^10, -1 // 10^10], Xq))
+        v = drc(0; l = 1.0f0, r = 0.02f0)(Float32.(w3), Float32.(X4))
+        @test v isa Float32
+        @test isapprox(v, 1.011; rtol = 1e-4)
+    end
+    @testset "The programme at level zero" begin
+        for slv in (clarabel, highs)
+            risk, w, m = solved(drc(0), slv)
+            @test isapprox(risk, 1 + 0.02 / 3; atol = 1e-6)
+            @test isapprox(w, fill(1 / 3, 3); atol = 1e-4)
+            @test rowcount(m[:ce_drcvar_1]) == 4
+            @test rowcount(m[:cw_drcvar_lb_1]) == 3
+            @test !haskey(m, :gv_drcvar_1) && !haskey(m, :e_drcvar_1)
+            n = JuMP.num_variables(solved(ConditionalValueatRisk(; alpha = 1), slv)[3])
+            @test JuMP.num_variables(m) == n + 5
+            for r in (drd(0), drr(0, 0), drr(0, 0.05), drr(0.05, 0), drc(0; l = 3, w = wt),
+                      drd(0; w = wt), drc(0; alg = UncalledRobustTail()),
+                      GenericValueatRiskRange(; loss = drc(0), gain = drc(1)))
+                solved(r, slv)
+            end
+        end
+        # An observation of zero weight has no row.
+        @test rowcount(solved(drc(0; w = wt), clarabel)[3][:ce_drcvar_1]) == 3
+        # With no radius left a short is legal, and the weights have no sign row.
+        short = (; wb = WeightBounds(; lb = -1, ub = 1), sbgt = 1, bgt = 1)
+        for (r, X) in ((drc(0; r = 0), X4), (drd(0; r = 0), X4), (drc(0; r = 0.25), X2))
+            m = solved(r, clarabel; X = X, short...)[3]
+            @test !holds(m, "cw_drc", "lb_drc", "gu_drc")
+        end
+        # The sign rows keep a portfolio with free bounds at zero or above.
+        _, w, m = solved(drc(0), clarabel; short...)
+        @test haskey(m, :cw_drcvar_lb_1)
+        @test all(>=(-1e-6), w)
+        solved(drc(0), clarabel; X = X4 .+ 0.02, obj = MaximumRatio())
+        solved(drc(0; r = 0.5), clarabel; X = X2)
+    end
+    @testset "A Frontier at level zero has a finite span" begin
+        rd = ReturnsResult(; nx = ["A", "B", "C"], X = X4)
+        pr = prior(EmpiricalPrior(), rd)
+        r = drc(0; settings = RiskMeasureSettings(; ub = Frontier(; N = 3)))
+        res = optimise(MeanRisk(; r = r, obj = MaximumReturn(),
+                                opt = JuMPOptimiser(; pe = pr, slv = clarabel)), rd)
+        rks = [expected_risk(drc(0), w, pr) for w in res.w]
+        @test all(isfinite, rks)
+        @test isapprox(first(rks), 1 + 0.02 / 3; atol = 1e-5)
+        @test issorted(rks)
+    end
+    @testset "The risk contribution at a zero weight is that of the long side" begin
+        w0 = [0.6, 0.4, 0]
+        # The worst mean loss spends the radius on the first asset, and the tail term is the
+        # sum of the weights. The third asset is third in line, so the radius is spent.
+        xbar = vec(mean(X4; dims = 1))
+        g = 1 .- xbar
+        gm = g .+ [0.02, 0, 0]
+        @test isapprox(risk_gradient(drc(0), w0, X4), gm; atol = 1e-6)
+        rc = risk_contribution(drc(0), w0, X4)
+        @test isapprox(rc, gm .* w0; atol = 1e-6)
+        @test iszero(rc[3])
+        @test isapprox(sum(rc), drc(0)(w0, X4); atol = 1e-6)
+        # A radius that reaches the third asset adds its mean gross return.
+        g3 = risk_gradient(drc(0; r = 2.5), w0, X4)[3]
+        @test isapprox(g3, 1 - xbar[3] + min(2.5 - sum(1 .+ xbar[1:2]), 1 + xbar[3]);
+                       atol = 1e-6)
+        # A weight at the noise of a solver, and each measure that holds a tail at level zero.
+        wn = [0.6, 0.4, -1e-10]
+        generic = GenericValueatRiskRange(; loss = drc(0), gain = drc(0.5))
+        for r in (drc(0), drd(0), drr(0, 0), drr(0.5, 0), generic, PO.GainTail(drc(0)),
+                  RiskRatio(; r1 = drc(0), r2 = StandardDeviation()),
+                  [drc(0), ConditionalValueatRisk()]), w in (w0, wn)
+
+            pr = prior(EmpiricalPrior(), X4)
+            isa(r, PO.GainTail) || @test all(isfinite, risk_contribution(r, w, pr))
+            isa(r, PO.GainTail) && @test all(isfinite, risk_contribution(r, w, X4))
+        end
+        for r in (drc(0), drr(0, 0), generic)
+            @test isapprox(sum(risk_contribution(r, w0, X4)), expected_risk(r, w0, X4);
+                           atol = 1e-6)
+        end
+        # The active weights are zero where the portfolio is the benchmark.
+        tr = RiskTrackingRiskMeasure(; r = drc(0), tr = WeightsTracking(; w = w0),
+                                     alg = IndependentVariableTracking())
+        @test all(isfinite, risk_gradient(tr, w0, X4))
+        # The marker is for a tail at level zero with a radius, on weights with no short.
+        ws = [0.8, 0.6, -0.4]
+        marker(r, w) = PO.worst_case_distribution(r, w, X4, nothing)
+        @test marker(drc(0), w0) === PO.LongSideDerivative()
+        @test marker(drc(0), wn) === PO.LongSideDerivative()
+        for (r, w) in ((drc(0), ws), (drc(0; r = 0), w0), (drc(0.05), w0), (drd(1), w0),
+                       (drr(0.05, 1), w0), (drr(0, 0.05; r_a = 0), w0))
+            @test isnothing(marker(r, w))
+        end
+        @test !PO.has_infinite_short_risk(ConditionalValueatRisk(; alpha = 0))
+        # A true short has an infinite risk, and no gradient.
+        @test all(isnan, risk_contribution(drc(0), ws, X4))
     end
 end

@@ -171,6 +171,8 @@ z_{t}(\\lambda) &= -y_{t} + \\dfrac{\\alpha}{l} \\left(\\phi_{t,2}(\\lambda) - \
 
 At ``\\alpha = 1`` the CVaR of the whole sample is its mean, so the loss is ``-(1 + l) y``. The value is then ``\\rho(\\boldsymbol{w}) = (1 + l) M(\\boldsymbol{w})``, with the worst mean loss ``M`` of [`robust_mean_loss`](@ref).
 
+At ``\\alpha = 0`` the value is the limit of ``\\rho(\\boldsymbol{w})`` as ``\\alpha`` falls, which [`robust_worst_case_value`](@ref) states. It is infinite for a short position when the radius of the projected sample is positive.
+
 Where:
 
   - ``\\rho(\\boldsymbol{w})``: Value of the robust tail programme.
@@ -192,7 +194,7 @@ Where:
 
  1. Read the probabilities `p` of the observations from the observation weights of `r`, with [`checked_observation_weights`](@ref).
  2. If an entry of the ambiguity matrix is below zero, build the matrix. Check the radius against the distance ``\\bar{d}`` of the sample to the support with [`robust_tail_support_distance`](@ref). Then project the matrix and the series onto the support. Otherwise keep `M` and `s`, and never build the matrix.
- 3. At the level one, return ``1 + l`` times [`robust_mean_loss`](@ref). Otherwise build the [`RobustTailDual`](@ref) `d` of the programme. Both read the radius ``r - \\bar{d}``, or ``r`` on a sample inside the support.
+ 3. At the level one, return ``1 + l`` times [`robust_mean_loss`](@ref). At the level zero, return the limit of [`robust_worst_case_value`](@ref). Otherwise build the [`RobustTailDual`](@ref) `d` of the programme. Each form reads the radius ``r - \\bar{d}``, or ``r`` on a sample inside the support.
  4. Evaluate `d` at ``\\lambda_{0}``. A slope that is not below zero makes ``\\lambda_{0}`` the minimiser, so return its value.
  5. Evaluate `d` at ``\\lambda_{1}``. A slope of zero returns the value at ``\\lambda_{1}``.
  6. Otherwise the two slopes bracket the minimiser. Return the minimum of [`convex_line_minimum`](@ref) over the bracket.
@@ -213,7 +215,7 @@ The method is exact. Each step of [`convex_line_minimum`](@ref) ends at the mini
 
 # Returns
 
-  - `rk::Number`: The value of the programme.
+  - `rk::Number`: The value of the programme. It is infinite at the level zero for a short position.
 
 # Related
 
@@ -252,7 +254,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Compute the value of the robust tail programme of the measure `r` on a sample inside the support of its ball.
 
-[`robust_tail_risk`](@ref) calls it on the projected sample. At the level one the loss is linear, and the value is ``1 + l`` times [`robust_mean_loss`](@ref). At each other level it is the minimum of the [`RobustTailDual`](@ref).
+[`robust_tail_risk`](@ref) calls it on the projected sample. At the level one the loss is linear, and the value is ``1 + l`` times [`robust_mean_loss`](@ref). At the level zero it is the limit that [`robust_worst_case_value`](@ref) gives. At each other level it is the minimum of the [`RobustTailDual`](@ref).
 
 # Arguments
 
@@ -273,6 +275,7 @@ Compute the value of the robust tail programme of the measure `r` on a sample in
 
   - [`robust_tail_risk`](@ref)
   - [`robust_mean_loss`](@ref)
+  - [`robust_worst_case_value`](@ref)
   - [`robust_tail_minimum`](@ref)
   - [`robust_tail_dual`](@ref)
 """
@@ -280,6 +283,9 @@ function robust_tail_value(r::RiskMeasure, y::VecNum, w::VecNum, M::MatNum, s::N
                            c::Number, radius::Number, p::VecNum)
     if isone(r.alpha)
         return (one(r.l) + r.l) * robust_mean_loss(y, w, M, s, c, radius, p)
+    end
+    if iszero(r.alpha)
+        return robust_worst_case_value(r.l, y, w, M, s, c, radius, p)
     end
     return robust_tail_minimum(robust_tail_dual(r, y, w, M, s, c, radius, p))
 end
@@ -363,6 +369,98 @@ function robust_mean_loss(y::VecNum, w::VecNum, M::MatNum, s::Number, c::Number,
         left -= take
     end
     return gain + left * short - LinearAlgebra.dot(p, y)
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Compute the value of a robust tail programme at the significance level zero.
+
+It is the limit of the programme as the level falls to zero. [`robust_tail_value`](@ref) calls it. The tail of the limit reads one point of the distribution. The ball moves a vanishing mass to the corner of its support, where each asset loses all of its value. That move spends no radius.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+\\rho_{0}(\\boldsymbol{w}) &= \\begin{cases}
+M(\\boldsymbol{w}) + l \\, \\underset{t \\,:\\, p_{t} > 0}{\\max} \\left(\\boldsymbol{a}_{t}^{\\intercal} \\boldsymbol{w} - y_{t}\\right) & r > 0\\,,\\; \\boldsymbol{w} \\geq \\boldsymbol{0}\\,, \\\\
+\\infty & r > 0\\,,\\; \\underset{j}{\\min}\\, w_{j} < 0\\,, \\\\
+-\\bar{y} + l \\, \\underset{t \\,:\\, p_{t} > 0}{\\max} \\left(-y_{t}\\right) & r = 0\\,.
+\\end{cases}
+\\end{align}
+```
+
+A solver leaves a weight at its bound of zero only to its tolerance. The second case therefore takes a weight below minus the tolerance of [`weights_bound_tolerance`](@ref), as [`holds_short`](@ref) states. The formula reads each weight as it is.
+
+Where:
+
+  - ``\\rho_{0}(\\boldsymbol{w})``: Value of the robust tail programme at the level zero.
+  - ``M(\\boldsymbol{w})``: The worst mean loss of [`robust_mean_loss`](@ref).
+  - $(math_dict[:l_ek])
+  - $(math_dict[:w_port])
+  - ``\\boldsymbol{a}_{t}``: Row ``t`` of the ambiguity matrix, ``N \\times 1``, with no negative entry.
+  - ``y_{t}``: Entry ``t`` of the series that the rows read, with the mean ``\\bar{y}`` under the probabilities.
+  - ``p_{t}``: Probability of observation ``t``.
+  - ``r``: The radius of the ball about the sample.
+
+# Arguments
+
+  - `l::Number`: Tail weight of the measure.
+  - `y::VecNum`: Series that the rows read, ``T \\times 1``.
+  - `w::VecNum`: Portfolio weights, ``N \\times 1``.
+  - `M::MatNum`: Matrix of the transport cost, ``T \\times N``.
+  - `s::Number`: Sign of `M` in the ambiguity matrix.
+  - `c::Number`: Constant of the ambiguity matrix, one or zero.
+  - `radius::Number`: The radius of the ball about the sample.
+  - `p::VecNum`: Probabilities of the observations, ``T \\times 1``.
+
+# Returns
+
+  - `rk::Number`: The value, or the infinity of the number type for a short position.
+
+# Related
+
+  - [`robust_tail_value`](@ref)
+  - [`robust_mean_loss`](@ref)
+  - [`worst_positive_weight_loss`](@ref)
+  - [`set_robust_worst_loss!`](@ref): the programme of the tail term.
+"""
+function robust_worst_case_value(l::Number, y::VecNum, w::VecNum, M::MatNum, s::Number,
+                                 c::Number, radius::Number, p::VecNum)
+    rk = robust_mean_loss(y, w, M, s, c, radius, p)
+    if iszero(radius)
+        return rk + l * worst_positive_weight_loss(y, p)
+    end
+    if holds_short(w)
+        return typemax(typeof(rk))
+    end
+    # The series at the corner of the support, where each asset loses all of its value.
+    corner = y .- (c * sum(w) .+ s .* (M * w))
+    return rk + l * worst_positive_weight_loss(corner, p)
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Return whether a portfolio holds a short position, a weight below minus the tolerance of [`weights_bound_tolerance`](@ref).
+
+A solver leaves a weight at a bound of zero only to its tolerance, and such a weight is no short position.
+
+# Arguments
+
+  - `w::VecNum`: Portfolio weights, ``N \\times 1``.
+
+# Returns
+
+  - `flag::Bool`: Whether a weight is short.
+
+# Related
+
+  - [`weights_bound_tolerance`](@ref)
+  - [`robust_worst_case_value`](@ref)
+  - [`has_infinite_short_risk`](@ref)
+"""
+function holds_short(w::VecNum)::Bool
+    tol = weights_bound_tolerance(eltype(w))
+    return any(x -> x < -tol, w)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)

@@ -9,6 +9,8 @@ RobustTailDual
 robust_tail_risk
 robust_tail_value
 robust_mean_loss
+robust_worst_case_value
+holds_short
 robust_tail_support_distance
 robust_tail_dual
 robust_tail_minimum
