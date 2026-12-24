@@ -2831,8 +2831,9 @@ end
     # The row that is kept still raises, and so does a term of a wrong form in a dropped row.
     @test_throws DomainError lin("A == $(none) + prior(B)")
     @test_throws DomainError pair("(A, C) == $(pnone) + prior(B, C)")
-    @test_throws r"not linear in the posterior" lin("Z == B*prior(A)")
-    @test_throws r"not linear in the posterior" pair("(A, Z) == (A, B)*prior(A, B)")
+    not_a_function = r"is not a function of prior values that a view can call"
+    @test_throws not_a_function lin("Z == B*prior(A)")
+    @test_throws not_a_function pair("(A, Z) == (A, B)*prior(A, B)")
     @test_throws DomainError lin("g - A == $(none)")
     # A row of constants alone and a row whose own terms cancel are dropped too. A group writes
     # its members as terms of their own, so its row cancels over more than one term of a name,
@@ -2843,6 +2844,24 @@ end
         @test_throws IsZeroError glc(lin(v), se; strict = true)
     end
     @test isempty(@test_logs((:warn, r"row dropped$"), pair("$(pnone) == 0.1")).vars)
+    # The report of such a row names its function, which nothing calculated.
+    for v in ("A - A == $(none)", "g - A - B == $(none)")
+        r = lin(v)
+        @test occursin("log(prior(C))", r.eqn) && iszero(r.rhs)
+        @test_throws r"log\(prior\(C\)\)" glc(r, se; strict = true)
+    end
+    # A term with the coefficient zero is no term of a sum. `A` then has two terms, whose sum
+    # 1e-15 is not round-off, so the row and its function stay.
+    r = lin("one - 0.999999999999999*A + 0*g == prior(A)^2")
+    @test r.rhs ≈ 0.0016 rtol = 1e-12
+    @test !isnothing(glc(r, se))
+    # The coefficient of a function does not matter to its value: a kept view has no term with
+    # no value, as it has no unknown name with the coefficient zero.
+    for v in ("A + 0*$(none) == 0.1", "A + $(none) - $(none) == 0.1")
+        @test_throws DomainError lin(v)
+        @test_throws r"`typo` not in asset universe" glc(lin(replace(v, "C" => "typo")), se;
+                                                         strict = true)
+    end
     r = pair("(A, B) - (A, B) == $(pnone)")
     @test r.vars == ["(A, B)"] && iszero(r.coef)
 

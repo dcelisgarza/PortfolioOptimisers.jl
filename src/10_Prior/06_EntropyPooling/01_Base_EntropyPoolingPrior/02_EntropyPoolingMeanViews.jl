@@ -427,7 +427,7 @@ function prior_term_form(v::AbstractString, eqn::AbstractString, ::Type{T})::Exp
     k = Ref(0)
     tree = Meta.parse(replace(v, prior_reference_pattern => _ -> "prior($(k[] += 1))"))
     @argcheck(is_prior_function(tree, T),
-              ArgumentError("The term `$(v)` of the view `$(eqn)` is not linear in the posterior, or it is not a function that a view can call. A function in an entropy pooling view reads numbers and `prior(...)` references alone, such as `sqrt(prior(A))`, and takes its usual count of arguments. `NaN` is not a number here. Write each posterior term as a name with a number as its coefficient, such as `0.5*A`."))
+              ArgumentError("The term `$(v)` of the view `$(eqn)` is not a function of prior values that a view can call. A function in an entropy pooling view reads numbers and `prior(...)` references alone, such as `sqrt(prior(A))`, and takes its usual count of arguments. `NaN` is not a number here. Write each posterior term as a name with a number as its coefficient, such as `0.5*A`."))
     return tree
 end
 """
@@ -458,7 +458,7 @@ A function can increase rounding. `sqrt(abs(prior(A)))` of a prior value that is
 # Validation
 
   - The references to pairs of groups in `v` have equal lengths. Raises a `DimensionMismatch` otherwise.
-  - The value of a function is real and finite. Raises a `DomainError` that names the term, the view and the prior values otherwise. `log(prior(A))` of a negative prior value is such a value, and `1/prior(A)` of a zero is one too.
+  - The value of a function is real and finite. Raises a `DomainError` that names the term, the view and the prior values otherwise. `log(prior(A))` of a negative prior value is such a value, and `1/prior(A)` of a zero is one too. The coefficient of the term does not matter, so `0*log(prior(A))` raises too. A name with the coefficient zero drops its view in the same way, and a coefficient that cancels can be round-off and not zero.
 
 # Returns
 
@@ -501,7 +501,7 @@ The members of a group are terms of their own. The view `g - A - B` over the mem
 # Algorithm
 
  1. Take each name of `vars` once, and sum its coefficients.
- 2. A sum that is round-off of its terms is zero, as [`zero_round_off_sum`](@ref) states. This is the rule of [`get_linear_constraints`](@ref).
+ 2. A sum that is round-off of its terms is zero, as [`zero_round_off_sum`](@ref) states. The count of the terms leaves out a coefficient of zero. This is the rule of [`get_linear_constraints`](@ref).
  3. Return `true` when each sum is zero, and when `vars` is empty.
 
 # Arguments
@@ -522,7 +522,7 @@ The members of a group are terms of their own. The view `g - A - B` over the mem
 function own_terms_cancel(vars::VecStr, coef::VecNum)::Bool
     return all(unique(vars)) do v
         c = view(coef, findall(==(v), vars))
-        return iszero(zero_round_off_sum(sum(c), sum(abs, c), length(c)))
+        return iszero(zero_round_off_sum(sum(c), sum(abs, c), count(!iszero, c)))
     end
 end
 """
@@ -561,9 +561,9 @@ function row_with_bare_names(res::ParsingResult)
     return rebuild_struct(res, (; vars = vars, coef = coef))
 end
 """
-    row_without_references(res::ParsingResult, rhs::Number,
+    row_without_references(res::ParsingResult, rhs::Option{<:Number},
                            idx::AbstractVector{<:Integer}) -> ParsingResult
-    row_without_references(res::ParsingResult, rhs::Union{Number, VecNum},
+    row_without_references(res::ParsingResult, rhs::Option{<:Union{Number, VecNum}},
                            idx::AbstractVector{<:Integer},
                            jk_idx::AbstractVector) -> RhoParsingResult
 
@@ -574,13 +574,13 @@ The first method is for [`replace_prior_views`](@ref), and the second one for th
 # Algorithm
 
  1. Keep the terms at `idx`.
- 2. When none is left, or the coefficient of each one is zero, the view states only constants. Return the terms with the `rhs` and the `eqn` of `res`, so that the report of the view names its references.
+ 2. When none is left, the coefficient of each one is zero, or `rhs` is `nothing`, the view states only constants. Return the terms with the `rhs` and the `eqn` of `res`, so that the report of the view names its references.
  3. In the other case, make the equation string again, and return the terms with `rhs`.
 
 # Arguments
 
   - `res`: Parsed view, with its groups written as their members.
-  - `rhs`: The right-hand side of `res`, less the value of each `prior(...)` term.
+  - `rhs`: The right-hand side of `res`, less the value of each `prior(...)` term. `nothing` when [`subtract_prior_functions`](@ref) found that the posterior terms cancel.
   - `idx`: The positions of the posterior terms.
   - `jk_idx`: The index pair of each posterior term.
 
@@ -594,20 +594,21 @@ The first method is for [`replace_prior_views`](@ref), and the second one for th
   - [`replace_prior_views`](@ref)
   - [`replace_coprior_views`](@ref)
 """
-@inline function row_without_references(res::ParsingResult, rhs::Number,
+@inline function row_without_references(res::ParsingResult, rhs::Option{<:Number},
                                         idx::AbstractVector{<:Integer})
     vars, coef = res.vars[idx], res.coef[idx]
-    if all(iszero, coef)
-        return ParsingResult(vars, coef, res.op, res.rhs, res.eqn)
+    if isnothing(rhs) || all(iszero, coef)
+        return rebuild_struct(res, (; vars = vars, coef = coef))
     end
     eqn = join(string.(coef) .* "*" .* vars, " + ")
     return ParsingResult(vars, coef, res.op, rhs, "$(eqn) $(res.op) $(rhs)")
 end
-@inline function row_without_references(res::ParsingResult, rhs::Union{Number, VecNum},
+@inline function row_without_references(res::ParsingResult,
+                                        rhs::Option{<:Union{Number, VecNum}},
                                         idx::AbstractVector{<:Integer},
                                         jk_idx::AbstractVector)
     vars, coef = res.vars[idx], res.coef[idx]
-    if all(iszero, coef)
+    if isnothing(rhs) || all(iszero, coef)
         return RhoParsingResult(vars, coef, res.op, res.rhs, res.eqn, jk_idx)
     end
     eqn = join(string.(coef) .* "*" .* vars, " + ")
@@ -623,7 +624,7 @@ Subtract each function of prior values of a view from its right-hand side.
 
 # Algorithm
 
- 1. When the posterior terms constrain nothing, as [`own_terms_cancel`](@ref) states, return `rhs`. The caller of the verb drops such a row, so no function of it can raise.
+ 1. When the posterior terms constrain nothing, as [`own_terms_cancel`](@ref) states, return `nothing`. [`row_without_references`](@ref) then keeps the equation of `res`, which holds the functions. The caller of the verb drops such a row, so no function of it can raise.
  2. Calculate the value of each function with [`prior_term_value`](@ref), and subtract the value times the coefficient of its term. A function over a pair of groups holds one value for each spanned pair, so the subtraction broadcasts.
 
 # Arguments
@@ -636,7 +637,7 @@ Subtract each function of prior values of a view from its right-hand side.
 
 # Returns
 
-  - `rhs`: The adjusted right-hand side.
+  - `rhs`: The adjusted right-hand side, or `nothing` when the posterior terms cancel.
 
 # Related
 
@@ -649,7 +650,7 @@ Subtract each function of prior values of a view from its right-hand side.
 function subtract_prior_functions(look, rhs, fns::AbstractVector{<:Pair},
                                   res::ParsingResult, idx::AbstractVector{<:Integer})
     if own_terms_cancel(res.vars[idx], res.coef[idx])
-        return rhs
+        return nothing
     end
     for (i, tree) in fns
         val = prior_term_value(look, res.vars[i], tree, res.eqn, typeof(res.rhs))
@@ -768,14 +769,15 @@ function replace_prior_views(res::ParsingResult, pr::AbstractPriorResult,
         return row_with_bare_names(res)
     end
     if !isnothing(fns)
-        rhs = subtract_prior_functions(rhs, fns, res, idx) do name
+        total = subtract_prior_functions(rhs, fns, res, idx) do name
             j = something(findfirst(==(name), nx))
             return get_pr_value(pr, j, Val(key), alpha, params...)
         end
+        return row_without_references(res, total, idx)
     end
     # A view of references alone states constants, and so does a view whose other terms
-    # cancel. It follows `strict` as every other row does (#3021), and it keeps its
-    # equation, which the report of the drop names.
+    # have the coefficient zero. It follows `strict` as every other row does (#3021), and it
+    # keeps its equation, which the report of the drop names.
     return row_without_references(res, rhs, idx)
 end
 """

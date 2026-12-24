@@ -696,10 +696,11 @@ function replace_coprior_views(res::ParsingResult, pr::AbstractPriorResult,
     end
     idx = setdiff(1:length(variables), idx_rm)
     if !isnothing(fns)
-        rhs = subtract_prior_functions(rhs, fns, res, idx) do ref
+        total = subtract_prior_functions(rhs, fns, res, idx) do ref
             j, k = something.(pair_reference_indices(ref, nx))
             return get_pr_value(pr, j, k, Val(key))
         end
+        return row_without_references(res, total, idx, jk_idx)
     end
     return row_without_references(res, rhs, idx, jk_idx)
 end
