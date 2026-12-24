@@ -6,7 +6,7 @@ Description = "A Lasso follows its exact path by default, and an algorithm of an
 
 This change is for you when you fit a [`Lasso`](@ref), or when you wrote an algorithm for an [`ElasticNet`](@ref). An `ElasticNet` with its default algorithm keeps every bit.
 
-**The default algorithm of `Lasso` is [`LeastAngleRegression`](@ref).** It is exact, so the numbers of a fit move by the error of the coordinate sweeps. MOVEMENT When the factors are almost collinear, the sweeps can stop before the optimum with a warning, and the exact fit is then better. When the lasso has more than one minimiser, as with two equal factors, the fit can return another one. To keep the old algorithm, name it:
+**The default algorithm of `Lasso` is [`LeastAngleRegression`](@ref).** It is exact, so the numbers of a fit move by the error of the coordinate sweeps. When the sweeps reach the optimum, that is rounding: under `1e-14` of the coefficients on data with little or moderate correlation. When the factors are almost collinear, the sweeps can stop before the optimum with a warning. The exact fit is then better, and the coefficients can move a lot. When the lasso has more than one minimiser, as with more factors than observations, the fit can return another one. To keep the old algorithm, name it:
 
 ```julia
 Lasso(; alg = CoordinateDescent())
