@@ -795,11 +795,16 @@ end
     @test factory(aw, aw) === aw
     xd = [1.0, 2.0]
     @test factory(xd, aw) === xd
-    # A covariance estimator of `StatsBase` holds no weights, so it is a leaf too. An array of
-    # covariance estimators takes the weights element by element.
+    # A covariance estimator of `StatsBase` holds no weights, so it is a leaf without them. With
+    # them, a `GeneralCovariance` holds both (#3001). An array of covariance estimators takes the
+    # weights element by element.
     sc = StatsBase.SimpleCovariance()
-    @test factory(sc, aw) === sc
-    @test factory([sc, sc], aw) == [sc, sc]
+    @test factory(sc) === sc
+    @test factory(sc, nothing) === sc
+    for fsc in (factory(sc, aw), factory([sc, sc], aw)...)
+        @test fsc isa GeneralCovariance
+        @test fsc.ce === sc && fsc.w === aw
+    end
     fcv = factory([Covariance(), Covariance()], aw)
     @test fcv isa Vector{<:Covariance}
     @test all(c -> c.w === aw, fcv)

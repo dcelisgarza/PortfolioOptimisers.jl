@@ -1615,3 +1615,44 @@ end
     asets = UniverseSets(; dict = Dict("nx" => ["A", "B", "C"]))
     @test_throws IsZeroError linear_constraints("A - A <= 0.1", asets; strict = true)
 end
+
+# Terms that cancel leave their rounding, `0.1 + 0.2 - 0.3 = 5.6e-17`, and that coefficient
+# stated a view or a constraint of its own (#2997).
+@testset "A coefficient that is round-off of its terms is zero (#2997)" begin
+    PO = PortfolioOptimisers
+    sets = UniverseSets(; dict = Dict("nx" => ["A", "B", "C"], "g" => ["B"]))
+    @test only(parse_equation("0.1*B + 0.2*B - 0.3*B == 0").coef) === 0.0
+    for v in ("0.1*B + 0.2*B - 0.3*B <= 0.1", "0.1*g + 0.2*B - 0.3*B <= 0.1")
+        lce = LinearConstraintEstimator(; val = v)
+        @test_throws IsZeroError linear_constraints(lce, sets; strict = true)
+        @test isnothing(@test_logs (:warn,) match_mode = :any linear_constraints(lce, sets))
+        w = replace(v, "<=" => "==")
+        @test_throws IsZeroError black_litterman_views(w, sets; strict = true)
+        @test isnothing(@test_logs (:warn,) match_mode = :any black_litterman_views(w,
+                                                                                    sets))
+        # The other names of the row stay, and the entry that cancels is zero.
+        lcs = linear_constraints(LinearConstraintEstimator(; val = "A + " * v), sets)
+        @test lcs.A_ineq == [1.0 0.0 0.0]
+        @test black_litterman_views("A + " * w, sets).P == [1.0 0.0 0.0]
+    end
+    # The loadings cancel two factors up to rounding.
+    fs = UniverseSets(; dict = Dict("nx" => ["A", "B"], "nf" => ["f1", "f2", "f3"]))
+    res = parse_equation("0.1*f1 + 0.2*f2 - 0.3*f3 <= 0.1")
+    rr = PO.ConstraintBasis(; M = ones(2, 3), nx = ["f1", "f2", "f3"], key = "nf",
+                            axis = "factor")
+    @test_throws IsZeroError PO.get_linear_constraints(res, fs, "nf"; rr = rr,
+                                                       strict = true)
+    plc = PartialLinearConstraint(; A = [0.1 0.2 -0.3; 1.0 0.0 0.0], B = [0.1, 0.2])
+    out = @test_logs (:warn, r"the loadings cancel") PO.project_linear_constraint(plc, rr.M)
+    @test out.A == [1.0 1.0]
+    @test out.B == [0.2]
+    # A small coefficient of its own keeps its value, and so does an infinite one.
+    @test only(parse_equation("5e-17*B <= 1").coef) === 5e-17
+    @test only(parse_equation("1.0*B - 0.9999999999999*B <= 1").coef) ≈ 1e-13 rtol = 1e-2
+    @test only(parse_equation("Inf*B <= 1").coef) === Inf
+    # An integer and a rational sum are exact.
+    @test only(parse_equation("3*B - 2*B <= 1"; datatype = Int).coef) === 1
+    @test only(parse_equation("1//10*B + 1//5*B - 3//10*B <= 1"; datatype = Rational{Int}).coef) ===
+          0//1
+    @test PO.zero_round_off_sum(1//10^12, 1//1, 3) === 1//10^12
+end

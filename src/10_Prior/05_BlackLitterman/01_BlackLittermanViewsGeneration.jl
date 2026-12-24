@@ -140,10 +140,10 @@ The cause of the failure decides only whether the function reports the drop. [`c
 
  1. When `lcs` is a vector, check that it is not empty.
  2. Find the universe key `k`, which is `key` when it is not `nothing` and `sets.xkey` otherwise. Read the universe `nx = sets.dict[k]`. Read its axis `axis` for the messages with [`universe_axis`](@ref), and read the counterpart axis with [`counterpart_axis_names`](@ref).
- 3. For each parsed view `lc`, in the order that the caller wrote them, set each of the `length(nx)` coefficients of the row accumulator `At` to zero, mark the view as kept, and do steps 4 to 7.
- 4. For each pair `(v, c)` of a variable and its coefficient in `lc`, build the indicator `Ai = (nx .== v)`. When `Ai` selects no entry, mark the row as dropped. If `v` is not on the counterpart axis, report it through [`strict_diagnostic`](@ref). If it is, record the row in `ledger` with [`record_non_investable_drop!`](@ref), once for each row. Otherwise add `Ai * c` to `At`. The function reads each name of the row, so it reports both typos of a row that holds two.
+ 3. For each parsed view `lc`, in the order that the caller wrote them, set each of the `length(nx)` coefficients of the row accumulator `At` to zero, with the sums `Sa` of their absolute terms and the counts `nt` of their terms, mark the view as kept, and do steps 4 to 7.
+ 4. For each pair `(v, c)` of a variable and its coefficient in `lc`, build the indicator `Ai = (nx .== v)`. When `Ai` selects no entry, mark the row as dropped. If `v` is not on the counterpart axis, report it through [`strict_diagnostic`](@ref). If it is, record the row in `ledger` with [`record_non_investable_drop!`](@ref), once for each row. Otherwise add `Ai * c` to `At` with [`add_constraint_row_term!`](@ref), which also updates `Sa` and `nt`. The function reads each name of the row, so it reports both typos of a row that holds two.
  5. When the row is marked as dropped, push the index `i` of the view onto `excl`, and go to the next view.
- 6. When each entry of `At` is zero, each name of the view resolved and the coefficients cancel. Report the row through [`strict_diagnostic`](@ref), push `i` onto `excl`, and go to the next view. Do not write a row.
+ 6. Set each entry of `At` that is round-off of its terms to zero, with [`zero_round_off_sum`](@ref). When each entry of `At` is zero, each name of the view resolved and the coefficients cancel. Report the row through [`strict_diagnostic`](@ref), push `i` onto `excl`, and go to the next view. Do not write a row.
  7. Append `At` to `P` and `lc.rhs` to `Q`.
  8. When `P` holds at least one row, reshape it to `length(nx)` rows and transpose it, so each row of `P` is one view. Return a [`BlackLittermanViews`](@ref) of `P`, `Q` and `excl`, with `nothing` in place of an empty `excl`. When `P` is empty, return `nothing`.
 
@@ -190,6 +190,8 @@ BlackLittermanViews
   - [`strict_diagnostic`](@ref) Decides whether an unresolved name raises or warns.
   - [`universe_axis`](@ref)
   - [`counterpart_axis_names`](@ref)
+  - [`add_constraint_row_term!`](@ref)
+  - [`zero_round_off_sum`](@ref)
   - [`record_non_investable_drop!`](@ref)
   - [`investable_views`](@ref)
   - [`remove_excl_views`](@ref) Drops the confidences of the views this function excluded.
@@ -210,8 +212,12 @@ function get_black_litterman_views(lcs::PR_VecPR, sets::UniverseSets,
     axis = universe_axis(sets, k)
     other = counterpart_axis_names(sets, k)
     At = Vector{datatype}(undef, length(nx))
+    Sa = similar(At)
+    nt = Vector{Int}(undef, length(nx))
     for (i, lc) in enumerate(lcs)
         fill!(At, zero(eltype(At)))
+        fill!(Sa, zero(eltype(Sa)))
+        fill!(nt, 0)
         dropped = false
         for (v, c) in zip(lc.vars, lc.coef)
             Ai = (nx .== v)
@@ -235,7 +241,7 @@ function get_black_litterman_views(lcs::PR_VecPR, sets::UniverseSets,
                 dropped = true
                 continue
             end
-            At += Ai * c
+            add_constraint_row_term!(At, Sa, nt, Ai * c)
         end
         # `excl` carries the index either way, so `remove_excl_views` drops the confidence
         # of a row that went to a departure exactly as it drops one that resolved nothing.
@@ -243,6 +249,8 @@ function get_black_litterman_views(lcs::PR_VecPR, sets::UniverseSets,
             push!(excl, i)
             continue
         end
+        # Terms that cancel after a group became its assets leave their rounding (#2997).
+        At .= zero_round_off_sum.(At, Sa, nt)
         if !any(!iszero, At)
             # Every name of the row resolved — one that did not took the row with it above
             # — so this row resolved and still summed to zero, by its own cancelling

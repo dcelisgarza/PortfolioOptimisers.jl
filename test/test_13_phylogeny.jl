@@ -4771,6 +4771,17 @@ end
     @test_throws DimensionMismatch IntegerPhylogeny(; A = A5, B = [FractionOf(0.6)])
     @test_throws DomainError IntegerPhylogeny(; A = A5, B = 1.0)
     @test_throws DomainError IntegerPhylogeny(; A = A5, B = [FractionOf(0.6), -1])
+    # The mode of the fraction rounds the 2.4 and the 0.6 assets of the rows, to at least one
+    # asset, and the Result holds integers alone (#3018).
+    for (r, b) in
+        ((RoundDown, [2, 1]), (RoundNearest, [2, 1]), (RoundNearestTiesUp, [2, 1]),
+         (RoundUp, [3, 1]))
+        fr = FractionOf(0.6; rounding = r)
+        @test IntegerPhylogeny(; A = A5, B = fr).B == b
+        @test IntegerPhylogeny(PhylogenyResult(; X = A5), fr).B == b
+        # One mode for each row of a vector.
+        @test IntegerPhylogeny(; A = A5, B = [fr, CountOf(1)]).B == [b[1], 1]
+    end
     # The estimator holds the form of the caller, and the fit resolves it.
     @test IntegerPhylogenyEstimator(; B = 0).B === 0
     @test IntegerPhylogenyEstimator(; B = 0.5).B === FractionOf(0.5)
@@ -4778,6 +4789,13 @@ end
     X = reshape([sin(7 * i) + cos(3 * i * i) for i in 1:400], 50, 8)
     ip = phylogeny_constraints(ipe, X)
     @test ip.B == [max(fld(n, 2), 1) for n in sum(ip.A; dims = 2)[:, 1]]
+    # The mode reaches the Result through the estimator.
+    iu = phylogeny_constraints(IntegerPhylogenyEstimator(;
+                                                         B = FractionOf(0.5;
+                                                                        rounding = RoundUp)),
+                               X)
+    @test iu.A == ip.A && any(isodd, sum(ip.A; dims = 2))
+    @test iu.B == [cld(n, 2) for n in sum(ip.A; dims = 2)[:, 1]]
     # A vector in the estimator meets the cluster count, as a vector of integers does.
     cle = ClustersEstimator(; onc = OptimalNumberClusters(; alg = 2))
     pcl = IntegerPhylogenyEstimator(; pl = cle, B = [FractionOf(0.5), 2])

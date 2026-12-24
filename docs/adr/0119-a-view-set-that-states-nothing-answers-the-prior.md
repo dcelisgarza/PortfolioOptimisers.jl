@@ -107,3 +107,38 @@ is zero, so the row was `NaN`.
   no posterior has that correlation. `ep_rho_views!` refuses it through `ep_assert_varying_assets`,
   as the skewness and kurtosis views refuse a constant asset
   ([#2988](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/2988)).
+
+## Amendment (2026-12-23), from [#2997](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/2997)
+
+### A row that holds only rounding noise states nothing
+
+On two assets with the same returns, `0.3*B + 0.7*C - B == 0` is zero in exact arithmetic. In `Float64`
+its row holds 1.7e-18, so the test for zero of the amendment above kept it. The division by the norm gave
+the noise the size one, and the posterior moved by a divergence of 1.2e-3. A variance view moved it by
+2.0e-2 and a skewness view by 7.3e-2.
+
+A wider number type does not cure it. In `BigFloat` the row holds 1e-79, and the division gives it the
+size one too. So this is a repair, and not only a docstring.
+
++ `zero_round_off_rows!` sets a row to zero when, in every scenario, it is at most `n * eps` times the
+  sum of the absolute terms of the row. `n` is the number of assets of the view. The bound comes from
+  the data, so it is no field. The rule of the amendment above then drops the row.
++ It runs where a verb makes its rows and before `ep_assert_attainable_rows`, because only that place
+  knows the terms, and because noise of one sign would raise a `DomainError` there.
++ It clears the target of the row when that is rounding of the same size, as a `prior(...)` reference
+  gives. A larger target stays a `DomainError`.
++ The coefficients have the same defect. `0.1*B + 0.2*B - 0.3*B` gave the coefficient 5.6e-17, and so
+  the view `B == 0`. `zero_round_off_sum` sets such a coefficient to zero where the terms of a name
+  merge: in `parse_equation`, in `get_linear_constraints` and `get_black_litterman_views` after a group
+  becomes its assets, and in `project_linear_constraint`. A row with no coefficient left takes the path
+  of a row that cancels: an `IsZeroError` under `strict = true`, and a warning and a drop otherwise.
+
+| Alternative | Why not |
+| --- | --- |
+| Test in `add_ep_constraint!` | `ep_assert_attainable_rows` already refused noise of one sign, and the function does not see the terms. |
+| Compare the norm of the row with a norm bound | It drops a view with a real spread in one scenario, and it reads each scenario of each view. |
+| Merge the coefficients in `Rational` | It does not cure the noise of the product. |
+
+Two rows keep their noise. A coefficient that cancels in part, as in `10*B - 9.3*B - 0.7*C`, holds the
+rounding of `10*B`. Returns that hold rounding already, such as those of two price series with a constant
+ratio, have a spread that the bound cannot tell from a real one.

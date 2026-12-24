@@ -270,7 +270,10 @@ end
                 # of the buffer does not depend on whether a block has a gap.
                 "src/01_Base/15_Online_a.jl: buffer_kept_rows: isnothing(state.G)",
                 "src/01_Base/15_Online_a.jl: merge_buffer_gaps: isnothing(a.G) && isnothing(b.G)",
-                "src/01_Base/15_Online_a.jl: shared_series_buffer: isnothing(state.G)"]
+                "src/01_Base/15_Online_a.jl: shared_series_buffer: isnothing(state.G)",
+                # `WoodburyEstimator` of CovarianceEstimation.jl declares
+                # `σ²::Union{Real, Nothing}`, so the estimator does not tell which it holds.
+                "ext/PortfolioOptimisersCovarianceEstimationExt.jl: assert_residual_rows: !(isnothing(ce.σ²))"]
 
     found = String[]
     for d in ("src", "ext"), (r, _, fs) in walkdir(joinpath(root, d)), f in fs

@@ -32,7 +32,7 @@ Where:
   - $(math_dict[:T])
   - $(math_dict[:K])
 
-At ``\\vartheta = 1``, the lasso, the shortfall is ``2 \\gamma \\lVert \\boldsymbol{z} \\rVert_{1} / T``, with ``\\boldsymbol{z}`` the vector of the ``z_{k}``. Without a `ve` that norm is the norm of the loadings. Under observation weights, the variances take the weights, and ``T`` is the sum of the frequency weights of [`glm_weights`](@ref).
+At ``\\vartheta = 1``, the lasso, the shortfall is ``2 \\gamma \\lVert \\boldsymbol{z} \\rVert_{1} / T``, with ``\\boldsymbol{z}`` the vector of the ``z_{k}``. Without a `ve` that norm is the norm of the loadings. Under observation weights, the variances take the weights, and ``T`` is the sum of the frequency weights of [`kish_frequency_weights`](@ref).
 
 # Fields
 

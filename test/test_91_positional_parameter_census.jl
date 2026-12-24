@@ -135,6 +135,9 @@ end
             @test c.fields["OnlyBody"] == Dict(2 => ["b"])
             @test c.fields["S"] == Dict(1 => ["a"], 2 => ["b"])
             @test P.row_text("S", c.fields["S"]) == "S = { 1 = [\"a\"], 2 = [\"b\"] }"
+            # A struct of an extension has a module in its key, which TOML must not split.
+            @test P.row_text("Ext.S", c.fields["S"]) ==
+                  "\"Ext.S\" = { 1 = [\"a\"], 2 = [\"b\"] }"
             @test isempty(P.problems(c, c.fields))
         end
 

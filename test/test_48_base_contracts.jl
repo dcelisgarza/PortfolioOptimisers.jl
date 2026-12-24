@@ -750,6 +750,62 @@ end
     @test_throws MethodError pe.count_or_fraction("3")
     @test_throws MethodError pe.count_or_fraction([1, 2])
 end
+@testset "A fraction states its rounding mode (#3018)" begin
+    pe = PortfolioOptimisers
+    up = FractionOf(0.2; rounding = RoundUp)
+    # The three forms build one value, and no mode is the default.
+    @test up === FractionOf(0.2, RoundUp) === FractionOf(; val = 0.2, rounding = RoundUp)
+    @test FractionOf(0.2) === FractionOf(; val = 0.2) === FractionOf(0.2, nothing)
+    @test isnothing(FractionOf(0.2).rounding) && up.rounding === RoundUp
+    @test pe.count_or_fraction(0.2) === FractionOf(0.2)
+    @test pe.count_or_fraction(up) === up && pe.cardinality_cap(up) === up
+    @test_throws DomainError FractionOf(0; rounding = RoundUp)
+    @test_throws DomainError FractionOf(1.5, RoundUp)
+    @test_throws TypeError FractionOf(0.2; rounding = :up)
+    @test_throws TypeError FractionOf(; val = 0.2, rounding = 1)
+    @test_throws MethodError FractionOf(0.2, :up)
+    @test_throws MethodError FractionOf(0.5 + 0im)
+    # Two fractions are equal when their values and their modes are, and equal ones hash alike.
+    @test up == FractionOf(0.2; rounding = RoundUp) && up != FractionOf(0.2)
+    @test up != FractionOf(0.2; rounding = RoundDown)
+    @test hash(up) == hash(FractionOf(0.2; rounding = RoundUp))
+    @test hash(up) != hash(FractionOf(0.2))
+    @test length(Set([up, FractionOf(0.2), FractionOf(0.2; rounding = RoundUp)])) == 2
+    # A fraction with no mode prints its value alone, whatever the setting of the `nothing`
+    # fields.
+    for flag in (true, false)
+        pe.with_show_nothing_fields(flag) do
+            # The module of the caller decides the prefix of the type name, so the end of
+            # the print is the claim.
+            @test endswith(sprint(show, FractionOf(0.2)),
+                           "FractionOf\n  val ┴ Float64: 0.2\n")
+            @test endswith(sprint(show, up),
+                           "FractionOf\n       val ┼ Float64: 0.2\n  rounding ┴ RoundingMode{:Up}: RoundingMode{:Up}()\n")
+        end
+    end
+    # A rebuild by the fields keeps the mode, and can replace it.
+    @test pe.rebuild_struct(up, (; val = 0.3)) === FractionOf(0.3; rounding = RoundUp)
+    @test pe.rebuild_struct(up, (; rounding = nothing)) === FractionOf(0.2)
+    # The one reader: the mode of the fraction wins, and `default` acts when it states none.
+    # `0.2 * 18` is 3.6.
+    for (r, k) in
+        ((RoundDown, 3), (RoundToZero, 3), (RoundNearest, 4), (RoundNearestTiesUp, 4),
+         (RoundUp, 4), (RoundFromZero, 4))
+        @test pe.fraction_count(FractionOf(0.2), 18, r) == k
+        @test pe.fraction_count(FractionOf(0.2; rounding = r), 18, RoundDown) == k
+        @test pe.fraction_count(FractionOf(0.2; rounding = r), 18, RoundUp) == k
+    end
+    @test @inferred(pe.fraction_count(FractionOf(0.2), 18, RoundDown)) === 3
+    @test @inferred(pe.fraction_count(up, 18, RoundDown)) === 4
+    @test isconcretetype(typeof(up)) && isbits(up)
+    @test @inferred(FractionOf(0.2, RoundUp)) === up
+    # The default path allocates nothing.
+    # The closure names the module, because a captured `pe` makes the call dynamic.
+    f0 = FractionOf(0.2)
+    count_down = f -> PortfolioOptimisers.fraction_count(f, 18, RoundDown)
+    count_down(f0)
+    @test iszero(@allocated count_down(f0))
+end
 @testset "A cardinality cap reads a count or a fraction of its set (#2305)" begin
     pe = PortfolioOptimisers
     # A plain `Integer` is the resolved cap, so the slot holds it unchanged.
@@ -762,7 +818,7 @@ end
     @test_throws DomainError pe.cardinality_cap(3.0)
     mixed = pe.cardinality_cap(pe.Real_CountFraction[2, FractionOf(0.5), 0.25])
     @test mixed == [2, FractionOf(0.5), FractionOf(0.25)]
-    @test eltype(mixed) === Union{Int, FractionOf{Float64}}
+    @test eltype(mixed) === Union{Int, FractionOf{Float64, Nothing}}
     # The floor is exact where the product of the fraction and the size is not.
     @test 0.29 * 100 < 29
     @test all(k -> pe.fraction_floor(k / 100, 100) == k, 1:100)
@@ -834,6 +890,26 @@ end
     for f in (0.5, 1 // 2)
         @test pe.resolve_cardinality_cap(FractionOf(f), zeros(Int, 2, 3)) == 1
     end
+    # The mode of the fraction rounds the 3.6 members of 18 and the 0.4 of two, to at least
+    # one (#3018).
+    for (r, k18) in ((nothing, 3), (RoundDown, 3), (RoundNearest, 4), (RoundUp, 4))
+        @test pe.resolve_cardinality_cap(FractionOf(0.2; rounding = r), 18) == k18
+        @test pe.resolve_cardinality_cap(FractionOf(0.2; rounding = r), 2) == 1
+    end
+    up(f) = FractionOf(f; rounding = RoundUp)
+    @test pe.resolve_cardinality_cap(up(0.5), [1, 3, 4]) == [1, 2, 2]
+    @test pe.resolve_cardinality_cap(FractionOf(0.6), S) == 1
+    @test pe.resolve_cardinality_cap(up(0.6), S) == 2
+    @test_throws pe.IsNothingError pe.resolve_cardinality_cap(up(0.5), nothing)
+    # The entries of one vector can state different modes, and each keeps its own.
+    modes = [FractionOf(0.5), up(0.5), FractionOf(0.5; rounding = RoundNearest)]
+    @test modes isa pe.VecReal_CountFraction
+    caps = pe.cardinality_cap(modes)
+    @test caps == modes && eltype(caps) <: FractionOf{Float64}
+    @test pe.resolve_cardinality_cap(caps, [5, 5, 7]) == [2, 3, 4]
+    @test pe.resolve_cardinality_cap(pe.cardinality_cap(pe.Real_CountFraction[up(0.5), 2,
+                                                                              0.5]),
+                                     [5, 5, 5]) == [3, 2, 2]
     # The check of a slot goes entry by entry, and an empty vector is refused.
     gt0 = pe.assert_nonempty_gt0_finite_val
     @test isnothing(pe.assert_cardinality_cap(gt0, mixed, :scard))
