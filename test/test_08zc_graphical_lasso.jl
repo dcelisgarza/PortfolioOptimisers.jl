@@ -749,3 +749,26 @@ end
     @test GLP.graphical_lasso_fold_weight([1.0, 2.0], 3, 2:3) == 2
     @test GLP.graphical_lasso_fold_weight(3, 3, 2:3) == 2
 end
+
+@testset "Graphical lasso: the guards of the solver and of a fold" begin
+    # The exact solve refuses a column with no active asset, and a singular active block, and it
+    # changes nothing.
+    W = [1.0 1.0 0.0; 1.0 1.0 0.0; 0.0 0.0 1.0]
+    S = Matrix{Float64}(I, 3, 3)
+    u = zeros(3)
+    for b in (zeros(3), [1.0, 1.0, 0.0])
+        b0 = copy(b)
+        @test !GLP.graphical_lasso_polish!(b, u, W, S, 0.1, 3)
+        @test b == b0 && iszero(u)
+    end
+    # A fold hides only a fit that the sample makes singular. Any other error stays.
+    @eval struct GLThrow <: StatsBase.CovarianceEstimator end
+    @eval Statistics.cov(::GLThrow, ::AbstractMatrix; kwargs...) = throw(ArgumentError("GLThrow"))
+    X = gl_sample(StableRNG(31), 40, 4)
+    smp = GLP.GraphicalLassoSample(X, (), (;))
+    @test_throws ArgumentError Base.invokelatest(GLP.graphical_lasso_fold_matrix,
+                                                 Base.invokelatest(GLThrow), smp, 1:40)
+    # An estimator that folded its rows answers for its inner estimator.
+    o = partial_fit!(GraphicalLassoCovariance(), X)
+    @test GLP.observation_law(o) == GLP.observation_law(partial_fit!(Covariance(), X))
+end
