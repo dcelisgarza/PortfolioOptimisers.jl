@@ -1184,7 +1184,7 @@ A [`ReturnsResult`](@ref) refuses a repeated timestamp, and a [`DateWalkForward`
   - [`SampleBufferState`](@ref)
   - [`partial_fit!`](@ref)
   - [`merge_states`](@ref)
-  - [`cross_sectional_window_append`](@ref)
+  - [`cross_sectional_carry_fold`](@ref)
 """
 function assert_buffer_time_order(::Option{<:AbstractVector}, ::Nothing)
     return nothing
