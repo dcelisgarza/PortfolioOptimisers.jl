@@ -477,7 +477,7 @@ A callable that returns the estimator that the wrapper would make does not solve
   - [`assert_sample_buffer`](@ref)
 """
 function assert_sample_buffer(::Online)
-    return throw(ArgumentError("an `Online` is a declaration, not an estimator that folds, and this one reached a fold unresolved. `update_online_estimator` resolves every wrapper it can reach at warm-up; a wrapper that survives to a fold sits in a field that the online step does not forward observations to, or in an entry of a schedule on such a field. Hold the wrapper in the prior of the optimiser that steps, or hold the estimator it wraps."))
+    return throw(ArgumentError("an `Online` is a declaration, not an estimator that folds, and this one reached a fold unresolved. `update_online_estimator` resolves every wrapper it can reach at warm-up; a wrapper that survives to a fold sits in a field that the online step does not forward observations to, or in an entry of a schedule on such a field, which includes the value that a callable schedule returns there. Hold the wrapper in the prior of the optimiser that steps, or hold the estimator it wraps."))
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
