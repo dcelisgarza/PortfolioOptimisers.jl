@@ -285,11 +285,17 @@ end
         nx = ["A$i" for i in 1:(N + 1)]
         rd = ReturnsResult(; nx = nx, X = Xc)
         sets = UniverseSets(; dict = Dict("nx" => nx))
-        view = LinearConstraintEstimator(; val = "(A1, A5) == 0.3")
+        # The second view reads the prior correlation of the constant, which is `NaN`.
+        views = ("(A1, A5) == 0.3" => DomainError,
+                 "(A1, A2) == prior(A1, A5)" => ArgumentError)
         for ce in family()
             pe = EmpiricalPrior(; ce = PortfolioOptimisersCovariance(; ce = ce))
-            @test_throws DomainError prior(EntropyPoolingPrior(; pe = pe, sets = sets,
-                                                               rho_views = view), rd)
+            for (val, err) in views
+                epp = EntropyPoolingPrior(; pe = pe, sets = sets,
+                                          rho_views = LinearConstraintEstimator(;
+                                                                                val = val))
+                @test_throws err prior(epp, rd)
+            end
         end
     end
 end
