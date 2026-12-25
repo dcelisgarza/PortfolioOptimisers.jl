@@ -302,13 +302,30 @@ sample that repeats those rows had such a fit. The weighted sample raised a `Dom
 7. **The iterate must have settled.** `shape_converged` reads a step relative to the norm of the shape. It
    accepts a shape whose smallest eigenvalue still goes to zero, and a location that still leaves an
    observation by a share of its distance. `settled_iterate` goes on until both steps are small in the
-   metric of the shape. Only a fit with an observation near its location pays for these reads. When `iters`
-   ends first, a location that reached an observation moves about it, and the window has no fit. Any other
-   location gives the last iterate with the warning, as it does far from an observation.
+   metric of the shape. The shape about an observation goes on in the same way, because item 5 reads the
+   balance in its metric. Only a fit with an observation near its location pays for these reads. When `iters`
+   ends first, a location that reached an observation moves about it, and the fit raises. So does a shape
+   that a flat collapses, see item 9. Any other iterate returns with the warning, as it does far from an
+   observation.
 8. **Half of the weight at the location has no scale.** `scale_at_location` reads the scale as zero when
    that weight lies on `p` different observations or fewer, nearer to the location than the fit resolves, or
    when a rounding error of the data alone separates it from the location.
-
+9. **A flat with too much weight collapses the shape.** Let `z` be the direction of an observation in the
+   metric of the shape, `w` its weight, and `W` the weight away from the location. A fit solves
+   `sum(w z z') = W/p I`. For the `k` directions `L` along a flat, `sum(w |L'z|^2)` over all observations is
+   thus `W k/p`, and the observations of the flat give at most that much. With the location on the flat, their
+   sum is the weight of the flat. Theorem 3 of Ollila and Tyler proves this bound on the weight for a fixed
+   centre, equal weights and a penalised shape: the strict inequality suffices, and the weak one is
+   necessary. The rest is a derivation of this ADR from the equation above, and no source states it. It
+   covers the shape with no shrinkage, unequal weights, equality, and a location off the flat. With no
+   shrinkage, equality needs every other observation at a right angle to the flat, and the shape is then not
+   unique. The target of a penalised shape adds a positive term, so equality has no fit. With the location
+   off the flat, the sum is smaller than the weight, and a fit can exist above the share `k/p`. In a
+   measurement, 99 of 100 windows of 30 observations of two assets with 17 on a line had one. The weight alone
+   thus does not refuse a joint fit, and `flat_collapses` reads the sum. It reads the `p - 1` flats
+   through the nearest observations, where a shape that collapses goes. This is no search over subspaces, so
+   the ruling of #2722 stands. An iterate far from the fit can fail the condition, so `settled_iterate` reads
+   it on an iterate with a small step and on the last one.
 In 1,080 normal windows with one heavy observation, the fit existed exactly when a fit about one of the
 observations met both equations, and it was that fit. On the same windows with repeated rows, the
 iterations also return a last iterate that did not converge, with the warning of `iters`. The weighted fit
@@ -316,7 +333,7 @@ raises there. Equal rows have one direction from every location, so `run_weights
 iterations stalled, and the repeated rows raise too. Iterations that converge do not search for equal rows.
 On random windows, a converged iterate that no fit supports was always almost singular: a second heavy run
 lies on one line with too much weight. That read is the one of `share_test` (#2722), which does not act with
-the joint location.
+the joint location. With an observation near the location, item 9 refuses such an iterate.
 
 Over 300 normal windows of each size, `main` refused up to 18 windows in `Float32` that `Float64` fits, all
 of them with two assets. The rule of items 6 and 7 refuses none, for 100 to 1,000 observations of one to five

@@ -2789,13 +2789,23 @@ end
         # flag states which case it is, because the last iterate returns in both.
         Y = randn(StableRNG(1), 60, 2) * [1 0.9; 0 0.1]
         mu, V, _ = POR.tyler_steps(Y, nothing, nothing, nothing, 1000)
-        settled = POR.settled_iterate(Y, mu, V, ones(60), nothing, 1)
-        @test settled[1] === mu && settled[2] === V && settled[4]
-        started = POR.settled_iterate(Y, zeros(2), I2, ones(60), nothing, 1)
+        settle(mu, V, iters) = POR.settled_iterate(Y, mu, V, ones(60), nothing, iters,
+                                                   false)
+        settled = settle(mu, V, 1000)
+        @test settled[4] && isapprox(settled[2], V; rtol = 1e-6)
+        again = settle(settled[1], settled[2], 1)
+        @test again[1] === settled[1] && again[2] === settled[2] && again[4]
+        started = settle(zeros(2), I2, 1)
         @test !started[4] && !isapprox(started[2], V; rtol = 0.02)
-        settled = POR.settled_iterate(Y, zeros(2), I2, ones(60), nothing, 1000)
-        @test settled[4] && isapprox(settled[2], V; rtol = 0.02)
-        @test isnothing(POR.settled_iterate(Y, mu, zeros(2, 2), ones(60), nothing, 1000))
+        settled = settle(zeros(2), I2, 1000)
+        @test settled[4] && isapprox(settled[2], V; rtol = 1e-6)
+        @test isnothing(settle(mu, zeros(2, 2), 1000))
+        # A fixed location stays, and the shape is the one about it. The observation at it
+        # leaves the fit.
+        fixed = POR.settled_iterate([zeros(1, 2); Y], zeros(2), I2, ones(61), nothing, 1000,
+                                    true)
+        @test fixed[1] == zeros(2) && fixed[4]
+        @test fixed[2] ≈ POR.tyler_steps(Y, nothing, zeros(2), nothing, 1000)[2] rtol = 1e-6
     end
     @testset "The joint location of one asset is the median (#3051)" begin
         # The midpoint of the two middle observations, however near they are.
@@ -2922,6 +2932,8 @@ end
         @test POR.run_weights(X, ones(6)) == [3, 2, 0, 0, 0, 1]
         @test POR.run_weights(X, [0, 1, 2, 1, 0, 1]) == [0, 1, 3, 0, 0, 1]
         @test POR.run_weights(X, fill(0x80, 6)) == [384, 256, 0, 0, 0, 128]
+        # `-0.0` equals `0.0`, and `isequal` and `hash` tell them apart.
+        @test POR.run_weights([0.0 1; -0.0 1; 2 -0.0; 2 0.0], ones(4)) == [2, 0, 2, 0]
         # A heavy run that the others do not hold in balance raises, as its weight does. The
         # iterations stop off the observations, and the fit returned that iterate.
         Y = randn(StableRNG(1), 19, 5)
@@ -3010,13 +3022,90 @@ end
         mu, V, done = POR.tyler_steps(X, nothing, nothing, nothing, 5)
         @test !done && isposdef(V)
         o = ones(Float32, 1000)
-        @test !last(POR.settled_iterate(X, mu, V, o, nothing, 1))
+        @test !last(POR.settled_iterate(X, mu, V, o, nothing, 1, false))
         Y = target_coordinates(randn(StableRNG(2), 3, 3) ./ 100)
         reg = POR.ShapeShrinkage(pn, 0.5)
         @test isnothing(POR.settled_iterate(Y, Y[2, :], Matrix(1.0I, 3, 3), ones(3), reg,
-                                            1000))
+                                            1000, false))
         X = randn(StableRNG(1), Float32, 1000, 2)
         @test_logs (:warn,) match_mode = :any cov(TylerCovariance(; iters = 5), X)
+    end
+    # A window on which the second asset has no return on `m` days, and no asset has one on
+    # the next day.
+    function still(r, T, n, m)
+        days = randn(r, T, n, 2) ./ 100
+        days[1:m, 2] .= 0
+        days[m + 1, :] .= 0
+        return days
+    end
+    @testset "A line that holds too many observations admits no fit (#3051)" begin
+        # The volatility of the second asset goes to zero. Without the test of the flat, the
+        # first four windows gave a warning, or none, and a volatility below 5e-5. The last
+        # two gave no message, with the location on the row of zeros.
+        for (seed, n, m) in
+            ((2, 30, 16), (3, 30, 16), (1, 60, 30), (3, 60, 30), (8, 30, 15), (20, 30, 15))
+            X = still(StableRNG(seed), Float64, n, m)
+            @test_throws SingularFitError cov(TylerCovariance(), X)
+        end
+        # Three such days fewer admit a fit.
+        X = still(StableRNG(2), Float64, 30, 13)
+        @test isposdef(cov(TylerCovariance(), X))
+    end
+    @testset "The part of a flat in the shape (#3051)" begin
+        I2, o, z2 = Matrix(1.0I, 2, 2), ones(7), zeros(2)
+        function collapses(X, mu, V, wt, reg = nothing)
+            chol = POR.scatter_cholesky(V, size(X, 1))
+            return POR.flat_collapses(reg, X, mu, chol, POR.squared_distances(X, mu, chol),
+                                      wt)
+        end
+        # Three of the six observations away from the location lie on the first axis. With the
+        # location on it, that is the share 1/2 = 1/p, where the shape is not unique.
+        X = [0.0 0; 1 0; -1 0; 2 0; 0 1; 1 -1; 0 3]
+        @test collapses(X, z2, I2, o)
+        @test collapses(X, z2, [1 0.05; 0.05 0.01], o)
+        @test !collapses(X, z2, I2, [1, 1, 1, 0.9, 1, 1, 1])
+        # Off the axis, the same weight gives a smaller part.
+        @test !collapses(X, [0, 0.5], I2, o)
+        # Four of seven need `1 - rho` below 7/8 in the penalised form.
+        heavy = [1.0, 1, 1, 2, 1, 1, 1]
+        for (alg, rho, flag, factor) in
+            ((pn, 0.1, true, 1 / 0.9), (pn, 0.2, false, 1.25), (tn, 0.0, true, 1),
+             (tn, 0.1, false, Inf))
+            reg = POR.ShapeShrinkage(alg, rho)
+            @test collapses(X, z2, I2, heavy, reg) == flag
+            @test POR.flat_share_factor(reg) ≈ factor
+        end
+        # A plane of three assets with five of the seven others, and with three of the five.
+        Z = [0.0 0 0; 1 0 0; 0 1 0; 1 1 0; -1 1 0; 2 -1 0; 0 0 1; 1 0 -1]
+        I3 = Matrix(1.0I, 3, 3)
+        @test collapses(Z, z(3), I3, ones(8))
+        @test !collapses(Z[[1, 2, 3, 4, 7, 8], :], z(3), I3, ones(6))
+        # Equal observations and one asset have no flat.
+        @test !collapses(ones(5, 2), z2, I2, ones(5))
+        @test !collapses([0.0; 1; 2;;], [0.0], [1.0;;], ones(3))
+        # A line with 17 of 30 observations and a location off it. The share is above 1/2,
+        # and the fit exists. A test of the weight alone refuses it.
+        for seed in 1:4
+            r = StableRNG(seed)
+            Y = zeros(30, 2)
+            Y[1:17, 1] = [isodd(i) ? 1.0 : -1.0 for i in 1:17] + randn(r, 17) ./ 10
+            Y[18:30, :] = [randn(r, 13) -10 .- randn(r, 13)] ./ 10
+            mu, V, done = POR.tyler_steps(Y, nothing, nothing, nothing, 1000)
+            @test done && mu[2] < -0.5
+            @test !collapses(Y, mu, V, ones(30))
+            @test collapses(Y, Y[1, :], V, ones(30))
+            @test isposdef(cov(TylerCovariance(), Y))
+        end
+    end
+    @testset "Float32 goes on with the shape about an observation (#3051)" begin
+        # The variance of an asset with many days of no return was 12 % to 350 % away from the
+        # one of `Float64`, because the shape stopped at a small step relative to its norm.
+        for (seed, n, m) in
+            ((1, 60, 29), (3, 60, 29), (8, 60, 29), (6, 60, 28), (12, 60, 28), (4, 30, 14))
+            X = still(StableRNG(seed), Float32, n, m)
+            S = cov(TylerCovariance(), X)
+            @test S[2, 2] ≈ cov(TylerCovariance(), Float64.(X))[2, 2] rtol = 0.02
+        end
     end
     @testset "The first refusal names both bounds" begin
         ce(r) = TylerCovariance(; w = pweights([10.0; ones(4)]),
