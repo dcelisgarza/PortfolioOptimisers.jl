@@ -700,7 +700,7 @@ A location on no observation needs `k = 3`. Equal observations count as one, bec
   - With ``m = p + 2`` one unit vector completes the matrix. The directions follow from the weights, and the distances keep one free parameter. A sample thus has no fit, or a continuous family of them.
   - With ``m \\ge p + 3`` there are as many equations as unknowns. In general position, every fit that was tried is isolated. A window can have more than one fit, and a fit on an observation can stand beside a fit off the observations. The iterations return the one that they reach from the coordinatewise median.
 
-ADR 0229 holds the proof of the first three cases. The function reads no subspace. Outside general position, more observations can also have a continuous family of fits. An example is the six observations ``\\pm a_i \\boldsymbol{e}_i`` of three assets, where ``\\boldsymbol{e}_i`` is the unit vector of asset ``i``.
+The function reads no subspace. Outside general position, more observations can also have a continuous family of fits. An example is the six observations ``\\pm a_i \\boldsymbol{e}_i`` of three assets, where ``\\boldsymbol{e}_i`` is the unit vector of asset ``i``.
 
 A location on observations needs `k = 1` over the others. The shape is then the one about a fixed centre, which `p` different observations do not fix, see [`away_shape_exists`](@ref).
 

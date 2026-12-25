@@ -26,3 +26,10 @@ PortfolioOptimisers.run_weights
 PortfolioOptimisers.vardi_zhang_holds
 PortfolioOptimisers.direction_sum_length
 ```
+
+## References
+
+```@bibliography
+Pages = [@__FILE__]
+Canonical = false
+```
