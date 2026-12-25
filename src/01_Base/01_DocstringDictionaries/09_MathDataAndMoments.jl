@@ -139,7 +139,7 @@ unique_key_dict!(math_dict, :math_dict,
                  :z_ti_lag => "``z_{t,i}``: Panel Field value of asset ``i`` at observation ``t``, the value of `field`.",#
                  :s_ti_lag => "``s_{t,i}``: Scale value of asset ``i`` at observation ``t``, the value of the Panel Field `scale`.",#
                  :ell_lag => "``\\ell``: `lag`, the number of observations that the Descriptor looks back.",#
-                 # The ambiguity radius rules of `06_CalibrationRules.jl`, and the
+                 # The ambiguity radius rules of `06_CalibrationRules_b.jl`, and the
                  # effective sample size the significance rules share with them. Each
                  # rule returns one radius off one record, so the radius, its scale
                  # and the weighted count of the record are each stated by two or

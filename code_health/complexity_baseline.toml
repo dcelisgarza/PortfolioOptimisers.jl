@@ -327,7 +327,8 @@ commit = "6fa0262c9b"
 "src/11_UncertaintySets/03_NormalUncertaintySets.jl" = { cyc = 4, cog = 5, arg = 10, macros = [] }
 "src/11_UncertaintySets/04_BootstrapUncertaintySets.jl" = { cyc = 3, cog = 4, arg = 11, macros = [] }
 "src/11_UncertaintySets/05_L1UncertaintySets.jl" = { cyc = 6, cog = 6, arg = 5, macros = [] }
-"src/11_UncertaintySets/06_CalibrationRules.jl" = { cyc = 3, cog = 4, arg = 6, macros = [] }
+"src/11_UncertaintySets/06_CalibrationRules_a.jl" = { cyc = 3, cog = 4, arg = 6, macros = [] }
+"src/11_UncertaintySets/06_CalibrationRules_b.jl" = { cyc = 3, cog = 3, arg = 6, macros = [] }
 "src/11_UncertaintySets/07_CompactUncertaintySets.jl" = { cyc = 3, cog = 2, arg = 5, macros = [] }
 "src/11_UncertaintySets/08_NormBallUncertaintySets.jl" = { cyc = 4, cog = 3, arg = 6, macros = [] }
 "src/11_UncertaintySets/09_OrthogonalUncertaintySets.jl" = { cyc = 4, cog = 5, arg = 6, macros = [] }
