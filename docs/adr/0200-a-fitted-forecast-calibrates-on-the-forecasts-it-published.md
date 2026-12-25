@@ -294,3 +294,12 @@ Rejected: the carry folds the prior in `me` with a state of its own, as `BlackLi
 the prior that it holds. The `EmpiricalPrior` already carries the rows, so a second state holds the
 rows, the panel and the series twice. A `WindowedExpectedReturns` between the two has no fold, so it
 needs the refit in any case.
+
+## Amendment (2026-12-25, #3142)
+
+**A column takes a zero coefficient when the factorisation finds it collinear, not whenever it is
+collinear.** The sums in `X'X` round, and the default tolerance of the factorisation with pivots
+does not bound that rounding. So an exact combination of the other columns can pass the rank test,
+and each column of the combination then takes a coefficient. The coefficients differ from those of
+a fit that drops the column, and the forecasts agree up to rounding, because each row holds the same
+combination. The tolerance does not change.
