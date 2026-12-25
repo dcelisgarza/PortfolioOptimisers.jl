@@ -1364,12 +1364,12 @@ end
     @test isnothing(PO.unseen_member_change_at((), 1))
     @test PO.unseen_member_change_at([2 => P], 2) === P
     @test isnothing(PO.unseen_member_change_at([2 => P], 1))
-    V = [2.0 0.5 0.1; 0.5 1.0 0.2; 0.1 0.2 3.0]
-    @test PO.attribution_changed_covariance(nothing, V, 1:3) === V
-    @test PO.attribution_changed_covariance(P, V, 1:3) ≈ P * V * P'
+    R = [2.0 0.5 0.1 0.3; 0.5 1.0 0.2 0.4; 0.1 0.2 3.0 0.6]
+    @test PO.attribution_changed_root(nothing, R, 1:3) === R
+    @test PO.attribution_changed_root(P, R, 1:3) ≈ P * R
     # An observed factor is not in a family, so the change is the block on `keep`.
     Pf = [P zeros(3); zeros(1, 3) 1.0]
-    @test PO.attribution_changed_covariance(Pf, V, 1:3) ≈ P * V * P'
+    @test PO.attribution_changed_root(Pf, R, 1:3) ≈ P * R
     # A block that a caller builds without a rule reads its own design.
     blk = CrossSectionalFactorModel(; M = [1.0 2.0; 3.0 4.0], b = [0.1, 0.2])
     @test blk.unseen === SolvedUnseenMember()

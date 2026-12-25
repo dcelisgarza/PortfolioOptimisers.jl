@@ -670,7 +670,25 @@ end
 
 Return the standard errors of the mean return contributions for one matrix of idiosyncratic variances.
 
-The sandwich of each observation reads `s2`, and the function sums it over the observations through the portfolio exposure. [`attribution_standard_errors`](@ref) calls it with the variances of the regression pairs. [`attribution_leverage_errors`](@ref) calls it with an indicator in place of the variances, so one reduction gives the answer and the weight that each output puts on a set of pairs. At an observation with an Unseen Member, [`attribution_changed_covariance`](@ref) maps the sandwich of the changed design to the covariance of the factor returns. At an observation where [`DependentColumnDrop`](@ref) dropped a column, [`attribution_dropped_observation`](@ref) takes the sandwich on the kept columns, so a dropped factor has no estimation error.
+The sandwich of each observation reads `s2`, and the function sums it over the observations through the portfolio exposure. It reads the root ``\\mathbf{R}_{t}`` of the sandwich covariance from [`attribution_sandwich_root`](@ref), applies the exposure to the root, and squares last. No variance is negative, and a sum over two factors that nearly cancel keeps its digits. It reduces each observation in turn, so it holds the root of one observation alone.
+
+[`attribution_standard_errors`](@ref) calls it with the variances of the regression pairs. [`attribution_leverage_errors`](@ref) calls it with an indicator in place of the variances, so one reduction gives the answer and the weight that each output puts on a set of pairs. At an observation with an Unseen Member, [`attribution_changed_root`](@ref) maps the root of the changed design to the root of the factor returns. At an observation where [`DependentColumnDrop`](@ref) dropped a column, [`attribution_dropped_observation`](@ref) takes the sandwich on the kept columns, so a dropped factor has no estimation error.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+\\boldsymbol{g}_{t}^{\\intercal} \\mathbf{V}_{t} \\boldsymbol{g}_{t} &= \\left\\lVert \\mathbf{R}_{t}^{\\intercal} \\boldsymbol{g}_{t} \\right\\rVert_{2}^{2}\\,, \\\\
+g_{tk}^{2}\\, V_{t,kk} &= g_{tk}^{2} \\sum_{i} R_{t,ki}^{2}\\,.
+\\end{align}
+```
+
+Where:
+
+  - ``V_{t,kk}``, ``R_{t,ki}``: Entries of ``\\mathbf{V}_{t}`` and of ``\\mathbf{R}_{t}``, for factors ``k`` and assets ``i``.
+  - $(math_dict[:g_t_att])
+  - $(math_dict[:V_t_att])
+  - $(math_dict[:R_t_att])
 
 # Arguments
 
@@ -688,7 +706,9 @@ The sandwich of each observation reads `s2`, and the function sums it over the o
 # Related
 
   - [`attribution_standard_errors`](@ref)
-  - [`attribution_sandwich`](@ref)
+  - [`attribution_sandwich_root`](@ref)
+  - [`attribution_raw_root`](@ref)
+  - [`attribution_family_terms`](@ref)
   - [`attribution_family_errors`](@ref)
 """
 function attribution_error_pass(s2::AbstractMatrix, g::MatNum, al::AlignedAttributionBlock,
@@ -697,24 +717,32 @@ function attribution_error_pass(s2::AbstractMatrix, g::MatNum, al::AlignedAttrib
     T, K = size(g)
     cur = attribution_observed_indices(al.no, K)
     keep = findall(!, red.observed)
-    se(v) = s1 * sqrt(max(zero(v), v)) / T
-    function obs_covariance(t)
+    fidx = isnothing(fam) ? nothing : last(attribution_family_index(fam))
+    se(v) = s1 * sqrt(v) / T
+    # The variances of the systematic return, of each factor and of each family at `t`.
+    function obs_terms(t)
         ob = attribution_dropped_observation(al.dc, view(red.B, :, :, t),
                                              unseen_member_change_at(red.P, t), keep,
                                              red.nr, t)
-        Vt = attribution_sandwich(ob.B, view(al.rw, t, :), view(s2, t, :), keep)
-        return attribution_changed_covariance(ob.P, Vt, keep)
+        R = attribution_changed_root(ob.P,
+                                     attribution_sandwich_root(ob.B, view(al.rw, t, :),
+                                                               view(s2, t, :), keep), keep)
+        Rf = attribution_raw_root(al.fcb, R, keep, red.nr, t)
+        gt = view(g, t, :)
+        return sum(abs2, transpose(R) * view(red.g, t, keep)),
+               [abs2(gt[k]) * sum(abs2, view(Rf, k, :)) for k in 1:K],
+               attribution_family_terms(fidx, gt, Rf)
     end
-    V = [obs_covariance(t) for t in 1:T]
-    sys = se(sum(LinearAlgebra.dot(view(red.g, t, keep), V[t], view(red.g, t, keep))
-                 for t in 1:T))
-    Vf = expand_factor_covariance(al.fcb, attribution_scatter(V, keep, red.nr))
-    factor = [se(sum(g[t, k]^2 * Vf[k, k, t] for t in 1:T)) for k in 1:K]
+    terms = [obs_terms(t) for t in 1:T]
+    sys = se(sum(first, terms))
+    factor = se.(sum(x -> x[2], terms))
     for k in cur
         factor[k] = oftype(factor[k], NaN)
     end
     return AttributionErrorsResult(sys, factor,
-                                   attribution_family_errors(fam, g, Vf, s1, T, cur))
+                                   attribution_family_errors(fidx,
+                                                             Iterators.map(last, terms), se,
+                                                             cur))
 end
 """
     attribution_leverage_errors(rule::ZeroUnknown, h1, reg, ses, pass)
@@ -729,7 +757,7 @@ Return the standard errors with `NaN` at every output whose sandwich reads a Lev
 
 The sandwich reads the idiosyncratic variance of a marked pair, and that variance is not identified: every own variance from zero upwards fits the data equally well. An output reads the pair when its sandwich gives the pair a coefficient that is not zero. The function runs the reduction of `pass` twice more, once with the indicator of the marked pairs and once with the indicator of every regression pair. The first sum is the leverage index of each output, and the second is its scale. An output is `NaN` when its leverage index exceeds ``\\varepsilon`` times its scale.
 
-A coefficient of round-off gives a ratio far below ``\\varepsilon``, of the order of ``10^{-19}`` on a panel of 40 assets, because the quadratic form adds round-off of its own to the square of the coefficient. This is the case of an output that the fit separates from the pair, a style factor or a portfolio that holds no marked pair. A real coefficient, through the zero-sum constraint of a family or through a holding of the pair, gives a ratio far above ``\\varepsilon``, of the order of ``10^{-3}`` or more. The pair stays in the sandwich: without it the Gram matrix is singular in the direction of the level, and the pseudo-inverse gives a minimum-norm number that is not an error.
+A coefficient of round-off gives a ratio far below ``\\varepsilon``, because each sum squares the coefficients themselves. The ratio is of the order of ``10^{-28}`` on a panel of 100 assets, also where two factors are collinear up to their storage precision. This is the case of an output that the fit separates from the pair, a style factor or a portfolio that holds no marked pair. A real coefficient, through the zero-sum constraint of a family or through a holding of the pair, gives a ratio far above ``\\varepsilon``, of the order of ``10^{-3}`` or more. The pair stays in the sandwich: without it the Gram matrix is singular in the direction of the level, and the pseudo-inverse gives a minimum-norm number that is not an error.
 
 [`ZeroUnknown`](@ref) reads the plug-in variance of the pair, so it changes nothing. `h1 = nothing` marks no pair.
 
@@ -751,7 +779,7 @@ Where:
   - ``\\ell``, ``S``: Leverage index and scale of the output.
   - ``h_{ti}``: Whether pair ``(t, i)`` is a Leverage-One Pair in the regression.
   - ``a_{ti}``: Whether pair ``(t, i)`` is in the regression: active, with a regression weight that is not zero.
-  - ``\\mathbf{G}_{t}^{+}``: Inverse of the Gram matrix of observation ``t``, or its pseudo-inverse, as [`attribution_sandwich`](@ref) states it.
+  - ``\\mathbf{G}_{t}^{+}``: Inverse of the Gram matrix of observation ``t``, or its pseudo-inverse, as [`attribution_sandwich_root`](@ref) states it.
   - $(math_dict[:Q_t_att])
   - $(math_dict[:B_t_att])
   - $(math_dict[:g_t_att])

@@ -1443,9 +1443,13 @@ end
         red = PO.attribution_reduce_for_errors(al.fcb, al.unseen, al.B, al.rw, g, al.no, T)
         @test red.nr < size(g, 2)
         keep = findall(!, red.observed)
-        V = [PO.attribution_sandwich(view(red.B, :, :, t), view(al.rw, t, :),
-                                     view(al.vs, t, :), keep) for t in 1:T]
-        Vf = PO.expand_factor_covariance(al.fcb, PO.attribution_scatter(V, keep, red.nr))
+        V = zeros(red.nr, red.nr, T)
+        for t in 1:T
+            R = PO.attribution_sandwich_root(view(red.B, :, :, t), view(al.rw, t, :),
+                                             view(al.vs, t, :), keep)
+            V[keep, keep, t] = R * transpose(R)
+        end
+        Vf = PO.expand_factor_covariance(al.fcb, V)
         @test fa.sys.mu_se ≈ sqrt(sum(dot(g[t, :], Vf[:, :, t], g[t, :]) for t in 1:T)) / T
         @test fa.fbd.mu_se ≈
               [sqrt(sum(g[t, k]^2 * Vf[k, k, t] for t in 1:T)) / T for k in axes(g, 2)]
@@ -1602,7 +1606,8 @@ end
     Zn[:, 3, :] = Z[:, 1, :] .+ 1e-9 .* transpose(randn(StableRNG(2), T, N))
     q = W[1, :]
     s2 = vs[1, :]
-    V = PO.attribution_sandwich(Zn[:, :, 1], q, s2, 1:3)
+    R = PO.attribution_sandwich_root(Zn[:, :, 1], q, s2, 1:3)
+    V = R * R'
     B = Zn[:, :, 1]
     Dp = LinearAlgebra.pinv(sqrt.(q) .* B; rtol = 0)
     @test V≈Dp * LinearAlgebra.Diagonal(q .* s2) * Dp' rtol=1e-4
@@ -1610,9 +1615,9 @@ end
     # A weight of zero leaves the pair out of the design, as the fit leaves it out.
     q0 = copy(q)
     q0[1] = 0
-    @test PO.attribution_sandwich(Z[:, :, 1], q0, s2, 1:2) ≈
-          PO.attribution_sandwich(Z[2:end, :, 1], q[2:end], s2[2:end], 1:2)
-    @test PO.attribution_sandwich(zeros(N, 2), q, s2, 1:2) == zeros(2, 2)
+    R0 = PO.attribution_sandwich_root(Z[:, :, 1], q0, s2, 1:2)
+    @test R0 ≈ PO.attribution_sandwich_root(Z[2:end, :, 1], q[2:end], s2[2:end], 1:2)
+    @test PO.attribution_sandwich_root(zeros(N, 2), q, s2, 1:2) == zeros(2, N)
     @test PO.attribution_dropped_observation(r.dc, Z[:, :, 1], nothing, 1:3, 3, 1).P ==
           LinearAlgebra.Diagonal([1.0, 1.0, 0.0])
     # A mask that drops no column at any observation answers as no mask does, and an
@@ -1626,6 +1631,110 @@ end
     fm = se(Z, r.f, r.eps; dc = dcm)
     @test 0 < fm.fbd.mu_se[3] < f0.fbd.mu_se[3]
     @test fm.fbd.mu_se[1] > f0.fbd.mu_se[1]
+end
+
+# A market column beside shares that add to one, rounded to 8 decimals. The rank test keeps every
+# column, so the covariance of the factor returns holds terms of the order of 1e16, and a sum over
+# the collinear factors must cancel them before it squares.
+@testset "The standard errors of factors that are collinear up to rounding (#3141)" begin
+    PO = PortfolioOptimisers
+    function shares(N, K)
+        S = [1 / (1 + mod(7 * i * j, 11)) for i in 1:N, j in 1:K]
+        return round.(S ./ sum(S; dims = 2); digits = 8)
+    end
+    function errors(w, B, rw, vs; kw...)
+        T, N = size(rw)
+        rng = StableRNG(3141)
+        ret = randn(rng, T) ./ 100
+        return factor_attribution(w, repeat(B, 1, 1, T), randn(rng, T, size(B, 2)) ./ 100,
+                                  randn(rng, T, N) ./ 100, ret; lag = 0, rw = rw, vs = vs,
+                                  se = true, kw...)
+    end
+    # The variance of `B * f` for a book `w`, from the normal equations in extended precision.
+    function variance(w, B, q, s2)
+        Bb, qb = big.(B), big.(q)
+        c = ((Bb' * (qb .* Bb)) \ (Bb' * big.(w)))
+        return sum(abs2, sqrt.(big.(s2)) .* qb .* (Bb * c))
+    end
+    @testset "An equal book has the error of its closed form" begin
+        # The ones are in the span of the design, so the variance of the systematic return of an
+        # equal book is the variance of one asset over their number.
+        T = 5
+        for N in (6, 8, 12)
+            S = [1 / (i + j) for i in 1:N, j in 1:3]
+            B = hcat(ones(N), round.(S ./ sum(S; dims = 2); digits = 8))
+            w, rw, vs = fill(1 / N, N), ones(T, N), fill(4e-4, T, N)
+            fa = errors(w, B, rw, vs; fam = ["all", "all", "all", "all"])
+            @test fa.sys.mu_se ≈ sqrt(4e-4 / (N * T)) rtol = 1e-6
+            # A family that holds the collinear factors sums the same terms.
+            @test fa.fmbd.mu_se ≈ [fa.sys.mu_se] rtol = 1e-6
+            # The panel without the market column spans the same book.
+            @test errors(w, B[:, 2:4], rw, vs).sys.mu_se ≈ fa.sys.mu_se rtol = 1e-6
+        end
+    end
+    @testset "A constrained Factor Family beside the shares" begin
+        T, N = 4, 30
+        m = Float64.(isodd.(1:N))
+        B = hcat(ones(N), shares(N, 3), m, 1 .- m)
+        w = [1.0 + mod(3 * i, 5) for i in 1:N]
+        w ./= sum(w)
+        rw = [1 + mod(5 * i, 7) / 7 for _ in 1:T, i in 1:N]
+        vs = [1e-4 * (1 + mod(2 * i, 3)) for _ in 1:T, i in 1:N]
+        ratios = reshape([0.5, 0.7, 0.9, 1.1], T, 1)
+        fcb = FactorFamilyBasis(; fnm = ["side"], fi = [[5, 6]], di = [2], ratios = ratios,
+                                K = 6)
+        fa = errors(w, B, rw, vs; fcb = fcb, fam = ["a", "a", "a", "a", "a", "a"])
+        v = sum(variance(w, hcat(B[:, 1:4], B[:, 5] .- ratios[t] .* B[:, 6]), rw[t, :],
+                         vs[t, :]) for t in 1:T)
+        @test fa.sys.mu_se ≈ Float64(sqrt(v)) / T rtol = 1e-6
+        @test fa.fmbd.mu_se ≈ [fa.sys.mu_se] rtol = 1e-6
+        # The dropped factor is a multiple of its family, so its error is the same multiple.
+        g = transpose(B) * w
+        r = PO.attribution_sandwich_root(hcat(B[:, 1:4], B[:, 5] .- 0.5 .* B[:, 6]),
+                                         rw[1, :], vs[1, :], 1:5)
+        raw = PO.attribution_raw_root(fcb, r, 1:5, 5, 1)
+        @test raw[1:5, :] == r
+        @test raw[6, :] ≈ -0.5 .* r[5, :]
+        @test all(isfinite, fa.fbd.mu_se) && fa.fbd.mu_se[6] > 0 && g[6] > 0
+    end
+    @testset "A book that holds no Leverage-One Pair keeps its error" begin
+        # Asset 7 is the one member of a level, so it is a Leverage-One Pair. The scale of the
+        # leverage index of a book sums over every pair, and it is far above round-off.
+        T, N = 2, 40
+        level = Float64.((1:N) .== 7)
+        B = hcat(ones(N), shares(N, 4), level, sin.(3.0 .* (1:N)))
+        rw, vs = ones(T, N), fill(4e-4, T, N)
+        vs[:, 7] .= 0
+        h1 = falses(T, N)
+        h1[:, 7] .= true
+        for k in (3, 4, 5, 8, 11, 20, 33)
+            w = zeros(N)
+            w[[k, k + 5]] .= 0.5
+            fa = errors(w, B, rw, vs; h1 = h1)
+            v = T * variance(w, B, rw[1, :], vs[1, :])
+            @test fa.sys.mu_se ≈ Float64(sqrt(v)) / T rtol = 1e-6
+        end
+        # A holder of the pair has no error of its own.
+        w = zeros(N)
+        w[[7, 8]] .= 0.5
+        @test isnan(errors(w, B, rw, vs; h1 = h1).sys.mu_se)
+    end
+    @testset "An unknown variance reaches each error, and an unestimated factor has none" begin
+        R = [1.0 2.0; 3.0 4.0]
+        @test PO.attribution_raw_root(nothing, R, [1, 2], 2, 1) === R
+        @test PO.attribution_raw_root(nothing, R, [1, 3], 3, 1) ==
+              [1.0 2.0; 0.0 0.0; 3.0 4.0]
+        N = 8
+        B = hcat(ones(N), sin.(1:N))
+        q, s2 = ones(N), fill(4e-4, N)
+        s2[3] = NaN
+        Rn = PO.attribution_sandwich_root(B, q, s2, 1:2)
+        @test all(isnan, Rn[:, 3]) && count(isnan, Rn) == 2
+        @test all(isnan, PO.attribution_family_terms([[1], [1, 2]], [0.5, 0.2], Rn))
+        # A weight of zero keeps the unknown variance out.
+        q[3] = 0
+        @test all(isfinite, PO.attribution_sandwich_root(B, q, s2, 1:2))
+    end
 end
 
 @testset "A pair that is inactive turns the exposures into a history (#1912)" begin

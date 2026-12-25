@@ -234,3 +234,19 @@ Without it the Gram matrix is singular in the direction of the level, and the ps
 a minimum-norm number that is not an error: the oracle's drop gives Utilities 2.4e-6 where the
 plug-in sandwich gives 5.0e-4. `ZeroUnknown` for the `leverage` kind reads the plug-in variance,
 which is the oracle's, so a holder of the pair reports a systematic error of zero.
+
+## Amendment (2026-12-25, #3141)
+
+**The standard errors of a realised attribution read a root of the sandwich, not the sandwich.** The
+sandwich of an observation is `V_t = R_t R_t'`, with one column of `R_t` for each asset of the
+regression. Each error applies the portfolio exposure to `R_t` and squares last. The form `g' V_t g`
+cancels terms of the order of the inverse square of the smallest singular value. On exposures that
+are collinear up to their storage precision, such as a market column beside shares rounded to 8
+decimals, it lost every digit of the systematic error and of the error of a family that holds the
+collinear factors, and a negative sum read as zero. The error of a single factor was right. The
+root form has a relative error of 2e-9 on the same panels, for the same time and memory.
+
+**The test of a Leverage-One Pair keeps its rule and its threshold.** Its scale for the systematic
+error had the same defect. A scale that cancelled to zero gave `NaN` to a portfolio that holds no
+marked pair. With the root, a coefficient of round-off gives a ratio of 2.3e-28 at most on the
+panels of #3141, in place of the 2.2e-19 of the amendment of 2026-10-08.
