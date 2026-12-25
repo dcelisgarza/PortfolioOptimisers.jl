@@ -188,4 +188,13 @@ end
         @test isa(ce.share_test, TimeDependent)
         @test_throws TypeError TylerCovariance(; share_test = PivotShareTest())
     end
+    @testset "The cause of an intensity below its bound, with one bound" begin
+        # The second bound is the first one by default. The call is dynamic, because the
+        # compiler inlines the method of the default, which then leaves no coverage record.
+        cause(rho) = Base.invokelatest(POR.tyler_intensity_message, PenalisedShrinkage(),
+                                       rho, 0.2, nothing)
+        @test isnothing(cause(0.3))
+        @test occursin("above 0.2 on this sample, got 0.1", cause(0.1))
+        @test !occursin("With no observation at the centre", cause(0.1))
+    end
 end
