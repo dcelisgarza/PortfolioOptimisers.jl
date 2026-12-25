@@ -34,7 +34,8 @@ include(joinpath(@__DIR__, "parity_grid.jl"))
     @test dropped(prior(free, rows(rd, blocks[1]))) == "style1"
     @test dropped(prior(free, rd)) == "style2"
     sets = UniverseSets(; dict = Dict("nx" => rd.nx))
-    # The views and the factor returns read assets with a return at every row.
+    # The factor returns of a test below read assets with a return at every row. A gap in a
+    # factor return drops its row, and the first block then has too few rows for a fit.
     full = findall(i -> all(isfinite, view(rd.X, :, i)) && all(view(rd.pnl.amsk, :, i)),
                    1:N)
     @test length(full) >= 2
@@ -122,22 +123,31 @@ include(joinpath(@__DIR__, "parity_grid.jl"))
         end
     end
     @testset "An entropy-pooling prior and an opinion pool" begin
-        ep(p) = EntropyPoolingPrior(; pe = p, sets = sets, mu_views = views)
-        e = stream(Online(ep(pin)))
+        # The assets with a return at every row. The scenarios of a late listing hold a gap,
+        # and an entropy-pooling view then refuses, in batch too (#3116).
+        rv = PO.port_opt_view(rd, full)
+        @test dropped(prior(free, rows(rv, blocks[1]))) == "style1"
+        @test dropped(prior(free, rv)) == "style2"
+        rsets = UniverseSets(; dict = Dict("nx" => rv.nx))
+        ep(p) = EntropyPoolingPrior(; pe = p, sets = rsets, mu_views = views)
+        e = stream(Online(ep(pin)), rv)
         @test e.pe.families == ["style" => "style1"]
-        @test agrees(prior(e), prior(ep(stated("style1")), rd); rtol = 1e-5)
+        @test agrees(prior(e), prior(ep(stated("style1")), rv); rtol = 1e-5)
         # The dropped member reads no observation weight, so the batch fit pins nothing.
         @test !PO.choice_reads_weights(ep(pin))
-        @test PO.pin_weighted_choice(ep(pin), rd.X, nothing, rd.pnl).pe === pin
+        @test PO.pin_weighted_choice(ep(pin), rv.X, nothing, rv.pnl).pe === pin
         sw = StepwiseRegression(; choice = PinnedChoice())
         @test PO.choice_reads_weights(ep(FactorPrior(; re = sw)))
         @test !PO.choice_reads_weights(ep(FactorPrior()))
         @test !PO.choice_reads_weights([1.0]) && PO.choice_reads_weights([sw])
-        # Each prior of a pool pins its own choice, with no factor returns.
-        op(p) = OpinionPoolingPrior(; pe2 = in_mean(p), pes = [ep(p), ep(EmpiricalPrior())])
-        e = stream(Online(op(pin)))
-        @test e.pes[1].pe.families == e.pe2.me.pe.families == ["style" => "style1"]
-        @test agrees(prior(e), prior(op(stated("style1")), rd); rtol = 1e-5)
+        # Each prior of a pool pins its own choice, with no factor returns. An opinion answers
+        # on every row, and the lag of the factor prior drops one, so an `EmpiricalPrior`
+        # holds it.
+        op(p) = OpinionPoolingPrior(; pe2 = in_mean(p),
+                                    pes = [ep(in_mean(p)), ep(EmpiricalPrior())])
+        e = stream(Online(op(pin)), rv)
+        @test e.pes[1].pe.me.pe.families == e.pe2.me.pe.families == ["style" => "style1"]
+        @test agrees(prior(e), prior(op(stated("style1")), rv); rtol = 1e-5)
     end
     @testset "The asset prior of an augmented Black-Litterman prior" begin
         F = rd.X[:, full[1:2]] .+ 0.001 .* randn(StableRNG(3_073), T, 2)
