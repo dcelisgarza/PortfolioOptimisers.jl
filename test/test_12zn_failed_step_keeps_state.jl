@@ -233,10 +233,10 @@ Statistics.cov(c::OwnCovariance; kwargs...) = c.cache.S ./ c.cache.n
     end
 
     @testset "Online selection head, a row of a block throws" begin
-        # The second row of the block has a gap at an asset that the book holds.
+        # The second row of the block has a gap at every asset, so at each one that the book holds.
         function gap(opt, t)
             G = X[t:(t + 2), :]
-            G[2, 1] = NaN
+            G[2, :] .= NaN
             return partial_fit!(opt, ReturnsResult(; nx = nx, X = G, ts = ts[t:(t + 2)]))
         end
         fme = SimpleExpectedReturns()
