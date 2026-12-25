@@ -1532,7 +1532,7 @@ end
         ((PortfolioOptimisersCovariance(; ce = ce), (; groups = H, active_mask = A)),
          (GeodesicShrinkageCovariance(; ce = ce), (; groups = H, active_mask = A)),
          (GraphicalLassoCovariance(; ce = ce), (; groups = H, active_mask = A)),
-         (ImpliedVolatility(; ce = ce, alg = ImpliedVolatilityPremium()),
+         (ImpliedVolatility(; ce = ce, alg = ImpliedVolatilityPremium(), ppy = 252),
           (; groups = H, iv = iv, ivpa = 1.2)))
         Z = haskey(kw, :iv) ? X : ifelse.(A, X, NaN)
         for f in (cov, cor)

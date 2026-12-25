@@ -484,12 +484,13 @@ end
     for M in measures
         # The constructor refuses fixed weights, and the reduction refuses the same dynamic ones.
         # The mean of the first weights is 1.1, and that of the second is in the range of `v`.
-        for w in ([-1.0, 1.0, 1.0], [1.0, -0.5, 3.0], [1.0, NaN, 1.0], [1.0, Inf, 1.0])
-            @test_throws DomainError M(; w = aweights(w))
-            @test_throws DomainError PO.vec_to_real_measure(M(; w = StatedProbeWeights(w)),
-                                                            v)
-            @test_throws DomainError PO.vec_to_real_measure(M(; w = StatedProbeWeights(w)),
-                                                            Tuple(v))
+        # A negative weight raises a `DomainError`, and a weight that is not finite the
+        # `ArgumentError` of `assert_finite`, in the constructor and in the reduction.
+        for (w, E) in (([-1.0, 1.0, 1.0], DomainError), ([1.0, -0.5, 3.0], DomainError),
+                       ([1.0, NaN, 1.0], ArgumentError), ([1.0, Inf, 1.0], ArgumentError))
+            @test_throws E M(; w = aweights(w))
+            @test_throws E PO.vec_to_real_measure(M(; w = StatedProbeWeights(w)), v)
+            @test_throws E PO.vec_to_real_measure(M(; w = StatedProbeWeights(w)), Tuple(v))
         end
         w = [1.0, 0.0, 3.0]
         @test PO.vec_to_real_measure(M(; w = StatedProbeWeights(w)), v) ==
