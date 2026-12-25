@@ -122,8 +122,7 @@ function ep_tail_views!(tail_views::AbstractEntropyPoolingTailViewEstimator,
     views = parse_equation(tail_views.views.val; ops1 = ("==", ">=", "<="),
                            ops2 = (:call, :(==), :(>=), :(<=)), datatype = eltype(X))
     views = replace_group_by_assets(views, sets, false, true, false; ledger = ledger)
-    views = replace_prior_views(views, pr, sets, ep_tail_view_prior_args(tail_views, w)...;
-                                strict = strict)
+    views = replace_prior_views(views, pr, sets, ep_tail_view_prior_args(tail_views, w)...)
     if !isa(views, AbstractVector)
         views = [views]
     end
@@ -203,6 +202,8 @@ The rows state the uncorrected moment of the scenarios, ``\\sum_{t} p_{t} (x_{t,
 The posterior `sigma` is then uncorrected too. [`H0_EntropyPooling`](@ref) has no stage before, and it reads the variance of the prior in the same way.
 
 A `prior(...)` reference in a skewness or kurtosis view reads the sample statistic of the scenarios under the observation weights of the prior of the stage, as a value at risk reference does. The statistic standardises by its own variance estimator, not by the variance that the row reads.
+
+A view can apply a function to prior values, such as `A == sqrt(prior(A))` or `(A, B) == max(prior(A, B), 0.2)`. The function reads the prior value first, and `prior(<group>)` is the sum over the members, so `sqrt(prior(g))` is the root of that sum. The functions are those of [`allowed_functions`](@ref). The coefficient of a posterior term is a number, so `B*prior(A)` raises an `ArgumentError`. In a view whose names the universe holds, a value that is not real or not finite raises a `DomainError`. [`prior_term_value`](@ref) states the rules.
 
 At `alpha = 1` the CVaR, the EVaR and the RLVaR are all the mean loss. The estimator writes each view of a group at that level as one linear row. The row is exact for every operator and for coefficients of both signs. Both optimisers take it, and the estimator does not read the `alg` of the group.
 

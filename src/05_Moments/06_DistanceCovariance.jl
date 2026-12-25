@@ -211,7 +211,7 @@ Contract two doubly centred distance matrices into a squared distance covariance
 # Algorithm
 
  1. Without weights, divide the Frobenius inner product of `A` and `B` by the number of entries of `A`.
- 2. With weights, contract the element-wise product of `A` and `B` with `w` on its two indices. Divide the result by the square of the sum of the weights.
+ 2. With weights, contract the element-wise product of `A` and `B` with `w` on its two indices. Divide the result by the square of the sum of the weights, in the type of [`widen_if_integer`](@ref).
 
 # Arguments
 
@@ -233,7 +233,9 @@ function calc_dcov2(A::MatNum, B::MatNum, ::Nothing)
     return LinearAlgebra.dot(A, B) / length(A)
 end
 function calc_dcov2(A::MatNum, B::MatNum, w::StatsBase.AbstractWeights)
-    return LinearAlgebra.dot(w, A ⊙ B, w) / sum(w)^2
+    s = sum(w)
+    d = LinearAlgebra.dot(w, A ⊙ B, w)
+    return convert(typeof(d / s), d / widen_if_integer(s)^2)
 end
 """
     cor_distance(ce::DistanceCovariance, v1::VecNum, v2::VecNum,

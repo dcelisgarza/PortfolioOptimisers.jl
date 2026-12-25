@@ -108,11 +108,37 @@ Abstract supertype for all cross-validation estimators.
 
 This file declares it, and not the file of the rest of its family, because an estimator of an earlier layer binds a slot to it. The Return Forecast family reads a fold split, and that family loads before the optimisation layer that holds the other cross-validation types.
 
+# Interfaces
+
+To implement a new scheme, subtype `CrossValidationEstimator` and implement these methods. A scheme for the cross-validation of an optimiser subtypes [`OptimisationCrossValidationEstimator`](@ref), which is a member of this family.
+
+## `Base.split`
+
+  - `Base.split(cv::MyScheme, rd) -> CrossValidationResult`: Returns the folds of `rd`. The result holds the training rows `train_idx` and the test rows `test_idx`, with one entry for each split.
+
+## `n_splits`
+
+  - `n_splits(cv::MyScheme, rd) -> Integer`: Returns the number of splits of `rd`.
+
+## `splits_by_date` (optional)
+
+  - `splits_by_date(cv::MyScheme) -> Bool`: Returns `true` when the scheme cuts its folds at the timestamps of `rd`.
+
+A [`TargetReturnForecast`](@ref) that holds such a scheme gives it the observations and their timestamps. The fallback returns `false`. The forecast then gives the scheme one row for each sample, with no timestamp.
+
+## `calibrates_out_of_fold` (optional)
+
+  - `calibrates_out_of_fold(cv::MyScheme, rd::ReturnsResult) -> Bool`: Returns `true` when `rd` has enough rows for the folds of the scheme.
+
+The calibration of a [`TargetReturnForecast`](@ref) is in its warm-up while the answer is `false`. The fallback asks for two rows for each split. The split count of a walk-forward grows with the rows, so the fallback can keep it in the warm-up. Implement the method for such a scheme.
+
 # Related
 
   - [`CrossValidationResult`](@ref)
   - [`OptimisationCrossValidationEstimator`](@ref)
   - [`NonOptimisationCrossValidationEstimator`](@ref)
+  - [`splits_by_date`](@ref)
+  - [`calibrates_out_of_fold`](@ref)
 """
 abstract type CrossValidationEstimator <: AbstractEstimator end
 """
@@ -553,6 +579,26 @@ abstract type AbstractHolidayPairRule <: AbstractAlgorithm end
 """
 $(DocStringExtensions.TYPEDEF)
 
+Abstract supertype for the variances that normalise the cross product of a pair in a covariance with gaps.
+
+The cross product of a pair reads the observations that both assets share. The rule names the observations of the two variances that turn the product into a correlation. [`ExpWeightedCovariance`](@ref), [`RegimeAdjustedExpWeightedCovariance`](@ref) and the [`CoveragePolicy`](@ref) of an available-case [`Covariance`](@ref) hold the rule in their `pair_variance` field. No rule moves a variance of the report. This file declares the root with the other roots, because the estimators bind their field to it before the members load.
+
+# Interfaces
+
+A rule is a marker for dispatch, and it holds no data. A new rule needs a method of [`shared_row_squares`](@ref) and one of [`shared_row_variance`](@ref).
+
+# Related
+
+  - [`SharedRowVariance`](@ref)
+  - [`OwnRowVariance`](@ref)
+  - [`shared_row_squares`](@ref)
+  - [`shared_row_variance`](@ref)
+  - [`CoveragePolicy`](@ref)
+"""
+abstract type AbstractPairVarianceRule <: AbstractAlgorithm end
+"""
+$(DocStringExtensions.TYPEDEF)
+
 Abstract supertype of the Unpriced Asset Rules of an online head.
 
 A rule of this family decides what a step does when a reader of the step cannot price an active asset. The readers of a step are the loss of a first-order rule, the forecaster of a rule and the held estimator of a leader. The prior, the graph readers and the exposure rows of a [`ProgrammeAllocationSet`](@ref) are readers too.
@@ -637,4 +683,5 @@ public AbstractPartialFitState, DynamicAbstractWeights, AbstractOptimisationEsti
        OptimisationEstimator, NonFiniteAllocationOptimisationEstimator, AbstractCentring,
        AbstractRegimeDebias, AbstractZeroStartDebias, AbstractHacVolatility,
        AbstractCorrelationVolatility, AbstractIndefiniteBlockRule, AbstractLevelRecursion,
-       AbstractHolidayPairRule, AbstractUnpricedAssetAlgorithm
+       AbstractHolidayPairRule, AbstractPairVarianceRule, AbstractUnpricedAssetAlgorithm,
+       CrossValidationEstimator

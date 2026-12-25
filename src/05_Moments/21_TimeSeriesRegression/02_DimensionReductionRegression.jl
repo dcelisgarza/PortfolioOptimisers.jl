@@ -795,8 +795,13 @@ end
 # A method of `pending_choice`, which `src/10_Prior/12_PriorPartialFit_b.jl` documents. It lives
 # beside the pin it answers for.
 function pending_choice(::DimensionReductionRegression{<:Any, <:Any, <:Any, <:PinnedChoice,
-                                                       Nothing})
+                                                       Nothing},
+                        ::Option{<:MatNum} = nothing, ::Tuple = ())
     return true
+end
+# A method of `is_constant_preserving`, which `src/05_Moments/20_Base_Regression.jl` documents.
+function is_constant_preserving(re::DimensionReductionRegression)::Bool
+    return is_constant_preserving(factory(re.retgt, InterceptColumn(1)))
 end
 # A method of `adopt_pinned_choice`, which `src/10_Prior/12_PriorPartialFit_b.jl` documents. It
 # lives beside the pin whose choice it writes.

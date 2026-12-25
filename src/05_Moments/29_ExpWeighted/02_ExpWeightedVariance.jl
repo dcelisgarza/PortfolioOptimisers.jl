@@ -124,7 +124,7 @@ julia> pe.ve.window
                                  rounding::RoundingMode = RoundNearestTiesUp)
         assert_unit_interval(decay, :decay)
         if isnothing(min_obs)
-            min_obs = round(Int, max(1, decay_half_life(decay)), rounding)
+            min_obs = round_count(max(1, decay_half_life(decay)), rounding)
         end
         assert_nonempty_gt0_finite_val(min_obs, :min_obs)
         return new{typeof(decay), typeof(min_obs), typeof(centring), typeof(cache)}(decay,

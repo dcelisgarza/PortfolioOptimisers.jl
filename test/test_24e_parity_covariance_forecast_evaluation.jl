@@ -229,8 +229,10 @@ using Dates, StatsPlots, GraphRecipes, Statistics
                              pnl = AssetPanel(; amsk = amsk, emsk = copy(amsk)))
     end
     function cp_estimator(hl)
+        # The stored figures take the variances of all the rows of each asset (#3005).
         return ExpWeightedCovariance(; decay = 2.0^(-1 / hl), min_obs = 10,
-                                     centring = PreCentred())
+                                     centring = PreCentred(),
+                                     pair_variance = OwnRowVariance())
     end
     W3 = [fill(1 / 8, 8), collect(1.0:8.0), collect(8.0:-1:1)]
     CP_CASES = (;

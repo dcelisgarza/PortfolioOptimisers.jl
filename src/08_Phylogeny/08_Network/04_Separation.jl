@@ -494,7 +494,7 @@ end
 function resolve_separation(sep::HopCount{<:FractionOf}, ::AbstractNetworkEstimator,
                             ::MatNum, g::Gr_AVG; kwargs...)::HopCount
     d = separation_matrix(sep, g)
-    return HopCount(round(Int, separation_quantile(sep, d, sep.n.val), sep.rounding),
+    return HopCount(round_count(separation_quantile(sep, d, sep.n.val), sep.rounding),
                     sep.rounding)
 end
 function resolve_separation(sep::PathLength{<:FractionOf}, ::AbstractNetworkEstimator,

@@ -3,7 +3,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Abstract supertype for the calibration warm-up of a [`TargetReturnForecast`](@ref), the rule that states the uncalibrated prediction the calibration reads while no prediction is out of fold.
 
-A cross-validation estimator in `cv` needs two valid samples per fold, which is twice the count of [`calibration_fold_count`](@ref). Below that count no out-of-fold prediction exists, so no out-of-fold slope exists. [`NaNWarmup`](@ref) states that with a `NaN` slope. [`InSampleWarmup`](@ref) calibrates on the in-sample predictions of the fitted model, which gives a slope that is biased upward. The rule acts only below that count and only under a cross-validation estimator. [`PrequentialCalibration`](@ref), the default, states its own warm-up, so no warm-up rule acts under it.
+A cross-validation estimator in `cv` gives no out-of-fold prediction while its folds do not fit the valid samples, as [`calibrates_out_of_fold`](@ref) answers. No out-of-fold slope exists then. [`NaNWarmup`](@ref) states that with a `NaN` slope. [`InSampleWarmup`](@ref) calibrates on the in-sample predictions of the fitted model, which gives a slope that is biased upward. The rule acts only in this warm-up and only under a cross-validation estimator. [`PrequentialCalibration`](@ref), the default, states its own warm-up, so no warm-up rule acts under it.
 
 # Interfaces
 
@@ -22,7 +22,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Gives a `NaN` uncalibrated prediction to every sample while no prediction is out of fold, so the calibration coefficient is `NaN`. This is the default warm-up.
 
-Below two valid samples per fold, no fold has a model that did not train on its test samples. So no out-of-fold slope exists, and `NaN` states that.
+While the scheme in `cv` can form no fold on the valid samples, no model predicts a sample that it did not train on. No out-of-fold slope exists, and `NaN` states that.
 
 # Constructors
 
@@ -375,7 +375,7 @@ Where:
   - $(math_dict[:u_ti_cs])
   - ``\\mathcal{S}``: The valid samples, the pairs whose target has matured, ``t \\leq T - \\ell - h + 1``, with ``u_{ti} > 0`` and a finite ``z_{ti}`` and ``\\boldsymbol{s}_{ti}``.
   - ``\\mathcal{M}``: The model the regression target fits on the valid samples.
-  - ``p_{ti}``: Uncalibrated prediction of asset ``i`` at observation ``t``, in return units. Under [`PrequentialCalibration`](@ref), the calibration reads the prediction of each matured observation ``t`` from the model fitted on the valid samples of the observations up to ``t - \\ell - h + 1``, and `NaN` while there is no such sample. Under a cross-validation estimator in `cv`, the calibration reads the prediction of each valid sample from the model fitted on the folds that do not hold that sample. When the scheme tests a sample more than once, `paths` states how its predictions enter ``a_{t}`` and ``c_{t}``. Below two valid samples per fold, no prediction is out of fold, and `warmup` states the prediction the calibration reads.
+  - ``p_{ti}``: Uncalibrated prediction of asset ``i`` at observation ``t``, in return units. Under [`PrequentialCalibration`](@ref), the calibration reads the prediction of each matured observation ``t`` from the model fitted on the valid samples of the observations up to ``t - \\ell - h + 1``, and `NaN` while there is no such sample. Under a cross-validation estimator in `cv`, the calibration reads the prediction of each valid sample from the model fitted on the folds that do not hold that sample. When the scheme tests a sample more than once, `paths` states how its predictions enter ``a_{t}`` and ``c_{t}``. While the scheme can form no fold on the valid samples, no prediction is out of fold, and `warmup` states the prediction the calibration reads.
   - ``\\mathcal{A}_{t}``: The assets of a matured observation ``t`` that enter the calibration, those with ``u_{ti} > 0`` and a finite ``v_{ti}``, ``p_{ti}`` and ``\\bar{\\varepsilon}_{ti}``.
   - ``\\omega_{ti}``: Calibration weight of asset ``i`` at observation ``t``. The weights of one observation have a mean of one.
   - ``a_{t}``, ``c_{t}``: The weighted normal product and cross product of observation ``t``.
@@ -510,10 +510,18 @@ TargetReturnForecast
     min_obs
     """
     The rule that gives the uncalibrated predictions the calibration reads. [`PrequentialCalibration`](@ref), the default, reads the prediction of each observation from the model fitted on the targets that had matured at it. A cross-validation estimator reads the out-of-fold predictions of its folds, and `nothing` reads the in-sample predictions. The field takes an estimator and never an integer: `KFold(; n = k)` gives `k` consecutive folds with no shuffle, which is the split that an integer `k` means in a K-fold short form.
+
+    The sizes and the purge of the estimator count valid samples, which are pairs of an observation and an asset. [`DateWalkForward`](@ref) cuts between observations and never inside one, so its sizes count dates and its purge counts observations. It needs the timestamps `ts` of the returns data, in increasing order.
+
+    A gap in the timestamps or the purge can leave a fold of a [`DateWalkForward`](@ref) with no training observation. The calibration leaves the fold out and keeps the others. When the purge leaves no fold, it raises an [`IsEmptyError`](@ref). A [`MultipleRandomised`](@ref) scheme over dates draws its windows among the windows that hold a fold. A window that is shorter than one training period and one test period can never hold one, and the forecast then stays in its warm-up. Give the window the rows of at least one period more than these two.
+
+    The calibration is causal when the target of each training sample has matured at the first test observation of its fold. The purge of the scheme decides this, and its default is zero. With ``N`` assets, lag ``\\ell`` and horizon ``h``, a [`DateWalkForward`](@ref) needs `purged_size` of at least ``\\ell + h - 2`` observations. Zero is enough at ``\\ell = h = 1``. An [`IndexWalkForward`](@ref) can cut inside an observation, and it needs `purged_size` of at least ``N (\\ell + h - 1) - 1`` samples. A smaller purge puts returns of the test period in the training targets, and biases the coefficient.
+
+    No purge makes [`KFold`](@ref) or [`CombinatorialCrossValidation`](@ref) causal, because they also train on the observations after the test fold. [`PrequentialCalibration`](@ref) is causal at every lag and horizon with no purge.
     """
     cv
     """
-    Calibration warm-up, the rule that states the prediction the calibration reads below two valid samples per fold of `cv`. [`NaNWarmup`](@ref) gives a `NaN` coefficient there, and [`InSampleWarmup`](@ref) calibrates on the in-sample predictions. The field acts only under a cross-validation estimator.
+    Calibration warm-up, the rule that states the prediction the calibration reads while the scheme in `cv` can form no fold on the valid samples. [`NaNWarmup`](@ref) gives a `NaN` coefficient there, and [`InSampleWarmup`](@ref) calibrates on the in-sample predictions. The field acts only under a cross-validation estimator.
     """
     warmup
     """
@@ -794,13 +802,14 @@ end
 """
     target_forecast_uncalibrated(cv::Nothing, rfe::TargetReturnForecast, model,
                                  Sf::MatNum, yf::VecNum, ok::AbstractVector{Bool},
-                                 N::Integer) -> VecNum
+                                 N::Integer, ts::Option{<:AbstractVector}) -> VecNum
     target_forecast_uncalibrated(cv::CrossValidationEstimator, rfe::TargetReturnForecast,
                                  model, Sf::MatNum, yf::VecNum, ok::AbstractVector{Bool},
-                                 N::Integer) -> VecNum_VecVecNum
+                                 N::Integer,
+                                 ts::Option{<:AbstractVector}) -> VecNum_VecVecNum
     target_forecast_uncalibrated(cv::PrequentialCalibration, rfe::TargetReturnForecast,
                                  model, Sf::MatNum, yf::VecNum, ok::AbstractVector{Bool},
-                                 N::Integer) -> VecNum
+                                 N::Integer, ts::Option{<:AbstractVector}) -> VecNum
 
 Predict the uncalibrated forecast of the samples a [`TargetReturnForecast`](@ref) trained on.
 
@@ -809,7 +818,7 @@ Predict the uncalibrated forecast of the samples a [`TargetReturnForecast`](@ref
 The method that Julia selects is the algorithm.
 
  1. `nothing`: the fitted model predicts its own training samples through [`target_forecast_insample`](@ref), so the calibration runs in sample.
- 2. A cross-validation estimator: [`Base.split`](@ref) splits the valid samples. For each split, the function fits a model on the training folds and predicts the test folds through [`target_forecast_predict!`](@ref). The calibration therefore never reads a prediction of a sample the model trained on. A sample that no split tests keeps its `NaN`. When the scheme tests a sample more than once, the function returns one vector for each test path. Below two valid samples per fold, which is twice the count of [`calibration_fold_count`](@ref), the function fits no fold and returns the prediction of [`target_forecast_warmup`](@ref) under `rfe.warmup`. The default [`NaNWarmup`](@ref) gives `NaN` to every sample, so the calibration is in its warm-up. [`InSampleWarmup`](@ref) gives the in-sample prediction of method 1, with the bias that the split removes.
+ 2. A cross-validation estimator: [`calibration_folds`](@ref) splits the valid samples. For each split, the function fits a model on the training folds and predicts the test folds through [`target_forecast_predict!`](@ref). The calibration therefore never reads a prediction of a sample the model trained on. A sample that no split tests keeps its `NaN`. When the scheme tests a sample more than once, the function returns one vector for each test path. While the scheme can form no fold, the function fits none and returns the prediction of [`target_forecast_warmup`](@ref) under `rfe.warmup`. The default [`NaNWarmup`](@ref) gives `NaN` to every sample, so the calibration is in its warm-up. [`InSampleWarmup`](@ref) gives the in-sample prediction of method 1, with the bias that the split removes.
  3. [`PrequentialCalibration`](@ref): each observation reads the prediction of the model fitted on the valid samples whose target had matured at it, through [`target_forecast_prequential`](@ref). The method reads no model that `model` holds.
 
 # Arguments
@@ -821,6 +830,11 @@ The method that Julia selects is the algorithm.
   - `yf`: The flattened target.
   - `ok`: The mask of the valid samples.
   - `N`: The number of assets, so that the samples of observation `t` are `(t - 1) * N + 1` to `t * N`.
+  - `ts`: The timestamps of the observations, or `nothing`. A scheme that cuts its folds at dates reads them.
+
+# Validation
+
+  - The rules of [`calibration_folds`](@ref), under a cross-validation estimator.
 
 # Returns
 
@@ -834,36 +848,34 @@ The method that Julia selects is the algorithm.
   - [`PrequentialCalibration`](@ref)
 """
 function target_forecast_uncalibrated(::Nothing, ::TargetReturnForecast, model, Sf::MatNum,
-                                      ::VecNum, ok::AbstractVector{Bool}, ::Integer)::VecNum
+                                      ::VecNum, ok::AbstractVector{Bool}, ::Integer,
+                                      ::Option{<:AbstractVector})::VecNum
     return target_forecast_insample(model, Sf, ok)
 end
 function target_forecast_uncalibrated(cv::CrossValidationEstimator,
                                       rfe::TargetReturnForecast, model, Sf::MatNum,
-                                      yf::VecNum, ok::AbstractVector{Bool},
-                                      ::Integer)::VecNum_VecVecNum
+                                      yf::VecNum, ok::AbstractVector{Bool}, N::Integer,
+                                      ts::Option{<:AbstractVector})::VecNum_VecVecNum
     Tf = real(eltype(Sf))
-    idx = findall(ok)
-    m = length(idx)
-    rdx = ReturnsResult(; nx = ["sample"], X = zeros(Tf, m, 1))
-    if m < 2 * calibration_fold_count(cv, rdx)
+    fld = calibration_folds(cv, Tf, ok, N, ts)
+    if isnothing(fld)
         return target_forecast_warmup(rfe.warmup, rfe, model, Sf, yf, ok)
     end
     # One vector for each test path. A scheme that tests each sample once fills the first alone.
     ps = [fill(Tf(NaN), length(ok))]
+    idx = findall(ok)
     Sv = Sf[idx, :]
     yv = yf[idx]
-    fld = Base.split(cv, rdx)
     tgt = target_forecast_target(rfe, Sf)
-    for k in eachindex(fld.train_idx)
-        tr = fld.train_idx[k]
-        target_forecast_predict!(ps, StatsAPI.fit(tgt, Sv[tr, :], yv[tr]), Sv, idx,
-                                 fld.test_idx[k])
+    for (tr, te) in zip(fld...)
+        target_forecast_predict!(ps, StatsAPI.fit(tgt, Sv[tr, :], yv[tr]), Sv, idx, te)
     end
     return length(ps) == 1 ? only(ps) : ps
 end
 function target_forecast_uncalibrated(::PrequentialCalibration, rfe::TargetReturnForecast,
                                       ::Any, Sf::MatNum, yf::VecNum,
-                                      ok::AbstractVector{Bool}, N::Integer)::VecNum
+                                      ok::AbstractVector{Bool}, N::Integer,
+                                      ::Option{<:AbstractVector})::VecNum
     return target_forecast_prequential(target_forecast_target(rfe, Sf),
                                        rfe.lag + rfe.horizon - 1, Sf, yf, ok, N)
 end
@@ -1313,13 +1325,13 @@ The four-argument method also fits the calibration coefficient `κ⊥` of the or
 # Arguments
 
   - `rfe`: Target Return Forecast Estimator.
-  - $(arg_dict[:rd]) It must carry an Asset Panel in `rd.pnl`.
+  - $(arg_dict[:rd]) It must carry an Asset Panel in `rd.pnl`, and the timestamps `rd.ts` when `rfe` calibrates under a scheme that cuts its folds at dates.
   - `csfm`: The fitted factor-model block. It must carry the cross-sectional fit, its histories state the block's rows, and it must carry the idiosyncratic variance history under a calibration or under [`IdiosyncraticSharpeUnit`](@ref).
   - `cre`: Cross-Sectional Regression Estimator that splits each row of the prediction for `κ⊥`, or `nothing` to fit no `κ⊥`.
 
 # Validation
 
-  - The rules of [`descriptor_panel_scores`](@ref) and of [`target_forecast_design`](@ref).
+  - The rules of [`descriptor_panel_scores`](@ref), of [`target_forecast_design`](@ref) and of [`calibration_folds`](@ref).
   - When `cre` is given, the rules of [`target_forecast_orthogonal_rows`](@ref).
 
 # Returns
@@ -1345,11 +1357,16 @@ function return_forecast(rfe::TargetReturnForecast, rd::ReturnsResult,
         (; hist, fs) = return_forecast_step(rfe, P, csfm, nothing, cre)
         return return_forecast_result(rfe, hist, fs)
     end
-    d = target_forecast_design(rfe, P, csfm, return_forecast_rows(rd, csfm))
+    rows = return_forecast_rows(rd, csfm)
+    d = target_forecast_design(rfe, P, csfm, rows)
+    # The observation axis of the design is the last rows of the returns data.
+    T = last(rows)
+    ts = nothing_scalar_array_view(rd.ts, (T - size(d.Sa, 3) + 1):T)
     nt = max(size(d.Sa, 3) - forecast_target_gap(rfe), 0)
     Sf, yf, ok = target_forecast_samples(d.Sa, d.y, d.w, nt)
     model = target_forecast_fit(rfe, Sf, yf, ok)
-    calib, Pm = target_forecast_coefficient(rfe, model, Sf, yf, ok, d.fwd, d.vs, d.w, nt)
+    calib, Pm = target_forecast_coefficient(rfe, model, Sf, yf, ok, d.fwd, d.vs, d.w, nt,
+                                            ts)
     ocalib = target_forecast_orthogonal_coefficient(cre, Pm, d.fwd, d.vs, d.w, rfe, csfm,
                                                     d.off)
     # The fit reads `NaN` at a pair of leverage one, and the forecast converts with the
@@ -1389,7 +1406,8 @@ end
 """
     target_forecast_coefficient(rfe::TargetReturnForecast, model, Sf::MatNum, yf::VecNum,
                                 ok::AbstractVector{Bool}, fwd::MatNum,
-                                vs::Option{<:MatNum}, w::MatNum, nt::Integer) -> Tuple
+                                vs::Option{<:MatNum}, w::MatNum, nt::Integer,
+                                ts::Option{<:AbstractVector}) -> Tuple
 
 Return the calibration coefficient of a [`TargetReturnForecast`](@ref), or `NaN`, and the uncalibrated prediction it was fitted on.
 
@@ -1406,6 +1424,7 @@ This function alone decides whether the calibration runs. A member that does not
   - `vs`: Idiosyncratic variance history, or `nothing`.
   - `w`: Cross-sectional weights, `observations × assets`.
   - `nt`: Number of observations whose target has matured.
+  - `ts`: The timestamps of the observations, or `nothing`. A scheme in `rfe.cv` that cuts its folds at dates reads them.
 
 # Returns
 
@@ -1423,11 +1442,12 @@ The plain tuple `(calib, P)`:
 """
 function target_forecast_coefficient(rfe::TargetReturnForecast, model, Sf::MatNum,
                                      yf::VecNum, ok::AbstractVector{Bool}, fwd::MatNum,
-                                     vs::Option{<:MatNum}, w::MatNum, nt::Integer)
+                                     vs::Option{<:MatNum}, w::MatNum, nt::Integer,
+                                     ts::Option{<:AbstractVector})
     if !rfe.calibrate || isnothing(model) || isnothing(vs)
         return promote_type(real(eltype(Sf)), real(eltype(fwd)))(NaN), nothing
     end
-    p = target_forecast_uncalibrated(rfe.cv, rfe, model, Sf, yf, ok, size(w, 2))
+    p = target_forecast_uncalibrated(rfe.cv, rfe, model, Sf, yf, ok, size(w, 2), ts)
     P = forecast_return_units(rfe.unit, target_forecast_paths(rfe.paths, p, nt, size(w, 2)),
                               view(vs, 1:nt, :))
     return target_forecast_calibration(P, fwd, vs, w, rfe.decay, rfe.min_obs), P
