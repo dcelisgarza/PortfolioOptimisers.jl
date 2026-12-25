@@ -1076,7 +1076,7 @@ end
 
 Warn that a high order prior prices no asset of the window, and state the cause. Return the `NaN` estimate over the low order result `pr`, with no co-moment.
 
-The low order result keeps its returns `X` and the probabilities `w` of its scenarios, with their counts and divergences and the marks `ss_gaps` of its Shared Series cut, through [`warned_no_asset_prior`](@ref). Its `mu` and `sigma` are `NaN` at every entry, so a solve over the result fails, and its fallback chain runs.
+The low order result keeps its returns `X` and the probabilities `w` of its scenarios, with their counts and divergences, through [`warned_no_asset_prior`](@ref). It also keeps the marks `ss_gaps` of its Shared Series cut. Its `mu` and `sigma` are `NaN` at every entry, so a solve over the result fails, and its fallback chain runs.
 
 # Arguments
 
