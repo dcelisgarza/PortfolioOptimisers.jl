@@ -140,6 +140,21 @@ include(joinpath(@__DIR__, "parity_grid.jl"))
         @test priced(pr) == priced(pb)
         @test isapprox(pr.sk, pb.sk; rtol = 1e-12, nans = true)
     end
+    # The implied volatilities are those of the assets. With as many factors as assets,
+    # their shape fits the factor returns too, so only the keywords keep them apart.
+    @testset "The factor co-moments read no implied volatility of the assets" begin
+        rng = StableRNG(31160)
+        rdi = ReturnsResult(; nx = ["a1", "a2", "a3", "a4"], X = 0.01 .* randn(rng, 60, 4),
+                            nf = ["g1", "g2", "g3", "g4"], F = 0.01 .* randn(rng, 60, 4),
+                            iv = 0.01 .+ 0.001 .* rand(rng, 60, 4), ivpa = 1.2)
+        ce = PortfolioOptimisersCovariance(;
+                                           ce = ImpliedVolatility(;
+                                                                  alg = ImpliedVolatilityPremium(),
+                                                                  ppy = 252))
+        ske = Coskewness(; me = ShrunkExpectedReturns(; ce = ce))
+        pe = HighOrderFactorPriorEstimator(; ske = ske, rsd = false)
+        @test_throws PO.IsNothingError prior(pe, rdi)
+    end
     # A view on asset 1, which has no gap, reads every scenario of every priced asset. The
     # ensemble reads no observation weights, so an entropy pooling prior refuses it.
     @testset "An asset view over $(name)" for (name, pe) in low
