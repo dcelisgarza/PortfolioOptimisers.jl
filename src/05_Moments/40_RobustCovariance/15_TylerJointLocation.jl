@@ -610,9 +610,12 @@ function run_fit(X::MatNum, mu::VecNum, wt::VecNum, run::AbstractVector{Bool},
     end
     # The constructor, not the generic `weights` of StatsAPI, whose other methods return vectors.
     fit = tyler_steps(X, StatsBase.Weights(wk), mu, reg, iters)
+    if isnothing(fit)
+        return nothing
+    end
     # The location is on each flat of the test, so the test holds in every metric. `settled_iterate`
     # refuses the same windows. This read comes first because it saves the time of its iterations.
-    C = isnothing(fit) ? nothing : scatter_cholesky(fit[2], size(X, 1))
+    C = scatter_cholesky(fit[2], size(X, 1))
     if isnothing(C) || flat_collapses(reg, X, mu, C, squared_distances(X, mu, C), wk, true)
         return nothing
     end

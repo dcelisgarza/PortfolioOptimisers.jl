@@ -2592,6 +2592,9 @@ end
         @test isnothing(POR.vertex_run_fit(X, zeros(3), Matrix(1.0I, 3, 3),
                                            [9, 0, 9, 0, 9.0], ones(5), 1.0, nothing, 1000,
                                            false))
+        # The others lie on a line through the location, so their shape is singular.
+        L = [[0.0, 1, 2, 3, 4, -1] zeros(6)]
+        @test isnothing(POR.run_fit(L, zeros(2), ones(6), 1:6 .== 1, nothing, 1000))
     end
     @testset "The intensity of a joint location on observations meets the bound of the others" begin
         # Four zero rows are the location, and two others do not fix a shape of two assets.
