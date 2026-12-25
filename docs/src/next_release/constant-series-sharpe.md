@@ -33,27 +33,44 @@ Here `n` is the number of entries, `r` holds the returns and `eps` is the round-
 
 **A `PerformanceSummaryResult` records the rule, and this is a breaking change.** It has a new field `constant` after `rf`, and `DataFrame(ps)` writes it as metadata of the table. Both constructors of [`PerformanceSummaryResult`](@ref) take the field, so change each call that builds one by hand:
 
+Before, 29 positional arguments:
+
 ```julia
-# Before, 29 positional arguments
 PerformanceSummaryResult(names, paths, members, date0, date1, n_periods, ppy, alpha,
                          compound, rf, fields_after_rf...)
-# Now, 30 positional arguments
+```
+
+Now, 30 positional arguments:
+
+```julia
 PerformanceSummaryResult(names, paths, members, date0, date1, n_periods, ppy, alpha,
                          compound, rf, PriceRatioRoundOff(), fields_after_rf...)
+```
 
-# Before
+Before:
+
+```julia
 PerformanceSummaryResult(; n_periods, ppy, alpha, compound, rf, fields...)
-# Now, `constant` is required, as `ppy`, `alpha`, `compound` and `rf` are
+```
+
+Now `constant` is required, as `ppy`, `alpha`, `compound` and `rf` are:
+
+```julia
 PerformanceSummaryResult(; n_periods, ppy, alpha, compound, rf, constant = PriceRatioRoundOff(),
                          fields...)
 ```
 
 **A `DoubleBootstrap` holds the rule too, and this is a breaking change for its positional constructor.** It takes `constant` after `block_size`. The keyword constructor keeps every call, with `PriceRatioRoundOff` as the default:
 
+Before, 9 positional arguments:
+
 ```julia
-# Before, 9 positional arguments
 DoubleBootstrap(p0, target, hurdles, n_perturb, n_sim, bootstrap, block_size, rng, seed)
-# Now, 10 positional arguments
+```
+
+Now, 10 positional arguments:
+
+```julia
 DoubleBootstrap(p0, target, hurdles, n_perturb, n_sim, bootstrap, block_size,
                 PriceRatioRoundOff(), rng, seed)
 ```
