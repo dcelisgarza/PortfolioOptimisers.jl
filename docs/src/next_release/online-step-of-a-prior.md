@@ -4,10 +4,12 @@ Description = "Two estimators have one more field for the online step of a prior
 
 # [The online step of a prior](@id migration-next-online-step-of-a-prior)
 
-Two estimators have a new field. Every call of their keyword constructors stays as it is, and each default keeps the numbers of the release before.
+Two estimators have a new field. Every call of their keyword constructors stays as it is, and each default keeps the numbers of the release before. Two results can move, and one case raises a new error, as the paragraphs below state.
 
 - **[`EmpiricalPrior`](@ref)** has a field `mask_record` after `x_src`, so its positional constructor takes one more argument, and the type has one more type parameter at the end. `partial_fit!` now takes an [`AssetPanel`](@ref) whose estimation mask differs from its active mask. Before, it raised an `ArgumentError`. [`RecordEstimationMask`](@ref) stores the estimation mask at each step.
 - **[`PriorExpectedReturns`](@ref)** has a field `rule` after `pe`. `PriorExpectedReturns(pe)` becomes `PriorExpectedReturns(; pe)`. The default, [`RefitOnRead`](@ref), is the behaviour of the release before. [`FoldOnStep`](@ref) updates the inner prior at each step.
+
+**A head with no prior records the estimation mask.** The online step of [`EqualWeighted`](@ref), [`RandomWeighted`](@ref), [`BestConstantRebalancedPortfolio`](@ref) or a [`Blend`](@ref) can hold a fallback whose prior reads the estimation mask. So can a step of a [`Pipeline`](@ref) that such a head ends. Before, the call with no data gave that prior the active mask in place of the estimation mask, with no message. It now gives the weights of the batch call, so the weights can move when the two masks differ. No setting gives the old weights back.
 
 **A choice of the first fit stays.** A [`CrossSectionalFactorPrior`](@ref) under [`PinnedChoice`](@ref) now keeps the dropped members of its first fit when another prior holds it and fits it again. Examples are `Online(EntropyPoolingPrior(; pe))` and an [`EmpiricalPrior`](@ref) whose expected returns read it. Before, each call with no data chose again, as [`BatchChoice`](@ref) does. Write `choice = BatchChoice()` for the numbers of the release before.
 
