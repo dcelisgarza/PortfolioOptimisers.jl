@@ -103,6 +103,10 @@ include(joinpath(@__DIR__, "parity_grid.jl"))
         e = stream(in_mean(in_mean(pin)))
         @test e.me.pe.me.pe.families == ["style" => "style1"]
         @test agrees(prior(e), prior(in_mean(in_mean(stated("style1"))), rd))
+        # An estimator with no choice to pin comes back as it is.
+        @test PO.pin_prior_choice(free, rd.X, nothing) === free
+        me = win(free).me
+        @test PO.pin_prior_choice(me, rd.X, nothing) === me
         # A block too short for a fit pins nothing, and the next one pins.
         e = partial_fit!(in_mean(pin), rows(rd, 1:2))
         @test PO.pending_choice(e)

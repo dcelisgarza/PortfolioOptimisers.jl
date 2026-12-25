@@ -177,6 +177,16 @@ end
                                                    ske = nothing), X))
     @test PO.prices_no_asset(hop.pr)
     @test isnothing(hop.kt)
+    # The call with no data after a step fits the co-moment again, and gives the same (#3074).
+    hpo = @test_logs((:warn,
+                      Regex("HighOrderPriorEstimator prices no asset of the window, and returns the `NaN` estimate: " *
+                            cause.pattern)), match_mode = :any,
+                     prior(PO.partial_fit!(HighOrderPriorEstimator(;
+                                                                   kte = Cokurtosis(;
+                                                                                    me = rob),
+                                                                   ske = nothing), X)))
+    @test PO.prices_no_asset(hpo.pr)
+    @test isnothing(hpo.kt)
     F = randn(StableRNG(1), 5, 3) ./ 100
     X4 = randn(StableRNG(2), 5, 4) ./ 100
     hof = @test_logs((:warn,
@@ -221,6 +231,12 @@ end
                                                                               me = WidthErrorMean(3,
                                                                                                   arg)),
                                                              ske = nothing), X)
+    @test_throws ArgumentError prior(PO.partial_fit!(HighOrderPriorEstimator(;
+                                                                             kte = Cokurtosis(;
+                                                                                              me = WidthErrorMean(3,
+                                                                                                                  arg)),
+                                                                             ske = nothing),
+                                                     X))
     # The factor co-moments read 2 columns, and the residual co-moments 3.
     for p in (2, 3)
         @test_throws ArgumentError prior(HighOrderFactorPriorEstimator(;

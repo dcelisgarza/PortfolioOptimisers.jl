@@ -255,6 +255,9 @@ using PortfolioOptimisers, Clarabel, LinearAlgebra, StableRNGs, Statistics, Test
         ho = folded(InverseVolatility(; pe = HighOrderPriorEstimator(), fb = ivr))
         @test ho.pe.pe.mask_record === RecordEstimationMask()
         @test isapprox(weights(ho), batch(InverseVolatility()); rtol = 1e-8)
+        # The buffer of any other prior records both masks, so that prior takes no rule.
+        fp = FactorPrior()
+        @test PO.pin_mask_record(fp) === fp
         # A clustering reads no mask, so the step stores one mask and equals the batch call.
         cle = ClustersEstimator(; ce = composite)
         for opt in (HierarchicalRiskParity(; opt = HierarchicalOptimiser(),
