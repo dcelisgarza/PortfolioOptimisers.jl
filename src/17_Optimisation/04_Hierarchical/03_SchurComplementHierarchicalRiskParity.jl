@@ -43,6 +43,7 @@ $(DocStringExtensions.FIELDS)
         gamma::Union{Number, VecNum},
         retcode::OptimisationReturnCode,
         w::Option{<:VecNum},
+        wl::Option{<:WeightLevels} = nothing,
         imsk::Option{<:BitVector} = nothing,
         fb::Option{<:OptE_Opt_FbChain}
     ) -> SchurComplementHierarchicalRiskParityResult
