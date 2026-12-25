@@ -595,6 +595,14 @@ The default `min_coverage = 0` admits every column, and a prior fills in silence
 
 **A covariance peels the assets of an undetermined pair at admission.** Two admitted assets can each have a variance and share too few observations for a covariance. The `peel` rule then removes a set of assets that leaves no such pair, and [`coverage_peel`](@ref) reports it through [`strict_diagnostic`](@ref): a warning names the peeled assets, and `strict = true` refuses. A peeled asset is `NaN` across its row and column, so it leaves the Investable Mask, and the matrix repair meets no `NaN` inside the finite block. The default [`MinimalPeel`](@ref) keeps the most assets. [`GreedyPeel`](@ref) is the oracle's rule, and `peel = nothing` skips the peel and keeps the `NaN` for the matrix repair to refuse. A mean and a variance have no pairs, so the rule binds on a covariance and a correlation alone. On a fold, the peel runs each time the folded estimator answers a `cov` or a `cor` call, on the counts folded so far, and not in [`partial_fit!`](@ref). So a walk-forward warns at each step that holds an undetermined pair, and the peeled assets can change from one step to the next.
 
+A covariance normalises each pair by the variances of its shared observations. The product of a pair reads the observations at which both assets are finite and active. The variances of the answer read all the observations of each asset. The `pair_variance` rule names the observations of the two variances that turn the product into a correlation.
+
+The default, [`SharedRowVariance`](@ref), reads the shared observations, so a change of volatility outside them does not move the correlation, and no correlation exceeds one. The covariance is that correlation times the two volatilities of the answer. [`OwnRowVariance`](@ref) divides the product by its count alone, and the correlation that it implies can exceed one.
+
+The two rules give one variance for each asset, and one matrix where every asset has the same observations. A [`DynamicAbstractWeights`](@ref) that reads the values is the exception, because it gives each pair weights of its own. The default then takes the two variances under those weights. Three pairs can read three sets of observations, so the matrix can be indefinite under either rule. A mean, a variance and a higher co-moment hold no such pair, so the rule binds on a covariance and a correlation alone.
+
+A correlation of a few shared observations is a weak estimate under each rule, and with two of them it is one in size. Set `min_coverage` to keep an asset with a short history out of the answer.
+
 # Fields
 
 $(DocStringExtensions.FIELDS)
@@ -604,7 +612,8 @@ $(DocStringExtensions.FIELDS)
     CoveragePolicy(;
         min_coverage::Real = 0.0,
         alg::AbstractCoverageAlgorithm = DecayCoverage(),
-        peel::Option{<:AbstractPeel} = MinimalPeel()
+        peel::Option{<:AbstractPeel} = MinimalPeel(),
+        pair_variance::AbstractPairVarianceRule = SharedRowVariance()
     ) -> CoveragePolicy
 
 Keywords correspond to the struct's fields.
@@ -618,9 +627,10 @@ Keywords correspond to the struct's fields.
 ```jldoctest
 julia> CoveragePolicy(; min_coverage = 0.25)
 CoveragePolicy
-  min_coverage ┼ Float64: 0.25
-           alg ┼ DecayCoverage()
-          peel ┴ MinimalPeel()
+   min_coverage ┼ Float64: 0.25
+            alg ┼ DecayCoverage()
+           peel ┼ MinimalPeel()
+  pair_variance ┴ SharedRowVariance()
 ```
 
 # Related
@@ -633,6 +643,9 @@ CoveragePolicy
   - [`CoverageCounts`](@ref)
   - [`AbstractPeel`](@ref)
   - [`coverage_peel`](@ref)
+  - [`AbstractPairVarianceRule`](@ref)
+  - [`SharedRowVariance`](@ref)
+  - [`OwnRowVariance`](@ref)
 """
 @concrete struct CoveragePolicy <: AbstractEstimator
     """
@@ -647,18 +660,27 @@ CoveragePolicy
     `peel`: Peel rule, which chooses the assets an available-case covariance removes so that no pair of admitted assets with a variance is left without a covariance, or `nothing` to skip the peel and leave the `NaN` of each undetermined pair for the matrix repair to refuse.
     """
     peel
+    """
+    $(field_dict[:ew_pair_variance])
+    """
+    pair_variance
     function CoveragePolicy(min_coverage::Real, alg::AbstractCoverageAlgorithm,
-                            peel::Option{<:AbstractPeel})
+                            peel::Option{<:AbstractPeel},
+                            pair_variance::AbstractPairVarianceRule)
         @argcheck(zero(min_coverage) <= min_coverage <= one(min_coverage),
                   DomainError(min_coverage,
                               "`min_coverage` is a share of the observations folded, so it must lie in [0, 1]."))
-        return new{typeof(min_coverage), typeof(alg), typeof(peel)}(min_coverage, alg, peel)
+        return new{typeof(min_coverage), typeof(alg), typeof(peel), typeof(pair_variance)}(min_coverage,
+                                                                                           alg,
+                                                                                           peel,
+                                                                                           pair_variance)
     end
 end
 function CoveragePolicy(; min_coverage::Real = 0.0,
                         alg::AbstractCoverageAlgorithm = DecayCoverage(),
-                        peel::Option{<:AbstractPeel} = MinimalPeel())::CoveragePolicy
-    return CoveragePolicy(min_coverage, alg, peel)
+                        peel::Option{<:AbstractPeel} = MinimalPeel(),
+                        pair_variance::AbstractPairVarianceRule = SharedRowVariance())::CoveragePolicy
+    return CoveragePolicy(min_coverage, alg, peel, pair_variance)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -679,6 +701,7 @@ $(DocStringExtensions.FIELDS)
   - [`coverage_counts_seed`](@ref)
   - [`coverage_admission`](@ref)
   - [`partial_fit!`](@ref)
+  - [`shared_row_squares`](@ref)
 """
 @concrete struct CoverageCounts
     """
@@ -697,6 +720,10 @@ $(DocStringExtensions.FIELDS)
     `stale`: Number of observations folded since each asset was last finite and active, one entry per asset.
     """
     stale
+    """
+    $(field_dict[:cvg_shared])
+    """
+    shared
 end
 """
     coverage_counts_seed(cvg::Nothing, counts, N::Integer, Tf::Type,
@@ -716,7 +743,7 @@ Returns the [`CoverageCounts`](@ref) an available-case fold writes into, seeding
   - `counts`: The component the state carries, or `nothing`.
   - `N`: Number of assets.
   - `Tf`: Element type of the accumulators.
-  - `pairwise`: Whether the cell axis is a pair, so that `nu` and `centre` are `N × N` rather than `N`-long.
+  - `pairwise`: Whether the cell axis is a pair, so that `nu` and `centre` are `N × N` rather than `N`-long. The seed of a pair also takes `shared` from the `pair_variance` rule.
 
 # Returns
 
@@ -726,6 +753,7 @@ Returns the [`CoverageCounts`](@ref) an available-case fold writes into, seeding
 
   - [`CoverageCounts`](@ref)
   - [`CoveragePolicy`](@ref)
+  - [`shared_row_squares`](@ref)
   - [`partial_fit!`](@ref)
 """
 function coverage_counts_seed(::Nothing, ::Option{<:CoverageCounts}, ::Integer, ::Type,
@@ -736,12 +764,13 @@ function coverage_counts_seed(::CoveragePolicy, counts::CoverageCounts, ::Intege
                               ::Bool)
     return counts
 end
-function coverage_counts_seed(::CoveragePolicy, ::Nothing, N::Integer, Tf::Type,
+function coverage_counts_seed(cvg::CoveragePolicy, ::Nothing, N::Integer, Tf::Type,
                               pairwise::Bool)
     return if pairwise
-        CoverageCounts(zeros(Int, N, N), zeros(Tf, N, N), trues(N), zeros(Int, N))
+        CoverageCounts(zeros(Int, N, N), zeros(Tf, N, N), trues(N), zeros(Int, N),
+                       shared_row_squares(cvg.pair_variance, Tf))
     else
-        CoverageCounts(zeros(Int, N), nothing, trues(N), zeros(Int, N))
+        CoverageCounts(zeros(Int, N), nothing, trues(N), zeros(Int, N), nothing)
     end
 end
 """
@@ -764,7 +793,7 @@ Copies a [`CoverageCounts`](@ref), so that the copy shares no array with the ori
 """
 function Base.copy(x::CoverageCounts)
     return CoverageCounts(copy(x.nu), isnothing(x.centre) ? nothing : copy(x.centre),
-                          copy(x.active), copy(x.stale))
+                          copy(x.active), copy(x.stale), deepcopy(x.shared))
 end
 """
     coverage_counts_view(x::Nothing, i) -> Nothing
@@ -797,7 +826,14 @@ function coverage_counts_view(x::CoverageCounts, i)
     else
         x.nu[i], nothing
     end
-    return CoverageCounts(nu, centre, x.active[i], x.stale[i])
+    V = x.shared
+    shared = if isnothing(V)
+        nothing
+    else
+        A = V[]
+        typeof(V)(isnothing(A) ? nothing : A[i, i])
+    end
+    return CoverageCounts(nu, centre, x.active[i], x.stale[i], shared)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
