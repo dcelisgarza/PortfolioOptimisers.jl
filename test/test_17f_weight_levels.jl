@@ -403,7 +403,10 @@ end
         @test isa(rc, OptimisationSuccess) && w == z && l === wl
         rc, w, l = PO.finalise_levelled_weights(wf, wb, p, nothing)
         @test w == p && isnothing(l)
-        bytes(args...) = @allocated PO.finaliser_moves_weights(args...)
+        # The alias `PO` is a local variable, and a call through it allocates.
+        function bytes(wf, wb, w)
+            return @allocated PortfolioOptimisers.finaliser_moves_weights(wf, wb, w)
+        end
         bytes(wf, wb, p)
         @test iszero(bytes(wf, wb, p))
     end
