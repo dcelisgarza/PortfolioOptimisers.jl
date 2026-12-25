@@ -1485,11 +1485,12 @@ end
         end
 
         # Each word but `success` is red, for each part, whatever the matrix says. A lost runner reads
-        # `failure`, and a job at its limit `cancelled` or `timed_out`.
-        for k in 1:3, matrix in ("success", "failure"),
-            word in
-            ("failure", "cancelled", "timed_out", "neutral", "skipped", "stale", nothing)
-
+        # `failure`, and a job at its limit `cancelled` or `timed_out`. No result at all is red
+        # unless the matrix passed.
+        words = ("failure", "cancelled", "timed_out", "neutral", "skipped", "stale",
+                 nothing)
+        for k in 1:3, matrix in ("success", "failure"), word in words
+            word === nothing && matrix == "success" && continue
             jobs = page((part(i, i == k ? word : "success") for i in 1:3)...)
             code, out, summary, _ = suite_verdict(matrix, jobs)
             name = something(word, "no-result")
@@ -1497,6 +1498,23 @@ end
             @test occursin("| [$k-of-3](https://x/1) | $name |", summary)
             @test count("| success |", summary) == 2
         end
+
+        # The API names a part and has no result for it after each try. The matrix passed, and it
+        # ends after each part, so the part passed. A bad result beside it stays red.
+        for k in 1:3
+            jobs = page((part(i, i == k ? nothing : "success") for i in 1:3)...)
+            code, out, summary, calls = suite_verdict("success", jobs)
+            @test code == 0 && calls == 3 && !occursin("::error::", out)
+            @test occursin("no result for part $k-of-3 yet", out)
+            @test count("| success |", summary) == 3
+            @test suite_verdict("cancelled", jobs)[1] == 1
+        end
+        code, out, _ = suite_verdict("success",
+                                     page(part(1, nothing), part(2, "failure"),
+                                          part(3, "success")))
+        @test code == 1 && count("::error::", out) == 1
+        @test occursin("::error::Part 2-of-3 of the suite: failure.", out)
+        @test suite_verdict("success", page(part(1, nothing), part(2, "success")))[1] == 1
 
         # A part that no job runs is named: the first, a middle and the last, and all but one.
         for k in 1:3

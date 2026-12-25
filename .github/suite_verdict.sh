@@ -13,7 +13,12 @@
 # 2. The API names each part, `Part <k>-of-<n> - <SUITE>`, for each k of 1 to n and no other. The
 #    number n is `parts` of `test/suite_times.toml`, and not a count of the names, so a matrix that
 #    lost a part does not pass. The test of the matrix runs inside a part, so it cannot find that.
-# 3. The last result of each part is `success`. No other word passes, and no part without a result.
+# 3. The last result of each part is `success`. No other word passes.
+#
+# A result can reach the API long after the job ended: more than 75 s in run 51761780925. A part that
+# the API names with no result yet passes on fact 1, because GitHub starts this job after the last
+# part ended, and `RESULT` is `success` only when each of them passed. The log says so. Under
+# `allow_failure`, `RESULT` hides a red part, but the verdict is no required check there.
 #
 # An API that does not answer is thus red, after some tries. "Re-run failed jobs" then runs this job
 # alone, because the parts are green.
@@ -29,8 +34,8 @@ set -euo pipefail
 : "${RUN_ID:?the id of the run}" "${GH_REPO:?owner/repo}"
 SUMMARY="${GITHUB_STEP_SUMMARY:-/dev/null}"
 TIMES="${TIMES:-$(dirname "$0")/../test/suite_times.toml}"
-# The seconds before each new try. A result can reach the API a moment after the job ends. A run that
-# was cancelled gets one try, because the next push waits for its end.
+# The seconds before each new try. A run that was cancelled gets one try, because the next push waits
+# for its end.
 PAUSES="${PAUSES-5 10 20 40}"
 [ "$RESULT" != cancelled ] || PAUSES=""
 
@@ -89,6 +94,10 @@ for part in $want; do
 done
 while read -r part result url; do
     [ -n "$part" ] || continue
+    if [ "$result" = no-result ] && [ "$RESULT" = success ]; then
+        echo "The API gives no result for part $part yet. It passed by the result of the matrix."
+        result=success
+    fi
     echo "Part $part: $result  $url"
     echo "| [$part]($url) | $result |" >> "$SUMMARY"
     [ "$result" = success ] || red "Part $part of the suite: $result. $url"
