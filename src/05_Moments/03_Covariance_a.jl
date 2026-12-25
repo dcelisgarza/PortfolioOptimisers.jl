@@ -290,7 +290,7 @@ A covariance estimator of your own, or of another package, gets the weights unch
 
 The method that Julia selects on the type of `ce` is the algorithm. `n` is the sum of the weights that the method returns.
 
- 1. On a `LinearShrinkage`, an `AnalyticalNonlinearShrinkage` or a `WoodburyEstimator` of CovarianceEstimation.jl, return frequency weights unchanged, and scale the other weights to sum to their Kish count. When `n` differs from a whole number by rounding alone, `n` is that number. The tolerance is 32 units of rounding of the type of `n`. A type other than `Float32` and `Float64` gets one unit more for each row. A `Rational` count is exact and gets no tolerance. `AnalyticalNonlinearShrinkage` rounds `n` down, so without this step equal weights can lose an observation.
+ 1. On a `LinearShrinkage`, an `AnalyticalNonlinearShrinkage` or a `WoodburyEstimator` of CovarianceEstimation.jl, return frequency weights unchanged, and scale the other weights to sum to their Kish count. When `n` differs from a whole number by rounding alone, `n` is that number. The comparison reads the count from sums that keep the rounding of each step. It holds in every process, also for a million rows of `Float32`. The tolerance is 8 units of rounding of the type of `n`. A `Rational` count is exact and gets no tolerance. `AnalyticalNonlinearShrinkage` rounds `n` down, so without this step equal weights can lose an observation.
  2. On a `BiweightMidcovariance` of CovarianceEstimation.jl, raise an `ArgumentError`. The package has no weighted form of it. [`TylerCovariance`](@ref) is a robust estimator that takes weights.
  3. On every other estimator, return `w`.
 
@@ -1269,7 +1269,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 The [`CoveragePolicy`](@ref) method of the [`FullMoment`](@ref) arm of [`coverage_covariance`](@ref) is the available-case arm. It fits each pair on the observations at which its two assets are finite and active. The batch result is the incremental result, because the arm folds the block through [`partial_fit!`](@ref) and then reads the state.
 
-The centre of a pair is the mean of that pair, which a pairwise Welford recursion holds, so the diagonal is the ordinary available-case variance of each asset. An off-diagonal entry is centred on the observations that the pair shares. The arm refuses a `mean` from the caller. [`partial_fit_corrected`](@ref) refuses a `ce.ce`, a `ce.me` or a `ce.w` that an incremental fit cannot reproduce.
+The centre of a pair is the mean of that pair, which a pairwise Welford recursion holds, so the diagonal is the ordinary available-case variance of each asset. An off-diagonal entry is centred on the observations that the pair shares. The `pair_variance` rule of the policy names the observations of the variances that normalise it. The arm refuses a `mean` from the caller. [`partial_fit_corrected`](@ref) refuses a `ce.ce`, a `ce.me` or a `ce.w` that an incremental fit cannot reproduce.
 
 # Algorithm
 
@@ -1365,13 +1365,16 @@ The centre is the available-case mean of each asset, over only the finite and ac
  3. Centre each asset on its available-case mean. Clip the deviations at zero, and set the invalid entries to zero.
  4. Take the numerator as the cross product of the clipped block, and the denominator as the cross product of the valid mask, which counts the observations of each pair.
  5. Admit the assets with [`coverage_admission`](@ref). Then peel the assets of the undetermined pairs with [`coverage_peel`](@ref), which gives a warning, or refuses them under `strict`.
- 6. Divide and put the result in a frame with [`coverage_divide`](@ref). Rescale the result to a unit diagonal when the verb is `Statistics.cor`.
+ 6. Take the sum of the squares of each asset over the observations of each pair. Skip the step when every asset has the same observations, or when the `pair_variance` rule reads none of them.
+ 7. Divide and put the result in a frame with [`coverage_divide`](@ref). Normalise the pairs under the `pair_variance` rule with [`coverage_pair_covariance`](@ref).
+ 8. Rescale the result to a unit diagonal when the verb is `Statistics.cor`.
 
 # Related
 
   - [`coverage_covariance`](@ref)
   - [`coverage_valid_block`](@ref)
   - [`coverage_divide`](@ref)
+  - [`coverage_pair_covariance`](@ref)
 """
 function coverage_covariance(f::F, ce::Covariance{<:Any, <:Any, <:SemiMoment, Nothing},
                              cvg::CoveragePolicy, X::MatNum; dims::Int = 1, mean = nothing,
@@ -1388,9 +1391,18 @@ function coverage_covariance(f::F, ce::Covariance{<:Any, <:Any, <:SemiMoment, No
     nu = transpose(mski) * mski
     corrected = partial_fit_corrected(ce.ce)
     cmsk = coverage_peel(cvg,
-                         coverage_admission(cvg, CoverageCounts(nu, nothing, active, stale),
-                                            size(Xo, 1)), nu, corrected, strict)
-    sigma = coverage_divide(transpose(Y) * Y, nu, corrected, cmsk)
+                         coverage_admission(cvg,
+                                            CoverageCounts(nu, nothing, active, stale,
+                                                           nothing), size(Xo, 1)), nu,
+                         corrected, strict)
+    M = transpose(Y) * Y
+    V = shared_row_squares(cvg.pair_variance, eltype(M))
+    # The counts are equal exactly where every asset has the same observations.
+    if !isnothing(V) && !allequal(nu)
+        V[] = own_row_entries!(transpose(abs2.(Y)) * mski, M, nu)
+    end
+    sigma = coverage_pair_covariance(n -> n - corrected, cvg.pair_variance,
+                                     coverage_divide(M, nu, corrected, cmsk), V, nu)
     return coverage_correlation(f, sigma)
 end
 """

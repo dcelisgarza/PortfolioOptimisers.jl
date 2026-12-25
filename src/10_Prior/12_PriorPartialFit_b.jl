@@ -12,7 +12,7 @@ Reads an [`EmpiricalPrior`](@ref) out of its fold, with no data matrix.
 
 `pe.max_scenarios` cuts the rows that the result carries, as it does in batch, and the fill runs over the rows that remain. `eoc` holds the effective number of observations of `mu` and of `sigma` over the buffered rows, through [`scenario_moment_counts`](@ref). When the cap cuts, an unweighted moment counts the number of observations folded, so a consumer that prices a sample size reads ``T`` and not the number of rows carried. The named-asset set of the carry state limits the notice of the fill, so a walk-forward names an asset at the first step whose fill reaches it, and at no later step.
 
-A member that the method refits takes the [`AssetPanel`](@ref) that [`buffer_asset_panel`](@ref) rebuilds from the carried buffer, as the batch fit gives it `rd.pnl`. The buffer records the active mask of each step. So a member that the method refits answers on the Coverage Universe of a batch fit, on a gapped sample and under a time-varying panel. A member that folds read the active mask at each step of its fold, as the keyword form of its verb reads it.
+A member that the method refits takes the [`AssetPanel`](@ref) that [`buffer_asset_panel`](@ref) rebuilds from the carried buffer, as the batch fit gives it `rd.pnl`. The buffer records the active mask of each step, and the Panel Fields when a member reads them. So a member that the method refits answers on the Coverage Universe of a batch fit, on a gapped sample and under a time-varying panel. A member that folds read the active mask at each step of its fold, as the keyword form of its verb reads it.
 
 # Mathematical definition
 
@@ -38,7 +38,7 @@ The equality holds for `mu`, `sigma`, `X` and `eoc`, with and without a horizon,
  1. Read the carry state with [`partial_fit_cache`](@ref), giving `state`.
  2. Resolve the fill limit against the coverage floor of the members with [`resolve_fill_limit`](@ref), as the batch method does, giving `fill_limit`.
  3. Drop the carried rows of a Shared Series gap with [`shared_series_buffer`](@ref), and read the rows that remain with [`sample_buffer`](@ref), giving `X`. Under the horizon method, take `log1p` of the rows, giving `Xl`.
- 4. Read `mu` and `sigma` through [`read_member`](@ref), which refits a member that did not fold over `X`, or over `Xl` under the horizon method. The mean comes from [`mean_with_count`](@ref), with the count `T_mu` that its fit states. A member that it refits also takes the panel of [`buffer_asset_panel`](@ref), and the implied volatilities and `ivpa` that [`implied_volatility_buffer_kwargs`](@ref) reads from the carried buffer, as the batch verb gives `rd.pnl`, `rd.iv` and `rd.ivpa` to both members. A covariance that it refits is the [`library_covariance_estimator`](@ref) of `pe.ce`, as in the batch verb. An [`ImpliedVolatility`](@ref) has no fold, so it is such a member. Refuse a window that covers no asset with [`assert_carry_covers_an_asset`](@ref), as the batch prior refuses it. The check reads the coverage record of `state`.
+ 4. Read `mu` and `sigma` through [`read_member`](@ref), which refits a member that did not fold over `X`, or over `Xl` under the horizon method. The mean comes from [`mean_with_count`](@ref), with the count `T_mu` that its fit states. A member that it refits also takes the panel of [`buffer_asset_panel`](@ref) and the keywords of [`sample_buffer_fit_kwargs`](@ref). These give the implied volatilities with `ivpa`, the Exogenous Series and the timestamps, when the buffer records them. The batch verb gives the same data to both members. A covariance that it refits is the [`library_covariance_estimator`](@ref) of `pe.ce`, as in the batch verb. An [`ImpliedVolatility`](@ref) has no fold, so it is such a member. Refuse a window that covers no asset with [`assert_carry_covers_an_asset`](@ref), as the batch prior refuses it. The check reads the coverage record of `state`.
  5. Under the horizon method, convert `mu` and `sigma` with [`horizon_moments`](@ref).
  6. Cut the carried rows to `pe.max_scenarios` with [`scenario_window`](@ref), and copy them into a new matrix `Xs`, because the next fold writes into the storage of the buffer.
  7. Fill `Xs` with [`scenario_fill`](@ref), and build a [`LowOrderPrior`](@ref) whose `eoc` [`scenario_moment_counts`](@ref) reads from `T_mu` and the rows before the cut, the log-returns under a horizon.
@@ -71,6 +71,7 @@ The equality holds for `mu`, `sigma`, `X` and `eoc`, with and without a horizon,
   - [`scenario_fill`](@ref)
   - [`horizon_moments`](@ref)
   - [`buffer_asset_panel`](@ref)
+  - [`sample_buffer_fit_kwargs`](@ref)
 """
 function prior(pe::EmpiricalPrior{<:Any, <:Any, Nothing, <:Any, <:Any,
                                   <:Option{<:PriorCarryState}}; strict::Bool = false,
@@ -81,7 +82,7 @@ function prior(pe::EmpiricalPrior{<:Any, <:Any, Nothing, <:Any, <:Any,
     pb, buf = buffer_refit_members(pe, state.buf)
     X = sample_buffer(buf)
     pnl = buffer_asset_panel(buf)
-    vols = implied_volatility_buffer_kwargs(buf)
+    kw = sample_buffer_fit_kwargs(buf, pnl)
     # The batch fit over the same rows gives the `NaN` estimate here (#2503, #2604).
     msg = fit_rows_message(pb, X, pnl; kwargs...)
     if !isnothing(msg)
@@ -96,9 +97,9 @@ function prior(pe::EmpiricalPrior{<:Any, <:Any, Nothing, <:Any, <:Any,
     # A robust member that cannot fit the values of the rows gives the `NaN` estimate, as the
     # batch fit does (#2647).
     (mu, T_mu), sigma = try
-        read_member(mean_with_count, pb.me, X, pnl; vols..., kwargs...),
+        read_member(mean_with_count, pb.me, X, pnl; kw..., kwargs...),
         read_member(Statistics.cov, pb.ce, X, pnl;
-                    batch = library_covariance_estimator(pb.ce), shared = shared, vols...,
+                    batch = library_covariance_estimator(pb.ce), shared = shared, kw...,
                     kwargs...)
     catch err
         if !(isa(err, SingularFitError))
@@ -116,7 +117,7 @@ function prior(pe::EmpiricalPrior{<:Any, <:Any, Nothing, <:Any, <:Any,
     pr = LowOrderPrior(;
                        X = scenario_fill(Xs, mu, sigma, strict, fill_limit, state.named;
                                          fill_labels = fill_labels), mu = mu, sigma = sigma,
-                       eoc = scenario_moment_counts(pb, X, size(Xs, 1), T_mu; vols...,
+                       eoc = scenario_moment_counts(pb, X, size(Xs, 1), T_mu; kw...,
                                                     kwargs...), x_src = pe.x_src)
     return shared_series_record(pr, state.buf)
 end
@@ -132,7 +133,7 @@ function prior(pe::EmpiricalPrior{<:Any, <:Any, <:Number, <:Any, <:Any,
     # them too. The carried rows are the arithmetic ones the caller handed in.
     Xl = log1p.(X)
     pnl = buffer_asset_panel(buf)
-    vols = implied_volatility_buffer_kwargs(buf)
+    kw = sample_buffer_fit_kwargs(buf, pnl)
     # The batch fit over the same rows gives the `NaN` estimate here (#2503, #2604).
     msg = fit_rows_message(pb, Xl, pnl; kwargs...)
     if !isnothing(msg)
@@ -147,9 +148,9 @@ function prior(pe::EmpiricalPrior{<:Any, <:Any, <:Number, <:Any, <:Any,
     # A robust member that cannot fit the values of the rows gives the `NaN` estimate, as the
     # batch fit does (#2647).
     (mu, T_mu), sigma = try
-        read_member(mean_with_count, pb.me, Xl, pnl; vols..., kwargs...),
+        read_member(mean_with_count, pb.me, Xl, pnl; kw..., kwargs...),
         read_member(Statistics.cov, pb.ce, Xl, pnl;
-                    batch = library_covariance_estimator(pb.ce), shared = shared, vols...,
+                    batch = library_covariance_estimator(pb.ce), shared = shared, kw...,
                     kwargs...)
     catch err
         if !(isa(err, SingularFitError))
@@ -166,7 +167,7 @@ function prior(pe::EmpiricalPrior{<:Any, <:Any, <:Number, <:Any, <:Any,
     pr = LowOrderPrior(;
                        X = scenario_fill(Xs, mu, sigma, strict, fill_limit, state.named;
                                          fill_labels = fill_labels), mu = mu, sigma = sigma,
-                       eoc = scenario_moment_counts(pb, Xl, size(Xs, 1), T_mu; vols...,
+                       eoc = scenario_moment_counts(pb, Xl, size(Xs, 1), T_mu; kw...,
                                                     kwargs...), x_src = pe.x_src)
     return shared_series_record(pr, state.buf)
 end
@@ -494,7 +495,9 @@ Applies the Choice Rule of each regression that a prior fits, after an online st
 
 A [`StepwiseRegression`](@ref) or a [`DimensionReductionRegression`](@ref) under a [`PinnedChoice`](@ref) keeps the choice of its first fit. The step holds no state for it: it writes the choice into the configuration of the regression, with [`pin_regression_choice`](@ref), over the rows of the buffer. A prior that embeds another prior fits the embedded prior on the same returns and factor returns, so the method passes the same rows to it. A prior with no regression in its tree returns unchanged.
 
-An [`OpinionPoolingPrior`](@ref) does not give each prior the same rows. Its batch fit gives `pe1` the returns of the buffer, gives each prior of `pes` the returns of `pe1`, and refits `pe2` on those returns under the pooled weights. The method gives each prior the rows and the weights that the batch fit gives it, so the choice that it pins is the choice of the batch fit over the same rows. It runs `pe1` and the pool only when a prior of `pes` or `pe2` has a choice to pin, which [`pending_choice`](@ref) answers.
+An [`OpinionPoolingPrior`](@ref) does not give each prior the same rows. Its batch fit gives `pe1` the returns of the buffer, gives each prior of `pes` the returns of `pe1`, and refits `pe2` on those returns under the pooled weights. The method gives each prior the rows and the weights that the batch fit gives it, so the choice that it pins is the choice of the batch fit over the same rows.
+
+The method runs `pe1` and the opinions only when a prior of `pes` or `pe2` holds a choice that the fit can pin. [`pending_choice`](@ref) answers that from the rows of the buffer. An asset that is constant so far, or that has a gap in the buffer, can keep a choice open for many steps. Such a step runs no fit.
 
 Every method passes `pnl` and `kwargs` to each prior in the tree, as the batch fit passes its panel and its keywords. So a prior that reads a Panel Field, a mask or the Exogenous Series runs the fit of the batch fit. [`pin_buffer_choice`](@ref) gives the panel and the keywords of the buffer.
 
@@ -510,9 +513,10 @@ The method that Julia selects is the algorithm.
  4. An [`OpinionPoolingPrior`](@ref):
      1. Return `pe` when `F` holds fewer than two rows, or when [`pending_choice`](@ref) of `pe` is `false`.
      2. Apply this function to `pe.pe1` over `X` under `w`.
-     3. When a prior of `pe.pes` or `pe.pe2` has a choice to pin, read the returns `X1` of `pe.pe1` over `X`, `pnl` and `kwargs`, or take `X` when `pe.pe1` is `nothing`. Apply this function to each prior of `pe.pes` over `X1` under `w`.
-     4. When `pe.pe2` has a choice to pin, pool the opinions over `X1`, `pnl` and `kwargs` with [`opinion_pooling_weights`](@ref), giving the pooled weights, and apply this function to `pe.pe2` over `X1` under them.
-     5. Rebuild `pe` with the answers.
+     3. Ask [`pending_choice`](@ref) of each prior of `pe.pes` and of `pe.pe2` over `X` and `pe.pe1`. When each answer is `false`, return `pe`.
+     4. Read the returns `X1` of `pe.pe1` over `X`, `pnl` and `kwargs`, or take `X` when `pe.pe1` is `nothing`. Apply this function to each prior of `pe.pes` over `X1` under `w`.
+     5. When [`pending_choice`](@ref) of `pe.pe2` over `X1` is `true`, pool the opinions over `X1`, `pnl` and `kwargs` with [`opinion_pooling_weights`](@ref), giving the pooled weights, and apply this function to `pe.pe2` over `X1` under them.
+     6. Rebuild `pe` with the answers.
 
 When `w` is not `nothing`, the method reads `factory(pe.pe1, w)` and `factory(pe, w)`, as a batch fit of `factory(pe, w)` does.
 
@@ -582,14 +586,18 @@ function pin_prior_choice(pe::OpinionPoolingPrior, X::MatNum, F::MatNum,
         return pe
     end
     pe = rebuild_struct(pe, (; pe1 = pin_prior_choice(pe.pe1, X, F, w, pnl; kwargs...)))
-    if !any(pending_choice, pe.pes) && !pending_choice(pe.pe2)
+    # The fit of `pe1` is most of the cost of a step. A series that is constant or has a gap in
+    # `X`, and that `pe1` gives back so, pins nothing from it (#3002).
+    pe1s = (pe.pe1,)
+    if !any(p -> pending_choice(p, X, pe1s), pe.pes) && !pending_choice(pe.pe2, X, pe1s)
         return pe
     end
     pool = isnothing(w) ? pe : factory(pe, w)
     X1 = isnothing(pool.pe1) ? X : prior(pool.pe1, X, F, pnl; kwargs...).X
     pes = [pin_prior_choice(p, X1, F, w, pnl; kwargs...) for p in pe.pes]
     pe = rebuild_struct(pe, (; pes = pes))
-    if !pending_choice(pe.pe2)
+    # `X1` is the matrix that `pe2` reads, so no prior stands between them.
+    if !pending_choice(pe.pe2, X1, ())
         return pe
     end
     pool = isnothing(w) ? pe : factory(pe, w)
@@ -598,59 +606,150 @@ function pin_prior_choice(pe::OpinionPoolingPrior, X::MatNum, F::MatNum,
 end
 """
     pending_choice(est::Union{Nothing, AbstractEstimator})
-    pending_choice(re::StepwiseRegression{<:Any, <:Any, <:Any, <:PinnedChoice})
+    pending_choice(est::Union{Nothing, AbstractEstimator}, X::Option{<:MatNum}, pe1s::Tuple)
+    pending_choice(re::StepwiseRegression{<:Any, <:Any, <:Any, <:PinnedChoice},
+                   X::Nothing = nothing, pe1s::Tuple = ())
+    pending_choice(re::StepwiseRegression{<:Any, <:Any, <:Any, <:PinnedChoice},
+                   X::MatNum, pe1s::Tuple)
     pending_choice(re::DimensionReductionRegression{<:Any, <:Any, <:Any, <:PinnedChoice,
-                                                    Nothing})
+                                                    Nothing},
+                   X::Option{<:MatNum} = nothing, pe1s::Tuple = ())
     pending_choice(pe::Union{FactorPrior, FactorBlackLittermanPrior,
-                             AugmentedBlackLittermanPrior})
+                             AugmentedBlackLittermanPrior},
+                   X::Option{<:MatNum} = nothing, pe1s::Tuple = ())
     pending_choice(pe::Union{HighOrderPriorEstimator, HighOrderFactorPriorEstimator,
                              BlackLittermanPrior, BayesianBlackLittermanPrior,
-                             EntropyPoolingPrior, MeucciEntropyPoolingPrior})
-    pending_choice(pe::OpinionPoolingPrior)
+                             EntropyPoolingPrior, MeucciEntropyPoolingPrior},
+                   X::Option{<:MatNum} = nothing, pe1s::Tuple = ())
+    pending_choice(pe::OpinionPoolingPrior, X::Nothing = nothing, pe1s::Tuple = ())
+    pending_choice(pe::OpinionPoolingPrior, X::MatNum, pe1s::Tuple)
 
 Answers whether a regression, or a regression in the tree of a prior, holds a choice under a [`PinnedChoice`](@ref) that no fit has pinned yet.
 
-[`pin_prior_choice`](@ref) reads it before it runs the opinions of an [`OpinionPoolingPrior`](@ref) over the rows of the buffer. That run is a batch fit of the opinions, so the step makes it only while a choice is still to pin.
+With `X`, it answers whether a fit can pin such a choice. [`pin_prior_choice`](@ref) asks this before it runs `pe1` and the opinions of an [`OpinionPoolingPrior`](@ref) over the rows of the buffer. That run is a batch fit, so the step makes it only when a choice can come out of it. The answer `false` is exact, but for a constant of `-0.0`. The pin over the returns of the last prior of `pe1s` then writes no choice. The answer `true` can be wrong, and the step then makes a fit that pins nothing.
 
 # Algorithm
 
 The method that Julia selects is the algorithm.
 
- 1. Any other estimator, or `nothing`: `false`.
- 2. A [`StepwiseRegression`](@ref) under a [`PinnedChoice`](@ref): `true` when `re.included` is `nothing`, or when one of its entries is `nothing`.
- 3. A [`DimensionReductionRegression`](@ref) under a [`PinnedChoice`](@ref) whose `proj` is `nothing`: `true`.
- 4. A prior that fits `pe.re` on the returns: the answer for `pe.re`.
- 5. A prior that embeds a prior in `pe.pe`: the answer for `pe.pe`.
- 6. An [`OpinionPoolingPrior`](@ref): `true` when the answer for `pe.pe1`, for a prior of `pe.pes`, or for `pe.pe2` is `true`.
+ 1. Any other estimator, or `nothing`: `false`. With `X`, the answer of the method with no `X`, so a type with that method alone is fitted while its choice is open.
+ 2. A [`StepwiseRegression`](@ref) under a [`PinnedChoice`](@ref) with no `X`: `true` when `re.included` is `nothing`, or when one of its entries is `nothing`.
+ 3. The same regression with `X`: `true` when `re.included` is `nothing`, and when the pin refuses its length against the columns of `X`. Otherwise `true` when one entry `j` is `nothing` and column `j` of `X` does not wait. A column waits when each prior of `pe1s` keeps it, by [`keeps_series`](@ref), and one of these holds:
+      + The column has a value that is not finite.
+      + The column is constant, [`is_constant_preserving`](@ref) of `re` is `true`, and [`constant_factor_set`](@ref) of `re.choice.constant` is `nothing`.
+ 4. A [`DimensionReductionRegression`](@ref) under a [`PinnedChoice`](@ref) whose `proj` is `nothing`: `true`.
+ 5. A prior that fits `pe.re` on the returns: the answer for `pe.re`.
+ 6. A prior that embeds a prior in `pe.pe`: the answer for `pe.pe`.
+ 7. An [`OpinionPoolingPrior`](@ref): `true` when the answer for `pe.pe1`, for a prior of `pe.pes`, or for `pe.pe2` is `true`. With `X`, `pe.pes` and `pe.pe2` take a `pe1s` with `pe.pe1` at its end, because they read its returns.
 
 # Arguments
 
   - `est`, `re`, `pe`: The estimator to read.
+  - `X`: Returns, `observations × assets`, or `nothing` to read the configuration alone.
+  - `pe1s`: The first prior of each pool around `est`, from the outer pool to the inner one. A pool with no first prior gives `nothing`. It is empty when `est` reads `X` itself.
 
 # Returns
 
-  - `flag::Bool`: `true` when a choice is still to pin.
+  - `flag::Bool`: `true` when a choice is still to pin. With `X`, `true` when a fit over `X` can pin one.
 
 # Related
 
   - [`pin_prior_choice`](@ref)
+  - [`keeps_series`](@ref)
   - [`pin_regression_choice`](@ref)
   - [`PinnedChoice`](@ref)
 """
 function pending_choice(::Union{Nothing, AbstractEstimator})
     return false
 end
+# A type that states its choice with no question about the rows, such as a regression of the
+# caller, is fitted while it is pending.
+function pending_choice(est::Union{Nothing, AbstractEstimator}, ::Option{<:MatNum}, ::Tuple)
+    return pending_choice(est)
+end
 function pending_choice(pe::Union{FactorPrior, FactorBlackLittermanPrior,
-                                  AugmentedBlackLittermanPrior})
-    return pending_choice(pe.re)
+                                  AugmentedBlackLittermanPrior},
+                        X::Option{<:MatNum} = nothing, pe1s::Tuple = ())
+    return pending_choice(pe.re, X, pe1s)
 end
 function pending_choice(pe::Union{HighOrderPriorEstimator, HighOrderFactorPriorEstimator,
                                   BlackLittermanPrior, BayesianBlackLittermanPrior,
-                                  EntropyPoolingPrior, MeucciEntropyPoolingPrior})
-    return pending_choice(pe.pe)
+                                  EntropyPoolingPrior, MeucciEntropyPoolingPrior},
+                        X::Option{<:MatNum} = nothing, pe1s::Tuple = ())
+    return pending_choice(pe.pe, X, pe1s)
 end
-function pending_choice(pe::OpinionPoolingPrior)
+function pending_choice(pe::OpinionPoolingPrior, ::Nothing = nothing, ::Tuple = ())
     return pending_choice(pe.pe1) || any(pending_choice, pe.pes) || pending_choice(pe.pe2)
+end
+function pending_choice(pe::OpinionPoolingPrior, X::MatNum, pe1s::Tuple)
+    inner = (pe1s..., pe.pe1)
+    return pending_choice(pe.pe1, X, pe1s) ||
+           any(p -> pending_choice(p, X, inner), pe.pes) ||
+           pending_choice(pe.pe2, X, inner)
+end
+"""
+    keeps_series(pe::Union{Nothing, AbstractEstimator}, x::VecNum)
+    keeps_series(pe::EmpiricalPrior, x::VecNum)
+    keeps_series(pe::LowDimensionEnsemblePrior, x::VecNum)
+    keeps_series(pe::Union{FactorPrior, FactorBlackLittermanPrior}, x::VecNum)
+    keeps_series(pe::AugmentedBlackLittermanPrior, x::VecNum)
+    keeps_series(pe::Union{BlackLittermanPrior, BayesianBlackLittermanPrior,
+                           EntropyPoolingPrior, MeucciEntropyPoolingPrior}, x::VecNum)
+    keeps_series(pe::OpinionPoolingPrior, x::VecNum)
+
+Return whether the returns that a prior gives for a series pin no more than the series itself does.
+
+The series `x` is constant, or it has a gap. The answer is `true` when the prior is sure to give back a gap for a gap, and a constant or a gap for a constant. The online step of an [`OpinionPoolingPrior`](@ref) then pins no factor set for the series, and [`pending_choice`](@ref) knows it without a fit.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. `nothing` stands for no prior, and a [`LowDimensionEnsemblePrior`](@ref) gives the returns back as they are: `true`.
+ 2. An [`EmpiricalPrior`](@ref): `true` when `x` is finite. It can fill a gap, and its Scenario Cap can cut the rows of a gap.
+ 3. A [`FactorPrior`](@ref) or a [`FactorBlackLittermanPrior`](@ref): `true` when `x` has a gap, because the prior fits no asset with a gap. Otherwise the answer of [`is_constant_preserving`](@ref) for `pe.re`, whose fit then gives a constant with loadings of exactly zero. A constant of `-0.0` can come back as zeros of both signs, which the pin does not read as a constant. The series waits all the same, because the signs hold no data.
+ 4. An [`AugmentedBlackLittermanPrior`](@ref): `true` when `x` is finite, `pe.a_pe` keeps it, and [`is_constant_preserving`](@ref) of `pe.re` is `true`. The regression reads each asset that `pe.a_pe` prices, and `pe.a_pe` can price an asset with a gap.
+ 5. A prior that embeds a prior in `pe.pe`: the answer for `pe.pe`, whose returns it gives back.
+ 6. An [`OpinionPoolingPrior`](@ref): `true` when `pe.pe1` and `pe.pe2` both keep the series.
+ 7. Any other prior: `false`. The step then fits it.
+
+# Arguments
+
+  - `pe`: The prior, or `nothing`.
+  - `x`: The returns of one asset, `observations × 1`. They are constant, or one of them is not finite.
+
+# Returns
+
+  - `flag::Bool`: `true` when the prior is sure to keep the series.
+
+# Related
+
+  - [`pending_choice`](@ref)
+  - [`pin_prior_choice`](@ref)
+  - [`is_constant_preserving`](@ref)
+"""
+function keeps_series(::AbstractEstimator, ::VecNum)::Bool
+    return false
+end
+function keeps_series(::Nothing, ::VecNum)::Bool
+    return true
+end
+function keeps_series(::EmpiricalPrior, x::VecNum)::Bool
+    return all(isfinite, x)
+end
+function keeps_series(pe::Union{FactorPrior, FactorBlackLittermanPrior}, x::VecNum)::Bool
+    return is_constant_preserving(pe.re) || !all(isfinite, x)
+end
+function keeps_series(pe::AugmentedBlackLittermanPrior, x::VecNum)::Bool
+    return is_constant_preserving(pe.re) && all(isfinite, x) && keeps_series(pe.a_pe, x)
+end
+function keeps_series(pe::Union{BlackLittermanPrior, BayesianBlackLittermanPrior,
+                                EntropyPoolingPrior, MeucciEntropyPoolingPrior},
+                      x::VecNum)::Bool
+    return keeps_series(pe.pe, x)
+end
+function keeps_series(pe::OpinionPoolingPrior, x::VecNum)::Bool
+    return keeps_series(pe.pe1, x) && keeps_series(pe.pe2, x)
 end
 """
     adopt_pinned_choice(est, pinned)

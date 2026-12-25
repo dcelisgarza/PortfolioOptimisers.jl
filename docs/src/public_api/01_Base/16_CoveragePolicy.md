@@ -10,6 +10,8 @@ An [`AbstractCoverageAlgorithm`](@ref) decides what happens to a delisted asset.
 
 Two admitted assets can each have a variance and share too few observations for a covariance. Such a pair is undetermined. An [`AbstractPeel`](@ref) in the `peel` field of the policy removes a set of assets that leaves no undetermined pair, and the covariance warns and names them, or refuses under `strict = true`. `MinimalPeel` removes the fewest assets, `GreedyPeel` removes the asset with the most undetermined pairs first, and `peel = nothing` skips the peel, so the matrix repair refuses the `NaN`. A rule of your own implements [`peel_assets`](@ref).
 
+A covariance also needs a rule for the pairs that it keeps. The product of a pair reads the observations that both assets share, and the variance of each asset reads all its own observations. The `pair_variance` field of the policy names the variances that turn the product into a correlation. The default, [`SharedRowVariance`](@ref), reads the shared observations, so a change of volatility before the second asset was listed does not move the correlation. [`OwnRowVariance`](@ref) reports the sample covariance of the shared observations, and the correlation that it implies can exceed one.
+
 ```@docs
 CoveragePolicy
 AbstractCoverageAlgorithm

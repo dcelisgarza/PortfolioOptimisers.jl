@@ -60,6 +60,7 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/01_Base/14_PartialFit.jl" = { raw = 0, reviewed = 0 }
 "src/01_Base/15_Online_a.jl" = { raw = 0, reviewed = 0 }
 "src/01_Base/15_Online_b.jl" = { raw = 0, reviewed = 0 }
+"src/01_Base/15_Online_c.jl" = { raw = 0, reviewed = 0 }
 "src/01_Base/16_CoveragePolicy.jl" = { raw = 0, reviewed = 0 }
 "src/01_Base/17_ReturnsSource.jl" = { raw = 0, reviewed = 0 }
 "src/01_Base/18_CountFraction.jl" = { raw = 0, reviewed = 0 }
@@ -145,7 +146,7 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/05_Moments/26_Windowed/03_WindowedVariance.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/26_Windowed/04_WindowedCoskewness.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/26_Windowed/05_WindowedCokurtosis.jl" = { raw = 0, reviewed = 0 }
-"src/05_Moments/26_Windowed/06_WindowedPreamble.jl" = { raw = 0, reviewed = 0 }
+"src/05_Moments/26_Windowed/06_WindowedPreamble.jl" = { raw = 1, reviewed = 1 }
 "src/05_Moments/27_MedianExpectedReturns.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/28_CustomValueExpectedReturns.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/29_ExpWeighted/01_ExpWeightedExpectedReturns.jl" = { raw = 0, reviewed = 0 }
@@ -215,7 +216,7 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/05_Moments/38_ElasticNet/01_PenaltyStrength.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/38_ElasticNet/02_ElasticNet.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/38_ElasticNet/03_CoordinateDescent.jl" = { raw = 0, reviewed = 0 }
-"src/05_Moments/39_WeightedAvailableCase.jl" = { raw = 0, reviewed = 0 }
+"src/05_Moments/39_WeightedAvailableCase.jl" = { raw = 1, reviewed = 1 }
 "src/05_Moments/40_RobustCovariance/01_Base_RobustCovariance.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/40_RobustCovariance/02_QnScale.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/40_RobustCovariance/03_RobustShrinkage.jl" = { raw = 0, reviewed = 0 }
@@ -485,6 +486,7 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/18_ExpectedReturns/02_BrinsonAttribution.jl" = { raw = 1, reviewed = 1 }
 "src/18_ExpectedReturns/03_PerformanceSummary.jl" = { raw = 0, reviewed = 0 }
 "src/18_ExpectedReturns/04_SharpeRatioInference.jl" = { raw = 0, reviewed = 0 }
+"src/18_ExpectedReturns/06_DoubleBootstrap.jl" = { raw = 0, reviewed = 0 }
 "src/19_FactorAttribution/01_FactorAttribution_a.jl" = { raw = 0, reviewed = 0 }
 "src/19_FactorAttribution/01_FactorAttribution_b.jl" = { raw = 0, reviewed = 0 }
 "src/19_FactorAttribution/02_FactorAttributionRealised.jl" = { raw = 0, reviewed = 0 }
@@ -566,6 +568,7 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/01_Base/14_PartialFit.jl" = { raw = 0, reviewed = 0 }
 "src/01_Base/15_Online_a.jl" = { raw = 0, reviewed = 0 }
 "src/01_Base/15_Online_b.jl" = { raw = 0, reviewed = 0 }
+"src/01_Base/15_Online_c.jl" = { raw = 0, reviewed = 0 }
 "src/01_Base/16_CoveragePolicy.jl" = { raw = 0, reviewed = 0 }
 "src/01_Base/17_ReturnsSource.jl" = { raw = 0, reviewed = 0 }
 "src/01_Base/18_CountFraction.jl" = { raw = 0, reviewed = 0 }
@@ -991,6 +994,7 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/18_ExpectedReturns/02_BrinsonAttribution.jl" = { raw = 0, reviewed = 0 }
 "src/18_ExpectedReturns/03_PerformanceSummary.jl" = { raw = 0, reviewed = 0 }
 "src/18_ExpectedReturns/04_SharpeRatioInference.jl" = { raw = 0, reviewed = 0 }
+"src/18_ExpectedReturns/06_DoubleBootstrap.jl" = { raw = 0, reviewed = 0 }
 "src/19_FactorAttribution/01_FactorAttribution_a.jl" = { raw = 0, reviewed = 0 }
 "src/19_FactorAttribution/01_FactorAttribution_b.jl" = { raw = 0, reviewed = 0 }
 "src/19_FactorAttribution/02_FactorAttributionRealised.jl" = { raw = 0, reviewed = 0 }
@@ -1072,6 +1076,7 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/01_Base/14_PartialFit.jl" = { raw = 0, reviewed = 0 }
 "src/01_Base/15_Online_a.jl" = { raw = 0, reviewed = 0 }
 "src/01_Base/15_Online_b.jl" = { raw = 0, reviewed = 0 }
+"src/01_Base/15_Online_c.jl" = { raw = 0, reviewed = 0 }
 "src/01_Base/16_CoveragePolicy.jl" = { raw = 0, reviewed = 0 }
 "src/01_Base/17_ReturnsSource.jl" = { raw = 0, reviewed = 0 }
 "src/01_Base/18_CountFraction.jl" = { raw = 0, reviewed = 0 }
@@ -1497,6 +1502,7 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/18_ExpectedReturns/02_BrinsonAttribution.jl" = { raw = 0, reviewed = 0 }
 "src/18_ExpectedReturns/03_PerformanceSummary.jl" = { raw = 0, reviewed = 0 }
 "src/18_ExpectedReturns/04_SharpeRatioInference.jl" = { raw = 0, reviewed = 0 }
+"src/18_ExpectedReturns/06_DoubleBootstrap.jl" = { raw = 0, reviewed = 0 }
 "src/19_FactorAttribution/01_FactorAttribution_a.jl" = { raw = 0, reviewed = 0 }
 "src/19_FactorAttribution/01_FactorAttribution_b.jl" = { raw = 0, reviewed = 0 }
 "src/19_FactorAttribution/02_FactorAttributionRealised.jl" = { raw = 0, reviewed = 0 }
@@ -1578,6 +1584,7 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/01_Base/14_PartialFit.jl" = { raw = 0, reviewed = 0 }
 "src/01_Base/15_Online_a.jl" = { raw = 0, reviewed = 0 }
 "src/01_Base/15_Online_b.jl" = { raw = 0, reviewed = 0 }
+"src/01_Base/15_Online_c.jl" = { raw = 0, reviewed = 0 }
 "src/01_Base/16_CoveragePolicy.jl" = { raw = 0, reviewed = 0 }
 "src/01_Base/17_ReturnsSource.jl" = { raw = 0, reviewed = 0 }
 "src/01_Base/18_CountFraction.jl" = { raw = 0, reviewed = 0 }
@@ -2003,6 +2010,7 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/18_ExpectedReturns/02_BrinsonAttribution.jl" = { raw = 0, reviewed = 0 }
 "src/18_ExpectedReturns/03_PerformanceSummary.jl" = { raw = 0, reviewed = 0 }
 "src/18_ExpectedReturns/04_SharpeRatioInference.jl" = { raw = 0, reviewed = 0 }
+"src/18_ExpectedReturns/06_DoubleBootstrap.jl" = { raw = 0, reviewed = 0 }
 "src/19_FactorAttribution/01_FactorAttribution_a.jl" = { raw = 0, reviewed = 0 }
 "src/19_FactorAttribution/01_FactorAttribution_b.jl" = { raw = 0, reviewed = 0 }
 "src/19_FactorAttribution/02_FactorAttributionRealised.jl" = { raw = 0, reviewed = 0 }

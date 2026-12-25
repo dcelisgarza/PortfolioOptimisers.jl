@@ -426,7 +426,7 @@ rule above holds for the optimisers alone.
   optimiser, so its `fit` starts with `reset_time_dependent_fields`, the reset of `_optimise`. An
   estimator with no schedule passes unchanged.
 - **The declarations moved.** `TimeDependent`, `NoDefault`, `PreviousWeightsFunction`,
-  `TimeDependentCallable`, `TD` and `TD_Option` moved to `src/01_Base/15_Online_b.jl`, because a
+  `TimeDependentCallable`, `TD` and `TD_Option` moved to `src/01_Base/15_Online_c.jl`, because a
   field bound of a moment estimator names them, and the moments load before the optimisers. The
   machinery of the fold loop stays in `03_TimeDependent.jl`.
 - **A default that reads another field reads its value outside every fold loop.** The default of

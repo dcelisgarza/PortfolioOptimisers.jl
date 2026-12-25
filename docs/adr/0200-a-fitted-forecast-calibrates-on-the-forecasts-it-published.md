@@ -152,3 +152,145 @@ The warm-up counts two valid samples for each test fold of one path, through
 `calibration_fold_count`. The split count of a scheme with more than one path is larger than the
 fold count of a path, so it asked for more samples than two for each fold. A scheme that tests each
 sample at most once keeps its values to the last bit.
+
+## Amendment (2026-12-23)
+
+[#2984](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/2984) and
+[#3013](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/3013) found two walk-forward
+schemes that failed. A walk-forward with a small test window calibrated on a short history and lost
+its slope on a longer one. A walk-forward over dates always raised.
+
+**The warm-up ends when the folds of the scheme fit the samples.** The amendment above counted two
+valid samples for each fold. The fold count of a walk-forward grows with the samples. With a test
+window of one sample, `m` samples have `m - train_size` folds, so `m >= 2 (m - train_size)` is false
+for every `m` above `2 train_size`. The slope was finite up to that count, and `NaN` for ever after
+it. `calibrates_out_of_fold` now replaces `calibration_fold_count`, and it asks each scheme for the
+samples that its own folds need:
+
+| Scheme | The folds fit when |
+| --- | --- |
+| `KFold` | the smallest fold holds two samples, and more than the purge and the embargo |
+| `CombinatorialCrossValidation` | the same, with the purge two times when a training fold can lie between two test folds |
+| `IndexWalkForward` | one training window and one test window fit |
+| `DateWalkForward` | the dates give one fold that trains on an observation |
+| `HindsightSplit` | the samples reach `start` |
+| `MultipleRandomised`, no window size | its walk-forward fits the samples |
+| `MultipleRandomised` over a scheme that counts samples | the window fits, and its walk-forward fits the window |
+| `MultipleRandomised` over a scheme that cuts at dates | the window fits, and one window of that length has such a fold |
+| any other scheme | there are two samples for each split |
+
+A plain `KFold` and a plain `CombinatorialCrossValidation` keep the rule of two samples for each fold.
+A scheme that raised on a short sample, such as a purged `KFold` with small folds, is in its
+warm-up there. A configuration that no longer sample cures still raises. Examples are a `CountOf`
+window that is shorter than the training window inside it, a function that asks for a window of fewer
+than two samples, which breaks the contract of a window size, and a purge that empties every training
+window of a scheme that cuts at dates.
+
+A purged `CombinatorialCrossValidation` with more test folds than training folds also moves the other
+way. Its short splits had an empty training set, and least squares gave them the coefficient zero. The
+slope was finite on such predictions, and it is `NaN` now until each training set holds a sample.
+
+**A calibration leaves out a fold that no model can use.** A gap in the calendar, such as a closure of
+two weeks under a weekly schedule, can leave a date fold with no training observation. No later
+observation removes the gap, so a calibration that raised there could not continue. It keeps the
+other folds. When no fold trains and the purge is the cause, no later observation helps either, and
+the calibration raises. The split of a backtest is unchanged: it raises on each such fold, because a
+backtest with a fold less is another backtest.
+
+**A random window of dates is drawn among the windows with a fold.** Two windows of the same length
+can differ under a calendar schedule: one holds a fold and the other holds none. The start of a
+random window moves with the history, so a rule that reads one draw gives a slope on one day and none
+on the next. `calibration_split` draws a window as the split of a backtest does, and keeps it when it
+has a usable fold. Otherwise it draws once more, among the windows that have one. With `n` windows,
+of which `g` have a usable fold, each of these has the probability `1/n + (n - g)/(n g) = 1/g`. The
+scheme is in its warm-up only while no window of the history has a usable fold, and more
+observations add such windows and remove none. The maintainer chose this rule on 2026-12-24.
+
+| Rule | What it gives |
+| --- | --- |
+| Draw, and draw once more among the windows with a fold (chosen) | An exact uniform draw among the windows that calibrate. A draw that worked keeps its bits. The slope does not go away. The search for the windows runs only after a draw with no fold. |
+| Find the windows with a fold first, and draw one of them | The same distribution. Every draw changes, and every calibration pays for the search. |
+| Draw again up to a count | The count can end with no fold, so the slope can go away by chance, and the count is one more field to set. |
+| Leave out a window with no fold | The slope comes and goes as the history grows, when every drawn window has no fold. |
+| Raise, as the split of a backtest does | An online stream stops on a day that the caller cannot foresee. |
+
+A schedule that no window can hold, such as twelve months of training in a window of 100 days, stays
+in its warm-up. The docstring of `cv` states the length that a window needs.
+
+**A scheme that cuts at dates splits the observations.** A sample is a pair of an observation and an
+asset, so `N` samples share one timestamp, and a `ReturnsResult` refuses a repeated timestamp.
+`calibration_folds` gives a `DateWalkForward` one row for each matured observation, with its
+timestamp, and then gives each fold the valid samples of its observations. No date is on two sides of
+a cut. The sizes count dates and the purge counts observations, as they do on returns data. The
+purge of a scheme that splits the samples counts samples. A fold with no valid training sample or no
+valid test sample is dropped, because the scores of an early observation can be in their own warm-up.
+
+Two other designs were rejected. A refusal in the constructor removes the scheme that states a
+calendar schedule, and the timestamps do exist. Returns data with one row for each sample and a repeated
+timestamp need a `ReturnsResult` that accepts duplicates, and the purge then counts samples.
+
+**The prior gives the timestamps to a forecast that reads them.** `CrossSectionalFactorPrior` rebuilt
+the returns data of its forecast with no `ts`, in the batch fit and in the rows that its carry fold
+holds. `reads_timestamps` answers from the estimator tree whether a fit needs the timestamps, as
+`reads_exogenous_series` does for the Exogenous Series. The returns-data method of `prior` passes
+`ts` to a prior that answers `true`, so a prior that wraps a `CrossSectionalFactorPrior` works too.
+A prior that answers `false` does not receive the keyword, because a prior of a caller can state its
+keywords and take no other. An `OpinionPoolingPrior` that answers `true` gives the keyword to each of
+its members, as it gives them every keyword. An expected returns estimator can hold a prior, as
+`PriorExpectedReturns` does, so `reads_timestamps` walks the fields of a moment estimator, and
+`EmpiricalPrior` answers for its two estimators. A windowed estimator cuts the timestamps to its
+window, and the refit arm of an online selection rule gives them to its forecaster. No other forecast has a new check, and a stream with no timestamps keeps its steps.
+The carry fold refuses a step whose timestamps are present on one side alone.
+
+The refit route of the online step keeps no timestamps. `SampleBufferState` has no slot for them, so
+`Online(CrossSectionalFactorPrior(…))` and an online step that refits a wrapping prior raise an error
+that says so. The slot is a change of its own, because every online estimator shares that buffer.
+
+**The purge of a causal calibration is stated, and the default stays zero.** The target of
+observation `s` matures at `s + lag + horizon - 1`. The last training observation of a date fold is
+`lo - purge - 1`, with `lo` the first test observation. So every training target has matured at `lo`
+when `purge >= lag + horizon - 2` observations. A scheme that counts samples can cut after the last
+asset of an observation, so it needs `purge >= N (lag + horizon - 1) - 1` samples. The docstring of
+`cv` states both counts. A default that depends on the lag and the horizon would give the scheme
+another meaning here than on returns data.
+
+**A caller can state the three answers.** `reads_timestamps`, `splits_by_date` and
+`calibrates_out_of_fold` are public, and the interfaces of `AbstractReturnForecastEstimator`,
+`AbstractPriorEstimator` and `CrossValidationEstimator` name them as optional methods, as
+`carry_folds` is. `CrossValidationEstimator` is public for that reason.
+
+`DateWalkForward` refuses timestamps that are not in increasing order, on returns data and in the
+calibration. It finds the rows of a date by a sorted search. `ReturnsResult` does not refuse them,
+because a scheme that counts rows reads no order, and such data works there today.
+
+## Amendment (2026-12-24)
+
+**The sample buffer records the timestamps of a prior that reads them.** Issues #3063 and #3064.
+The refit route of the online step now has a slot for the timestamps, so `Online` of a
+`CrossSectionalFactorPrior`, and of each prior that wraps one, gives the answer of the batch fit
+under a `DateWalkForward`. The exception that this ADR stated for the refit route is gone.
+
+- `SampleBufferState` holds `ts`, which is `nothing` for a prior whose `reads_timestamps` answers
+  `false`. The type decides it, so any other stream has no new check. The slot follows the rows in
+  each operation: the append, the growth, the compaction, the cap, the drop of a Shared Series gap,
+  the merge, the copy and the asset view.
+- A step whose timestamps do not increase, or do not come after the last row, is refused before the
+  buffer changes. A batch fit refuses the same rows, because `ReturnsResult` refuses a repeated
+  timestamp and `DateWalkForward` refuses a decreasing one. The carry fold of a
+  `CrossSectionalFactorPrior` has the same check, because its buffer records the timestamps of every
+  observation, also of one with a Shared Series gap.
+- A block whose timestamps have a wider type widens the buffer, for example `DateTime` after `Date`,
+  as the concatenation of the two blocks does. A copy into the narrower type cuts the time of day
+  with no error.
+- `reads_panel_fields` and `reads_exogenous_series` walk the fields of a moment estimator, as
+  `reads_timestamps` does, and `EmpiricalPrior` answers for `me` and `ce`.
+- The carry of an `EmpiricalPrior` whose `me` holds a prior fits that prior again over the carried
+  rows, as it does for each member that does not fold. The carried buffer records the Panel Fields,
+  the Exogenous Series and the timestamps that the prior reads.
+- The matrix form of `partial_fit!` refuses, by name, a prior that reads one of the three, because a
+  matrix carries none of them.
+
+Rejected: the carry folds the prior in `me` with a state of its own, as `BlackLittermanPrior` folds
+the prior that it holds. The `EmpiricalPrior` already carries the rows, so a second state holds the
+rows, the panel and the series twice. A `WindowedExpectedReturns` between the two has no fold, so it
+needs the refit in any case.

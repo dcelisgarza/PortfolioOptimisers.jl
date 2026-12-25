@@ -139,8 +139,8 @@ The seventh asset lists at row 175, inside the third training window, and the fo
 row 252, inside the fifth. A prior with no `CoveragePolicy` never admits a late listing over an
 expanding window from row 1. It needs a finite return at every row of the window, and the window
 always starts at row 1. The prior below has a [`CoveragePolicy`](@ref) on both moments. Each
-asset's mean uses the rows where that asset has a return, each covariance entry uses the rows
-where both assets have one, and an asset enters the estimate when it lists. Under the policy the
+asset's mean and variance use the rows where that asset has a return, each correlation uses the
+rows where both assets have one, and an asset enters the estimate when it lists. Under the policy the
 online update gives the batch estimate exactly, because the batch fit under the policy runs the
 same update over the rows. Section 9 returns to that fact.
 

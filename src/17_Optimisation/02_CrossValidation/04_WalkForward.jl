@@ -423,6 +423,9 @@ function n_splits(iwf::IndexWalkForward, rd::Prices_RR)
     end
     return val
 end
+function calibrates_out_of_fold(iwf::IndexWalkForward, rd::ReturnsResult)::Bool
+    return cv_nobs(rd) >= iwf.train_size + (iwf.reduce_test ? 1 : iwf.test_size)
+end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -1149,9 +1152,9 @@ function date_walk_forward_train_starts(train_size::DatesUnionPeriod, ts::Abstra
             for date in Iterators.take(date_range, length(idx))]
 end
 """
-    date_walk_forward_bounds(dwf::DateWalkForward, rd::Prices_RR)
+    date_walk_forward_rows(dwf::DateWalkForward, rd::Prices_RR) -> Tuple
 
-Compute the bounds of every fold that the date walk-forward `dwf` makes over the returns data `rd`.
+Compute the rows of every fold that the date walk-forward `dwf` makes over the returns data `rd`, with no check of the training windows.
 
 Fold `k` trains on `train_lo[k]:(test_lo[k] - purged_size - 1)` and tests on
 `test_lo[k]:test_hi[k]`. `train_lo` already holds the start that `expand_train` sets. The first test
@@ -1160,7 +1163,9 @@ starts at the first position whose training window starts inside the data
 
 Two dates of the range can map to one timestamp, for example the two days of a weekend under a daily
 `period` over business-day data. A fold whose test window holds no observation for this reason is
-dropped. A fold that is kept must have at least one training observation after the purge.
+dropped. A fold can also have a training window that holds no observation, because of such a gap in
+the timestamps or because of the purge. The function keeps that fold, and each caller has a rule for
+it: [`date_walk_forward_bounds`](@ref) raises, and [`calibration_split`](@ref) leaves it out.
 
 # Arguments
 
@@ -1170,8 +1175,7 @@ dropped. A fold that is kept must have at least one training observation after t
 # Validation
 
   - The timestamp vector ([`cv_timestamps`](@ref)) must not be `nothing`.
-  - Every fold that is kept must have a training window that is not empty after `expand_train` and
-    `purged_size`, else an [`IsEmptyError`](@ref) is thrown before a fold is returned.
+  - The timestamp vector must be in increasing order, else an `ArgumentError` is thrown.
 
 # Returns
 
@@ -1180,22 +1184,23 @@ dropped. A fold that is kept must have at least one training observation after t
 # Related
 
   - [`DateWalkForward`](@ref)
+  - [`date_walk_forward_bounds`](@ref)
   - [`walk_forward_date_range`](@ref)
   - [`date_index_positions`](@ref)
 """
-function date_walk_forward_bounds(dwf::DateWalkForward, rd::Prices_RR)
+function date_walk_forward_rows(dwf::DateWalkForward, rd::Prices_RR)
     ts = cv_timestamps(rd)
     @argcheck(!isnothing(ts), IsNothingError)
-    (; train_size, test_size, period, period_offset, purged_size, adjuster, previous, expand_train, reduce_test) = dwf
+    @argcheck(issorted(ts),
+              ArgumentError("a DateWalkForward finds the rows of a date by a search over the timestamps, so the timestamps (ts) must be in increasing order. Sort the observations from the oldest to the newest."))
+    (; train_size, test_size, period, period_offset, adjuster, previous, expand_train, reduce_test) = dwf
     T = cv_nobs(rd)
     tt = typeof(T)
     date_range = walk_forward_date_range(ts, period, period_offset, adjuster)
     idx = date_index_positions(ts, date_range, previous, tt)
     N = length(idx)
     starts = date_walk_forward_train_starts(train_size, ts, date_range, idx)
-    train_lo = Vector{tt}(undef, 0)
-    test_lo = Vector{tt}(undef, 0)
-    test_hi = Vector{tt}(undef, 0)
+    train_lo, test_lo, test_hi = empty(idx), empty(idx), empty(idx)
     first_p = findfirst(!iszero, starts)
     if isnothing(first_p)
         return train_lo, test_lo, test_hi
@@ -1207,12 +1212,44 @@ function date_walk_forward_bounds(dwf::DateWalkForward, rd::Prices_RR)
         if hi < lo
             continue
         end
-        train_start = expand_train ? one(tt) : starts[p]
-        @argcheck(lo - purged_size - 1 >= train_start,
-                  IsEmptyError("the training window of the fold whose test starts on $(ts[lo]) holds no observation (train_size = $train_size, period = $period, expand_train = $expand_train, purged_size = $purged_size). Increase train_size, or reduce purged_size."))
-        push!(train_lo, train_start)
+        push!(train_lo, expand_train ? one(tt) : starts[p])
         push!(test_lo, lo)
         push!(test_hi, hi)
+    end
+    return train_lo, test_lo, test_hi
+end
+"""
+    date_walk_forward_bounds(dwf::DateWalkForward, rd::Prices_RR) -> Tuple
+
+Compute the bounds of every fold that the date walk-forward `dwf` makes over the returns data `rd`, and refuse a fold with no training observation.
+
+[`date_walk_forward_rows`](@ref) computes the folds.
+
+# Arguments
+
+  - `dwf`: Date-based walk-forward estimator.
+  - `rd`: Returns-level or price-level data with timestamps ([`Prices_RR`](@ref)).
+
+# Validation
+
+  - The rules of [`date_walk_forward_rows`](@ref).
+  - Every fold must have a training window that is not empty after `expand_train` and `purged_size`, else an [`IsEmptyError`](@ref) is thrown before a fold is returned.
+
+# Returns
+
+  - `(train_lo, test_lo, test_hi)`: Three vectors with one entry per fold.
+
+# Related
+
+  - [`DateWalkForward`](@ref)
+  - [`date_walk_forward_rows`](@ref)
+"""
+function date_walk_forward_bounds(dwf::DateWalkForward, rd::Prices_RR)
+    train_lo, test_lo, test_hi = date_walk_forward_rows(dwf, rd)
+    (; train_size, period, purged_size, expand_train) = dwf
+    for (a, b) in zip(train_lo, test_lo)
+        @argcheck(b - purged_size - 1 >= a,
+                  IsEmptyError("the training window of the fold whose test starts on $(cv_timestamps(rd)[b]) holds no observation (train_size = $train_size, period = $period, expand_train = $expand_train, purged_size = $purged_size). Increase train_size, or reduce purged_size."))
     end
     return train_lo, test_lo, test_hi
 end
@@ -1235,7 +1272,7 @@ computes the folds.
 
 # Validation
 
-  - The timestamp vector ([`cv_timestamps`](@ref)) must not be `nothing`.
+  - The timestamp vector ([`cv_timestamps`](@ref)) must not be `nothing`, and it must be in increasing order.
   - Every fold must have a training window that is not empty after `expand_train` and
     `purged_size`, else an [`IsEmptyError`](@ref) is thrown.
   - The data must hold at least one fold, else [`WalkForwardResult`](@ref) throws an
@@ -1285,6 +1322,24 @@ window, as `split` does. Where the data holds no fold, it returns zero, and `spl
 """
 function n_splits(dwf::DateWalkForward, rd::Prices_RR)
     return length(date_walk_forward_bounds(dwf, rd)[2])
+end
+function splits_by_date(::DateWalkForward)::Bool
+    return true
+end
+function calibrates_out_of_fold(dwf::DateWalkForward, rd::ReturnsResult)::Bool
+    return !isnothing(calibration_split(dwf, rd, Returns(true)))
+end
+function purge_empties_training(dwf::DateWalkForward, rd::ReturnsResult)::Bool
+    train_lo, test_lo, _ = date_walk_forward_rows(dwf, rd)
+    return any(train_lo .< test_lo .<= train_lo .+ dwf.purged_size)
+end
+function calibration_split(dwf::DateWalkForward, rd::ReturnsResult,
+                           usable::F)::Option{<:Tuple} where {F}
+    train_lo, test_lo, test_hi = date_walk_forward_rows(dwf, rd)
+    # A fold with no training row trains no model, whatever took its rows.
+    return usable_calibration_folds(range.(train_lo, test_lo .- dwf.purged_size .- 1),
+                                    range.(test_lo, test_hi),
+                                    (tr, te) -> !isempty(tr) && usable(tr, te))
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -1478,15 +1533,23 @@ end
 function n_splits(hs::HindsightSplit, rd::Prices_RR)
     return cv_nobs(rd) - hs.start + 1
 end
+function calibrates_out_of_fold(hs::HindsightSplit, rd::ReturnsResult)::Bool
+    return cv_nobs(rd) >= hs.start
+end
 """
     Base.split(o::Online{<:WalkForwardEstimator}, rd::Prices_RR) -> WalkForwardResult
     n_splits(o::Online{<:WalkForwardEstimator}, rd::Prices_RR) -> Integer
     fold_evaluation(o::Online{<:WalkForwardEstimator})
     folds_are_stepped(o::Online{<:WalkForwardEstimator}) -> Bool
+    splits_by_date(o::Online{<:WalkForwardEstimator}) -> Bool
+    calibrates_out_of_fold(o::Online{<:WalkForwardEstimator}, rd::ReturnsResult) -> Bool
+    purge_empties_training(o::Online{<:WalkForwardEstimator}, rd::ReturnsResult) -> Bool
+    calibration_split(o::Online{<:WalkForwardEstimator}, rd::ReturnsResult, usable)
+        -> Option{<:Tuple}
 
 The scheme verbs of an Online Scheme.
 
-The fold enumeration is the wrapped walk-forward's and does not change, and neither do its evaluation switches, so `split`, `n_splits` and [`fold_evaluation`](@ref) forward to `o.est`. What changes is how each fold is fitted, and [`folds_are_stepped`](@ref) is where the wrapped form answers `true`: the fold loop reads it off the type and takes its online arm.
+The fold enumeration is the wrapped walk-forward's and does not change, and neither do its evaluation switches. The functions `split`, `n_splits` and [`fold_evaluation`](@ref) forward to `o.est`, and so do the four verbs of the calibration of a [`TargetReturnForecast`](@ref). What changes is how each fold is fitted, and [`folds_are_stepped`](@ref) is where the wrapped form answers `true`: the fold loop reads it off the type and takes its online arm.
 
 # Related
 
@@ -1507,6 +1570,19 @@ function fold_evaluation(o::Online{<:WalkForwardEstimator})
 end
 function folds_are_stepped(::Online{<:WalkForwardEstimator})
     return true
+end
+function splits_by_date(o::Online{<:WalkForwardEstimator})::Bool
+    return splits_by_date(o.est)
+end
+function calibrates_out_of_fold(o::Online{<:WalkForwardEstimator}, rd::ReturnsResult)::Bool
+    return calibrates_out_of_fold(o.est, rd)
+end
+function purge_empties_training(o::Online{<:WalkForwardEstimator}, rd::ReturnsResult)::Bool
+    return purge_empties_training(o.est, rd)
+end
+function calibration_split(o::Online{<:WalkForwardEstimator}, rd::ReturnsResult,
+                           usable::F)::Option{<:Tuple} where {F}
+    return calibration_split(o.est, rd, usable)
 end
 function fit_and_predict(opt::Union{OptE_TD,
                                     Online{<:NonFiniteAllocationOptimisationEstimator}},
