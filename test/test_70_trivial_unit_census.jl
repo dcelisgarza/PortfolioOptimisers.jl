@@ -327,6 +327,10 @@ end
                                                         (:cross_val_predict, :fit_and_predict) => "(interface) 3 functions share the callee `fit_and_predict` (rule 3, #2103)",
                                                         (:expected_risk, :expected_risk_from_returns) => "(interface) `expected_risk_from_returns` is a shared public verb (rule 3, #2103)",
                                                         (:online_step_fold, :partial_fit!) => "(interface) `partial_fit!` is a shared public verb (rule 3, #2103)",
+                                                        (:online_wrapper_path, :schedule_wrapper_path) => "(interface) the method of a schedule: 2 functions share its callee `schedule_wrapper_path`, which the walk of the members of a `Blend` calls too (rule 3, #2861)",
+                                                        (:partial_fit!, :online_step_fold) => "(interface) the public verb of a `ScheduledOnlineEstimator`: 3 functions share its callee `online_step_fold` (rule 3, #2861)",
+                                                        (:resolve_member_schedules, :resolve_schedule_value) => "(interface) the method of a schedule of members: 3 functions share its callee `resolve_schedule_value`, which takes the walk of the slot (rule 3, #2861)",
+                                                        (:resolve_slot_schedules, :resolve_schedule_value) => "(interface) the method of a schedule in a field that the step reads: 3 functions share its callee `resolve_schedule_value`, which takes the walk of the slot (rule 3, #2992)",
                                                         # src/19_FactorAttribution (#2105).
                                                         (:factor_attribution, :factor_attribution) => "public: (a) the rolling method on asset returns with no fees, `(w, pr, X, window)` or `(w, pr, rd, window)`, converts the call to the canonical form `(w, pr, X, nothing, window)`; the filled slot `fees = nothing` comes before `window`, so no trailing default holds it (rule 5, #2090, #2105)",
                                                         # src/21_Pipeline (#2106).

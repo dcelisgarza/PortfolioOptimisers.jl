@@ -419,9 +419,11 @@ By default each member steps by its own rule, as each step of a [`Pipeline`](@re
 | A `Pipeline`, or `Online(pipe; max_history)`                                                         | its own `partial_fit!`, on returns. A `Pipeline` that starts from prices is refused | `fit(pipe)`   |
 | An optimisation Result, a `PipelineResult`, a finite allocation Result, a [`PredictionResult`](@ref) | held                                                                                | the Result    |
 | A member with a zero Combination Weight                                                              | steps, because a schedule on `scale` can turn it on                                 | skipped       |
-| A [`TimeDependent`](@ref) member, or a schedule of `members`                                         | refused, because a schedule swaps the member that holds the state                   |               |
+| A [`TimeDependent`](@ref) member, or a schedule of `members`                                         | the fold loop puts the entry of the fold in place, then as the entry                | as the entry  |
 
-`Online(blend; max_history)` declares the refit of the whole `Blend`. It keeps one buffer of the returns, capped at `max_history`, and no member steps. Its result is `optimise(blend, rows)` over the buffer, so a schedule on the members passes, and an `Online` member is refused. In both forms, `min_solved` and every other schedule resolve at each call of `optimise(bl)`. The fallback `fb` receives the rows of that call, as in batch.
+`Online(blend; max_history)` declares the refit of the whole `Blend`. It keeps one buffer of the returns, capped at `max_history`, and no member steps. Its result is `optimise(blend, rows)` over the buffer, and an `Online` member is refused. A swap of a schedule on the members folds no row again there. In the member step it folds every member again from the rows of the fold.
+
+In both forms, `min_solved` and every other schedule resolve at each call of `optimise(bl)`. The fallback `fb` receives the rows of that call, as in batch.
 
 # Mathematical definition
 
@@ -472,7 +474,7 @@ Keywords correspond to the struct's fields.
 
 ## Time-dependent fields
 
-`members`, `scale`, `mws`, `wr`, `wb`, `wf`, `fees`, `sets`, `min_solved` and `fb` can hold a [`TimeDependent`](@ref) schedule. `members` takes a schedule for one element, as in `members = [static, TimeDependent(…)]`, or for the whole field, one vector of members for each fold. No inner fold loop of `Blend` reads a field. The fold loop that reaches the `Blend` resolves each schedule, and each schedule must bind `:outermost`. When the members step online, a schedule of `members` or of one member is refused. `Online(blend)` admits it.
+`members`, `scale`, `mws`, `wr`, `wb`, `wf`, `fees`, `sets`, `min_solved` and `fb` can hold a [`TimeDependent`](@ref) schedule. `members` takes a schedule for one element, as in `members = [static, TimeDependent(…)]`, or for the whole field, one vector of members for each fold. No inner fold loop of `Blend` reads a field. The fold loop that reaches the `Blend` resolves each schedule, and each schedule must bind `:outermost`. Both forms of the online step take such a schedule.
 
 [`predict(bl::Blend, rd::ReturnsResult)`](@ref) of a `Blend` of predictions runs no fold loop, so it refuses every schedule.
 
