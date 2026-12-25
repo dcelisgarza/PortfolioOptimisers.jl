@@ -686,6 +686,7 @@ function spare_array(x::AbstractArray, spare)
 end
 """
     spare_value(x::Union{Array{<:Number}, BitArray}, spare)
+    spare_value(x::Base.RefValue{<:Option{<:MatNum}}, spare)
     spare_value(x::AbstractPartialFitState, spare)
     spare_value(x, spare)
 
@@ -696,8 +697,10 @@ Returns a value equal to `x`, which a fold can write. `x` is one field of a stat
 The method that Julia selects is the algorithm.
 
  1. An array of numbers: copy `x` into the array that [`spare_array`](@ref) gives.
- 2. A state: [`spare_state`](@ref).
- 3. Any other value: `deepcopy`, which returns a number and `nothing` as they are.
+ 2. A `Ref` that holds a matrix or `nothing`, such as the squares of [`shared_row_squares`](@ref): a new `Ref`. Its matrix is a copy of the matrix of `x`, in the array that the `Ref` of `spare` holds.
+ 3. A state: [`spare_state`](@ref). A component of a state, such as [`CoverageCounts`](@ref) or [`HacState`](@ref): [`spare_fields`](@ref).
+ 4. The buffer of the records of [`CentringLagRecord`](@ref): a new buffer, whose records copy the counts alone.
+ 5. Any other value: `deepcopy`, which returns a number and `nothing` as they are.
 
 # Related
 
@@ -706,6 +709,9 @@ The method that Julia selects is the algorithm.
 """
 function spare_value(x::Union{Array{<:Number}, BitArray}, spare)
     return copyto!(spare_array(x, spare), x)
+end
+function spare_value(x::T, spare) where {T <: Base.RefValue{<:Option{<:MatNum}}}
+    return T(spare_value(x[], isa(spare, T) ? spare[] : nothing))
 end
 function spare_value(x::AbstractPartialFitState, spare)
     return spare_state(x, spare)

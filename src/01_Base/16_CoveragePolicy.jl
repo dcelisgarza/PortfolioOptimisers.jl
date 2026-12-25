@@ -795,10 +795,6 @@ function Base.copy(x::CoverageCounts)
     return CoverageCounts(copy(x.nu), isnothing(x.centre) ? nothing : copy(x.centre),
                           copy(x.active), copy(x.stale), deepcopy(x.shared))
 end
-# The counts are a component of a state, so they take the arrays of their counterpart.
-function spare_value(x::CoverageCounts, spare)
-    return spare_fields(x, spare)
-end
 """
     coverage_counts_view(x::Nothing, i) -> Nothing
     coverage_counts_view(x::CoverageCounts, i) -> CoverageCounts
