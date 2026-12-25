@@ -891,20 +891,19 @@ Where:
 function penalty_step_term!(model::JuMP.Model, alg::WfF_ProjG, j::Integer, M::Number,
                             x::VecNum, wi::VecNum, wl::WeightLevels)
     op = shared_get(model, :op)
-    if iszero(j)
+    # A norm alone gives the penalty a level above zero, which another level can share.
+    if iszero(j) || !isa(alg, ErrorWeightFinaliser)
         return JuMP.@expression(model, level_penalty, op)
     end
     (; c, k) = wl
-    # A norm alone gives the penalty a level above zero.
-    nrm = (alg::ErrorWeightFinaliser).alg
-    p = isa(nrm, LpNorm) ? nrm.p : 2
+    p = isa(alg.alg, LpNorm) ? alg.alg.p : 2
     hi = findall(==(M), k)
     A = LinearAlgebra.norm(x[hi] ./ c[hi], p)
     b = sum(view(c, iszero.(k))) / sum(wi)
     # The term of the stage reads the coefficients in units of the largest one.
     top = maximum(view(c, k .== j))
     g = b / (p * A^(p - 1) * top^p)
-    u = level_power!(model, nrm, state_get(model, Symbol(""), :level_term_, j))
+    u = level_power!(model, alg.alg, state_get(model, Symbol(""), :level_term_, j))
     return JuMP.@expression(model, level_penalty, op + g * u)
 end
 """
