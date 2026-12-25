@@ -60,6 +60,13 @@ end
         end
         return zb
     end
+    # The strength below which rounding of a correlation can leave a gap above `gap_tol`, as the
+    # docstring of `ElasticNet` states it.
+    function resolved(prob)
+        T = eltype(prob.r)
+        return length(prob.pen) * eps(T) * sqrt(maximum(prob.nrm2)) * norm(prob.y) /
+               sqrt(T(Lasso().gap_tol))
+    end
     function design(rng, T, K)
         X = randn(rng, T, K) .+ randn(rng, T)
         return X, X * [isodd(k) ? 1 / k : 0.0 for k in 1:K] .+ randn(rng, T)
@@ -341,8 +348,16 @@ end
         end
         for (P, y) in cases
             K = size(P, 2)
-            prob = problem(Lasso(), P, y)
-            ms = @test_logs strength_path(Lasso(), P, y)
+            prob, _, lim = PO.elastic_net_problem(Lasso(), P, y)
+            # The response is the first column plus `e`, so the other coefficients are zero at the
+            # strength zero, up to rounding. A knot can then be at the rounding of a correlation,
+            # where `Float64` does not resolve the gap, and the BLAS kernel of the computer
+            # decides whether the path has one. No other knot warns.
+            ms = @test_logs min_level = Logging.Error strength_path(Lasso(), P, y)
+            @test all(m -> m.gap <= lim || 0 < m.gamma < resolved(prob), ms)
+            # Extended precision resolves every knot of the same data.
+            mb = @test_logs strength_path(Lasso(), big.(P), big.(y))
+            @test all(m -> m.gap < 1e-50, mb)
             @test all(m -> worst(prob, m.b, m.gamma) < 1e-13, ms)
             # The column gets no coefficient, and the active columns stay independent.
             @test all(m -> iszero(m.b[K]), ms)
@@ -372,6 +387,25 @@ end
                 end
             end
         end
+    end
+
+    @testset "A strength below the rounding of a correlation" begin
+        # The documented limit, for both algorithms. The coefficients are right, and `Float64`
+        # does not resolve their gap. No fit warns in extended precision.
+        warned = 0
+        for seed in 1:20
+            X, y = design(StableRNG(seed), 40, 5)
+            prob = problem(Lasso(), X, y)
+            a = eps() * maximum(abs, prob.g)
+            mb = @test_logs S.fit(at(big(a)), big.(X), big.(y))
+            for f in (at, sweeps)
+                m = @test_logs min_level = Logging.Error S.fit(f(a), X, y)
+                warned += m.gap > 1e-8 * sum(abs2, y)
+                @test isapprox(m.b, mb.b; rtol = 1e-12)
+                @test_logs S.fit(f(resolved(prob)), X, y)
+            end
+        end
+        @test warned > 0
     end
 
     @testset "A column whose squared norm rounds to zero" begin

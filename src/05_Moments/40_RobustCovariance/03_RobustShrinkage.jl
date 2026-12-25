@@ -50,9 +50,11 @@ Abstract supertype for the rules of a Tyler fit with no fixed centre whose joint
 
 A [`TylerShrinkage`](@ref) with no fixed centre solves the location with the shape. [`ConditionNumberIntensity`](@ref) finds its intensity from the shapes at the pilot centre, the zero vector in the coordinates of the target.
 
-At that intensity the fit with the joint location can fail in two ways. With [`PenalisedShrinkage`](@ref), the intensity can be at or below the bound of that fit, with no more observations than assets, or with unequal weights. The shape then does not exist, see [`tyler_intensity_bound`](@ref). Above that bound, the location can approach an observation, and the fit becomes singular, converges on the observation, or does not converge. A location on observations, where the data do not put it, is a failed fit, see [`vertex_fit`](@ref).
+At that intensity the fit with the joint location can fail in more than one way. With [`PenalisedShrinkage`](@ref), the intensity can be at or below the bound of that fit, with no more observations than assets, or with unequal weights. No shape then exists when the location lies on no observation, see [`tyler_intensity_bound`](@ref). A location on a heavy observation needs a lower bound, see [`joint_intensity_bound`](@ref).
 
-The field `joint_fit` of [`ConditionNumberIntensity`](@ref) holds the rule for both cases. [`ClimbJointFit`](@ref), the default, searches upward for an intensity at which the joint fit converges. [`FixPilotCentre`](@ref) keeps the intensity and fits the shape at the pilot centre. [`BisectJointFit`](@ref) reads the joint fit at each step of its search. `joint_fit = nothing` skips the rule: the fit raises a [`SingularFitError`](@ref) when the joint fit fails at the intensity. A fixed centre, and [`MinimumCovarianceDeterminantShrinkage`](@ref), do not read the rule.
+Above the bound, the location can approach an observation, and the fit becomes singular, converges on the observation, or does not converge. A location on observations, where the data do not put it, is a failed fit, see [`vertex_fit`](@ref). At the intensity zero, a window of `p + 1` or `p + 2` different observations can also fail because it does not fix one location, see [`joint_rows_suffice`](@ref).
+
+The field `joint_fit` of [`ConditionNumberIntensity`](@ref) holds the rule for each case. [`ClimbJointFit`](@ref), the default, searches upward for an intensity at which the joint fit converges. [`FixPilotCentre`](@ref) keeps the intensity and fits the shape at the pilot centre. [`BisectJointFit`](@ref) reads the joint fit at each step of its search. `joint_fit = nothing` skips the rule: the fit raises a [`SingularFitError`](@ref) when the joint fit fails at the intensity. A fixed centre, and [`MinimumCovarianceDeterminantShrinkage`](@ref), do not read the rule.
 
 # Interfaces
 
@@ -73,7 +75,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Searches upward for an intensity at which the Tyler fit with the joint location converges.
 
-With [`PenalisedShrinkage`](@ref), the intensity at the pilot centre can be at or below the bound of the joint fit, see [`tyler_intensity_bound`](@ref). A second bisection above that bound then reads the shapes of the joint fit.
+With [`PenalisedShrinkage`](@ref), the intensity at the pilot centre can be at or below the bound of the joint fit, see [`joint_intensity_bound`](@ref). A second bisection above that bound then reads the shapes of the joint fit.
 
 The rule then checks the joint fit at the intensity. When that fit does not converge, it takes the smallest larger intensity at which the fit converges and its shape meets `max_cond`, see [`joint_fit_intensity`](@ref). When no intensity below one passes, the fit raises a [`SingularFitError`](@ref). A joint fit that converges at the intensity of the pilot centre keeps that intensity, and the fit logs nothing. When the rule raises the intensity, the fit logs one `@info` that names the two intensities and the rule. This is the default of [`ConditionNumberIntensity`](@ref).
 
@@ -95,7 +97,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Fits the shape at the pilot centre when the Tyler fit with the joint location fails at the intensity.
 
-The rule keeps the intensity that [`ConditionNumberIntensity`](@ref) finds at the pilot centre, the coordinatewise weighted median. When the fit with the joint location converges there, the estimate is that fit. Otherwise, the estimate is the fit at the fixed pilot centre, which is then the location of the result. The fit then logs one `@info`. The shape of that fit exists at the intensity, and its condition number meets `max_cond`.
+The rule keeps the intensity that [`ConditionNumberIntensity`](@ref) finds at the pilot centre, the coordinatewise weighted median. When the fit with the joint location converges there, the estimate is that fit. Otherwise, the estimate is the fit at the fixed pilot centre, which is then the location of the result. The fit then logs one `@info`. The shape of that fit exists at the intensity, and its condition number meets `max_cond`. Its iterations can still stop at `iters`, and the fit then warns, as a fit about that centre does.
 
 # Examples
 
@@ -115,7 +117,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Reads the Tyler fit with the joint location at each step of the search of the intensity.
 
-The rule bisects the interval above the bound of the joint fit, see [`tyler_intensity_bound`](@ref). It keeps the intensities at which the joint fit converges and its shape meets `max_cond`, see [`bounded_joint_fit`](@ref). With [`TraceNormalisedShrinkage`](@ref), which reads only the sign of that bound, the interval starts at zero. It reads no shape at the pilot centre, and each step solves a joint fit. Its intensity differs from that of [`ClimbJointFit`](@ref) also where the joint fit converges at the intensity of the pilot centre. When no intensity below one passes, the fit raises a [`SingularFitError`](@ref).
+The rule bisects the interval above the bound of the joint fit, see [`joint_intensity_bound`](@ref). It keeps the intensities at which the joint fit converges and its shape meets `max_cond`, see [`bounded_joint_fit`](@ref). With [`TraceNormalisedShrinkage`](@ref), which reads only the sign of that bound, the interval starts at zero. It reads no shape at the pilot centre, and each step solves a joint fit. Its intensity differs from that of [`ClimbJointFit`](@ref) also where the joint fit converges at the intensity of the pilot centre. When no intensity below one passes, the fit raises a [`SingularFitError`](@ref).
 
 # Examples
 
@@ -180,7 +182,9 @@ Abstract supertype for the tests that read whether a subspace holds too much wei
 
 The shape of [`TylerCovariance`](@ref) exists only when each subspace through the centre holds less than its share of the weight of the observations. With no shrinkage, the share of a subspace of dimension ``r`` is ``r/p``. With [`PenalisedShrinkage`](@ref) at the intensity ``\\rho``, it is ``r / (p (1 - \\rho))``. At exactly its share, a fit with no shrinkage can have a shape that is not unique, and a test refuses it too. A run of equal rows, such as days with no return, puts its observations on one line. An asset with no return on most days puts them on a hyperplane.
 
-The field `share_test` of [`TylerCovariance`](@ref) holds the test. The default, `share_test = nothing`, reads the bound of [`tyler_intensity_bound`](@ref) alone. With more observations than assets, that bound reads no value of the data. A fit on a window whose shape does not exist then returns its last iterate. It can also converge to a shape that is almost singular, with no warning.
+The field `share_test` of [`TylerCovariance`](@ref) holds the test. The default, `share_test = nothing`, reads the number and the weights of the observations away from the centre alone, see [`away_shape_exists`](@ref). It does not read their directions. A fit on a window where a subspace holds too much weight then returns its last iterate. It can also converge to a shape that is almost singular, with no warning.
+
+The observations at the centre leave the fit. On a window with many of them, the others can be too few for a shape. One of the others can also hold too much of their weight. The default refuses that window with no shrinkage, and a test refuses it too.
 
 A test raises a [`SingularFitError`](@ref) on such a window, and a prior over it falls back. [`LineShareTest`](@ref) reads the lines through the centre. [`SubspaceShareTest`](@ref) reads every subspace, so its answer is exact.
 
@@ -361,8 +365,8 @@ Where:
 
   - ``\\mathbf{S}``: The spatial sign covariance, the mean of the product moments of the unit vectors of the observations.
   - ``\\hat{\\gamma}``: The sphericity, clamped into ``[1, p]``.
-  - ``n``: The number of observations, or the effective count of the weights.
-  - ``h``: The number of observations of the subset. A fixed centre gives ``h`` in place of ``h - 1``.
+  - ``n``: The number of observations away from the centre, or the effective count of their weights. An observation at the centre has no direction, so ``\\mathbf{S}`` leaves it out too.
+  - ``h``: The number of observations of the subset. A fixed centre gives ``h`` in place of ``h - 1``, and ``h`` is then the number of observations of the subset away from the centre. With none of them, the intensity is one.
   - ``p``: The number of assets.
 
 # Examples
@@ -407,7 +411,7 @@ Where:
 
   - ``\\mathbf{R}``: ``p`` times the spatial sign covariance of the data.
   - ``\\mathbf{V}``: The pilot shape, with ``\\mathrm{tr}(\\mathbf{V}^{-1}) = p``.
-  - ``n``: The number of observations, or the effective count of the weights.
+  - ``n``: The number of observations away from the centre, or the effective count of their weights. An observation at the centre has no direction, so ``\\mathbf{R}`` leaves it out too.
   - ``p``: The number of assets.
 
 The rule clamps the intensity into ``[0, 1]``.
@@ -487,7 +491,7 @@ Where:
 
   - ``\\mathbf{V}(\\rho)``: The shape at the intensity ``\\rho``. The first equation holds for [`TraceNormalisedShrinkage`](@ref), and the second for [`PenalisedShrinkage`](@ref).
   - ``\\mathbf{R}``: ``p`` times the spatial sign covariance of the data.
-  - ``n``: The number of observations, or the effective count of the weights.
+  - ``n``: The number of observations away from the centre, or the effective count of their weights. An observation at the centre has no direction, so ``\\mathbf{R}`` leaves it out too.
   - ``p``: The number of assets.
 
 A value ``r`` of one or more gives the intensity one.
@@ -575,7 +579,9 @@ $(DocStringExtensions.TYPEDEF)
 
 Blends each step of the shape equation with the target, with no normalisation, so the shape is the minimum of a penalised cost.
 
-[ollila2014](@cite) derives the form from a penalty on the trace of the inverse shape. Its Theorem 3 shows that the shape exists in general position when the intensity is above ``1 - n/p``. With no fixed centre, the fit needs an intensity above ``1 - (W - w_{\\max})/(p \\, w_{\\max})``. ``W`` is the total weight of the observations and ``w_{\\max}`` the largest. With equal weights and ``n \\le p``, that is ``1 - (n - 1)/p``, see [`tyler_intensity_bound`](@ref). [sun2014](@cite) derives the same form from a Kullback-Leibler penalty.
+[ollila2014](@cite) derives the form from a penalty on the trace of the inverse shape. Its Theorem 3 shows that the shape exists in general position when the intensity is above ``1 - n/p``. With no fixed centre, a fit whose location lies on no observation needs an intensity above ``1 - (W - w_{\\max})/(p \\, w_{\\max})``. ``W`` is the total weight of the observations and ``w_{\\max}`` the largest. With equal weights and ``n \\le p``, that is ``1 - (n - 1)/p``, see [`tyler_intensity_bound`](@ref).
+
+A location on a heavy observation leaves it out, and the fit then needs a lower intensity, see [`joint_intensity_bound`](@ref). [sun2014](@cite) derives the same form from a Kullback-Leibler penalty.
 
 # Mathematical definition
 
@@ -921,10 +927,12 @@ end
 
 Returns the estimate of the sphericity of a scatter from its [`spatial_sign_scatter`](@ref), clamped into ``[1, p]``.
 
+A scatter of one direction has ``\\mathrm{tr}(\\mathbf{R}^2)/p = p``, so the estimate is ``p`` for each count ``n > 1``. At the count one the formula is zero over zero. The function returns the limit ``p`` there.
+
 # Arguments
 
   - `R`: The spatial sign scatter, of trace ``p``.
-  - `n`: The number of observations, or the effective count of the weights.
+  - `n`: The number of observations of the scatter, or the effective count of their weights, see [`away_observation_count`](@ref).
 
 # Returns
 
@@ -940,6 +948,9 @@ Returns the estimate of the sphericity of a scatter from its [`spatial_sign_scat
 """
 function sphericity(R::MatNum, n::Number)
     p = size(R, 1)
+    if n <= 1
+        return p * one(eltype(R))
+    end
     return clamp(n / (n - 1) * (sum(abs2, R) / p - p / n), one(eltype(R)), p)
 end
 """

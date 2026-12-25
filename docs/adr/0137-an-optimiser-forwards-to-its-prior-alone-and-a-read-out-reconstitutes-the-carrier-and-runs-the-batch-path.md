@@ -361,6 +361,15 @@ refusal into an `OptimisationFailure` (ADR 0117, amendment of #2503).
   the `NoInvestableAssetError` of `investable_mask` inside `optimise`, and the fallback chain
   runs, as in the batch solve over the same window.
 
+## Amendment (2026-12-22, #2861)
+
+[#2861](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/2861) lets the fold loop take a schedule
+on `pe` and a schedule of optimisers: it fits a new entry again from the rows of the fold. The refusal
+in *What the step refuses, and why* stays for a step taken by hand. The amendment of
+that date to
+[ADR 0140](0140-a-walk-forward-declares-its-fold-fit-and-the-online-arm-threads-the-estimator-from-a-cold-start.md)
+holds the rule.
+
 ## Amendment (2026-12-24, #3070): the step takes an estimation mask that differs from the active mask
 
 The refusal of *An estimation mask narrower than the active mask* is withdrawn. Three facts changed
@@ -404,6 +413,8 @@ records both. An `EmpiricalPrior` can hold, in `me`, a prior that reads the esti
 - **The head of an online portfolio selection refuses the mask.** Its buffer records the active mask
   alone, and its rule reads that buffer at each row. So it refuses a mask that a member of the rule
   or the Allocation Set of the fold reads, with the batch fit as the cure. A fee reads no mask. Its fallback steps itself, and gets both masks.
+  A fallback that holds a Step Schedule (#2861) does not step. The head keeps its rows, with the
+  estimation mask when an entry can read it.
 
 The other form was a record of both masks at each step. A plain prior would then store a second mask
 of the whole stream that nothing reads. A refusal of a member that reads an unrecorded mask was the

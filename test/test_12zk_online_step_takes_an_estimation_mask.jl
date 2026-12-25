@@ -430,4 +430,58 @@ using PortfolioOptimisers, Clarabel, LinearAlgebra, StableRNGs, Statistics, Test
         ivr = InverseVolatility(; pe = EmpiricalPrior(; ce = regime))
         @test step_mask(OnlinePortfolioSelection(; fb = ivr)) == amsk
     end
+    @testset "The head of an online selection keeps both masks for a schedule in its fallback" begin
+        # Asset 1 holds the whole book and leaves at row 90. The caps of the other assets sum
+        # to 0.8, so the head fails at each fold, and its fallback answers. A fallback that
+        # holds a Step Schedule does not step, so the head keeps its rows (#2991).
+        gone = copy(amsk)
+        gone[90:T, 1] .= false
+        left(m) = ReturnsResult(; nx = nx, X = ifelse.(gone, X, NaN),
+                                pnl = AssetPanel(; amsk = gone, emsk = m))
+        two, same = left(emsk .& gone), left(copy(gone))
+        caps = BoundedAllocationSet(;
+                                    wb = WeightBounds(; lb = zeros(N),
+                                                      ub = [1.0, 0.2, 0.2, 0.2, 0.2]))
+        failing(fb) = OnlinePortfolioSelection(; alg = BuyAndHold(), set = caps,
+                                               w0 = [1.0, 0.0, 0.0, 0.0, 0.0], fb = fb)
+        reader = EmpiricalPrior(; ce = composite)
+        utility = utility_head(reader)
+        plain = EqualWeighted()
+        online_cv = OnlineIndexWalkForward(100, 20)
+        batch_cv = IndexWalkForward(100, 20; expand_train = true)
+        fold_weights(opt, cv, rd = two) = [p.res.w
+                                           for p in cross_val_predict(opt, rd, cv).pred]
+        # The reader is the entry of a vector, the value of a function, and the prior of the
+        # fallback. In the batch loop an entry `Online(reader)` has no fit, so the oracle of
+        # that schedule is the schedule of its plain entry.
+        vec = TimeDependent([plain, utility, utility])
+        for (fb, oracle) in
+            ((vec, vec), (TimeDependent(ctx -> ctx.i == 1 ? plain : utility), vec),
+             (utility_head(TimeDependent([reader, EmpiricalPrior(), reader])),
+              utility_head(TimeDependent([reader, EmpiricalPrior(), reader]))),
+             (TimeDependent([plain, utility_head(Online(reader)), utility]), vec))
+            @test PO.holds_step_schedule(fb) && PO.reads_estimation_mask(fb)
+            b = fold_weights(failing(oracle), batch_cv)
+            @test length(b) == 3 && all(w -> isapprox(sum(w), 1; rtol = 1e-6), b)
+            @test isapprox(fold_weights(failing(fb), online_cv), b; rtol = 1e-6)
+            # A copy of the active mask in place of the estimation mask gives other weights.
+            @test !isapprox(fold_weights(failing(oracle), batch_cv, same), b; rtol = 1e-5)
+        end
+        kept(fb) = folded(failing(fb), two).cache.fbr
+        rows_kept = kept(vec)
+        @test PO.returns_result(rows_kept, rows_kept.X).pnl.emsk == emsk .& gone
+        # A schedule whose entries read no estimation mask stores one mask.
+        @test isnothing(kept(TimeDependent([plain, InverseVolatility(), plain])).X.M)
+    end
+    @testset "A step by hand refuses a schedule that owns the rows of a Pipeline" begin
+        # The step asks each other step for the mask, and then refuses the schedule by name.
+        for steps in ((TimeDependent([EqualWeighted(), InverseVolatility()]),),
+                      [TimeDependent(ctx -> EqualWeighted())])
+            @test_throws ArgumentError partial_fit!(Pipeline(; steps = steps),
+                                                    rows(narrow, 1:20))
+            @test occursin("has no online step",
+                           message(() -> partial_fit!(Pipeline(; steps = steps),
+                                                      rows(narrow, 1:20))))
+        end
+    end
 end

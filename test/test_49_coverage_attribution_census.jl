@@ -225,29 +225,105 @@ end
         and a guard is one line.
         =#
         wf = read(joinpath(ROOT, ".github", "workflows", "ReusableTest.yml"), String)
-        cut = findfirst("\n  coverage:\n", wf)
-        @test !isnothing(cut)
-        test_job, cov_job = wf[1:first(cut)], wf[first(cut):end]
+        cuts = [findfirst("\n  $job:\n", wf) for job in ("test", "verdict", "coverage")]
+        @test !any(isnothing, cuts) && issorted(first.(cuts))
+        test_job = wf[first(cuts[1]):first(cuts[2])]
+        cov_job = wf[first(cuts[3]):end]
         # The steps of a job, split at their list markers.
         steps(job) = split(job, r"\n      - ")
         step(job, key) = only(filter(s -> occursin(key, s), steps(job)))
         guard(s) = (m = match(r"\n\s+if: (.*)", s); isnothing(m) ? nothing : strip(m[1]))
 
-        # The ratchet decides the conclusion of its job.
-        @test !occursin(r"\n\s+continue-on-error:", cov_job)
+        # The ratchet decides the conclusion of its job. Only Codecov may fail with no effect.
+        @test filter(contains(r"\n\s+continue-on-error:"), steps(cov_job)) ==
+              [step(cov_job, "codecov/codecov-action")]
         tripped = "\${{ failure() && steps.ratchet.outcome == 'failure' }}"
         @test guard(step(cov_job, "name: Report a tripped ratchet")) == tripped
         @test guard(step(cov_job, "name: Publish the Refresh Artifact")) == tripped
 
-        # A red suite still hands over its `lcov.info`, and the `coverage` job still reads it.
+        # A red part still hands over its coverage, under the name that the join reads (#3110).
         ran = "\${{ !cancelled() && inputs.run_codecov && steps.runtest.outcome != 'skipped' }}"
         @test occursin("id: runtest", step(test_job, "julia-runtest"))
         @test guard(step(test_job, "julia-processcoverage")) == ran
-        publish = step(test_job, "name: Publish lcov.info for the ratchet")
-        @test occursin("id: publish_lcov", publish)
+        rename = step(test_job, "name: Name lcov.info for its part")
+        @test guard(rename) == ran
+        @test occursin("mv lcov.info \"lcov-\${{ matrix.part }}.info\"", rename)
+        publish = step(test_job, "name: Publish the coverage of the part")
         @test guard(publish) == ran
-        @test occursin("lcov: \${{ steps.publish_lcov.outcome }}", test_job)
-        @test occursin("\n    if: \${{ !cancelled() && inputs.run_codecov && " *
-                       "needs.test.outputs.lcov == 'success' }}", cov_job)
+        @test occursin("\n          name: lcov-\${{ matrix.part }}\n", publish)
+        @test occursin("\n          path: lcov-\${{ matrix.part }}.info\n", publish)
+        # With no zeros in it: a zero of one part would be a miss of a line that another part runs.
+        @test occursin("\n      DISABLE_AMEND_COVERAGE_FROM_SRC: \"yes\"\n", test_job)
+
+        # The `coverage` job runs whatever the parts did, and joins them before the ratchet reads.
+        @test occursin("\n    needs: test\n", cov_job)
+        @test occursin("\n    if: \${{ !cancelled() && inputs.run_codecov }}\n", cov_job)
+        download = step(cov_job, "actions/download-artifact")
+        @test occursin("pattern: lcov-*", download)
+        # A second attempt reads the artifacts of the first through the token, and may write its own.
+        @test occursin("github-token: \${{ github.token }}", download)
+        uploads = filter(contains("actions/upload-artifact"),
+                         [steps(test_job); steps(cov_job)])
+        @test length(uploads) == 3 && all(contains("overwrite: true"), uploads)
+        order = findfirst.(["join_lcov.jl coverage_download lcov.info",
+                            "COVERAGE_LCOV: lcov.info"], cov_job)
+        @test !any(isnothing, order) && issorted(first.(order))
+        # Codecov reads a green suite alone.
+        @test guard(step(cov_job, "codecov/codecov-action")) ==
+              "\${{ needs.test.result == 'success' }}"
+        # An upload that fails comes after the ratchet, so it does not hide the verdict.
+        @test last(steps(cov_job)) == step(cov_job, "name: Publish the joined lcov.info")
+    end
+
+    # ------------------------------------- check 6: the parts and the required check
+
+    @testset "The parts of `ReusableTest.yml` are the whole suite, and one job gives the verdict" begin
+        #=
+        Issue #3110. `.github/suite_verdict.sh` is red when a run does not hold each part, because
+        this file runs inside a part and cannot see that its own part is gone. This check finds the
+        same fault before the push. A merge into
+        `main` waits for the job `verdict` by name, and GitHub reads a skipped required check as
+        passed, so its guard must be `always()`.
+        =#
+        workflows = joinpath(ROOT, ".github", "workflows")
+        wf = read(joinpath(workflows, "ReusableTest.yml"), String)
+        cuts = [findfirst("\n  $job:\n", wf) for job in ("test", "verdict", "coverage")]
+        test_job = wf[first(cuts[1]):first(cuts[2])]
+        verdict_job = wf[first(cuts[2]):first(cuts[3])]
+        job_name(job) = match(r"\n    name: (.*)\n", job)[1]
+
+        parts = split(match(r"\n        part: \[(.*)\]\n", test_job)[1], ", ")
+        n = length(parts)
+        @test n > 1 && parts == ["$k-of-$n" for k in 1:n]
+        @test n == TOML.parsefile(joinpath(ROOT, "test", "suite_times.toml"))["parts"]
+        @test occursin("\n          test_args: --part=\${{ matrix.part }}\n", test_job)
+        @test occursin("\n      fail-fast: false\n", test_job)
+
+        @test occursin("\n    needs: test\n", verdict_job)
+        @test occursin("\n    if: \${{ always() }}\n", verdict_job)
+        @test occursin("\n          RESULT: \${{ needs.test.result }}\n", verdict_job)
+        @test occursin("\n        run: bash .github/suite_verdict.sh\n", verdict_job)
+        # The script finds the parts by the name of the suite, which ends the name of each part.
+        suite = job_name(verdict_job)
+        @test occursin("\n          SUITE: $suite\n", verdict_job)
+        @test job_name(test_job) == "Part \${{ matrix.part }} - $suite"
+
+        # The name of the verdict on a push is the context that the ruleset waits for.
+        caller = read(joinpath(workflows, "Test.yml"), String)
+        only_value(key) = match(Regex("\n        $key: \\[\"?([^\",\\]]*)\"?\\]\n"),
+                                caller)[1]
+        version, os, arch, allow = only_value.(("version", "os", "arch", "allow_failure"))
+        name = replace(suite, "\${{ inputs.version }}" => version,
+                       "\${{ inputs.os }}" => os, "\${{ inputs.arch }}" => arch,
+                       "\${{ github.event_name }}" => "push")
+        ruleset = read(joinpath(ROOT, ".github", "rulesets", "protect-main.json"), String)
+        @test occursin("\"context\": \"test ($version, $os, $arch, $allow) / $name\"",
+                       ruleset)
+
+        # A called workflow that asks for a scope its caller does not grant does not start.
+        for file in ("ReusableTest.yml", "Test.yml", "TestOnPRs.yml")
+            @test occursin("\npermissions:\n  contents: read\n  actions: read\n",
+                           read(joinpath(workflows, file), String))
+        end
     end
 end

@@ -81,7 +81,7 @@ form of the row. The queue session orders the rows and takes each one at its rev
 A stack is a chain of pull requests. Each layer shows its own diff, and the rules of `main` hold for
 each layer. Use one when the upper change needs the code of the lower change, and each is a review of
 its own. Three layers are the most: a push to a layer runs the CI of each layer above it, and one
-run takes about three hours.
+run takes about two hours.
 
 1. Open the upper pull request with the head branch of the lower one as its base.
 2. Make the two a stack, bottom first:

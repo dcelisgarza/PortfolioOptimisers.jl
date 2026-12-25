@@ -238,12 +238,16 @@ end
     end
 
     @testset "A wrapper and a schedule compose in one direction" begin
-        # Neither wraps the other, because they resolve at different times: a wrapper once at
-        # warm-up, a schedule once per fold.
-        @test_throws ArgumentError Online(TimeDependent([BufferProbe(), BufferProbe()]))
-        @test_throws ArgumentError TimeDependent([Online(BufferProbe()),
-                                                  Online(BufferProbe())])
-        @test_throws ArgumentError TimeDependent([1, 2]; default = Online(BufferProbe()))
+        # A schedule is not one estimator, so a wrapper around it has nothing to buffer. An
+        # entry of a schedule is one estimator, so it takes a wrapper.
+        @test_throws "Wrap the entries" Online(TimeDependent([BufferProbe(), BufferProbe()]))
+        tde = TimeDependent([Online(BufferProbe()), Online(BufferProbe())])
+        @test all(x -> isa(x, Online), tde.val)
+        @test isa(TimeDependent([1, 2]; default = Online(BufferProbe())).default, Online)
+        op = Online(BufferProbe(); max_history = 4)
+        tdc = TimeDependent(op)
+        @test tdc.val(nothing) === op
+        @test TimeDependent(; val = op).val(nothing) === op
         # A host may hold a wrapper in one field and a schedule in another. Each resolves at
         # its own time, and seeding leaves the schedule untouched.
         h = SchedProbe(; inner = Online(BufferProbe(); max_history = 5),
