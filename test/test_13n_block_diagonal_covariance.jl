@@ -1435,12 +1435,17 @@ end
     data(rows) = ReturnsResult(; nx = nx, X = X[rows, :], pnl = cut(rows))
     ce = BlockDiagonalCovariance(; group = "issuer", links = nothing, weak = nothing)
     fold(o, steps...) = foldl((o, rows) -> partial_fit!(o, data(rows)), steps; init = o)
-    for est in (ce, PortfolioOptimisersCovariance(; ce = ce)), cap in (nothing, 80)
+    lasso(s) = GraphicalLassoCovariance(; ce = ce, strength = s)
+    for est in
+        (ce, PortfolioOptimisersCovariance(; ce = ce), lasso(FixedStrength(; gamma = 0.1)),
+         lasso(CrossValidatedStrength())), cap in (nothing, 80)
+
         o = BDC.update_online_estimator(Online(est; max_history = cap))
         o = fold(o, 1:60, 61:100, 101:T)
         rows = isnothing(cap) ? (1:T) : ((T - cap + 1):T)
         @test cov(o) ≈ cov(est, X[rows, :], cut(rows))
         @test cor(o) ≈ cor(est, X[rows, :], cut(rows))
+        @test var(o) ≈ var(est, X[rows, :], cut(rows))
         @test !iszero(cov(o)[1, 2])
         # The keyword takes the place of the field.
         @test cov(o; groups = [0, 1, 1, 0]) ≈
@@ -1472,4 +1477,35 @@ end
     @test_throws ArgumentError cov(o)
     @test BDC.reads_panel_fields(ce) && !BDC.reads_panel_fields(BlockDiagonalCovariance())
     @test BDC.reads_panel_fields(GeodesicShrinkageCovariance(; ce = ce))
+end
+
+@testset "20. A series and a fold with Known Groups and no Asset Panel" begin
+    rng = StableRNG(20)
+    T = 120
+    X = bdc_returns(rng, T, [1, 1, 2, 2])
+    gapped = copy(X)
+    gapped[1:5, 2] .= NaN
+    ce = BlockDiagonalCovariance(; ce = Covariance(), links = nothing, weak = nothing)
+    # A row of the series reduces to the Coverage Universe of its window, as `var` does.
+    lasso = GraphicalLassoCovariance(; ce = ce, penalty = FullMatrixPenalty())
+    H = repeat([1 1 2 2], T)
+    for est in (lasso, GeodesicShrinkageCovariance(; ce = ce)), groups in ([1, 1, 2, 2], H)
+        V = BDC.variance_series(est, gapped, nothing; groups = groups)
+        for t in (30, T)
+            g = isa(groups, AbstractMatrix) ? groups[1:t, :] : groups
+            @test isapprox(V[t, :], vec(var(est, gapped[1:t, :], nothing; groups = g));
+                           nans = true)
+        end
+        @test isnan(V[T, 2]) && all(isfinite, V[T, [1, 3, 4]])
+        W = isa(groups, AbstractMatrix) ? collect(groups') : groups
+        @test isapprox(BDC.variance_series(est, collect(gapped'), nothing; dims = 2,
+                                           groups = W), V'; nans = true)
+    end
+    # The test part of the first fold ends at a row at which no asset has a group.
+    H[40, :] .= 0
+    cv = GraphicalLassoCovariance(; ce = ce,
+                                  strength = CrossValidatedStrength(; cv = KFold(; n = 3)))
+    fit = BDC.graphical_lasso(cv, X; groups = H)
+    on = AssetPanel(; amsk = trues(T, 4), emsk = trues(T, 4))
+    @test fit.sigma ≈ BDC.graphical_lasso(cv, X, on; groups = H).sigma
 end

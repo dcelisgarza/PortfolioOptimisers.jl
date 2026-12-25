@@ -1007,8 +1007,7 @@ function graphical_lasso(ce::GraphicalLassoCovariance_NoCache; kwargs...)
 end
 function graphical_lasso(ce::GraphicalLassoCovariance; kwargs...)
     state = partial_fit_cache(ce)
-    return graphical_lasso(ce, sample_buffer(state); sample_buffer_kwargs(state)...,
-                           implied_volatility_buffer_kwargs(state)..., kwargs...)
+    return buffer_refit(graphical_lasso, ce, state, sample_buffer_panel(state); kwargs...)
 end
 """
     Statistics.cov(ce::GraphicalLassoCovariance, X::MatNum; dims::Int = 1, kwargs...)
@@ -1100,7 +1099,7 @@ For an [`OffDiagonalPenalty`](@ref):
 For another rule:
 
  1. `var` returns the diagonal of the covariance matrix of the fit, and `std` its square root.
- 2. `variance_series` fits the observations `1` to `t` for row `t`. When [`reduces_each_window`](@ref) answers `true`, it runs [`coverage_variance_series`](@ref). Otherwise each row reads the panel method of `var`. The rows of a call with `groups` do the same, because each row reads its own Known Groups. The rows of an inner estimator also do it when it reads a Panel Field, by [`reads_panel_fields`](@ref).
+ 2. `variance_series` fits the observations `1` to `t` for row `t`. When [`reduces_each_window`](@ref) answers `true`, it runs [`coverage_variance_series`](@ref). Otherwise each row reads the panel method of `var`. The rows of a call with `groups` do the same through [`grouped_variance_series`](@ref), because each row reads its own Known Groups. The rows of an inner estimator also do it when it reads a Panel Field, by [`reads_panel_fields`](@ref).
 
 # Arguments
 
@@ -1147,7 +1146,9 @@ function Statistics.std(ce::OffDiagonalGraphicalLasso, X::MatNum, pnl::Option{<:
 end
 function variance_series(ce::GraphicalLassoCovariance, X::MatNum, pnl::Option{<:AssetPanel};
                          dims::Int = 1, kwargs...)
-    return if reduces_each_window(ce) && !reads_panel_fields(ce) && !haskey(kwargs, :groups)
+    return if haskey(kwargs, :groups)
+        grouped_variance_series(ce, X, pnl; dims = dims, kwargs...)
+    elseif reduces_each_window(ce) && !reads_panel_fields(ce)
         coverage_variance_series(ce, X, pnl; dims = dims, kwargs...)
     else
         variance_series(ce, nothing, nothing, X, pnl; dims = dims, kwargs...)

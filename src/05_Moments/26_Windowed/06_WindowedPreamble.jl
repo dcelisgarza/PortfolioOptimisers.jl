@@ -651,6 +651,44 @@ function variance_series(est, w::Option{<:ObsWeights}, window::Option{<:Int_VecI
     return isone(dims) ? val : permutedims(val)
 end
 """
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Compute the variance series of a call with Known Groups, one fit of the panel method of `var` at each row.
+
+A call with the keyword `groups` reads the groups of each row, so no reduce-and-expand series answers it. [`panel_series_row`](@ref) reduces the window to its Coverage Universe for a plain estimator, with and without an Asset Panel, and it cuts the codes with the assets.
+
+# Algorithm
+
+ 1. Allocate the `NaN` frame with [`coverage_series_frame`](@ref).
+ 2. Write the row of [`panel_series_row`](@ref) on the rows `1` to `t` into each row `t`.
+ 3. Return the series, transposed when `dims == 2`.
+
+# Arguments
+
+  - `est`: The covariance estimator.
+  - $(arg_dict[:X])
+  - $(arg_dict[:pnl_moment])
+  - $(arg_dict[:dims])
+  - `kwargs...`: Keywords of the fit, with `groups`.
+
+# Returns
+
+  - `val::Matrix{<:Number}`: The variance series, shaped as `(T, N)` if `dims == 1` or `(N, T)` if `dims == 2`.
+
+# Related
+
+  - [`panel_series_row`](@ref)
+  - [`variance_series(est, w::Option{<:ObsWeights}, window::Option{<:Int_VecInt}, X::MatNum, pnl::Option{<:AssetPanel})`](@ref)
+"""
+function grouped_variance_series(est, X::MatNum, pnl::Option{<:AssetPanel}; dims::Int = 1,
+                                 kwargs...)
+    val, _ = coverage_series_frame(dims_oriented(dims, X), pnl)
+    for t in axes(val, 1)
+        val[t, :] = panel_series_row(est, nothing, 1:t, X, pnl; dims = dims, kwargs...)
+    end
+    return isone(dims) ? val : permutedims(val)
+end
+"""
     const SeedWindowed = Union{WindowedExpectedReturns{<:Any, <:Any, <:Any, <:SeedWindow},
                                WindowedCovariance{<:Any, <:Any, <:Any, <:SeedWindow},
                                WindowedVariance{<:Any, <:Any, <:Any, <:SeedWindow},

@@ -994,7 +994,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Compute the point-in-time variance series of a [`GeodesicShrinkageCovariance`](@ref) over an Asset Panel.
 
-When `ce.ce` is mask-aware, by [`reads_active_mask`](@ref), each row fits the panel method of `var` on the observations `1` to `t`, so it reads the gaps of the window. When `ce.ce` is plain, the series is the reduce-and-expand series of [`coverage_variance_series`](@ref).
+When `ce.ce` is mask-aware, by [`reads_active_mask`](@ref), each row fits the panel method of `var` on the observations `1` to `t`, so it reads the gaps of the window. When `ce.ce` is plain, the series is the reduce-and-expand series of [`coverage_variance_series`](@ref). A call with the keyword `groups` reads each row with [`grouped_variance_series`](@ref), because each row reads its own Known Groups.
 
 # Arguments
 
@@ -1016,7 +1016,9 @@ When `ce.ce` is mask-aware, by [`reads_active_mask`](@ref), each row fits the pa
 """
 function variance_series(ce::GeodesicShrinkageCovariance, X::MatNum,
                          pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)
-    return if reads_active_mask(ce) || reads_panel_fields(ce) || haskey(kwargs, :groups)
+    return if haskey(kwargs, :groups)
+        grouped_variance_series(ce, X, pnl; dims = dims, kwargs...)
+    elseif reads_active_mask(ce) || reads_panel_fields(ce)
         variance_series(ce, nothing, nothing, X, pnl; dims = dims, kwargs...)
     else
         coverage_variance_series(ce, X, pnl; dims = dims, kwargs...)

@@ -313,9 +313,9 @@ end
 @define_pretty_show(AbstractCovarianceEstimator)
 """
     buffer_refit(f, ce::AbstractCovarianceEstimator, state::SampleBufferState, pnl::Nothing;
-                 kwargs...) -> MatNum
+                 kwargs...)
     buffer_refit(f, ce::AbstractCovarianceEstimator, state::SampleBufferState,
-                 pnl::AssetPanel; kwargs...) -> MatNum
+                 pnl::AssetPanel; kwargs...)
 
 Run the batch verb of a covariance estimator over the rows of its buffer.
 
@@ -332,7 +332,7 @@ Both give the implied volatilities of [`implied_volatility_buffer_kwargs`](@ref)
 
 # Arguments
 
-  - `f`: The batch verb, `Statistics.cov` or `Statistics.cor`.
+  - `f`: The batch verb, `Statistics.cov`, `Statistics.cor` or [`graphical_lasso`](@ref).
   - $(arg_dict[:ce])
   - `state`: The buffer to read.
   - `pnl`: The panel of [`sample_buffer_panel`](@ref), or `nothing`.
@@ -340,7 +340,7 @@ Both give the implied volatilities of [`implied_volatility_buffer_kwargs`](@ref)
 
 # Returns
 
-  - `S::MatNum`: The matrix that `f` returns.
+  - `val`: The answer of `f`.
 
 # Related
 
