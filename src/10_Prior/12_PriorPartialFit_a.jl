@@ -1570,7 +1570,7 @@ The fold takes a factor observation and drops it, because `prior(EmpiricalPrior(
 
  1. Refuse a prior whose fit reads data that a matrix does not carry, with [`assert_matrix_step`](@ref). Orient a matrix `X`, a matrix `iv` and the two masks beside them to `observations × assets` with `dims_oriented`, transposing them when `dims == 2`. A matrix `X` then takes the steps below in [`fold_carry_block`](@ref), over its unmarked observations and their active mask, which [`shared_series_member_rows`](@ref) gives.
  2. Under the horizon method, take `log1p` of the observations of step 1.
- 3. Append every arithmetic observation, with `iv`, `ivpa` and the marks `gaps`, to the carry state through [`fold_carry`](@ref). A member can fold in place, so the carry state checks the step first. The carry state records the Coverage Universe of the unmarked observations. No member that folds reads `iv`, and a member that does not fold reads it from the carried buffer at the call with no data.
+ 3. Append every arithmetic observation, with `iv`, `ivpa` and the marks `gaps`, to the carry state through [`fold_carry`](@ref). The keywords go with them, less the estimation mask when [`carry_record_kwargs`](@ref) drops it. A member can fold in place, so the carry state checks the step first. The carry state records the Coverage Universe of the unmarked observations. No member that folds reads `iv`, and a member that does not fold reads it from the carried buffer at the call with no data.
  4. Fold `pe.me` and `pe.ce` through [`fold_carry_members`](@ref), on the observations of step 2 under the horizon method and on the observations of step 1 otherwise. At the first step, when `pe.cache` is `nothing`, it first refuses a member that holds a state.
  5. Under the horizon method, join the Coverage Universe of the log-returns of step 2 to that record with [`fold_coverage`](@ref). A return of -1 has no finite log, so the asset leaves the record, as it leaves the batch fit. Return the estimator with its members and its `cache` field rebound.
 
@@ -1583,7 +1583,7 @@ The fold takes a factor observation and drops it, because `prior(EmpiricalPrior(
   - `iv`: The implied volatilities of the observations, oriented as `X` is, or `nothing`. The carry state records them.
   - `ivpa`: The implied volatility risk premium adjustment, or `nothing`. The carry state pins it.
   - $(arg_dict[:pf_active_mask])
-  - `estimation_mask`: The estimation mask of the block, of the shape of `X`, or `nothing`. The fold of a covariance that reads it takes it. Under a matrix `X`, the carry state records it when [`records_estimation_mask`](@ref) answers `true`.
+  - `estimation_mask`: The estimation mask of the block, of the shape of `X`, or `nothing`. The fold of a covariance that reads it takes it. The carry state records it when [`records_estimation_mask`](@ref) answers `true`.
   - `gaps`: Under a matrix `X`, one mark for each observation, `true` at an observation with a Shared Series gap, or `nothing`. The carry state records them.
   - `kwargs...`: Additional keyword arguments, forwarded to the two members and to the carry state.
 
@@ -1613,7 +1613,8 @@ function partial_fit!(pe::EmpiricalPrior{<:Any, <:Any, Nothing, <:Any, <:Any,
                       ivpa::Option{<:Num_VecNum} = nothing, kwargs...)
     assert_matrix_step(pe)
     # The carry state refuses a step before a member folds in place.
-    cache = fold_carry(pe.cache, x; iv = iv, ivpa = ivpa, kwargs...)
+    cache = fold_carry(pe.cache, x; iv = iv, ivpa = ivpa,
+                       carry_record_kwargs(pe, values(kwargs))...)
     pe = fold_carry_members(pe, x, nothing, nothing, (; iv = iv, ivpa = ivpa); kwargs...)
     return rebuild_struct(pe, (; cache = cache))
 end
@@ -1623,7 +1624,8 @@ function partial_fit!(pe::EmpiricalPrior{<:Any, <:Any, <:Number, <:Any, <:Any,
                       ivpa::Option{<:Num_VecNum} = nothing, kwargs...)
     assert_matrix_step(pe)
     xl = log1p.(x)
-    cache = fold_carry(pe.cache, x; iv = iv, ivpa = ivpa, kwargs...)
+    cache = fold_carry(pe.cache, x; iv = iv, ivpa = ivpa,
+                       carry_record_kwargs(pe, values(kwargs))...)
     pe = fold_carry_members(pe, xl, nothing, nothing, (; iv = iv, ivpa = ivpa); kwargs...)
     # The members fold the log-returns, and a return of -1 has no finite log.
     return rebuild_struct(pe, (; cache = fold_coverage(cache, xl; kwargs...)))
