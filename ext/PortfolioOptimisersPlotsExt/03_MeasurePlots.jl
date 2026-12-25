@@ -53,7 +53,8 @@ function PortfolioOptimisers.plot_measures(res_vec::AbstractVector{<:Optimisatio
         return if isnothing(pri)
             (imsk, pri, wi, fi)
         else
-            investable_reduction(pri, wi, fi, strict)
+            investable_reduction(pri, wi, fi, strict;
+                                 nx = result_axis_names(imsk, pri, nothing))
         end
     end
     prs = getindex.(views, 2)

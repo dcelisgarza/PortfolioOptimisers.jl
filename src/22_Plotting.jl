@@ -18,6 +18,7 @@
         ts::AbstractVector = 1:size(pr.X, 1),
         compound::Bool = false,
         strict::Bool = false,
+        nx::Option{<:Union{VecStr, VecInt}} = nothing,
         kwargs...
     ) -> Plot
     plot_portfolio_cumulative_returns(
@@ -68,6 +69,7 @@ A gap in the returns does not make the figure `NaN`. A prediction arity is finit
   - `ts`: Labels of the time axis. A [`ReturnsResult`](@ref) that carries `ts` replaces the keyword with its own.
   - `compound`: Compound the returns when `true`, and sum them otherwise.
   - $(arg_dict[:strict_held_gap])
+  - `nx`: Names of the assets of a prior in a message, or `nothing` for their positions. A returns result uses its own names.
   - `pr`: Prior result or [`ReturnsResult`](@ref). The figure reads its `X`.
   - `res`: Optimisation result. The figure reads its weights, and its fees when `fees` is `nothing`, on its investable universe. Without `pr`, it reads the returns of the prior it was fitted on.
   - `pred`: A prediction, whose return series the figure draws.
@@ -1838,7 +1840,7 @@ function plot_cv_dashboard end
         kwargs...
     ) -> Plot
     plot_efficient_frontier(res_vec::AbstractVector{<:OptimisationResult}, rd::ReturnsResult; strict, kwargs...) -> Plot
-    plot_efficient_frontier(w::VecVecNum, pr::Pr_RR; x, y, c, slv, fees, min_risk, max_score, factory, strict, kwargs...) -> Plot
+    plot_efficient_frontier(w::VecVecNum, pr::Pr_RR; x, y, c, slv, fees, min_risk, max_score, factory, strict, nx = nothing, kwargs...) -> Plot
     plot_efficient_frontier(res::OptimisationResult, pr::Pr_RR; fees, strict, kwargs...) -> Plot
     plot_efficient_frontier(res::OptimisationResult, rd::ReturnsResult; fees, kwargs...) -> Plot
 
@@ -1868,6 +1870,7 @@ A measure of a portfolio can be `NaN` or infinite. A portfolio that failed to so
   - `max_score`: Mark the portfolio of largest `c` when `true`. A portfolio with a `c`, an `x` or a `y` that is not finite takes no star.
   - `factory`: Bind each measure through [`factory`](@ref) before the figure scores it.
   - `strict`: Whether a held non-investable asset of a prior, or a Held Gap of a prior or of a returns result, raises an `ArgumentError`. With `false`, each gives a warning.
+  - `nx`: Names of the assets of a prior in a message, or `nothing` for their positions. A returns result uses its own names.
 
 # Validation
 

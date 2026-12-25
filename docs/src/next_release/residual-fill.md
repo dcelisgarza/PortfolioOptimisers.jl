@@ -17,9 +17,13 @@ A scenario is the factor part plus a standardised residual at the latest volatil
 CrossSectionalFactorPrior(; residual_fill = ZeroResidualFill(), kwargs...)
 ```
 
-**These results move, for a panel with such an asset alone.**
+The factor returns can have a gap too. The factor prior can state no moments for a factor and keep the gaps of its returns. Before, such a gap made the scenarios of that observation `NaN` for every asset, also for an asset with a loading of zero on the factor. Now the factor adds zero to the scenario at the gap.
 
-- `pr.X` holds a number at each cell that was `NaN` at an investable asset. No cell that was finite changes, and neither do `mu`, `sigma` and the factor block.
+**These results move, for a panel with an asset that lists late or comes back, or with a factor that has a gap and no moments.** On any other panel, no result moves.
+
+- `pr.X` holds a number at each cell that was `NaN` at an investable asset. No cell that was finite changes, and neither do `mu` and the factor block.
+- `sigma` does not change, with one exception. The matrix processing `mp` of the prior gets the scenarios, and a [`LoGo`](@ref) under a [`VariationOfInformationDistance`](@ref) reads their values. `sigma` can then differ, or a fit that failed now gives a result.
+- With a factor gap, a solve or a risk measure that gave `NaN` or failed because of it now gives a number.
 - A risk measure of the scenarios reads the full sample. On a panel of 40 assets, of which two have 61 and 42 such rows out of 249, equal weights moved so:
 
 | Measure | Before | Now |

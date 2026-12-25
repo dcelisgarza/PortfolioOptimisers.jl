@@ -473,6 +473,25 @@ end
 
 # The scenarios of a prior read a gap as the returns of a `ReturnsResult` do (#3116).
 @testset "A value-level verb of a prior filters the gaps of its scenarios once" begin
+    @testset "The scan of each form of a matrix finds a gap at each entry" begin
+        A = randn(StableRNG(31), 4, 3)
+        forms = [identity, transpose, adjoint, M -> view(M, 2:4, :),
+                 M -> view(M, :, [3, 1]), M -> view(M, [1, 4], :),
+                 M -> view(transpose(M), :, [2, 1]), M -> transpose(view(M, :, [3, 1])),
+                 M -> transpose(view(M, [1, 4], :))]
+        for f in forms
+            @test @inferred(PO.all_finite(f(A)))
+            for i in eachindex(A), v in (NaN, Inf, -Inf)
+                B = copy(A)
+                B[i] = v
+                @test PO.all_finite(f(B)) == all(isfinite, f(B))
+            end
+            # The scan makes no copy of the data.
+            @test PO.filter_held_gaps(ones(size(f(A), 2)), f(A), true) == f(A)
+        end
+        @test PO.all_finite(zeros(0, 3)) && PO.all_finite(zeros(3, 0))
+        @test PO.all_finite([1 2; 3 4]) && !PO.all_finite(Any[1.0 NaN] .+ 0.0)
+    end
     @testset "The reduction keeps a finite prior, and copies nothing" begin
         @test PO.filter_held_gaps(w_full, pr, true) === pr
         @test PO.filter_held_gaps(w_full, rd, true) === rd
@@ -512,6 +531,29 @@ end
         @test isapprox(rc[keep], risk_contribution(cvar, w_keep, prmz))
         @test iszero(rc[k])
         @test_throws ArgumentError risk_contribution(cvar, w_full, prm; strict = true)
+        # A verb of a result views the prior at the mask of the result, where asset 4 is
+        # the third asset. The message keeps the position of the caller.
+        res_on(w, m) = NaiveOptimisationResult(; pr = isnothing(m) ? pr : prk, wb = nothing,
+                                               retcode = OptimisationSuccess(), w = w,
+                                               imsk = m, fb = nothing)
+        res = res_on(w_full, imsk)
+        Xv = copy(pr.X)
+        Xv[1:10, 4] .= NaN
+        prv = LowOrderPrior(; X = Xv, mu = pr.mu, sigma = pr.sigma)
+        rk = @test_logs((:warn, r"Assets \[4\] carry"), expected_risk(cvar, res, prv))
+        @test rk == expected_risk(cvar, w_keep, replace(Xv, NaN => 0.0)[:, keep])
+        err = try
+            expected_risk(cvar, res, prv; strict = true)
+        catch e
+            e
+        end
+        @test err isa ArgumentError && occursin("Assets [4] carry", err.msg)
+        # Without a mask, the view moves no asset.
+        @test_logs((:warn, r"Assets \[4\] carry"),
+                   expected_risk(cvar, res_on(w_full, nothing), prv))
+        # An asset that the prior of the caller leaves out takes the same position.
+        @test_logs((:warn, r"Assets \[4\] are not investable"),
+                   expected_risk(cvar, res, nan_prior(pr, 4)))
     end
     @testset "Each verb gives one message, and the answer of the filtered scenarios" begin
         cvar = ConditionalValueatRisk()

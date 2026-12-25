@@ -129,7 +129,8 @@ function PortfolioOptimisers.plot_efficient_frontier(res_vec::AbstractVector{<:O
         return if isnothing(pri)
             (imsk, pri, wi, fi)
         else
-            investable_reduction(pri, wi, fi, strict)
+            investable_reduction(pri, wi, fi, strict;
+                                 nx = result_axis_names(imsk, pri, nothing))
         end
     end
     pr = getindex.(views, 2)
@@ -158,9 +159,11 @@ function PortfolioOptimisers.plot_efficient_frontier(w::VecVecNum, pr::Pr_RR;
                                                      min_risk::Bool = true,
                                                      max_score::Bool = true,
                                                      factory::Bool = true,
-                                                     strict::Bool = false, kwargs...)
+                                                     strict::Bool = false,
+                                                     nx::Option{<:Union{VecStr, VecInt}} = nothing,
+                                                     kwargs...)
     # One reduction for every axis, so one message names a held asset or a Held Gap.
-    _, pr, w, fees = investable_reduction(pr, w, fees, strict)
+    _, pr, w, fees = investable_reduction(pr, w, fees, strict; nx = nx)
     if factory
         x = PortfolioOptimisers.factory(x, pr, slv)
         y = PortfolioOptimisers.factory(y, pr, slv)
@@ -176,16 +179,22 @@ end
 function PortfolioOptimisers.plot_efficient_frontier(res::OptimisationResult, pr::Pr_RR;
                                                      fees::Option{<:Fees} = nothing,
                                                      kwargs...)
-    _, w, pr, fees = result_investable_view(res, pr, fees)
+    imsk, w, pr, fees = result_investable_view(res, pr, fees)
     return PortfolioOptimisers.plot_efficient_frontier(isa(w, VecVecNum) ? w : [w], pr;
-                                                       fees = fees, kwargs...)
+                                                       fees = fees,
+                                                       nx = result_axis_names(imsk, pr,
+                                                                              nothing),
+                                                       kwargs...)
 end
 function PortfolioOptimisers.plot_efficient_frontier(res::OptimisationResult,
                                                      ::ReturnsResult;
                                                      fees::Option{<:Fees} = nothing,
                                                      kwargs...)
     # The returns result is the tag that asks for the result's own prior.
-    _, w, pr, fees = result_investable_view(res, nothing, fees)
+    imsk, w, pr, fees = result_investable_view(res, nothing, fees)
     return PortfolioOptimisers.plot_efficient_frontier(isa(w, VecVecNum) ? w : [w], pr;
-                                                       fees = fees, kwargs...)
+                                                       fees = fees,
+                                                       nx = result_axis_names(imsk, pr,
+                                                                              nothing),
+                                                       kwargs...)
 end

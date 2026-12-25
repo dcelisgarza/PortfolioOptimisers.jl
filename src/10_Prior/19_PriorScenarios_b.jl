@@ -192,7 +192,7 @@ function cross_sectional_scenarios(Fs::MatNum, L::MatNum, S::MatNum, ev::VecNum)
     Fn = view(Fs, (size(Fs, 1) - n + 1):size(Fs, 1), :)
     Sn = view(S, (size(S, 1) - n + 1):size(S, 1), :)
     # `0 * NaN` is `NaN`, so a gap of a factor would reach the assets that do not load on it.
-    B = if all(isfinite, Fn)
+    B = if all_finite(Fn)
         Fn * transpose(L)
     else
         ifelse.(isfinite.(Fn), Fn, zero(eltype(Fn))) * transpose(L)

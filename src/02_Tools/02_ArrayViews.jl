@@ -794,5 +794,55 @@ end
 function observation_axis(::AbstractArray{<:Any, 3})::Int
     return 3
 end
+"""
+    all_finite(X::MatNum) -> Bool
+
+Return whether every entry of a matrix is finite.
+
+The answer is that of `all(isfinite, X)`. A scan of a finite matrix reads every entry, and [`filter_held_gaps`](@ref) runs one on each window that it scores. The methods below make that scan faster where the entries of a column lie side by side in memory. No other matrix pays for them.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. A dense matrix, or a view of a range of its rows: reduce `isfinite` over each column with `&`. Stop after the first column with a gap. The reduction takes no branch at an entry, so it runs as vector instructions.
+ 2. A `Transpose` or an `Adjoint`: return the answer for its parent. The parent holds the same entries in the order of the memory.
+ 3. Any other matrix: return `all(isfinite, X)`.
+
+# Arguments
+
+  - `X`: A matrix of numbers.
+
+# Returns
+
+  - `flag::Bool`: Whether every entry of `X` is finite. It is `true` for a matrix with no entry.
+
+# Examples
+
+```jldoctest
+julia> PortfolioOptimisers.all_finite([1.0 2.0; 3.0 4.0])
+true
+
+julia> PortfolioOptimisers.all_finite(transpose([1.0 NaN; 3.0 4.0]))
+false
+```
+
+# Related
+
+  - [`filter_held_gaps`](@ref)
+  - [`MatNum`](@ref)
+"""
+function all_finite(X::MatNum)::Bool
+    return all(isfinite, X)
+end
+function all_finite(X::Union{DenseMatrix{<:Number},
+                             SubArray{<:Number, 2, <:DenseMatrix,
+                                      <:Tuple{AbstractUnitRange, Any}}})::Bool
+    return all(x -> mapreduce(isfinite, &, x; init = true), eachcol(X))
+end
+function all_finite(X::Union{LinearAlgebra.Transpose{<:Number, <:AbstractMatrix},
+                             LinearAlgebra.Adjoint{<:Number, <:AbstractMatrix}})::Bool
+    return all_finite(parent(X))
+end
 
 public port_opt_view, obs_weights_view, InvestableIndex, selection_index

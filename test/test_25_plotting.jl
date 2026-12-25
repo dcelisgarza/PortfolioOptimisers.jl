@@ -2015,6 +2015,25 @@ end
             @test isequal(ys_gm(a_gm), ys_gm(f(prz_gm)))
         end
         @test_throws ArgumentError plot_measures(wh_gm, prg_gm; axes_gm..., strict = true)
+        # The figure of a result views the prior at the mask, where asset 3 is the second
+        # asset. The message keeps the position of the caller.
+        gap3_gm(X) = LowOrderPrior(; X = (Y = copy(X); Y[1:10, end] .= NaN; Y),
+                                   mu = zeros(size(X, 2)), sigma = one(X'X))
+        pr3_gm = gap3_gm(X_gm)
+        rs3_gm = NaiveOptimisationResult(; pr = gap3_gm(X_gm[:, [1, 3]]), wb = nothing,
+                                         retcode = OptimisationSuccess(),
+                                         w = [0.6, 0.0, 0.4], imsk = BitVector([1, 0, 1]),
+                                         fb = nothing)
+        for f in (() -> plot_measures([rs3_gm], pr3_gm; axes_gm...),
+                  () -> plot_measures([rs3_gm]; axes_gm...),
+                  () -> plot_efficient_frontier(rs3_gm, pr3_gm),
+                  () -> plot_efficient_frontier(rs3_gm, rd_of(X_gm)),
+                  () -> plot_efficient_frontier([rs3_gm], rd_of(X_gm)),
+                  () -> plot_portfolio_cumulative_returns(rs3_gm, pr3_gm),
+                  () -> plot_portfolio_cumulative_returns(rs3_gm),
+                  () -> plot_risk_contribution(r_gm, rs3_gm, pr3_gm))
+            @test_logs (:warn, r"Assets \[\"?3\"?\] carry") f()
+        end
     end
 
     @testset "Every result arity pairs the result's two universes (#884)" begin

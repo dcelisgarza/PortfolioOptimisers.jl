@@ -205,8 +205,7 @@ function expected_return(ret::JRE_VecJRE, w::VecVecNum, pr::AbstractPriorResult,
     # The population reduces once, on the mask any member holds an asset under, so the
     # diagnostic is raised once rather than once per member.
     _, pr, w, fees = investable_reduction(pr, w, fees, strict)
-    ret = factory(ret, pr)
-    return [resolved_expected_return(ret, wi, wi, pr.X, fees) for wi in w]
+    return resolved_expected_return(factory(ret, pr), w, w, pr.X, fees)
 end
 """
     reduced_risk_ret_ratio(sca::Option{<:Scalariser}, r::BaseRM_VecBaseRM, ret::JRE_VecJRE,

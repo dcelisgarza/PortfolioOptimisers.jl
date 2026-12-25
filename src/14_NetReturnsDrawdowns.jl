@@ -287,12 +287,13 @@ function charge_fee_axis!(A::AbstractMatrix, am, ot)
     return A
 end
 """
-    investable_reduction(X::MatNum, w, fees::Option{<:Fees}, strict::Bool)
-    investable_reduction(rd::ReturnsResult, w, fees::Option{<:Fees}, strict::Bool)
+    investable_reduction(X::MatNum, w, fees::Option{<:Fees}, strict::Bool; nx = nothing)
+    investable_reduction(rd::ReturnsResult, w, fees::Option{<:Fees}, strict::Bool;
+                         nx = nothing)
     investable_reduction(pr::AbstractPriorResult, w, fees::Option{<:Fees}, strict::Bool,
-                         imsk::Nothing)
+                         imsk::Nothing; nx = nothing)
     investable_reduction(pr::AbstractPriorResult, w, fees::Option{<:Fees}, strict::Bool,
-                         imsk::BitVector = investable_mask(pr))
+                         imsk::BitVector = investable_mask(pr); nx = nothing)
 
 Reduce a prior result, the weights scored against it and the fees charged on them to the Investable Mask.
 
@@ -308,7 +309,9 @@ A bare returns matrix and a [`ReturnsResult`](@ref) carry no moments, so no mask
 
 A bare matrix passes through as it is, because the solves and the finite differences call the matrix methods at every evaluation. A [`ReturnsResult`](@ref) is data that a caller scores once, so its gaps become zero here, through [`filter_held_gaps`](@ref), as [`predict`](@ref) reads them. Without that filter, a moment measure is `NaN` and a tail measure is a finite wrong number, because `partialsort` puts a `NaN` after every real number. The filter reads every return one time, also for a measure that reads the weights alone.
 
-The scenarios of a prior result can hold a gap at an investable asset too. No prior of the library makes one. A caller can build such a result by hand, and a prior estimator of another package can return one. The scenarios thus take the same filter, after the view at the mask. The message names the positions of the assets in the universe of the caller. A verb that reduces a prior once does the scan once.
+The scenarios of a prior result can hold a gap at an investable asset too. No prior of the library makes one. A caller can build such a result by hand, and a prior estimator of another package can return one. The scenarios thus take the same filter, after the view at the mask. A verb that reduces a prior once does the scan once.
+
+A message names the positions of the assets in `pr`, or their names in `nx`. A verb of an optimisation result views `pr` at the mask of the result first. It thus gives the positions in the universe of the caller as `nx`.
 
 # Algorithm
 
@@ -326,6 +329,7 @@ The scenarios of a prior result can hold a gap at an investable asset too. No pr
   - `fees`: [`Fees`](@ref) the figure is charged against, or `nothing`.
   - `strict`: Whether a held non-investable asset of a prior result, or a Held Gap, raises rather than warns.
   - `imsk`: The Investable Mask of `pr`, or `nothing` when every asset is investable. Only a prior result takes it.
+  - `nx`: The name that a message gives to each asset of `pr`, a string or an integer. With `nothing`, it is the position of the asset in `pr`. A [`ReturnsResult`](@ref) uses its own names, and a matrix gives no message.
 
 # Validation
 
@@ -348,29 +352,34 @@ The scenarios of a prior result can hold a gap at an investable asset too. No pr
   - [`strict_diagnostic`](@ref)
 """
 function investable_reduction(X::MatNum, w::Union{VecNum, VecVecNum, MatNum},
-                              fees::Option{<:Fees}, ::Bool)
+                              fees::Option{<:Fees}, ::Bool;
+                              nx::Option{<:Union{VecStr, VecInt}} = nothing)
     return nothing, X, w, investable_fees_view(fees, nothing, X)
 end
 function investable_reduction(rd::ReturnsResult, w::Union{VecNum, VecVecNum, MatNum},
-                              fees::Option{<:Fees}, strict::Bool)
+                              fees::Option{<:Fees}, strict::Bool;
+                              nx::Option{<:Union{VecStr, VecInt}} = nothing)
     rd = filter_held_gaps(w, rd, strict; nx = rd.nx)
     return nothing, rd, w, investable_fees_view(fees, nothing, rd.X)
 end
 function investable_reduction(rd::ReturnsResult{<:Any, Nothing},
                               w::Union{VecNum, VecVecNum, MatNum}, fees::Option{<:Fees},
-                              ::Bool)
+                              ::Bool; nx::Option{<:Union{VecStr, VecInt}} = nothing)
     return nothing, rd, w, investable_fees_view(fees, nothing, rd.X)
 end
 function investable_reduction(pr::AbstractPriorResult, w::Union{VecNum, VecVecNum, MatNum},
-                              fees::Option{<:Fees}, strict::Bool, ::Nothing)
-    return nothing, filter_held_gaps(w, pr, strict), w,
+                              fees::Option{<:Fees}, strict::Bool, ::Nothing;
+                              nx::Option{<:Union{VecStr, VecInt}} = nothing)
+    return nothing, filter_held_gaps(w, pr, strict; nx = nx), w,
            investable_fees_view(fees, nothing, pr.X)
 end
 function investable_reduction(pr::AbstractPriorResult, w::Union{VecNum, VecVecNum, MatNum},
                               fees::Option{<:Fees}, strict::Bool,
-                              imsk::BitVector = investable_mask(pr))
+                              imsk::BitVector = investable_mask(pr);
+                              nx::Option{<:Union{VecStr, VecInt}} = nothing)
     held = held_non_investable(imsk, w)
     if !isempty(held)
+        held = isnothing(nx) ? held : nx[held]
         strict_diagnostic("a value-level verb cannot score a holding the prior could not estimate. Assets $(held) are not investable, and the weights hold them. Their weights are dropped, so the figure describes the portfolio without them. Pass `strict = true` to refuse instead, reduce the weights to the investable universe, or refit the prior over a history that covers these assets.",
                           strict; id = @log_id())
     end
@@ -380,7 +389,8 @@ function investable_reduction(pr::AbstractPriorResult, w::Union{VecNum, VecVecNu
     fees = investable_fees_view(fees, imsk, pr.X)
     w = investable_weights_view(imsk, w)
     idx = findall(imsk)
-    return imsk, filter_held_gaps(w, port_opt_view(pr, idx), strict; nx = idx), w, fees
+    nx = isnothing(nx) ? idx : nx[idx]
+    return imsk, filter_held_gaps(w, port_opt_view(pr, idx), strict; nx = nx), w, fees
 end
 """
     investable_returns_view(imsk::Nothing, rd::Option{<:AbstractReturnsResult})
@@ -480,7 +490,7 @@ A **Held Gap** takes the library's strictness policy through [`strict_diagnostic
 
 # Algorithm
 
- 1. Return `X` itself when every entry of `X` is finite.
+ 1. Return `X` itself when every entry of `X` is finite, from [`all_finite`](@ref).
  2. Otherwise find the Held Gaps with [`held_gap_pairs`](@ref) and report them through [`strict_diagnostic`](@ref), naming the assets by `nx` when it is given.
  3. Return a copy of `X` with every non-finite entry replaced by zero.
  4. On returns data and on a prior result, take steps 1 to 3 on the matrix that it holds. When the matrix has no gap, return `rd` or `pr` itself. Otherwise return a copy that holds the new matrix.
@@ -517,9 +527,7 @@ A fold hands this verb the window **viewed at the Investable Mask**, so a column
 """
 function filter_held_gaps(w::Union{VecNum, VecVecNum, MatNum}, X::MatNum, strict::Bool;
                           nx::Option{<:Union{VecStr, VecInt}} = nothing)
-    # A reduction of each column with `&` takes no branch at an element, so it runs as vector
-    # instructions: 2 to 9 times as fast as `all(isfinite, X)` on a finite window or its view.
-    if all(c -> mapreduce(isfinite, &, c; init = true), eachcol(X))
+    if all_finite(X)
         return X
     end
     held = held_gap_pairs(w, X)
