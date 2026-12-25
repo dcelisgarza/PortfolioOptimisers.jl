@@ -324,3 +324,12 @@ Four facts, found on the way and recorded here rather than left to be found agai
   tested in `test/test_24f_pipeline_partial_fit.jl`; the Pipeline's search door lifted its
   refusal in the same build, [#1020](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/1020)
   having landed the optimiser's.
+
+## Amendment (2026-12-22, #2861)
+
+[#2861](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/2861) lets a `TimeDependent` optimiser
+step own the rows. A swap folds the rows again through every step before it. An entry that is a
+precomputed result is still refused there, because it holds no rows. The amendment of
+that date to
+[ADR 0140](0140-a-walk-forward-declares-its-fold-fit-and-the-online-arm-threads-the-estimator-from-a-cold-start.md)
+holds the rule.

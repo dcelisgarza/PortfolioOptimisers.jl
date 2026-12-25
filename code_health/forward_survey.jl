@@ -1170,8 +1170,6 @@ const RULED_DEFAULTS = Dict{Symbol, Tuple{String, String}}(#
                                                                refusal_check("a `LinearConstraint` risk contribution on a `Variance` in a nested optimiser"),
                                                            :assert_rc_pl =>
                                                                refusal_check("a precomputed phylogeny result in a nested `FactorRiskContribution`"),
-                                                           :assert_stateless_schedule =>
-                                                               refusal_check("a `TimeDependent` prior on the online arm"),
                                                            :assert_online_optimiser_entry =>
                                                                refusal_check("an `Online` optimiser under a scheme that is not an Online Scheme"),
                                                            :assert_online_fee_source =>

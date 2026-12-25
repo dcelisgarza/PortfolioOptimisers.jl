@@ -336,6 +336,13 @@ end
         @test length(tdv2.val[1].lb) == 1
         @test length(tdv2.val[2].lb) == 3
         @test length(tdv2.val[2].ub) == 1
+        # The value of a constant function holds one entry for each asset of the full data.
+        full = WeightBounds(; lb = zeros(5), ub = [0.5, 0.9, 0.4, 0.8, 0.6])
+        cut = PortfolioOptimisers.port_opt_view(TimeDependent(Returns(full)), [1, 3, 5])
+        @test cut.val(nothing).ub == [0.5, 0.4, 0.6] && cut.val(nothing).lb == zeros(3)
+        three = WeightBounds(; lb = zeros(3), ub = [0.5, 0.4, 0.6])
+        @test_throws BoundsError PortfolioOptimisers.port_opt_view(TimeDependent(Returns(three)),
+                                                                   [1, 3, 5])
     end
     @testset "Shared schedule across hosts" begin
         # One TimeDependent object may be shared between hosts: construction and

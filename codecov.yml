@@ -1,7 +1,7 @@
 # Codecov's own configuration. ADR 0082.
 #
 # This file is the VISIBLE half of the coverage gate and it blocks nothing. The binding half is
-# `code_health/coverage.jl`, which reads the same `lcov.info` inside the test job and applies the
+# `code_health/coverage.jl`, which reads the same `lcov.info` in the `coverage` job and applies the
 # per-file ratchet of ADR 0076 against `code_health/coverage_baseline.toml`.
 #
 # The split is deliberate. Two blocking gates on one number disagree the first time Codecov's
@@ -16,7 +16,7 @@
 codecov:
   require_ci_to_pass: false
   notify:
-    # One matrix cell uploads, so there is nothing to wait for.
+    # The `coverage` job joins the parts of the suite and uploads once, so there is nothing to wait for.
     after_n_builds: 1
 
 coverage:

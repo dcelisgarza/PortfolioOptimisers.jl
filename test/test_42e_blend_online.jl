@@ -142,12 +142,23 @@
                     members = TimeDependent([[EqualWeighted()], [InverseVolatility()],
                                              [EqualWeighted(), InverseVolatility()],
                                              [InverseVolatility()]]), ex = seq)
-        @test_throws "Online(blend" cross_val_predict(btd, rd, owf)
+        @test maxdiff(cross_val_predict(btd, rd, owf), cross_val_predict(btd, rd, bwf)) <
+              1e-12
         be = Blend(;
                    members = [TimeDependent([InverseVolatility(), EqualWeighted(),
                                              InverseVolatility(), EqualWeighted()]),
                               EqualWeighted()])
-        @test_throws "Blend.members[1]" cross_val_predict(be, rd, owf)
+        @test maxdiff(cross_val_predict(be, rd, owf), cross_val_predict(be, rd, bwf)) <
+              1e-12
+        # A schedule of the prior of one member swaps that member too.
+        pes = TimeDependent([EmpiricalPrior(), Online(EmpiricalPrior(); max_history = 120),
+                             EmpiricalPrior(), EmpiricalPrior()])
+        bp = Blend(; members = [InverseVolatility(; pe = pes), EqualWeighted()], ex = seq)
+        cp = cross_val_predict(bp, rd, owf)
+        ivw(r) = optimise(InverseVolatility(), rows(r)).w
+        for (i, r) in enumerate((1:200, 131:250, 1:300, 1:350))
+            @test cp.pred[i].res.w ≈ (ivw(r) + fill(1 / N, N)) / 2
+        end
         @test_throws "Blend.members" partial_fit!(btd, rd)
         @test_throws "Blend.members[1]" partial_fit!(be, rd)
         # On the refit route the schedule passes, and the run is the rolling walk-forward.
@@ -176,6 +187,16 @@
         @test PO.is_time_dependent(Online(btd))
         @test !PO.needs_previous_weights(Online(btd))
         @test_throws DimensionMismatch PO.assert_time_dependent_fold_count(Online(btd), 2)
+        # The view of a member goes through its `Online`, a `Pipeline` included.
+        v = PO.port_opt_view(bc, 1:3, X)
+        @test isa(v.members[1], Online) && v.members[1].max_history == 100
+        @test isa(v.members[1].est, Pipeline)
+        @test v.members[2].pe.max_history == 150
+        # An entry that is no vector is read as one member.
+        ow = InverseVolatility(; pe = Online(EmpiricalPrior()))
+        @test PO.blend_member_wrapper_path(ow) == "pe"
+        @test PO.blend_member_wrapper_path(InverseVolatility()) === nothing
+        @test PO.blend_member_wrapper_path(true) === nothing
     end
 
     @testset "cross_val_predict takes `Online(opt)` as a Pipeline takes it (#2700)" begin
