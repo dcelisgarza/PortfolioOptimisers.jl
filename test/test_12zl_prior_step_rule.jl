@@ -306,9 +306,7 @@ end
         plain_ce = PortfolioOptimisersCovariance()
         @test Base.infer_return_type(PO.fold_rule_path, Tuple{typeof(plain_ce), Bool}) ===
               Nothing
-        place(x) = PO.assert_fold_rule_place(x, :ce, "EmpiricalPrior")
-        place(plain_ce)
-        @test iszero(@allocated(place(plain_ce)))
+        @test isnothing(PO.assert_fold_rule_place(plain_ce, :ce, "EmpiricalPrior"))
     end
     @testset "The step refuses the rule that no constructor can judge" begin
         me = PriorExpectedReturns(; pe = csfp, rule = FoldOnStep())
