@@ -238,6 +238,8 @@ Each entry of a Gerber matrix is a separate statistic of one pair, so the matrix
 
 The threshold `t` is the fraction ``c`` of Equation 2 of [gerber](@cite). An asset crosses when its centred return is at least `t` standard deviations from zero. Section 2.1 of [gerber](@cite) calls 1/2 typical and names 7/10 and 9/10 as alternatives, and the default `t = 0.5` follows it. The covariance is the correlation scaled by the standard deviations, as in Equation 9.
 
+A constant asset, such as cash, has a variance of exactly zero when `ve` gives it that variance, as the default does. It never crosses its threshold, so its correlation is one with itself and zero with each other asset. [`Covariance`](@ref) gives `NaN` there. A distance reader with this estimator thus keeps the asset, see [`assert_distance_reader_rows`](@ref).
+
 **The library compares the centred return with the threshold.** Equation 1 of [gerber](@cite) compares the return itself with the threshold. Footnote 4 of [gerber_analysis](@cite) states that the threshold is centred about zero, not about the mean of each asset. This estimator subtracts the mean that `me` computes before it compares. On a sample of 200 observations of five assets with unit standard deviation and a mean of 0.1, the entries differ from the uncentred statistic by up to 0.06 under [`Gerber0`](@ref), 0.03 under [`Gerber1`](@ref) and 0.04 under [`Gerber2`](@ref). `me = CustomValueExpectedReturns(; val = 0.0)` gives the statistic of the source.
 
 # Fields
@@ -403,7 +405,7 @@ Where:
   - $(math_dict[:T])
   - $(math_dict[:N])
 
-The two bands never overlap. No observation has a mark in both matrices, so their sum is the crossing indicator. At a zero band edge, the sign test keeps the two bands apart. The threshold `ce.t = 0` gives a zero band edge, and a zero entry of `sd` gives one too. The `Statistics.cor` method prevents the second case, because it raises each entry of `sd` to at least `eps`. Without the sign test, both closed comparisons hold on a return of exactly zero, and the sum is two, not one.
+The two bands never overlap. No observation has a mark in both matrices, so their sum is the crossing indicator. At a zero band edge, the sign test keeps the two bands apart. The threshold `ce.t = 0` gives a zero band edge, and a zero entry of `sd` gives one too. The `cor` and `cov` methods of the estimator prevent the second case, because they raise each entry of `sd` to at least `eps`. Without the sign test, both closed comparisons hold on a return of exactly zero, and the sum is two, not one.
 
 For a positive band edge, the sign test changes nothing, because ``x_{t,\\,i} \\geq t \\, \\sigma_i > 0`` already implies ``x_{t,\\,i} > 0``. At a zero band edge, ``\\mathbf{U} - \\mathbf{D}`` is the sign of the return, and the Gerber statistic measures how often the signs of two assets agree.
 
@@ -604,7 +606,7 @@ function gerber(ce::GerberCovariance{<:Any, <:Any, <:Any, <:Any, <:Gerber0}, X::
     UmD = U - D
     UpD = U + D
     nconc, ndisc = concordance_counts(comovement_gram(UmD, w), comovement_gram(UpD, w))
-    rho = comovement_ratio.(Ref(ce.alg), nconc, ndisc, 0, eltype(X))
+    rho = comovement_ratio.(Ref(ce.alg), nconc, ndisc, 0, eltype(nconc))
     comovement_unit_diagonal!(rho)
     posdef!(ce.pdm, rho)
     return rho
@@ -699,7 +701,7 @@ function gerber(ce::GerberCovariance{<:Any, <:Any, <:Any, <:Any, <:Gerber1}, X::
     nconc, ndisc = concordance_counts(comovement_gram(UmD, w),
                                       s .- nneutral .- transpose(nneutral) .+ NtN)
     nneut = nneutral .+ transpose(nneutral) .- 2 .* NtN
-    rho = comovement_ratio.(Ref(ce.alg), nconc, ndisc, nneut, eltype(X))
+    rho = comovement_ratio.(Ref(ce.alg), nconc, ndisc, nneut, eltype(nconc))
     comovement_unit_diagonal!(rho)
     posdef!(ce.pdm, rho)
     return rho
@@ -782,6 +784,36 @@ function gerber(ce::GerberCovariance{<:Any, <:Any, <:Any, <:Any, <:Gerber2}, X::
     comovement_unit_diagonal!(rho)
     posdef!(ce.pdm, rho)
     return rho
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Return the standard deviations that scale the thresholds of a Gerber covariance, each one at least `eps`.
+
+A constant column has a standard deviation and a centred residual of the same round-off order. Without the floor, the threshold marks every observation of that column as a crossing. With the floor, it marks none of them. The `cov` methods of the Gerber family give these values to the statistic, and `sd` to the scale of the covariance. A constant asset thus keeps a variance of exactly zero.
+
+# Algorithm
+
+ 1. Return `sd` when each entry is at least `eps(eltype(sd))`. The function then allocates nothing.
+ 2. Otherwise return a new array with each smaller entry raised to that value. The function never writes into `sd`.
+
+# Arguments
+
+  - $(arg_dict[:stdarr])
+
+# Returns
+
+  - $(ret_dict[:stdarr])
+
+# Related
+
+  - [`GerberCovariance`](@ref)
+  - [`GerberIQCovariance`](@ref)
+  - [`SmythBrobyCovariance`](@ref)
+"""
+function threshold_deviation(sd::ArrNum)
+    lo = eps(eltype(sd))
+    return any(<(lo), sd) ? max.(sd, lo) : sd
 end
 """
     Statistics.cor(
@@ -867,11 +899,11 @@ The Gerber statistic gives only the correlations. The variances come from `ce.ve
 # Algorithm
 
  1. Orient `X` to `observations × assets` with [`dims_oriented`](@ref).
- 2. Compute the standard deviation vector `sd` with `ce.ve`, and raise each entry to at least `eps(eltype(sd))`. A constant column has a standard deviation and a demeaned residual of the same round-off order. Without the floor, the threshold marks every observation of that column as a crossing. With the floor, it marks none of them.
+ 2. Compute the standard deviation vector `sd` with `ce.ve`.
  3. Get the observation weights `w` of the statistic from `ce.ve` with [`variance_observation_weights`](@ref).
  4. Centre the returns with `ce.me` through [`demean_returns`](@ref).
- 5. Compute the Gerber correlation matrix `sigma` with [`gerber`](@ref), through the branch that `ce.alg` selects, with the weights `w`.
- 6. Rescale `sigma` in place to a covariance matrix with `StatsBase.cor2cov!` and `sd`.
+ 5. Compute the Gerber correlation matrix `sigma` with [`gerber`](@ref), through the branch that `ce.alg` selects, with the weights `w`. The thresholds read the deviations of [`threshold_deviation`](@ref), so a constant column marks no crossing.
+ 6. Rescale `sigma` in place to a covariance matrix with `StatsBase.cor2cov!` and `sd`, the deviations of step 2.
 
 # Arguments
 
@@ -894,6 +926,7 @@ The Gerber statistic gives only the correlations. The variances come from `ce.ve
   - [`gerber(ce::GerberCovariance{<:Any, <:Any, <:Any, <:Any, <:Gerber0}, X::MatNum, sd::ArrNum, w::Option{<:VecNum})`](@ref)
   - [`gerber(ce::GerberCovariance{<:Any, <:Any, <:Any, <:Any, <:Gerber1}, X::MatNum, sd::ArrNum, w::Option{<:VecNum})`](@ref)
   - [`gerber(ce::GerberCovariance{<:Any, <:Any, <:Any, <:Any, <:Gerber2}, X::MatNum, sd::ArrNum, w::Option{<:VecNum})`](@ref)
+  - [`threshold_deviation`](@ref)
   - [`demean_returns`](@ref)
   - [`cor(ce::GerberCovariance, X::MatNum; dims::Int = 1, kwargs...)`](@ref)
 
@@ -905,10 +938,9 @@ function Statistics.cov(ce::GerberCovariance, X::MatNum; dims::Int = 1, kwargs..
     X = dims_oriented(dims, X)
     assert_finite_sample(X)
     sd = Statistics.std(library_covariance_estimator(ce.ve), X; dims = 1, kwargs...)
-    sd .= max.(sd, eps(eltype(sd)))
     w = variance_observation_weights(ce.ve, X; kwargs...)
     X = demean_returns(X, ce.me; dims = 1, kwargs...)
-    sigma = gerber(ce, X, sd, w)
+    sigma = gerber(ce, X, threshold_deviation(sd), w)
     return StatsBase.cor2cov!(sigma, sd)
 end
 

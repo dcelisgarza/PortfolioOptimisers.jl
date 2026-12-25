@@ -528,12 +528,12 @@ Where:
   - ``\\boldsymbol{\\sigma}``: Vector of asset standard deviations.
   - ``\\odot``: Element-wise multiplication.
 
-The covariance is the correlation of [`cor`](@ref), scaled by the standard deviations that also scale its thresholds. So its diagonal is exactly ``\\boldsymbol{\\sigma}^2``.
+The covariance is the correlation of [`cor`](@ref), scaled by the standard deviations of `ce.ve`. Its diagonal is thus exactly ``\\boldsymbol{\\sigma}^2``. The thresholds use the same deviations, each one raised to at least `eps`.
 
 # Algorithm
 
- 1. Do the six steps of [`cor(ce::GerberIQCovariance, X::MatNum; dims::Int = 1, kwargs...)`](@ref) to get the correlation matrix and the standard deviations.
- 2. Scale that matrix in place with `StatsBase.cor2cov!` and the standard deviations, and return it.
+ 1. Do the six steps of [`cor(ce::GerberIQCovariance, X::MatNum; dims::Int = 1, kwargs...)`](@ref) to get the correlation matrix. Step 3 takes the raised deviations from [`threshold_deviation`](@ref), and keeps the deviations of step 2.
+ 2. Scale that matrix in place with `StatsBase.cor2cov!` and the deviations of step 2, and return it.
 
 # Arguments
 
@@ -556,6 +556,7 @@ The covariance is the correlation of [`cor`](@ref), scaled by the standard devia
   - [`GerberIQCovarianceAlgorithm`](@ref)
   - [`demean_returns`](@ref)
   - [`gerber_IQ`](@ref)
+  - [`threshold_deviation`](@ref)
   - [`cor(ce::GerberIQCovariance, X::MatNum; dims::Int = 1, kwargs...)`](@ref)
 
 # References
@@ -566,10 +567,9 @@ function Statistics.cov(ce::GerberIQCovariance, X::MatNum; dims::Int = 1, kwargs
     X = dims_oriented(dims, X)
     assert_finite_sample(X)
     sd = Statistics.std(library_covariance_estimator(ce.ve), X; dims = 1, kwargs...)
-    sd .= max.(sd, eps(eltype(sd)))
     w = variance_observation_weights(ce.ve, X; kwargs...)
     X = demean_returns(X, ce.me; dims = 1, kwargs...)
-    sigma = gerber_IQ(ce, X, sd, w)
+    sigma = gerber_IQ(ce, X, threshold_deviation(sd), w)
     return StatsBase.cor2cov!(sigma, sd)
 end
 # A rule in `ce.oc` counts the temporal weights `decay(T, k)` of the decay, times the

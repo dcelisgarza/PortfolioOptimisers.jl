@@ -570,6 +570,8 @@ Estimates a covariance matrix from the co-movements of each pair of assets outsi
 
 Each entry of a Smyth-Broby matrix is a separate ratio of one pair, so the matrix is not positive definite in general. The `pdm` field projects the result onto the nearest positive definite matrix, and `pdm = nothing` returns the statistic with no repair. Of the nine markers, the source defines only [`SmythBroby1`](@ref). The docstring of each other marker states what the library adds to the source. [`smythbroby`](@ref) states the shared statistic once.
 
+A constant asset, such as cash, has a variance of exactly zero when `ve` gives it that variance, as the default does. It never crosses its indecision zone, so its correlation is one with itself and zero with each other asset. [`Covariance`](@ref) gives `NaN` there. A distance reader with this estimator thus keeps the asset, see [`assert_distance_reader_rows`](@ref).
+
 # Fields
 
 $(DocStringExtensions.FIELDS)
@@ -1798,16 +1800,16 @@ end
 
 Compute the Smyth-Broby covariance matrix.
 
-The method scales the correlation matrix by the same `sd` that the zones use. The covariance is therefore exactly the correlation times the outer product of `sd`, and its diagonal is exactly `sd .^ 2`.
+The method scales the correlation matrix by the standard deviations `sd` of `ce.ve`. The covariance is therefore exactly the correlation times the outer product of `sd`, and its diagonal is exactly `sd .^ 2`. The zones use the same deviations, each one raised to at least `eps`.
 
 # Algorithm
 
  1. Orient `X` to observations × assets with [`dims_oriented`](@ref).
- 2. Compute the standard deviation `sd` of each column with `ce.ve`, and clamp it from below at `eps(eltype(sd))`.
+ 2. Compute the standard deviation `sd` of each column with `ce.ve`.
  3. Compute the mean `mu` of each column with `ce.me`.
  4. Get the observation weights `w` of the statistic from `ce.ve` with [`variance_observation_weights`](@ref).
- 5. Build the correlation matrix `sigma` with [`smythbroby`](@ref) from `X`, `mu`, `sd` and `w`.
- 6. Scale `sigma` in place to a covariance matrix with `StatsBase.cor2cov!` and `sd`, and return it.
+ 5. Build the correlation matrix `sigma` with [`smythbroby`](@ref) from `X`, `mu`, `w` and the deviations of [`threshold_deviation`](@ref). These prevent a division by zero for a constant column.
+ 6. Scale `sigma` in place to a covariance matrix with `StatsBase.cor2cov!` and `sd`, the deviations of step 2, and return it.
 
 # Arguments
 
@@ -1829,16 +1831,16 @@ The method scales the correlation matrix by the same `sd` that the zones use. Th
   - [`SmythBrobyCovariance`](@ref)
   - [`SmythBrobyCovarianceAlgorithm`](@ref)
   - [`smythbroby`](@ref)
+  - [`threshold_deviation`](@ref)
   - [`cor(ce::SmythBrobyCovariance, X::MatNum; dims::Int = 1, kwargs...)`](@ref)
 """
 function Statistics.cov(ce::SmythBrobyCovariance, X::MatNum; dims::Int = 1, kwargs...)
     X = dims_oriented(dims, X)
     assert_finite_sample(X)
     sd = Statistics.std(library_covariance_estimator(ce.ve), X; dims = 1, kwargs...)
-    sd .= max.(sd, eps(eltype(sd)))
     mu = Statistics.mean(ce.me, X; dims = 1, kwargs...)
     w = variance_observation_weights(ce.ve, X; kwargs...)
-    sigma = smythbroby(ce, X, mu, sd, w)
+    sigma = smythbroby(ce, X, mu, threshold_deviation(sd), w)
     return StatsBase.cor2cov!(sigma, sd)
 end
 
