@@ -57,14 +57,6 @@ summary of many entries is `nothing` at each entry.
 
   - The rules of [`assert_performance_summary_fields`](@ref): the settings of the call are valid, `risk` holds one value for each measure, every field of an entry has the shape of `n_periods`, and no count, deviation, turnover or exposure is negative. A breach raises a `DomainError`, an `ArgumentError` or a `DimensionMismatch`.
 
-Breaking: the struct checks its values now, so a summary built by hand with values that break a rule raises an error. The struct gained the fields `names`, `paths`, `members`, `date0`, `date1`, `rf`,
-`n_eff`, `measures` and `risk`, so a positional call of the old sixteen arguments raises a
-`MethodError`. It then gained `long_exposure`, `short_exposure`, `gross_exposure` and
-`net_exposure` after `n_eff`, so a positional call of twenty-five arguments raises a
-`MethodError` too. It then gained `constant` after `rf`, so a positional call of twenty-nine
-arguments raises a `MethodError`, and a keyword call without `constant` raises an
-`UndefKeywordError`.
-
 # Related
 
   - [`performance_summary`](@ref)

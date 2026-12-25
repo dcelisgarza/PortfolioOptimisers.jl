@@ -1801,7 +1801,7 @@ Where:
   - ``a``: Largest absolute entry.
   - ``c``: Size of the numbers that the round-off of the series comes from. It is the largest absolute entry in the first line. In the last two it is the size of the terms whose difference is an entry.
 
-The term ``n \\epsilon`` is a bound for the worst order of a sum. At ``1 / \\epsilon`` entries it is one. The deviations of an ordinary series are about ``a`` at most. With no limit, each such series is constant. The share ``h`` thus stops at one half. This limit starts at ``1 / (2 \\epsilon)`` entries: about 4.2 million in `Float32`, and 512 in `Float16`.
+The term ``n \\epsilon`` is a bound for the worst order of a sum. At ``1 / \\epsilon`` entries it is one. The deviations of an ordinary series are about ``a`` at most. With no limit, each such series is constant. The share ``h`` thus stops at one half. A series with entries of both signs has a largest deviation above half of its largest entry, so the limit keeps the spread of such a series. A larger share does not. This limit starts at ``1 / (2 \\epsilon)`` entries: about 4.2 million in `Float32`, and 512 in `Float16`.
 
 A bound comes from the data and from their number type. A `NaN` deviation gives `false`. The bound reads the type of the series alone. Returns that were computed in `Float32` and converted to `Float64` keep the round-off of `Float32`, and no rule of the library sees it. The same is true of the product of `Float32` returns with `Float64` weights.
 

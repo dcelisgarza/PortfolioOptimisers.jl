@@ -14,7 +14,13 @@ The returns of a cash account can differ in their last digits alone. Before, the
 - The t-statistic of such a trial in [`multiple_testing_hurdle`](@ref), when its returns come from prices. The trial is not tested, and it no longer counts in `p0` as a fraction.
 - The correlation of a factor, of an asset or of a component with the portfolio in a realised [`factor_attribution`](@ref).
 
-**One call now raises a `DomainError`.** A realised [`factor_attribution`](@ref) divides by the volatility of the portfolio, so it refuses such a net return series, as it refuses an exactly constant one.
+**Some calls now raise an error.**
+
+- A realised [`factor_attribution`](@ref) divides by the volatility of the portfolio, so it raises a `DomainError` for such a net return series, as it does for an exactly constant one.
+- [`multiple_testing_hurdle`](@ref) raises an `IsEmptyError` when no trial is left, such as for cash alone.
+- [`multiple_testing_hurdle`](@ref) raises a `DomainError` when a [`CountOf`](@ref) in `p0` no longer leaves a false trial. Two strategies and cash under `CountOf(2)` are such a search.
+
+A trial that drops out also changes the number of tested trials, so the hurdle of the other trials moves.
 
 **A rule decides which series is constant.** Each of these functions takes it in the new keyword `constant`, and so do [`forecast_portfolio`](@ref), [`forecast_quantile_spread`](@ref), [`forecast_evaluation_summary`](@ref), [`forecast_holding_period`](@ref) and [`forecast_decay`](@ref). The exception is [`exposure_ic_summary`](@ref), which reads coefficients and not returns. It takes the bound of [`mean_test`](@ref).
 
@@ -23,14 +29,24 @@ The returns of a cash account can differ in their last digits alone. Before, the
 | [`PriceRatioRoundOff`](@ref), the default | `eps * (n * max(abs(r)) + 3)` | Every series of returns |
 | [`EntryCountRoundOff`](@ref) | `eps * n * (max(abs(r)) + 1)` | A book that multiplies a cash account |
 
-Here `n` is the number of entries, `r` holds the returns and `eps` is the round-off of their number type. A return is a price ratio less one, so its round-off has the size of the ratio. Two rounded prices and one division give the 3. The error of the mean grows with the number of entries. The factor `n * eps` stops at one half, so a very long series in a short number type keeps its volatility. [`mean_test`](@ref) takes the same limit. In `Float32` it starts at 4.2 million entries, and there a coefficient series that had no t-statistic can now have one.
+Here `n` is the number of entries, `r` holds the returns and `eps` is the round-off of their number type. A return is a price ratio less one, so its round-off has the size of the ratio. Two rounded prices and one division give the 3. The error of the mean grows with the number of entries. The factor `n * eps` stops at one half, so under the default a very long series with gains and losses keeps its volatility in a short number type. A series of one sign with a small spread can still be constant: in `Float32`, returns of `1e-4` give or take 30 % are so from 4.2 million entries on. Under [`EntryCountRoundOff`](@ref), a series of returns below a third in size is constant from that count on. [`mean_test`](@ref) takes the same limit. In `Float32` it starts at 4.2 million entries, and there a coefficient series that had no t-statistic can now have one.
 
-**A `PerformanceSummaryResult` records the rule.** It has a new field `constant` after `rf`, and `DataFrame(ps)` writes it as metadata of the table. When you build a [`PerformanceSummaryResult`](@ref) by hand, give it:
+**A `PerformanceSummaryResult` records the rule, and this is a breaking change.** It has a new field `constant` after `rf`, and `DataFrame(ps)` writes it as metadata of the table. Both constructors of [`PerformanceSummaryResult`](@ref) take the field, so change each call that builds one by hand:
 
-| Constructor | Before | Now |
-| --- | --- | --- |
-| Positional | 29 arguments | 30 arguments, `constant` after `rf` |
-| Keyword | No `constant` | `constant` is required, as `ppy`, `alpha`, `compound` and `rf` are |
+```julia
+# Before, 29 positional arguments
+PerformanceSummaryResult(names, paths, members, date0, date1, n_periods, ppy, alpha,
+                         compound, rf, fields_after_rf...)
+# Now, 30 positional arguments
+PerformanceSummaryResult(names, paths, members, date0, date1, n_periods, ppy, alpha,
+                         compound, rf, PriceRatioRoundOff(), fields_after_rf...)
+
+# Before
+PerformanceSummaryResult(; n_periods, ppy, alpha, compound, rf, fields...)
+# Now, `constant` is required, as `ppy`, `alpha`, `compound` and `rf` are
+PerformanceSummaryResult(; n_periods, ppy, alpha, compound, rf, constant = PriceRatioRoundOff(),
+                         fields...)
+```
 
 **The figures take the keywords of their tables.** [`plot_forecast_evaluation_summary`](@ref) takes `constant`, `mt`, `align` and `paired`, and passes them to [`forecast_evaluation_summary`](@ref). [`plot_forecast_portfolio_by_holding_period`](@ref), [`plot_forecast_portfolio_decay`](@ref), [`plot_forecast_ic_by_holding_period`](@ref) and [`plot_forecast_ic_decay`](@ref) take `constant` and `mt`. Before, the chart took such a keyword and ignored it. [`plot_performance_summary`](@ref) and [`plot_factor_model_summary`](@ref) take `constant` too.
 
