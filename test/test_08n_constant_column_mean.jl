@@ -20,6 +20,14 @@ function Statistics.cov(ce::ConstantColumnMatrix, ::PortfolioOptimisers.MatNum; 
     return ce.sigma
 end
 
+# A variance estimator that returns the array it holds, as an estimator of a user can.
+struct StoredDeviation{T} <: PortfolioOptimisers.AbstractVarianceEstimator
+    sd::T
+end
+function Statistics.std(ve::StoredDeviation, ::PortfolioOptimisers.MatNum; kwargs...)
+    return ve.sd
+end
+
 # A value whose plain and weighted means miss it, over every count and weight of `cases`.
 function rounding_constant(T::Integer, ws...)
     return first(c
@@ -265,14 +273,29 @@ end
             @test cov(ce, Xr)[5, 5] ≈ v
         end
     end
+    stored = StoredDeviation(vec(std(SimpleVariance(), Xc)))
+    @testset "The estimator keeps its array, $(nameof(typeof(ce)))" for ce in family(;
+                                                                                     ve = stored)
+        sd, S = copy(ce.ve.sd), cov(ce, Xc)
+        @test zero_row(S)
+        # A second call reads the same deviations, so neither method can write into them.
+        R = cor(ce, Xc)
+        @test ce.ve.sd == sd && cov(ce, Xc) == S == cor2cov(R, sd)
+    end
+    # These steps read the whole matrix, so a constant with a small variance moved the other
+    # assets. The default decay of `GerberIQCovariance` reads the number of assets, so its other assets
+    # move with the constant in every case, and the test leaves it out.
     @testset "Matrix processing leaves the asset out, $(nameof(typeof(ce)))" for ce in
                                                                                  (GerberCovariance(),
                                                                                   SmythBrobyCovariance())
-        pc = PortfolioOptimisersCovariance(; ce = ce,
-                                           mp = MatrixProcessing(; dn = Denoise()))
-        D = cov(pc, Xc)
-        @test zero_row(D)
-        @test D[keep, keep] == cov(pc, X)
+        for mp in (MatrixProcessing(; dn = Denoise(; alg = FixedDenoise())),
+                   MatrixProcessing(; dn = NonlinearShrinkage()),
+                   MatrixProcessing(; alg = LoGo()))
+            pc = PortfolioOptimisersCovariance(; ce = ce, mp = mp)
+            D = cov(pc, Xc)
+            @test zero_row(D)
+            @test isapprox(D[keep, keep], cov(pc, X); rtol = 1e-10)
+        end
     end
     @testset "The distance of $(nameof(typeof(ce)))" for ce in family()
         # The estimator defines the correlation of a constant, so the distance reader keeps the

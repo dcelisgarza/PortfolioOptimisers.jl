@@ -790,12 +790,12 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Return the standard deviations that scale the thresholds of a Gerber covariance, each one at least `eps`.
 
-A constant column has a standard deviation and a centred residual of the same round-off order. Without the floor, the threshold marks every observation of that column as a crossing. With the floor, it marks none of them. The `cov` methods of the Gerber family give these values to the statistic, and `sd` to the scale of the covariance. A constant asset thus keeps a variance of exactly zero.
+A constant column has a standard deviation and a centred residual of the same round-off order. Without the floor, the threshold marks every observation of that column as a crossing. With the floor, it marks none of them. The `cor` and `cov` methods of the Gerber family give these values to the statistic, and `cov` gives `sd` to the scale of the covariance. A constant asset thus keeps a variance of exactly zero.
 
 # Algorithm
 
  1. Return `sd` when each entry is at least `eps(eltype(sd))`. The function then allocates nothing.
- 2. Otherwise return a new array with each smaller entry raised to that value. The function never writes into `sd`.
+ 2. Otherwise return a new array with each smaller entry raised to that value. The function never writes into `sd`, because the variance estimator can hold that array.
 
 # Arguments
 
@@ -828,10 +828,10 @@ Compute the Gerber correlation matrix with the algorithm in `ce.alg`.
 # Algorithm
 
  1. Orient `X` to `observations × assets` with [`dims_oriented`](@ref).
- 2. Compute the standard deviation vector `sd` with `ce.ve`, and raise each entry to at least `eps(eltype(sd))`. A constant column has a standard deviation and a demeaned residual of the same round-off order. Without the floor, the threshold marks every observation of that column as a crossing. With the floor, it marks none of them.
+ 2. Compute the standard deviation vector `sd` with `ce.ve`.
  3. Get the observation weights `w` of the statistic from `ce.ve` with [`variance_observation_weights`](@ref). The counts of the statistic and the scale of `ce.ve` then use the same weights.
  4. Centre the returns with `ce.me` through [`demean_returns`](@ref).
- 5. Return the Gerber correlation matrix from [`gerber`](@ref), through the branch that `ce.alg` selects, with the weights `w`.
+ 5. Return the Gerber correlation matrix from [`gerber`](@ref), through the branch that `ce.alg` selects, with the weights `w`. The thresholds read the deviations of [`threshold_deviation`](@ref), so a constant column marks no crossing.
 
 # Arguments
 
@@ -854,6 +854,7 @@ Compute the Gerber correlation matrix with the algorithm in `ce.alg`.
   - [`gerber(ce::GerberCovariance{<:Any, <:Any, <:Any, <:Any, <:Gerber0}, X::MatNum, sd::ArrNum, w::Option{<:VecNum})`](@ref)
   - [`gerber(ce::GerberCovariance{<:Any, <:Any, <:Any, <:Any, <:Gerber1}, X::MatNum, sd::ArrNum, w::Option{<:VecNum})`](@ref)
   - [`gerber(ce::GerberCovariance{<:Any, <:Any, <:Any, <:Any, <:Gerber2}, X::MatNum, sd::ArrNum, w::Option{<:VecNum})`](@ref)
+  - [`threshold_deviation`](@ref)
   - [`demean_returns`](@ref)
   - [`cov(ce::GerberCovariance, X::MatNum; dims::Int = 1, kwargs...)`](@ref)
 
@@ -865,10 +866,9 @@ function Statistics.cor(ce::GerberCovariance, X::MatNum; dims::Int = 1, kwargs..
     X = dims_oriented(dims, X)
     assert_finite_sample(X)
     sd = Statistics.std(library_covariance_estimator(ce.ve), X; dims = 1, kwargs...)
-    sd .= max.(sd, eps(eltype(sd)))
     w = variance_observation_weights(ce.ve, X; kwargs...)
     X = demean_returns(X, ce.me; dims = 1, kwargs...)
-    return gerber(ce, X, sd, w)
+    return gerber(ce, X, threshold_deviation(sd), w)
 end
 """
     Statistics.cov(

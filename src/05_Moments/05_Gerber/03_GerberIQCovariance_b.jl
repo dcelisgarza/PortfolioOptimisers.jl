@@ -456,7 +456,7 @@ The standard deviations have two uses. They scale the thresholds through [`gerbe
 
  1. Orient `X` to `observations × assets` with [`dims_oriented`](@ref).
  2. Compute the standard deviation of each asset with `ce.ve`.
- 3. Raise each standard deviation to at least `eps(eltype(sd))`. A constant asset then has a positive scale, and every scaled threshold is positive when `c` is positive.
+ 3. Raise each standard deviation to at least `eps(eltype(sd))`, with [`threshold_deviation`](@ref). A constant asset then has a positive scale, and every scaled threshold is positive when `c` is positive.
  4. Get the observation weights `w` of the statistic from `ce.ve` with [`variance_observation_weights`](@ref), on the returns before the centring.
  5. Centre the returns with `ce.me` through [`demean_returns`](@ref).
  6. Return the matrix that [`gerber_IQ`](@ref) computes from the centred returns, the standard deviations and the weights `w`.
@@ -486,6 +486,7 @@ The standard deviations have two uses. They scale the thresholds through [`gerbe
   - [`GerberIQCovarianceAlgorithm`](@ref)
   - [`demean_returns`](@ref)
   - [`gerber_IQ`](@ref)
+  - [`threshold_deviation`](@ref)
   - [`cov(ce::GerberIQCovariance, X::MatNum; dims::Int = 1, kwargs...)`](@ref)
 
 # References
@@ -496,10 +497,9 @@ function Statistics.cor(ce::GerberIQCovariance, X::MatNum; dims::Int = 1, kwargs
     X = dims_oriented(dims, X)
     assert_finite_sample(X)
     sd = Statistics.std(library_covariance_estimator(ce.ve), X; dims = 1, kwargs...)
-    sd .= max.(sd, eps(eltype(sd)))
     w = variance_observation_weights(ce.ve, X; kwargs...)
     X = demean_returns(X, ce.me; dims = 1, kwargs...)
-    return gerber_IQ(ce, X, sd, w)
+    return gerber_IQ(ce, X, threshold_deviation(sd), w)
 end
 """
     Statistics.cov(
@@ -532,7 +532,7 @@ The covariance is the correlation of [`cor`](@ref), scaled by the standard devia
 
 # Algorithm
 
- 1. Do the six steps of [`cor(ce::GerberIQCovariance, X::MatNum; dims::Int = 1, kwargs...)`](@ref) to get the correlation matrix. Step 3 takes the raised deviations from [`threshold_deviation`](@ref), and keeps the deviations of step 2.
+ 1. Do the six steps of [`cor(ce::GerberIQCovariance, X::MatNum; dims::Int = 1, kwargs...)`](@ref) to get the correlation matrix. Step 3 does not write into the deviations of step 2.
  2. Scale that matrix in place with `StatsBase.cor2cov!` and the deviations of step 2, and return it.
 
 # Arguments

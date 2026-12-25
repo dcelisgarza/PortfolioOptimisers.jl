@@ -1759,7 +1759,7 @@ The `me` and `ve` fields of the estimator compute the mean and the standard devi
 # Algorithm
 
  1. Orient `X` to observations × assets with [`dims_oriented`](@ref).
- 2. Compute the standard deviation `sd` of each column with `ce.ve`, and clamp it from below at `eps(eltype(sd))`. The clamp prevents a division by zero for a constant column.
+ 2. Compute the standard deviation `sd` of each column with `ce.ve`.
  3. Compute the mean `mu` of each column with `ce.me`.
  4. Get the observation weights `w` of the statistic from `ce.ve` with [`variance_observation_weights`](@ref).
  5. Return the matrix that [`smythbroby`](@ref) builds from `X`, `mu`, `sd` and `w`.
@@ -1784,16 +1784,16 @@ The `me` and `ve` fields of the estimator compute the mean and the standard devi
   - [`SmythBrobyCovariance`](@ref)
   - [`SmythBrobyCovarianceAlgorithm`](@ref)
   - [`smythbroby`](@ref)
+  - [`threshold_deviation`](@ref)
   - [`cov(ce::SmythBrobyCovariance, X::MatNum; dims::Int = 1, kwargs...)`](@ref)
 """
 function Statistics.cor(ce::SmythBrobyCovariance, X::MatNum; dims::Int = 1, kwargs...)
     X = dims_oriented(dims, X)
     assert_finite_sample(X)
     sd = Statistics.std(library_covariance_estimator(ce.ve), X; dims = 1, kwargs...)
-    sd .= max.(sd, eps(eltype(sd)))
     mu = Statistics.mean(ce.me, X; dims = 1, kwargs...)
     w = variance_observation_weights(ce.ve, X; kwargs...)
-    return smythbroby(ce, X, mu, sd, w)
+    return smythbroby(ce, X, mu, threshold_deviation(sd), w)
 end
 """
     Statistics.cov(ce::SmythBrobyCovariance, X::MatNum; dims::Int = 1, kwargs...)
