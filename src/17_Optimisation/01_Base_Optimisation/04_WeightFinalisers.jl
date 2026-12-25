@@ -235,7 +235,7 @@ An answer above `M` acts as `M`. An answer that is negative or `NaN` gives the p
 
   - `pen`: The concrete subtype instance.
   - `alg`: The norm of the [`ErrorWeightFinaliser`](@ref).
-  - `M`: The highest level that holds a weight, or infinity for a true zero.
+  - `M`: The highest level that holds a weight, or infinity for a true zero. It is always above zero, because the finaliser asks for no level when level zero holds the whole budget.
 
 ### Returns
 

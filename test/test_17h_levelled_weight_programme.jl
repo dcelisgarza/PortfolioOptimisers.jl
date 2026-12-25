@@ -499,6 +499,27 @@ end
             @test_throws DomainError fin(rel(n; pen = at(f)), c, k, wb; lcse = slot,
                                          l2 = l2)
         end
+        # A book with each weight at level zero has one place for the penalty, so the finaliser asks
+        # for none: `M - 1` is under zero there, and `one(M)` is above the highest level. The same
+        # places on a cut book are level zero and level one.
+        cb, kb = [0.7, 0.3, 1, 2], [0, 0, 1, 1]
+        cut = rows([1.0 1 0 0], [0.4])
+        for (n, r) in norms, f in (M -> M - 1, one)
+            slv, calls = counted(clarabel)
+            rc, w = fin(rel(n; pen = at(f)), cb, kb, free(4); slv = slv, l2 = l2)
+            @test solved(rc)
+            @test calls[] == 1
+            @test w == fin(rel(n), cb, kb, free(4); l2 = l2)[2]
+            @test w[3:4] == [0, 0]
+            rc, w = fin(rel(n; pen = at(f)), cb, kb, free(4); lcse = cut, l2 = l2)
+            @test solved(rc)
+            if iszero(f(1.0))
+                @test w == fin(rel(n; pen = LevelZeroPenaltyPlacement()), cb, kb, free(4);
+                               lcse = cut, l2 = l2)[2]
+            else
+                @test w ≈ [0.2; 0.2; 0.6 * r] atol = 1e-4
+            end
+        end
         # A linear penalty needs a row that holds it, and level zero then decides.
         for slv in (clarabel, highs)
             rc, w = fin(rel(L1Norm(); pen = at(M -> M / 2)), [0.7, 0.3, 1, 2], [0, 0, 1, 1],

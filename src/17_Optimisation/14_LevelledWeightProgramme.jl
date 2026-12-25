@@ -796,6 +796,8 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Gives the highest level that holds a weight, and the stage of the Objective Penalty.
 
+When level zero holds the whole budget, the penalty has one place alone, and the function does not call [`penalty_level`](@ref).
+
 # Arguments
 
   - $(arg_dict[:model])
@@ -809,7 +811,7 @@ Gives the highest level that holds a weight, and the stage of the Objective Pena
 
 # Returns
 
-  - `(M, x)::Tuple`: The level, infinite for a true zero, and the answer of [`penalty_level`](@ref). `x` is zero for a model with no penalty.
+  - `(M, x)::Tuple`: The level, infinite for a true zero, and the answer of [`penalty_level`](@ref). `x` is zero for a model with no penalty, and for a book with each weight at level zero.
 
 # Related
 
@@ -818,7 +820,7 @@ Gives the highest level that holds a weight, and the stage of the Objective Pena
 """
 function penalty_stage(model::JuMP.Model, alg::WfF_ProjG, top::Integer, wl::WeightLevels)
     M = top > maximum(wl.k) ? Inf : float(top)
-    x = shared_has(model, :op) ? penalty_level(alg, M) : zero(M)
+    x = top > 0 && shared_has(model, :op) ? penalty_level(alg, M) : zero(M)
     @argcheck(x >= zero(x),
               DomainError(x,
                           "`penalty_level` gives the penalty the level $x, and `$M` is the highest level that holds a weight. The level must be zero or more, and `$M` is infinite for a true zero. Correct the method of `penalty_level` for the placement of the `ErrorWeightFinaliser`."))
