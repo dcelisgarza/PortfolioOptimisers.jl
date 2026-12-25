@@ -189,7 +189,7 @@ Estimator that the online arm of the fold loop threads under a Step Schedule.
 
 Two priors that hold two arrays are not the same, also when the arrays hold equal numbers. The loop then fits the entry again. That costs time, and it does not change a weight.
 
-The Result of an online run with a Step Schedule carries this estimator in its field `opt`. [`Resume`](@ref) continues from it. `optimise(res.opt)`, `fit(res.opt)` for a [`Pipeline`](@ref) and `partial_fit(res.opt, rows)` read and step the entry of the last fold.
+The Result of an online run with a Step Schedule carries this estimator in its field `opt`. [`Resume`](@ref) continues from it. `optimise(res.opt)`, `fit(res.opt)` for a [`Pipeline`](@ref), `fit_and_predict(res.opt, rd, nothing, test_idx)` and `partial_fit(res.opt, rows)` read and step the entry of the last fold. They have no fold, so a schedule in any other field, such as the fees or the bounds of the weights, gives its `default`.
 
 # Fields
 
@@ -211,6 +211,7 @@ Keywords correspond to the struct's fields. The online arm builds it, see [`step
   - [`swap_step_schedules`](@ref)
   - [`resolve_step_schedules`](@ref)
   - [`thread_online_folds!`](@ref)
+  - [`fit_and_predict`](@ref)
   - [`Resume`](@ref)
 """
 @concrete struct ScheduledOnlineEstimator <: AbstractEstimator
@@ -546,6 +547,11 @@ function partial_fit!(est::ScheduledOnlineEstimator, rd::Prices_RR)
 end
 function optimise(est::ScheduledOnlineEstimator; kwargs...)
     return optimise(est.step; kwargs...)
+end
+function fit_and_predict(est::ScheduledOnlineEstimator, rd::Prices_RR,
+                         train_idx::Option{<:VecInt}, test_idx::VecInt_VecVecInt, cols = :;
+                         kwargs...)
+    return fit_and_predict(est.step, rd, train_idx, test_idx, cols; kwargs...)
 end
 function carry_fold_state(est::ScheduledOnlineEstimator, pred::PredictionResult)
     return rebuild_struct(est, (; step = carry_fold_state(est.step, pred)))

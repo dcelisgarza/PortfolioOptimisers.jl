@@ -366,6 +366,10 @@ expanding walk-forward, and on small markets the weights by hand.
         old = cross_val_predict(sched, rows(rd, 1:40), online_cv)
         @test isa(old.opt.est.set, TimeDependent)
         @test optimise(old.opt).w == old.pred[end].res.w
+        # `fit_and_predict` passes the call to the estimator of the last fold too.
+        last_test = split(online_cv, rows(rd, 1:40)).test_idx[end]
+        hand = po.fit_and_predict(old.opt, rows(rd, 1:40), nothing, last_test)
+        @test hand.res.w == old.pred[end].res.w && hand.rd.X == old.pred[end].rd.X
         sub = MultipleRandomised(online_cv; subset_size = 3, n_subsets = 2, seed = 1)
         bub = MultipleRandomised(batch_cv; subset_size = 3, n_subsets = 2, seed = 1)
         capped = OPS(; alg = ExponentiatedGradient(; eta = 0.5),

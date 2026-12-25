@@ -6,7 +6,7 @@
 [provenance]
 julia = "1.13.5"
 julia_syntax = "1.0.2"
-commit = "cb114e38ed"
+commit = "22b76214e6"
 
 [file]
 "ext/PortfolioOptimisersCovarianceEstimationExt.jl" = { code = 144 }
@@ -383,7 +383,7 @@ commit = "cb114e38ed"
 "src/17_Optimisation/02_CrossValidation/09_Base_SearchCrossValidation.jl" = { code = 493 }
 "src/17_Optimisation/02_CrossValidation/10_GridSearchCrossValidation.jl" = { code = 84 }
 "src/17_Optimisation/02_CrossValidation/11_RandomisedSearchCrossValidation.jl" = { code = 80 }
-"src/17_Optimisation/02_CrossValidation/12_OnlineFoldLoop.jl" = { code = 179 }
+"src/17_Optimisation/02_CrossValidation/12_OnlineFoldLoop.jl" = { code = 184 }
 "src/17_Optimisation/02_CrossValidation/13_CovarianceForecastEvaluation.jl" = { code = 485 }
 "src/17_Optimisation/02_CrossValidation/14_CovarianceForecastSummary.jl" = { code = 318 }
 "src/17_Optimisation/02_CrossValidation/15_Resume.jl" = { code = 171 }
@@ -497,7 +497,7 @@ commit = "cb114e38ed"
 "src/21_Pipeline/08_ScoreWeightBounds.jl" = { code = 81 }
 "src/21_Pipeline/09_ObservationWindow.jl" = { code = 327 }
 "src/21_Pipeline/10_BlendMembers.jl" = { code = 57 }
-"src/21_Pipeline/11_WeightsToShares.jl" = { code = 240 }
+"src/21_Pipeline/11_WeightsToShares.jl" = { code = 242 }
 "src/21_Pipeline/12_OnlineBlend.jl" = { code = 260 }
 "src/22_Plotting.jl" = { code = 193 }
 "src/23_Aliases.jl" = { code = 318 }
