@@ -211,7 +211,11 @@ const NOT_A_CHOICE = Dict{Symbol, Symbol}(
                                           # they share (ADR 0066). The capability is the
                                           # meta-optimiser, and a caller never holds one.
                                           :FullUniverse => :internal,
-                                          :ClusterUniverse => :internal)
+                                          :ClusterUniverse => :internal,
+                                          # The estimator that the online fold loop builds
+                                          # under a Step Schedule (#2861). The capability
+                                          # is the schedule, and a caller never builds it.
+                                          :ScheduledOnlineEstimator => :internal)
 
 """
     CATALOGUE

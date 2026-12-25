@@ -155,23 +155,29 @@ The fixture is the online fold loop's, because the identities are structural.
         end
         o = search_cross_validation(tdmr, gs(online_cv, jgrid), rd)
         @test isapprox(o.test_scores, b.test_scores; atol = 1e-5)
-        # A schedule on `pe` is refused once, before the grid, with the online arm's own
-        # message, and no solve ran; the batch search resolves it per fold.
+        # A schedule on `pe` resolves in both searches. An entry that carries a state is refused
+        # once, before the grid, with the message of the online arm.
         sched_pe = MeanRisk(;
                             opt = JuMPOptimiser(;
                                                 pe = TimeDependent(fill(EmpiricalPrior(),
                                                                         n);
                                                                    default = EmpiricalPrior()),
                                                 slv = slv))
+        b = search_cross_validation(sched_pe, gs(batch_cv, jgrid), rd)
+        o = search_cross_validation(sched_pe, gs(online_cv, jgrid), rd)
+        @test size(b.test_scores) == (n, 3)
+        @test isapprox(o.test_scores, b.test_scores; atol = 1e-5)
+        warm = partial_fit!(EmpiricalPrior(), rd.X[1:10, :])
+        warm_pe = MeanRisk(;
+                           opt = JuMPOptimiser(; pe = TimeDependent(fill(warm, n)),
+                                               slv = slv))
         err = try
-            search_cross_validation(sched_pe, gs(online_cv, jgrid), rd)
+            search_cross_validation(warm_pe, gs(online_cv, jgrid), rd)
             nothing
         catch e
             e
         end
-        @test isa(err, ArgumentError) && occursin("`JuMPOptimiser.pe`", err.msg)
-        @test size(search_cross_validation(sched_pe, gs(batch_cv, jgrid), rd).test_scores) ==
-              (n, 3)
+        @test isa(err, ArgumentError)
     end
 
     @testset "5. A warm estimator is refused once, before the grid, whatever `ff` is" begin

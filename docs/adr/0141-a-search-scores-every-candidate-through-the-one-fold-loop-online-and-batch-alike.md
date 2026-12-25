@@ -180,3 +180,11 @@ and its fold predicates.
 - A search of `N` candidates splits once, not `1 + N` times. The combinatorial methods split once
   too.
 - The `WeightMassScorer` of ADR 0225 takes the same route.
+
+## Amendment (2026-12-22, #2861)
+
+[#2861](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/2861) lets a schedule reach a field that
+carries a state. The entry check of the search now reads each entry of such a schedule. The amendment of
+that date to
+[ADR 0140](0140-a-walk-forward-declares-its-fold-fit-and-the-online-arm-threads-the-estimator-from-a-cold-start.md)
+holds the rule.

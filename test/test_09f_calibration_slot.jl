@@ -3135,6 +3135,16 @@ end
           PO.resolve_calibration_slot(rule, :l, PRMON, nothing, nothing, lctx)
 end
 
+@testset "TailTermParity: large integer weights give the weights in floating point (#3052)" begin
+    # Four assets times the sum of the weights, about 4.2e18, leaves `Int64`.
+    b = rand(StableRNG(3052), 1:20, 400)
+    pr = prior(EmpiricalPrior(), XDAY[1:400, :])
+    parity(w) = TailTermParity()(:l, pr, w, nothing, CalibrationContext(; alpha = 0.05))
+    for v in (b .* 10^15, UInt64.(b .* 10^15), Int32.(b .* 10^7))
+        @test parity(aweights(v)) ≈ parity(aweights(float.(v))) ≈ parity(aweights(b))
+    end
+end
+
 @testset "TailTermParity: `alpha` and `l` travel together" begin
     alg = TailTermParity(; ratio = 1)
     rule = alg
