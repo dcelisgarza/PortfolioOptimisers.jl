@@ -6,7 +6,7 @@ Return the cross-sectional weight history the Pearson information coefficient re
 
 It is the counterpart of [`cs_exposure_weights`](@ref) on the observation-by-asset axis. An absent weight history means equal weights. The function resolves the absent case once, into a history of ones, so the kernel reads one matrix and carries no branch.
 
-A weight of zero excludes the asset from the observation, and so does a weight that is not finite, because [`cs_weighted_correlation`](@ref) reads only a finite positive weight. [`forecast_coverage`](@ref) reads the same rule. The function does not refuse such a weight, because [`InverseIdiosyncraticVarianceMetric`](@ref) gives `NaN` to a Leverage-One Pair and `Inf` to any other asset whose idiosyncratic variance is zero.
+A weight of zero excludes the asset from the observation, and so does a weight that is not finite, because [`cs_weighted_correlation`](@ref) reads only a finite positive weight. [`forecast_coverage`](@ref) reads the same rule. The function does not refuse such a weight. [`InverseIdiosyncraticVarianceMetric`](@ref) gives `NaN` to a Leverage-One Pair, and `Inf` to any other asset whose idiosyncratic variance is zero.
 
 # Arguments
 
