@@ -82,6 +82,7 @@ end
         row = [1.0 2.0 3.0]
         @test VMC.asset_axis_mean(row, 1) === row
         @test VMC.asset_axis_mean(0.5, 1) === 0.5
+        @test isnothing(VMC.asset_axis_mean(nothing, 1))
         me = ExpWeightedExpectedReturns(; min_obs = 1)
         for X in (tall, square)
             Xt = permutedims(X)
@@ -148,6 +149,19 @@ end
                            (GerberCovariance(), cov), (GerberIQCovariance(), cov))
                 @test f(e, X; mean = v) == f(e, X; mean = row)
             end
+            w = AnalyticWeights(collect(eweights(1:size(X, 1), 0.1; scale = true)))
+            # The estimators of another package read the centre through `GeneralCovariance`.
+            general = (GeneralCovariance(), GeneralCovariance(; w = w),
+                       GeneralCovariance(;
+                                         ce = LinearShrinkage(DiagonalUnequalVariance(),
+                                                              0.5)))
+            for e in general, f in (cov, cor, var)
+                @test f(e, X; mean = v) == f(e, X; mean = row)
+                @test f(e, Xt; dims = 2, mean = v) == f(e, Xt; dims = 2, mean = col)
+                @test f(e, X; mean = nothing) == f(e, X)
+            end
+            @test !isapprox(cov(GeneralCovariance(), X; mean = v),
+                            cov(GeneralCovariance(), X))
             for (e, f) in ((Covariance(), cov), (SimpleVariance(), var))
                 @test f(e, Xt; dims = 2, mean = v) == f(e, Xt; dims = 2, mean = col)
             end

@@ -1018,7 +1018,7 @@ function moment_window_and_weights(X::VecNum, w::Option{<:ObsWeights}, window::V
     return X, w
 end
 """
-    asset_axis_mean(mu::Num_ArrNum, dims::Int) -> Num_ArrNum
+    asset_axis_mean(mu::Option{<:Num_ArrNum}, dims::Int) -> Option{<:Num_ArrNum}
 
 Shape a mean that is a vector along the axis of the assets, so that a broadcast subtracts it from the returns.
 
@@ -1026,20 +1026,21 @@ A vector holds one value for each asset. Most expected returns estimators return
 
 # Arguments
 
-  - `mu`: The mean, an array or a number.
+  - `mu`: The mean, an array or a number. It is `nothing` when a caller gives no mean.
   - $(arg_dict[:dims])
 
 # Returns
 
-  - `mu::Num_ArrNum`: A `(1, N)` matrix if `mu` is a vector and `dims == 1`, and an `(N, 1)` matrix if `mu` is a vector and `dims == 2`. Every other `mu` is the input without change.
+  - `mu::Option{<:Num_ArrNum}`: A `(1, N)` matrix if `mu` is a vector and `dims == 1`, and an `(N, 1)` matrix if `mu` is a vector and `dims == 2`. Every other `mu` is the input without change.
 
 # Related
 
   - [`weighted_centre`](@ref)
+  - [`GeneralCovariance`](@ref)
   - [`ShrunkExpectedReturns`](@ref)
   - [`AbstractExpectedReturnsEstimator`](@ref)
 """
-function asset_axis_mean(mu::Num_ArrNum, dims::Int)
+function asset_axis_mean(mu::Option{<:Num_ArrNum}, dims::Int)
     return isa(mu, AbstractVector) ? insertdims(mu; dims = dims) : mu
 end
 """
