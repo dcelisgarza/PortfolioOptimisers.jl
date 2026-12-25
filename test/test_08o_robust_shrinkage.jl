@@ -1987,7 +1987,8 @@ end
         end
         @testset "A vertex fit reads the count" begin
             # The joint location of the window is a vertex, so the fit solves the shape about
-            # it. One iteration of that shape is not the fixed point.
+            # it. With `iters = 1`, the shape takes one iteration, and one more that reads whether
+            # it has settled. That is not the fixed point.
             W20 = randn(StableRNG(4), 20, 2)
             W20[1:12, :] .= [0.3 0.1]
             fit(k, done = true) = POR.vertex_fit(W20, W20[1, :], [1.0 0; 0 1],
@@ -1997,7 +1998,7 @@ end
             @test fit(1000) != fit(1)
             @test fit(1) ==
                   POR.tyler_steps(W20, StatsBase.Weights([zeros(12); ones(8)]), W20[1, :],
-                                  POR.ShapeShrinkage(tn, 0.3), 1)
+                                  POR.ShapeShrinkage(tn, 0.3), 2)
             # The flag is the one of the shape about the location, and not the one of the
             # iterations that reached it.
             for done in (true, false)
@@ -2576,10 +2577,12 @@ end
             @test cond(fit[2]) < 20
         end
         # Here the fit left out an observation at 14 % of the median distance from the location.
-        # It converged, and its covariance was 0.2 % and 1.4 % away with no message.
+        # It converged, and its covariance was 0.2 % and 1.4 % away with no message. The shape about
+        # the fixed centre stops at a step relative to its norm, and it is almost singular. Its
+        # covariance is up to 0.02 % away from the one of the joint fit.
         for (seed, k) in ((3029, 4), (3031, 3))
             Y = randn(StableRNG(seed), 5, 3)
-            @test cov(ce, Y) ≈ cov(ce, Y; mean = Y[k:k, :]) rtol = 1e-6
+            @test cov(ce, Y) ≈ cov(ce, Y; mean = Y[k:k, :]) rtol = 5e-4
         end
         C = cholesky(Matrix(1.0I, 3, 3))
         D = [zeros(1, 3); 1 0 0; 0 1 0; 0 0 1; 0.1 0 0]
@@ -3129,6 +3132,9 @@ end
         # The error names the field, because more iterations can find a fit.
         cause = r"raise the field `iters` of `TylerCovariance`.*got 5"
         @test_throws cause cov(TylerCovariance(; iters = 5), X)
+        # Iterations that end at a singular shape have no fit.
+        @test isnothing(POR.stalled_steps(X, X[1, :], [1.0 0; 0 0], nothing, ones(60),
+                                          nothing, 1))
         # The iterations stall, and the shape collapses on the line. Only the metric of the last
         # shape reads a row near the location there.
         for (seed, u) in ((2, 1e4), (3, 1e4), (12, 1))
@@ -3186,8 +3192,8 @@ end
         # A plane of three assets with five of the seven others, and with three of the five.
         Z = [0.0 0 0; 1 0 0; 0 1 0; 1 1 0; -1 1 0; 2 -1 0; 0 0 1; 1 0 -1]
         I3 = Matrix(1.0I, 3, 3)
-        @test collapses(Z, z(3), I3, ones(8))
-        @test !collapses(Z[[1, 2, 3, 4, 7, 8], :], z(3), I3, ones(6))
+        @test collapses(Z, zeros(3), I3, ones(8))
+        @test !collapses(Z[[1, 2, 3, 4, 7, 8], :], zeros(3), I3, ones(6))
         # Four of seven lie on the first axis, and the location on it leaves its own row out.
         # The location is then the first point of the line. The two nearest observations give
         # another line, which holds little weight.

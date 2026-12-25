@@ -529,7 +529,7 @@ It is one with no shrinkage. A penalised shape holds the share `1 - rho` of the 
   - [`PenalisedShrinkage`](@ref)
   - [`TraceNormalisedShrinkage`](@ref)
 """
-flat_share_factor(::Nothing) = 1
+flat_share_factor(::Nothing)::Int = 1
 flat_share_factor(reg::ShapeShrinkage) = flat_share_factor(reg.alg, reg.rho)
 flat_share_factor(::PenalisedShrinkage, rho::Number) = inv(one(rho) - rho)
 function flat_share_factor(::TraceNormalisedShrinkage, rho::Number)
