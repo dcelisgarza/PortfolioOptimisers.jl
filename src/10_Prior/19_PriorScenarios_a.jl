@@ -89,6 +89,8 @@ Resolve the share of an investable column a [`scenario_fill`](@ref) may invent i
 
 So `nothing` **derives**. Where any arm of the fitting estimator states a floor, `nothing` means `1 - floor`, and it never fires: every admitted column satisfies it by construction. Where no arm states one — the exponentially weighted family is mask-aware without a policy, gating on `min_obs`, a *count* that says nothing about the share of a long window — `nothing` keeps its original meaning and names every fill, because a caller who set no floor has weighed no trade.
 
+**The subtraction rounds, so the derived limit is one rounding unit above `1 - floor`.** `1 - 0.8` is `0.19999999999999996`, and an asset with 80 observations of 100 has an invented share of `0.2`. The unit is [`round_off_unit`](@ref) of the type of `floor`, and it is larger than the sum of the roundings of the floor, of the subtraction and of the share. An explicit limit of `0.2` against a floor of `0.8` is the same case, so the test of an explicit limit allows the unit of the coarser of the two types. One more invented observation adds `1 / n` to the share, which is far above the unit, so the unit admits no thinner column.
+
 An explicit `fill_limit` overrides the derivation and must be **tighter** than admission. A value above `1 - floor` is refused, because it is dead by construction: nothing that reaches the fill could trip it, and a knob that cannot fire is worse than no knob. What an explicit value buys is the one configuration the derivation cannot express — admit broadly and be told anyway, `min_coverage = 0.3` with `fill_limit = 0.5`.
 
 The four methods are dispatch rather than a branch, so a call site holding two `Option`s finds a method for every arm of its union split.
@@ -100,7 +102,7 @@ The four methods are dispatch rather than a branch, so a call site holding two `
 
 # Validation
 
-  - `fill_limit <= 1 - floor` where both are stated, else a `DomainError` naming both is thrown.
+  - `fill_limit <= 1 - floor`, up to one rounding unit, where both are stated, else a `DomainError` naming both is thrown.
 
 # Returns
 
@@ -110,6 +112,8 @@ The four methods are dispatch rather than a branch, so a call site holding two `
 
   - [`scenario_fill`](@ref)
   - [`coverage_floor`](@ref)
+  - [`count_share`](@ref)
+  - [`round_off_unit`](@ref)
   - [`CoveragePolicy`](@ref)
   - [`EmpiricalPrior`](@ref)
 """
@@ -117,13 +121,14 @@ function resolve_fill_limit(::Nothing, ::Nothing)
     return nothing
 end
 function resolve_fill_limit(::Nothing, floor::Real)
-    return one(floor) - floor
+    return one(floor) - floor + round_off_unit(typeof(floor))
 end
 function resolve_fill_limit(fill_limit::Real, ::Nothing)
     return fill_limit
 end
 function resolve_fill_limit(fill_limit::Real, floor::Real)
-    @argcheck(fill_limit <= one(floor) - floor,
+    unit = max(round_off_unit(typeof(fill_limit)), round_off_unit(typeof(floor)))
+    @argcheck(fill_limit <= one(floor) - floor + unit,
               DomainError(fill_limit,
                           "fill_limit must be tighter than the coverage floor it is measured against, so it must be at most 1 - min_coverage = $(one(floor) - floor). A looser limit is dead by construction: an asset the fit admits covers at least $(floor) of the observations folded, so its column is at most $(one(floor) - floor) invented, and nothing that reaches the fill could trip $(fill_limit). Pass `nothing`, the default, to derive $(one(floor) - floor) and be told only when a coverage algorithm admits a column thinner than the floor it was given."))
     return fill_limit

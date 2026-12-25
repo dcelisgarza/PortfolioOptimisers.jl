@@ -243,7 +243,8 @@ function coverage_variance(f::F, ve::SimpleVariance{<:Any, <:ObsWeights},
               ArgumentError("an available-case variance centres each asset on that asset's own observations, so it cannot take a centre fitted over the whole window. Pass `mean = nothing`, or clear `cvg`."))
     obs = isfinite.(X)
     assert_weighted_assets(reshape(X, :, 1), reshape(obs, :, 1), ve.w)
-    v = if admits(cvg.alg, count(obs) / max(length(X), 1), true, 0, cvg.min_coverage)
+    share = count_share(count(obs), max(length(X), 1), cvg.min_coverage)
+    v = if admits(cvg.alg, share, true, 0, cvg.min_coverage)
         weighted_observed_variance(X, ve.w, obs, ve.corrected)
     else
         eltype(X)(NaN)

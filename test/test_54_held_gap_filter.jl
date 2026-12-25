@@ -2138,7 +2138,7 @@ end
 
     # `nothing` DERIVES `1 - min_coverage` where a floor is stated, and keeps its original
     # meaning where none is.
-    @test PO.resolve_fill_limit(nothing, 0.1) == 0.9
+    @test PO.resolve_fill_limit(nothing, 0.1) ≈ 0.9
     @test isnothing(PO.resolve_fill_limit(nothing, nothing))
     @test PO.resolve_fill_limit(0.5, nothing) == 0.5
     @test PO.resolve_fill_limit(0.9, 0.1) == 0.9
@@ -2193,4 +2193,83 @@ end
     @test_throws ArgumentError prior(pe0, Xmix, nothing, pnl_mix; strict = true)
     # A fold with nothing to fill is silent under `strict` too.
     @test_logs prior(pe_p, X0, nothing, pnl_full; strict = true)
+end
+
+@testset "A coverage share and a fill limit are exact at the floor" begin
+    # `1 - 0.8` rounds to a number below `0.2`, and `6 / 10` in `Float64` is below `0.6f0`. A
+    # threshold that a caller states with two decimals keeps the count of observations that it
+    # names, and one observation less is past it.
+    lit(::Type{BigFloat}, c) = parse(BigFloat, "0." * lpad(c, 2, '0'))
+    lit(::Type{Rational{Int}}, c) = c // 100
+    lit(::Type{T}, c) where {T <: AbstractFloat} = T(c / 100)
+    Ts = (Float32, Float64, BigFloat, Rational{Int})
+    admitted(f, k) = PO.admits(DecayCoverage(), PO.count_share(k, 100, f), true, 0, f)
+    invented(l, k) = PO.count_share(k, 100, l) > l
+    function accepted(l, f)
+        try
+            return PO.resolve_fill_limit(l, f) === l
+        catch e
+            isa(e, DomainError) || rethrow()
+            return false
+        end
+    end
+    for F in Ts
+        @test all(c -> admitted(lit(F, c), c) && !admitted(lit(F, c), c - 1), 1:99)
+        derived(c) = PO.resolve_fill_limit(nothing, lit(F, c))
+        @test all(c -> !invented(derived(c), 100 - c) && invented(derived(c), 101 - c),
+                  1:99)
+        for L in Ts
+            @test all(c -> accepted(lit(L, 100 - c), lit(F, c)), 1:99)
+            @test !any(c -> accepted(lit(L, 101 - c), lit(F, c)), 2:99)
+        end
+    end
+    @test PO.resolve_fill_limit(nothing, 0) == 1
+    @test PO.resolve_fill_limit(nothing, 1) == 0
+    @test PO.count_share(6, 10, 0.6f0) === 0.6f0
+    @test PO.count_share(6, 10, 0.6) === 0.6
+    # The binding floor of two arms keeps its own type.
+    @test PO.coverage_floor(0.6f0, 0.6) === 0.6f0
+    @test PO.coverage_floor(0.6, 0.6f0) === 0.6f0
+    @test PO.coverage_floor(0.4f0, 0.6) === 0.6
+    @test PO.coverage_floor(0.6, 0.4f0) === 0.6
+
+    # At the fit: ten rows, and the last asset lists at row `11 - k`, so it has `k` rows.
+    n = 10
+    X = randn(StableRNG(3_143), n, 3) ./ 100
+    function late(k)
+        A = copy(X)
+        A[1:(n - k), 3] .= NaN
+        msk = trues(n, 3)
+        msk[1:(n - k), 3] .= false
+        return A, window_panel(msk, n)
+    end
+    function fit(k, me_floor, ce_floor = me_floor; kw...)
+        A, pnl = late(k)
+        me = SimpleExpectedReturns(; cvg = CoveragePolicy(; min_coverage = me_floor))
+        ce = Covariance(; cvg = CoveragePolicy(; min_coverage = ce_floor))
+        return prior(EmpiricalPrior(; me = me, ce = ce, kw...), A, nothing, pnl)
+    end
+    for floor in (0.8, 0.6f0, 0.8f0, big"0.8")
+        k = round(Int, 10 * floor)
+        # At the floor the asset is admitted, and the fill gives no message. With a row less it
+        # is not admitted.
+        pr = @test_logs fit(k, floor)
+        @test isnothing(PO.investable_mask(pr))
+        @test PO.investable_mask(@test_logs fit(k - 1, floor)) == [true, true, false]
+    end
+    # Two arms that state one floor in two types.
+    @test isnothing(PO.investable_mask(@test_logs fit(6, 0.6f0, 0.6)))
+    # A limit equal to the complement of the floor is accepted, and a looser one is refused.
+    @test isnothing(PO.investable_mask(@test_logs fit(8, 0.8; fill_limit = 0.2)))
+    @test_throws DomainError fit(8, 0.8; fill_limit = 0.21)
+    # A tighter limit is silent at its own share, and warns one row past it.
+    @test_logs fit(7, 0.5; fill_limit = 0.3f0)
+    @test_logs (:warn, r"Assets \[3\]") fit(6, 0.5; fill_limit = 0.3f0)
+
+    # The variance of one series reads the same rule, with and without observation weights.
+    for w in (nothing, eweights(n, 0.1))
+        ve = SimpleVariance(; w = w, cvg = CoveragePolicy(; min_coverage = 0.6f0))
+        @test isfinite(var(ve, late(6)[1][:, 3]))
+        @test isnan(var(ve, late(5)[1][:, 3]))
+    end
 end

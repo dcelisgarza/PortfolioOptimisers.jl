@@ -18,7 +18,7 @@ Two mask-aware families reach this verb. The exponentially weighted family carri
  1. Return `X` itself when every entry of `X` is finite, which is every fit over a complete window.
  2. Derive the Investable Mask from `mu` and the diagonal of `sigma`, as [`investable_mask`](@ref) does, and find the pairs to fill with [`scenario_fill_pairs`](@ref). Return `X` itself when there are none, which is a gap that belongs to a non-investable asset alone.
  3. Narrow the pairs to report with [`scenario_fill_report`](@ref), which drops the assets a carry state has already named and is the identity when nothing remembers. Under `strict` the narrowing is skipped, because `strict` refuses any fill and must not depend on how often the estimator has been read out.
- 4. Count the reported pairs per asset, take the worst column's share of its own observations, and report through [`strict_diagnostic`](@ref) when `strict` holds, when `fill_limit` is `nothing`, or when that share exceeds `fill_limit`. The message of [`scenario_fill_msg`](@ref) reads `fill_labels`, so a fill of the factor prior of a [`CrossSectionalFactorPrior`](@ref) names factors. Record the assets just named with [`scenario_fill_remember!`](@ref).
+ 4. Count the reported pairs per asset, take the worst column's share of its own observations in the type of `fill_limit` with [`count_share`](@ref), and report through [`strict_diagnostic`](@ref) when `strict` holds, when `fill_limit` is `nothing`, or when that share exceeds `fill_limit`. The message of [`scenario_fill_msg`](@ref) reads `fill_labels`, so a fill of the factor prior of a [`CrossSectionalFactorPrior`](@ref) names factors. Record the assets just named with [`scenario_fill_remember!`](@ref).
  5. Return a copy of `X` with zero written at each of the filled pairs — every one of them, not just the reported ones — and the `NaN` of every non-investable asset left where it is.
 
 # The notice fires once per asset, not once per step
@@ -51,6 +51,7 @@ Two mask-aware families reach this verb. The exponentially weighted family carri
   - [`scenario_fill_remember!`](@ref)
   - [`scenario_window`](@ref)
   - [`resolve_fill_limit`](@ref)
+  - [`count_share`](@ref)
   - [`EmpiricalPrior`](@ref)
   - [`investable_mask`](@ref)
   - [`strict_diagnostic`](@ref)
@@ -78,7 +79,8 @@ function scenario_fill(X::MatNum, mu::VecNum, sigma::MatNum, strict::Bool,
             counts[i] += 1
         end
         wi = argmax(counts)
-        worst = counts[wi] / size(X, 1)
+        # The share takes the type of the limit, so a limit that states it exactly is met.
+        worst = count_share(counts[wi], size(X, 1), something(fill_limit, 1))
         frac = length(filled) / length(X)
         if strict || isnothing(fill_limit) || worst > fill_limit
             strict_diagnostic(scenario_fill_msg(fill_labels, X, report, wi, worst, frac,

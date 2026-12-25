@@ -813,6 +813,27 @@ end
         for f in (plot_drawdowns, plot_histogram)
             @test isequal(f(pop2).series_list[1][:y], f(mpred).series_list[1][:y])
         end
+        # The mean at an observation reads the members that have a return there. So a failed
+        # fold, or a path of failed folds, takes no observation from the other members, and an
+        # observation that no member has stays absent.
+        rolling_cvar(p) = plot_rolling_measure(r_cvr, p; rolling = 20)
+        pop_of(ps...) = PopulationPredictionResult(; pred = [ps...])
+        same(a, b) = length(a) == length(b) &&
+                     all(((x, y),) -> isequal(isfinite.(x), isfinite.(y)) &&
+                                      isapprox(filter(isfinite, x), filter(isfinite, y)),
+                         zip(a, b))
+        for f in (plot_drawdowns, plot_histogram, rolling_cvar)
+            full = ys(f(mpred))
+            @test all(p -> same(ys(f(p)), full),
+                      (pop_of(mpred, mixed), pop_of(mixed, mpred), pop_of(mpred, bad)))
+            @test isequal(ys(f(pop_of(mixed, mixed))), ys(f(mixed)))
+        end
+        @test isempty(plot_histogram(pop_of(bad, bad)).series_list)
+        # At an observation that two different members have, the mean is the plain mean.
+        half = MultiPeriodPredictionResult(; pred = mpred.pred)
+        half.mrd.X ./= 2
+        ph = ys(plot_drawdowns(pop_of(mpred, half, bad)))[1]
+        @test ph ≈ 3 / 4 * ys(plot_drawdowns(mpred))[1]
     end
 
     @testset "plot_efficient_frontier" begin

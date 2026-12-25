@@ -170,13 +170,9 @@ end
 function PortfolioOptimisers.plot_rolling_measure(r::PortfolioOptimisers.BaseRM_VecBaseRM,
                                                   ppred::PopulationPredictionResult;
                                                   rolling::Integer = 0, kwargs...)
-    members = ppred.pred
-    rets = map(members) do m
-        mrd = isa(m, PredictionResult) ? m.rd : m.mrd
-        return isa(mrd.X, VecVecNum) ? first(mrd.X) : mrd.X
-    end
-    avg_ret = vec(mean(hcat(rets...); dims = 2))
-    first_mrd = isa(members[1], PredictionResult) ? members[1].rd : members[1].mrd
+    avg_ret = population_mean_returns(ppred)
+    member = first(ppred.pred)
+    first_mrd = isa(member, PredictionResult) ? member.rd : member.mrd
     ts = isnothing(first_mrd.ts) ? (1:length(avg_ret)) : first_mrd.ts
     return PortfolioOptimisers.plot_rolling_measure(r, avg_ret; ts = ts, rolling = rolling,
                                                     kwargs...)
