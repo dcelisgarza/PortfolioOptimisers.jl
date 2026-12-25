@@ -250,6 +250,8 @@ Build the [`UniverseSets`](@ref) a constraint-generation step needs from the uni
 
 Every axis the returns declare is declared here: `nx` always, and `nf` whenever the returns carry factors. `nf` is the default `tfkey`, the **time-series** factor axis, and that is the right axis because the returns carry `F` and nothing else: a cross-sectional model's factors are the exposures its own fit was built from, and no returns result carries them. An [`ExposureConstraintEstimator`](@ref) step resolves its names against this axis, and taking it from `rd.nf` is what makes it agree with the loadings by construction — the columns of `rr.M` are the factors the regression was fitted on, which are the columns of `rd.F`. A step whose loadings are a [`CrossSectionalFactorModel`](@ref) therefore finds no `cfkey` entry here and says so through [`factor_universe`](@ref); such a mandate needs sets a caller supplies.
 
+The returns can hold an asset with the name `"ni"`, the default `nikey`. The sets then take `nikey = "ni_"`, because a [`UniverseSets`](@ref) refuses a name that equals its `nikey`. An asset with the name `"nx"`, or with the name `"nf"` beside factors, raises the `ArgumentError` of the constructor.
+
 Constraint estimators referencing groups beyond the plain universe names cannot be satisfied by this minimal set; precompute their result instead, or wrap a callable in a [`PipelineStep`](@ref) that supplies richer sets.
 
 # Arguments
@@ -274,7 +276,12 @@ function pipeline_asset_sets(ctx::PipelineContext, est)::UniverseSets
     else
         Dict("nx" => ctx.returns.nx, "nf" => nf)
     end
-    return UniverseSets(; dict = dict)
+    # No fit writes a departure on these sets, so `nikey` only has to miss their names.
+    nikey = "ni"
+    while any(Base.Fix1(in, nikey), values(dict))
+        nikey *= "_"
+    end
+    return UniverseSets(; nikey = nikey, dict = dict)
 end
 """
     add_constraint_result(ctx::PipelineContext, res::AbstractConstraintResult) -> PipelineContext

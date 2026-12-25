@@ -530,6 +530,24 @@ include(joinpath(@__DIR__, "test06c_setup.jl"))
                                              descriptors = [Passthrough(; field = "market_cap")],
                                              bw = "market_cap", family = "size")]
         @test_throws ArgumentError PO.cross_sectional_factor_sets(clash, rd)
+        # The constructor of the sets holds the rule on every axis (#3139): a label with the
+        # name of an asset, and a factor with the name of a group that the caller declared.
+        clash_msg(args...) =
+            try
+                PO.cross_sectional_factor_sets(args...)
+                ""
+            catch e
+                sprint(showerror, e)
+            end
+        msg = clash_msg(clash, rd)
+        @test occursin("`size` is a name on the cross-sectional factor axis", msg)
+        @test occursin("Factor Family", msg)
+        named = ["mkt" => ConstantExposure(; family = rd.nx[1])]
+        @test occursin("`$(rd.nx[1])` is a name on the asset universe",
+                       clash_msg(named, rd))
+        s0 = UniverseSets(; dict = Dict("nx" => rd.nx, "size" => rd.nx[1:2]))
+        @test occursin("`size` is a name on the cross-sectional factor axis",
+                       clash_msg(factors, rd, s0))
     end
 
     @testset "The verb widens a declared universe" begin

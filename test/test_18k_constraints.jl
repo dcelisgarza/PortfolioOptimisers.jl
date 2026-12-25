@@ -1176,11 +1176,23 @@ end
     @test val == [0.25, 0.25, 0.75]
     @test dup_sets.dict["Tech"] == ["A", "B", "A"]
 
-    # An asset name takes precedence over a group of the same spelling.
-    clash_sets = UniverseSets(; xkey = "nx",
-                              dict = Dict("nx" => ["A", "B", "C"], "A" => ["B", "C"]))
-    val = PortfolioOptimisers.estimator_to_val("A" => 1.0, clash_sets)
-    @test val == [1.0, 0.0, 0.0]
+    # A group with the name of an asset is refused (#3139). A weight bound read the asset, and
+    # a linear constraint read the group, so `"A <= 0.3"` gave the row of `B + C <= 0.3`.
+    clash = Dict("nx" => ["A", "B", "C"], "A" => ["B", "C"])
+    @test_throws ArgumentError UniverseSets(; xkey = "nx", dict = clash)
+    # `estimator_to_val` keeps its order, the axis first, on a plain dictionary.
+    @test PortfolioOptimisers.resolve_axis_name("A", clash["nx"], clash) == ["A"]
+    # A group of the one asset of its own name reads the same in each input.
+    own_sets = UniverseSets(; dict = Dict("nx" => ["A", "B", "C"], "A" => ["A"]))
+    @test PortfolioOptimisers.estimator_to_val("A" => 0.3, own_sets) == [0.3, 0.0, 0.0]
+    own = linear_constraints(LinearConstraintEstimator(; val = "A <= 0.3"), own_sets)
+    @test own.ineq.A == [1.0 0.0 0.0] && own.ineq.B == [0.3]
+    # The group under a name of its own keeps the row that the clash gave.
+    ren_sets = UniverseSets(; dict = Dict("nx" => ["A", "B", "C"], "A_group" => ["B", "C"]))
+    ren = linear_constraints(LinearConstraintEstimator(;
+                                                       val = ["A <= 0.3", "A_group <= 0.3"]),
+                             ren_sets)
+    @test ren.ineq.A == [1.0 0.0 0.0; 0.0 1.0 1.0]
 
     # An unknown name warns when `strict` is false and throws when it is true. Both branches
     # now run through `strict_diagnostic`, so the policy is one function.

@@ -5,7 +5,7 @@
 julia = "1.13.5"
 code_complexity = "0.2.0"
 julia_syntax = "1.0.2"
-commit = "6fa0262c9b"
+commit = "485e581b86"
 
 [file]
 "ext/PortfolioOptimisersCovarianceEstimationExt.jl" = { cyc = 7, cog = 6, arg = 5, macros = [] }
@@ -281,7 +281,7 @@ commit = "6fa0262c9b"
 "src/09_ConstraintGeneration/06_AssetSetsMatrix.jl" = { cyc = 3, cog = 2, arg = 7, macros = [] }
 "src/09_ConstraintGeneration/07_ThresholdConstraintGeneration.jl" = { cyc = 2, cog = 1, arg = 3, macros = ["@propagatable"] }
 "src/09_ConstraintGeneration/08_ExposureConstraintGeneration.jl" = { cyc = 3, cog = 4, arg = 7, macros = [] }
-"src/09_ConstraintGeneration/09_CrossSectionalFactorAxis.jl" = { cyc = 5, cog = 5, arg = 3, macros = [] }
+"src/09_ConstraintGeneration/09_CrossSectionalFactorAxis.jl" = { cyc = 4, cog = 4, arg = 3, macros = [] }
 "src/09_ConstraintGeneration/10_LotUnitConstraintGeneration.jl" = { cyc = 2, cog = 2, arg = 3, macros = ["@propagatable"] }
 "src/09_ConstraintGeneration/11_ConcentrationLimitGeneration.jl" = { cyc = 3, cog = 2, arg = 4, macros = ["@propagatable"] }
 "src/09_ConstraintGeneration/12_PositionConstraintGeneration.jl" = { cyc = 2, cog = 2, arg = 3, macros = [] }

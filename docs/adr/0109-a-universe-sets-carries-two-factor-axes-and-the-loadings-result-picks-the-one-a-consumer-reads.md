@@ -147,3 +147,30 @@ only the time-series axis under the default key sees no behaviour change at all.
   raises rather than resolving names on an axis nobody chose for it.
 - The two axes are independent, so nothing stops a caller declaring `cfkey` names that duplicate
   `tfkey` names. They are different lists in different keys, and a consumer reads exactly one.
+
+## Amendment (2026-12-25)
+
+**No key of the dictionary is a name on an axis.** A weight bound resolves a name on the axis
+first and in the dictionary second, and a linear constraint or a view reads the dictionary first.
+So an asset with the name of a group meant the asset in the one and the members of the group in
+the other, with no message
+([issue #3139](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/3139)). The
+constructor of `UniverseSets` now refuses such a key, on each axis that the dictionary declares.
+The keys of the axes and the partitions follow the rule too. `"A" => ["A"]` has one meaning in
+both orders, and it stays valid.
+
+`nikey` is refused as a name also when the dictionary does not hold it. The entry of a fit writes
+it when an asset departs, so the refusal would otherwise come in the middle of a fit. The other
+axis keys are written by the call that declares the axis, and that call raises.
+
+The rule replaces the check of `cross_sectional_factor_sets` that a Factor Family label is not
+the name of another factor. Two axes can still share a name, because a consumer reads one axis.
+
+One order for both readers was rejected. One name would still have two meanings, and a reader of
+the constraint cannot see which one applies. The meaning would also change between folds, when
+the asset leaves the universe.
+
+The check looks each name up in the dictionary, so it does not grow with the number of groups. A
+view runs it again. A copy of the constructor and the view in plain Julia measured 0.8 µs more
+for a view of 50 names and 3.3 µs more for one of 250. A second constructor without the check was
+rejected, because the inner constructor holds each rule of a type.

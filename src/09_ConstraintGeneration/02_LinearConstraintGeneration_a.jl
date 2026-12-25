@@ -623,6 +623,7 @@ Keywords correspond to the struct's fields.
   - If a key in `dict` starts with the same value as `cfkey`, `haskey(dict, cfkey)` and `length(dict[k]) == length(dict[cfkey])`.
   - If a key in `dict` starts with the same value as `ucfkey`, there must be a corresponding key in `dict` where the `ucfkey` prefix is replaced by the `cfkey` prefix, and its length must equal `length(dict[cfkey])`.
   - If `dict` carries `nikey`, its entries are unique, and none of them is also in `dict[xkey]`. An asset is investable or it is not, and a name on both axes is priced twice, once as a holding and once as a forced exit.
+  - No key of `dict` is a name on an axis that `dict` declares, and no such name is `nikey`. A group that holds only the entry of its own name, `"A" => ["A"]`, is valid. [`assert_sets_group_names`](@ref) holds the rule and its reason.
 
 ## View parameters
 
@@ -659,6 +660,7 @@ UniverseSets
   - [`panel_input`](@ref)
   - [`prefixed_sets_keys`](@ref)
   - [`unclaimed_sets_keys`](@ref)
+  - [`assert_sets_group_names`](@ref)
   - [`port_opt_view`](@ref)
 """
 @concrete struct UniverseSets <: AbstractEstimator
@@ -738,6 +740,7 @@ UniverseSets
                 assert_factor_unique_group(dict, k, cfkey, ucfkey, "cross-sectional factor")
             end
         end
+        assert_sets_group_names(dict, xkey, tfkey, cfkey, nikey)
         return new{typeof(xkey), typeof(uxkey), typeof(tfkey), typeof(utfkey),
                    typeof(cfkey), typeof(ucfkey), typeof(nikey), typeof(dict)}(xkey, uxkey,
                                                                                tfkey,
@@ -769,7 +772,7 @@ The view slices the asset axis and no other. An asset index has no meaning on a 
  4. Skip the entry whose key equals `nikey`. Only the entry of a fit writes the Non-Investable Axis, so a view never carries one. Otherwise a cluster of a nested optimisation inherits the departures of its parent and charges each of them again, once per cluster. The match is exact and not by prefix, so the view keeps a plain group such as `"nikkei225"`, whose name starts with the default `"ni"`.
  5. Keep every other entry unchanged. The `tfkey`-, `utfkey`-, `cfkey`- and `ucfkey`-prefixed entries and every plain group come back bit-identical.
  6. Put the entries into `dict`, an empty dictionary of the kind of `sets.dict`. Its value type is the type join of the entries. A view keeps its index type, so the step copies no group. A `sets.dict` whose values are views also takes a view of another index type.
- 7. Return the [`UniverseSets`](@ref) built from `dict` and the seven unchanged key prefixes, which revalidates the prefix grammar over the viewed universe.
+ 7. Return the [`UniverseSets`](@ref) built from `dict` and the seven unchanged key prefixes. The constructor checks the prefix grammar and the group names again. A view only takes names off an axis, so valid sets always give a valid view.
 
 # Arguments
 
@@ -861,7 +864,7 @@ An empty `ni` returns `sets` unchanged. No asset left the universe, and an empty
 # Algorithm
 
  1. Return `sets` unchanged when `ni` is empty.
- 2. Otherwise write `ni` under `sets.nikey` with [`sets_with_entry`](@ref). The copy of `sets.dict` takes a value type that holds `ni`. The keyword constructor revalidates uniqueness and disjointness over the minted axis.
+ 2. Otherwise write `ni` under `sets.nikey` with [`sets_with_entry`](@ref). The copy of `sets.dict` takes a value type that holds `ni`. The keyword constructor checks that the names of the new axis are unique. It also refuses one that is an asset of the universe or the name of a group.
 
 # Arguments
 
@@ -1296,7 +1299,7 @@ The two asset axes are counterparts of each other, and the relation is symmetric
 
 # Algorithm
 
- 1. Resolve `key` through [`resolve_axis_name`](@ref), giving `members`. An asset name resolves to itself, and a group name expands to a copy of its member list. An asset name takes precedence over a group name of the same spelling.
+ 1. Resolve `key` through [`resolve_axis_name`](@ref), giving `members`. An asset name resolves to itself, and a group name expands to a copy of its member list. In a plain dictionary, an asset name takes precedence over a group name of the same spelling. A [`UniverseSets`](@ref) holds no such pair.
  2. Return in silence when `members` is `nothing` and `key` names an entry of `other`, because the name is on the counterpart axis. It is a correct name, and this axis has no entry to write it into.
  3. Report through [`strict_diagnostic`](@ref) and return when `members` is `nothing`, because `key` names neither an asset nor a group. The suggestion pool is widened from `nx` to `nx` together with the keys of `sdict`, because a missing name may be a mistyped asset or a mistyped group.
  4. Map `members` to positions in `nx` with [`axis_name_indices`](@ref), giving `idx`, and drop the members that miss the universe. Remove from the report the members on `other`, by the rule of step 2, and report the rest once through [`strict_diagnostic`](@ref). A group whose departed members are all on `other` is therefore silent, and a group that holds a real typo names it.

@@ -284,7 +284,9 @@ end
 
 Resolve one name against an axis. An entry of the axis resolves to itself, a key of `sdict` resolves to its members, and an unknown name gives `nothing`.
 
-Every constraint generator that takes names uses this order, asset first and then group, and this function holds it once. The caller diagnoses `nothing`, because each caller suggests names from a different pool. The member vector is a copy. `sdict` is the dictionary of the [`UniverseSets`](@ref) of the caller. The removal of duplicates must not change it, because folds and optimisers reuse it as configuration.
+Weight bounds, fees and the other inputs of [`estimator_to_val`](@ref) use this order, asset first and then group. A linear constraint and a view read the dictionary first, in [`replace_group_by_assets`](@ref). The two orders agree on a [`UniverseSets`](@ref), because [`assert_sets_group_names`](@ref) refuses a group with the name of an asset.
+
+The caller diagnoses `nothing`, because each caller suggests names from a different pool. The member vector is a copy. `sdict` is the dictionary of the [`UniverseSets`](@ref) of the caller. The removal of duplicates must not change it, because folds and optimisers reuse it as configuration.
 
 # Algorithm
 
@@ -306,7 +308,7 @@ Every constraint generator that takes names uses this order, asset first and the
 
 # Examples
 
-An asset name wins over a group with the same name, and a repeated member counts once.
+In a plain dictionary, an asset name wins over a group with the same name. A repeated member counts once.
 
 ```jldoctest
 julia> nx = ["A", "B", "C"];
@@ -331,6 +333,8 @@ true
   - [`axis_name_indices`](@ref)
   - [`name_to_val!`](@ref)
   - [`estimator_to_val`](@ref)
+  - [`replace_group_by_assets`](@ref)
+  - [`assert_sets_group_names`](@ref)
   - [`UniverseSets`](@ref)
 """
 function resolve_axis_name(name, nx::AbstractVector, sdict::AbstractDict)
@@ -339,6 +343,111 @@ function resolve_axis_name(name, nx::AbstractVector, sdict::AbstractDict)
     end
     members = get(sdict, name, nothing)
     return isnothing(members) ? nothing : unique(members)
+end
+"""
+    assert_sets_group_names(dict::AbstractDict, xkey::AbstractString, tfkey::AbstractString,
+                            cfkey::AbstractString, nikey::AbstractString) -> Nothing
+
+Assert that no key of the dictionary of a [`UniverseSets`](@ref) is a name on one of its axes.
+
+A weight bound reads the axis first, and a linear constraint or a view reads the dictionary first. A name that an asset and a group share means the asset in the first case and the group in the second. The meaning can also change between folds, when the asset leaves the universe.
+
+The rule holds for each key: a plain group, a partition, and the key of an axis.
+
+# Algorithm
+
+ 1. For each axis that `dict` declares, pass its names to [`assert_axis_names_free`](@ref) with a phrase that names the axis.
+
+# Arguments
+
+  - `dict`: The [`UniverseSets`](@ref) dictionary to check.
+  - `xkey`: The key of the asset universe.
+  - `tfkey`: The key of the time-series factor axis.
+  - `cfkey`: The key of the cross-sectional factor axis.
+  - `nikey`: The key of the Non-Investable Axis.
+
+# Validation
+
+  - The rule of [`assert_axis_names_free`](@ref), on each declared axis.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`UniverseSets`](@ref)
+  - [`assert_axis_names_free`](@ref)
+  - [`resolve_axis_name`](@ref)
+  - [`replace_group_by_assets`](@ref)
+"""
+function assert_sets_group_names(dict::AbstractDict, xkey::AbstractString,
+                                 tfkey::AbstractString, cfkey::AbstractString,
+                                 nikey::AbstractString)::Nothing
+    for (key, axis) in ((xkey, "asset universe"), (tfkey, "time-series factor axis"),
+                        (cfkey, "cross-sectional factor axis"), (nikey, "non-investable axis"))
+        if haskey(dict, key)
+            assert_axis_names_free(dict, dict[key], "$axis `$key`", nikey)
+        end
+    end
+    return nothing
+end
+"""
+    assert_axis_names_free(dict::AbstractDict, names, axis::AbstractString,
+                           nikey::AbstractString) -> Nothing
+
+Assert that no name of one axis is a key of `dict`, or is `nikey`.
+
+A group that holds only the entry of its own name, `"A" => ["A"]`, has one meaning in each order, so it is valid. `nikey` is refused also when `dict` does not hold it, because the entry of a fit writes the departed names under it. Without this rule, an asset with that name raises inside the fit, when an asset departs.
+
+The function looks each name up in `dict`, so its cost is one lookup for each name, whatever the number of groups. It is a function of its own because the values of `dict` can have an abstract type. The loop then runs on the concrete type of `names`.
+
+# Arguments
+
+  - `dict`: The [`UniverseSets`](@ref) dictionary to check.
+  - `names`: The names on the axis.
+  - `axis`: Names the axis in the message, for example ``"asset universe `nx`"``.
+  - `nikey`: The key of the Non-Investable Axis.
+
+# Validation
+
+  - For each name `nm` of `names`, `dict` has no key `nm`, or `dict[nm] == [nm]`. An `ArgumentError` that names the key and the axis is thrown otherwise.
+  - No name of `names` is `nikey`, unless `dict[nikey] == [nikey]`. An `ArgumentError` is thrown otherwise.
+
+# Returns
+
+  - `nothing`.
+
+# Examples
+
+```jldoctest
+julia> d = Dict("nx" => ["A", "B"], "A" => ["A"], "G" => ["A", "B"]);
+
+julia> PortfolioOptimisers.assert_axis_names_free(d, d["nx"], "asset universe `nx`", "ni")
+
+julia> d["B"] = ["A", "B"];
+
+julia> try
+           PortfolioOptimisers.assert_axis_names_free(d, d["nx"], "asset universe `nx`", "ni")
+       catch e
+           println(nameof(typeof(e)))
+       end
+ArgumentError
+```
+
+# Related
+
+  - [`assert_sets_group_names`](@ref)
+  - [`non_investable_sets`](@ref)
+  - [`UniverseSets`](@ref)
+"""
+function assert_axis_names_free(dict::AbstractDict, names, axis::AbstractString,
+                                nikey::AbstractString)::Nothing
+    for nm in names
+        @argcheck(haskey(dict, nm) ? dict[nm] == [nm] : nm != nikey,
+                  ArgumentError("`$nm` is a name on the $axis, and it is also a key of the UniverseSets. One name would then have two meanings: a weight bound would read the entry of the axis, and a linear constraint or a view would read the list under the key. Give the group another name, for example `$(nm)_group`. If `$nm` is the label of a Factor Family, rename the family. If `$nm` is the key of an axis, pass another key, for example `nikey = \"non_investable\"`."))
+    end
+    return nothing
 end
 """
     axis_name_indices(members, nx::AbstractVector, on_missing) -> Vector
