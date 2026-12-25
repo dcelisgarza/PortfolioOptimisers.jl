@@ -248,7 +248,8 @@ $(DocStringExtensions.FIELDS)
 end
 """
     forecast_window_row(fp::ForecastEvaluationResult, w::Option{<:MatNum},
-                        min_count::Integer, mt::AbstractMeanTestEstimator) -> WindowFigures
+                        min_count::Integer, mt::AbstractMeanTestEstimator;
+                        constant::AbstractConstantSeriesRule = PriceRatioRoundOff()) -> WindowFigures
 
 Return the seventeen figures that one forward window adds to a table.
 
@@ -260,7 +261,7 @@ In [`forecast_window_table`](@ref) the portfolio series of a row has no gap. [`f
 
  1. If `fp.dates` is empty, give `NaN` for every figure.
  2. Score the two coefficients with [`forecast_ic`](@ref) at `min_count`, and summarise them with [`forecast_ic_summary`](@ref) at `mt`, at the [`forecast_ic_lags`](@ref) and at the [`forecast_ic_window`](@ref) of `fp`.
- 3. Build the `:rank` book and the `:zscore` book with [`forecast_portfolio`](@ref).
+ 3. Build the `:rank` book and the `:zscore` book with [`forecast_portfolio`](@ref) under `constant`.
  4. Take the mean of the finite entries of [`forecast_coverage`](@ref), or `NaN` when no entry is finite.
  5. Convert every figure to the element type that `fp.alpha` and `fp.y` promote to.
 
@@ -270,6 +271,7 @@ In [`forecast_window_table`](@ref) the portfolio series of a row has no gap. [`f
   - `w`: Cross-sectional weight history `observations × assets`, on the axis of `fp.alpha`, or `nothing` for equal weights.
   - `min_count`: Least number of assets a cross-section needs before a statistic of it is reported.
   - `mt`: The Mean Test of the t-statistics, the p-values and the intervals.
+  - $(arg_dict[:constant_series])
 
 # Validation
 
@@ -289,7 +291,8 @@ In [`forecast_window_table`](@ref) the portfolio series of a row has no gap. [`f
   - [`forecast_coverage`](@ref)
 """
 function forecast_window_row(fp::ForecastEvaluationResult, w::Option{<:MatNum},
-                             min_count::Integer, mt::AbstractMeanTestEstimator)
+                             min_count::Integer, mt::AbstractMeanTestEstimator;
+                             constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
     alpha::MatNum = fp.alpha
     y::MatNum = fp.y
     Tf = promote_type(real(eltype(alpha)), real(eltype(y)))
@@ -301,8 +304,8 @@ function forecast_window_row(fp::ForecastEvaluationResult, w::Option{<:MatNum},
     ic = forecast_ic_summary(forecast_ic(fp, w; min_count = min_count);
                              lags = forecast_ic_lags(fp), window = forecast_ic_window(fp),
                              mt = mt)
-    rk = forecast_portfolio(fp; kind = :rank)
-    zs = forecast_portfolio(fp; kind = :zscore)
+    rk = forecast_portfolio(fp; kind = :rank, constant = constant)
+    zs = forecast_portfolio(fp; kind = :zscore, constant = constant)
     c = forecast_coverage(fp, w)
     fc = c[isfinite.(c)]
     return WindowFigures(Tf(ic.spearman.mean_ic), Tf(ic.spearman.ic_ir),
@@ -593,7 +596,8 @@ end
     forecast_window_table(fe::ForecastEvaluationResult, X::MatNum, w::Option{<:MatNum},
                           grid::AbstractVector{<:Tuple{Integer, Integer}},
                           min_count::Integer, ppy::Number,
-                          mt::AbstractMeanTestEstimator) -> ForecastWindowResult
+                          mt::AbstractMeanTestEstimator;
+                          constant::AbstractConstantSeriesRule = PriceRatioRoundOff()) -> ForecastWindowResult
 
 Score one Return Forecast against a grid of forward windows, on one common date set.
 
@@ -604,7 +608,7 @@ Score one Return Forecast against a grid of forward windows, on one common date 
  1. Check `w` against the shape of `fe.alpha`, so a wrong weight history raises at every depth, also when no date stays.
  2. Build the forward target of each window from `X` with [`forward_mean_returns`](@ref).
  3. Intersect the dates of the base evaluation across the whole grid with [`forecast_common_dates`](@ref).
- 4. For each window, build a [`ForecastEvaluationResult`](@ref) that carries `fe.alpha` and `fe.umsk`, the window's target, the common dates, the window's own `horizon` and `lag`, `min_count` and `ppy`, and read its row with [`forecast_window_row`](@ref) at `mt`.
+ 4. For each window, build a [`ForecastEvaluationResult`](@ref) that carries `fe.alpha` and `fe.umsk`, the window's target, the common dates, the window's own `horizon` and `lag`, `min_count` and `ppy`, and read its row with [`forecast_window_row`](@ref) at `mt` and `constant`.
  5. Transpose the rows into columns, one entry per period, and build a [`ForecastWindowResult`](@ref).
 
 # Arguments
@@ -616,6 +620,7 @@ Score one Return Forecast against a grid of forward windows, on one common date 
   - `min_count`: Least number of assets a cross-section needs, for the date rule and for the statistics alike.
   - `ppy`: Periods per year of the annualised columns, which every window carries.
   - `mt`: The Mean Test of the t-statistics, the p-values and the intervals.
+  - $(arg_dict[:constant_series])
 
 # Validation
 
@@ -642,7 +647,8 @@ Score one Return Forecast against a grid of forward windows, on one common date 
 function forecast_window_table(fe::ForecastEvaluationResult, X::MatNum, w::Option{<:MatNum},
                                grid::AbstractVector{<:Tuple{Integer, Integer}},
                                min_count::Integer, ppy::Number,
-                               mt::AbstractMeanTestEstimator)::ForecastWindowResult
+                               mt::AbstractMeanTestEstimator;
+                               constant::AbstractConstantSeriesRule = PriceRatioRoundOff())::ForecastWindowResult
     @argcheck(ppy > zero(ppy), DomainError(ppy, "ppy must be positive"))
     alpha::MatNum = fe.alpha
     @argcheck(size(X, 1) == size(alpha, 1) && size(X, 2) == size(alpha, 2),
@@ -655,7 +661,8 @@ function forecast_window_table(fe::ForecastEvaluationResult, X::MatNum, w::Optio
                                                (; y = ys[p], dates = common,
                                                 horizon = grid[p][1], lag = grid[p][2],
                                                 min_count = min_count, ppy = ppy)), w,
-                                min_count, mt) for p in eachindex(grid)]
+                                min_count, mt; constant = constant)
+            for p in eachindex(grid)]
     return ForecastWindowResult(collect(eachindex(grid)), [g[1] for g in grid],
                                 [g[2] for g in grid], common,
                                 [r.spearman_mean_ic for r in rows],
@@ -680,14 +687,15 @@ end
     forecast_holding_period(fe::ForecastEvaluationResult, X::MatNum,
                             w::Option{<:MatNum} = nothing; n::Integer = 10,
                             mt::AbstractMeanTestEstimator = WildBootstrapMeanTest(),
-                            min_count::Integer = fe.min_count,
-                            ppy::Number = fe.ppy) -> ForecastWindowResult
+                            min_count::Integer = fe.min_count, ppy::Number = fe.ppy,
+                            constant::AbstractConstantSeriesRule = PriceRatioRoundOff()) -> ForecastWindowResult
     forecast_holding_period(fe::ForecastEvaluationResult, rd::ReturnsResult,
                             csfm::CrossSectionalFactorModel;
                             weighting::Option{<:AbstractOrthogonalityMetric} = nothing,
                             n::Integer = 10, min_count::Integer = fe.min_count,
                             mt::AbstractMeanTestEstimator = WildBootstrapMeanTest(),
-                            ppy::Number = fe.ppy) -> ForecastWindowResult
+                            ppy::Number = fe.ppy,
+                            constant::AbstractConstantSeriesRule = PriceRatioRoundOff()) -> ForecastWindowResult
 
 Score a Return Forecast against cumulative forward windows, one row per holding period.
 
@@ -720,6 +728,7 @@ The stride between two dates is the base evaluation's, and it does not grow with
   - `weighting`: A member of [`AbstractOrthogonalityMetric`](@ref), or `nothing` for equal weights, resolved by [`cs_diagnostic_weights`](@ref).
   - `n`: Number of forward periods, the depth of the table.
   - `mt`: The Mean Test of the t-statistics, the p-values and the intervals.
+  - $(arg_dict[:constant_series])
   - `min_count`: Least number of assets a cross-section needs. It defaults to the threshold the evaluation carries, and it applies to the common dates and to the statistics alike.
   - $(arg_dict[:fe_table_ppy])
 
@@ -775,32 +784,37 @@ julia> t.dates
 function forecast_holding_period(fe::ForecastEvaluationResult, X::MatNum,
                                  w::Option{<:MatNum} = nothing; n::Integer = 10,
                                  mt::AbstractMeanTestEstimator = WildBootstrapMeanTest(),
-                                 min_count::Integer = fe.min_count, ppy::Number = fe.ppy)
+                                 min_count::Integer = fe.min_count, ppy::Number = fe.ppy,
+                                 constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
     return forecast_window_table(fe, X, w,
                                  forecast_window_grid(fe.horizon, fe.lag, n, :cumulative),
-                                 min_count, ppy, mt)
+                                 min_count, ppy, mt; constant = constant)
 end
 function forecast_holding_period(fe::ForecastEvaluationResult, rd::ReturnsResult,
                                  csfm::CrossSectionalFactorModel;
                                  weighting::Option{<:AbstractOrthogonalityMetric} = nothing,
                                  n::Integer = 10, min_count::Integer = fe.min_count,
                                  ppy::Number = fe.ppy,
-                                 mt::AbstractMeanTestEstimator = WildBootstrapMeanTest())
+                                 mt::AbstractMeanTestEstimator = WildBootstrapMeanTest(),
+                                 constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
     return forecast_holding_period(fe, forecast_target_history(fe.target, rd, csfm),
                                    cs_diagnostic_weights(weighting, csfm); n = n,
-                                   min_count = min_count, ppy = ppy, mt = mt)
+                                   min_count = min_count, ppy = ppy, mt = mt,
+                                   constant = constant)
 end
 """
     forecast_decay(fe::ForecastEvaluationResult, X::MatNum,
                    w::Option{<:MatNum} = nothing; n::Integer = 10,
                    mt::AbstractMeanTestEstimator = WildBootstrapMeanTest(),
-                   min_count::Integer = fe.min_count, ppy::Number = fe.ppy) -> ForecastWindowResult
+                   min_count::Integer = fe.min_count, ppy::Number = fe.ppy,
+                   constant::AbstractConstantSeriesRule = PriceRatioRoundOff()) -> ForecastWindowResult
     forecast_decay(fe::ForecastEvaluationResult, rd::ReturnsResult,
                    csfm::CrossSectionalFactorModel;
                    weighting::Option{<:AbstractOrthogonalityMetric} = nothing,
                    n::Integer = 10, min_count::Integer = fe.min_count,
                    mt::AbstractMeanTestEstimator = WildBootstrapMeanTest(),
-                   ppy::Number = fe.ppy) -> ForecastWindowResult
+                   ppy::Number = fe.ppy,
+                   constant::AbstractConstantSeriesRule = PriceRatioRoundOff()) -> ForecastWindowResult
 
 Score a Return Forecast against disjoint forward windows, one row per period out.
 
@@ -823,6 +837,7 @@ The two tables agree at `p = 1`, which is the base evaluation's own window, and 
   - `weighting`: A member of [`AbstractOrthogonalityMetric`](@ref), or `nothing` for equal weights, resolved by [`cs_diagnostic_weights`](@ref).
   - `n`: Number of forward periods, the depth of the table.
   - `mt`: The Mean Test of the t-statistics, the p-values and the intervals.
+  - $(arg_dict[:constant_series])
   - `min_count`: Least number of assets a cross-section needs. It applies to the common dates and to the statistics alike.
   - $(arg_dict[:fe_table_ppy])
 
@@ -867,20 +882,22 @@ and the second scores what is left of it one horizon later.
 function forecast_decay(fe::ForecastEvaluationResult, X::MatNum,
                         w::Option{<:MatNum} = nothing; n::Integer = 10,
                         mt::AbstractMeanTestEstimator = WildBootstrapMeanTest(),
-                        min_count::Integer = fe.min_count, ppy::Number = fe.ppy)
+                        min_count::Integer = fe.min_count, ppy::Number = fe.ppy,
+                        constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
     return forecast_window_table(fe, X, w,
                                  forecast_window_grid(fe.horizon, fe.lag, n, :disjoint),
-                                 min_count, ppy, mt)
+                                 min_count, ppy, mt; constant = constant)
 end
 function forecast_decay(fe::ForecastEvaluationResult, rd::ReturnsResult,
                         csfm::CrossSectionalFactorModel;
                         weighting::Option{<:AbstractOrthogonalityMetric} = nothing,
                         n::Integer = 10, min_count::Integer = fe.min_count,
                         ppy::Number = fe.ppy,
-                        mt::AbstractMeanTestEstimator = WildBootstrapMeanTest())
+                        mt::AbstractMeanTestEstimator = WildBootstrapMeanTest(),
+                        constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
     return forecast_decay(fe, forecast_target_history(fe.target, rd, csfm),
                           cs_diagnostic_weights(weighting, csfm); n = n,
-                          min_count = min_count, ppy = ppy, mt = mt)
+                          min_count = min_count, ppy = ppy, mt = mt, constant = constant)
 end
 
 export ForecastWindowResult, forecast_holding_period, forecast_decay

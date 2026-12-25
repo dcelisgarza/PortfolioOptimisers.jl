@@ -272,6 +272,8 @@ unique_key_dict!(arg_dict, :arg_dict,
                  # The factor attribution.
                  :unknown_att => "`unknown`: Rule for an entry the factor model does not state, and for the variance split of a Leverage-One Pair, a subtype of [`AbstractUnknownEntryRule`](@ref). [`EntrywiseUnknown`](@ref) gives `NaN` for every number that reads one, [`ZeroUnknown`](@ref) reads it as zero, and [`KindwiseUnknown`](@ref) applies one rule to each kind.",#
                  :trim_att => "`trim`: Whether a static loadings matrix drops the first `lag` observations, as an exposure history with the same lag does. A static matrix reads every observation otherwise.",#
+                 # The spread of a return series.
+                 :constant_series => "`constant`: Rule that decides when a return series is constant to round-off, a subtype of [`AbstractConstantSeriesRule`](@ref). A constant series has a volatility of zero, so it has no Sharpe ratio. [`PriceRatioRoundOff`](@ref), the default, allows each return the round-off of one price ratio. [`EntryCountRoundOff`](@ref) allows that round-off times the number of entries.",#
                  # The robust covariance estimators.
                  :rob_me => "`me`: Optional expected returns estimator that fixes the centre of the robust fit. If `nothing`, the fit estimates its own robust location.",#
                  :rob_q => "`q`: Probability of the cut-off of the squared distance above which an observation is an outlier, `0 < q < 1`. See [`robust_outliers`](@ref).",#
