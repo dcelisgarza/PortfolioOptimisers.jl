@@ -257,6 +257,45 @@ end
         @test st0.fst.A == A0
     end
 
+    @testset "The blend of a step reads the mark of the lagged variance (#3128)" begin
+        # Asset 1 is alone in "A" at each row, and asset 2 is alone in "B" at rows 61 to 79. The
+        # asset 2 has no return at rows 78 to 81, so the steps of rows 80 and 81 read the mark
+        # from the state alone. Asset 3 is back in "B" from row 80.
+        T, n = 110, 12
+        rng = StableRNG(3128)
+        lvl = repeat(permutedims([a == 1 ? "A" : (a <= 3 ? "B" : "C") for a in 1:n]), T)
+        lvl[61:79, 3] .= "C"
+        X = 0.01 .* randn(rng, T, n)
+        X[78:81, 2] .= NaN
+        lp = ReturnsResult(; nx = ["a$a" for a in 1:n], X = X,
+                           pnl = asset_panel([NumericPanelInput(; name = "market_cap",
+                                                                vals = repeat(exp.(20 .+
+                                                                                   randn(rng,
+                                                                                         1,
+                                                                                         n)),
+                                                                              T)),
+                                              CategoricalPanelInput(; name = "industry",
+                                                                    vals = lvl)]))
+        fc = ["market" => ConstantExposure(),
+              "industry" => OneHotExposure(; field = "industry", family = "industry")]
+        e = (0, 60, 79, 80, 81, 82, T)
+        for lambda in (0.5, 1.0), leverage in (true, false)
+            pe = CrossSectionalFactorPrior(; minra = 5, pe = GRID_PE,
+                                           cre = CrossSectionalLinearRegression(;
+                                                                                leverage = leverage),
+                                           wa = BlendedInverseVarianceWeights(;
+                                                                              lambda = lambda),
+                                           ve = ExpWeightedVariance(; decay = 2.0^(-1 / 20),
+                                                                    min_obs = 2),
+                                           families = ["industry" => nothing], factors = fc)
+            for (k, x) in enumerate(stream(pe, lp, e))
+                b = batch(pe, k, lp, e)
+                @test near(x.pr, b; tol = 1e-11)
+                @test isnothing(b.rr.csr.h1) == !leverage
+            end
+        end
+    end
+
     @testset "A step keeps the mark of a variance over a missing return, asset $(i) (#3122)" for i in
                                                                                                  (1,
                                                                                                   2)

@@ -170,3 +170,21 @@ number in the `method` slot of the set algorithm is the radius, so
 library route that reaches the output of the mode, so the removal keeps every capability of the
 oracle. The row of the chi-squared radius in the table above reads that route in place of
 `ambient = true`.
+
+## Amendment (2026-12-25)
+
+The second pass of `BlendedInverseVarianceWeights` is one more deliberate difference (#3128). It
+joins the table of *The deliberate differences are in a default or a form*:
+
+| Mode of the oracle | The library | Why |
+| --- | --- | --- |
+| The variance of a Leverage-One Pair read as it stands in the inverse variance part of the weights | An asset whose lagged variance last read a marked residual takes its capitalisation weight. Both parts of the blend are normalised over the other assets. `CrossSectionalLinearRegression(; leverage = false)` states no mark, and gives the oracle's rule. | The fit reproduces the return of the asset, so its variance is zero or decays towards zero, and it states nothing about the asset. The oracle's rule gives the asset a share of the inverse variance part that grows as that variance falls. The two parts of the blend then hold different totals over the other assets, so the blend coefficient of those assets is not `lambda`. The factor returns moved with a number that states nothing. |
+
+The weights of the other assets are now those of a universe without the asset, so no factor return
+but that of the level of the asset depends on it. The level keeps a return at `lambda = 1`, where
+the asset has no other weight. Two other rules were measured and refused. A rule that leaves the
+asset out of the inverse variance part alone gives the level no return at `lambda = 1`, and the
+mean variance of the other assets keeps the wrong blend coefficient.
+
+No stored parity case moves. Each stored case of the prior under this policy fits the market and
+two styles, so no asset is alone in a level.

@@ -343,6 +343,7 @@ The fit marks a pair with a finite residual only. A mark at a pair with no resid
 # Related
 
   - [`leverage_one_variance_mask`](@ref)
+  - [`leverage_one_lagged_mask`](@ref)
   - [`leverage_one_assets`](@ref)
   - [`cross_sectional_leverage_one`](@ref)
 """
@@ -407,6 +408,69 @@ function leverage_one_variance_mask(h1::AbstractMatrix{Bool}, eps::MatNum, vs::M
         end
     end
     return mask
+end
+"""
+    leverage_one_lagged_mask(h1::Nothing, eps::MatNum, m0) -> Nothing
+    leverage_one_lagged_mask(h1::AbstractMatrix{Bool}, eps::MatNum,
+                             m0::Option{<:AbstractVector{Bool}}) -> BitMatrix
+
+Return the mark of the variance that each observation reads from the observation before it.
+
+The second pass of [`BlendedInverseVarianceWeights`](@ref) weighs observation `t` with the variance after observation `t - 1`. That variance states nothing when the last residual that it read is of a Leverage-One Pair. The last row of the answer is the mark after the last observation. The carry fold of a [`CrossSectionalFactorPrior`](@ref) gives it to its next step as `m0`.
+
+# Algorithm
+
+ 1. On a `nothing` mask, return `nothing`.
+ 2. Write `m0` in row `1`, or no mark when `m0` is `nothing`.
+ 3. Write row `t + 1` for each observation `t`. An asset with a mark or a finite residual takes `h1[t, i]`. Any other asset keeps its mark of row `t`.
+
+# Arguments
+
+  - `h1`: The leverage-one mask of [`CrossSectionalRegression`](@ref), `observations × assets`, or `nothing`.
+  - `eps`: The residuals of the same fit, `observations × assets`.
+  - `m0`: The mark of each asset before the first observation, or `nothing`.
+
+# Validation
+
+  - `size(h1) == size(eps)`. Raises a `DimensionMismatch`.
+
+# Returns
+
+  - `marks::Option{<:BitMatrix}`: The marks, `(observations + 1) × assets`, or `nothing`.
+
+# Examples
+
+```jldoctest
+julia> PortfolioOptimisers.leverage_one_lagged_mask(BitMatrix([1 0; 0 0; 0 1]),
+                                                    [0.0 0.2; NaN 0.1; 0.3 0.0], nothing)
+4×2 BitMatrix:
+ 0  0
+ 1  0
+ 1  0
+ 0  1
+```
+
+# Related
+
+  - [`last_residual_leverage_one`](@ref)
+  - [`leverage_one_variance_mask`](@ref)
+  - [`cs_weights_blend`](@ref)
+  - [`cross_sectional_fold_regression`](@ref)
+"""
+function leverage_one_lagged_mask(::Nothing, ::MatNum,
+                                  ::Option{<:AbstractVector{Bool}})::Nothing
+    return nothing
+end
+function leverage_one_lagged_mask(h1::AbstractMatrix{Bool}, eps::MatNum,
+                                  m0::Option{<:AbstractVector{Bool}})::BitMatrix
+    @argcheck(size(h1) == size(eps),
+              DimensionMismatch("h1 ($(size(h1, 1))×$(size(h1, 2))) must match eps ($(size(eps, 1))×$(size(eps, 2)))"))
+    marks = falses(size(h1, 1) + 1, size(h1, 2))
+    marks[1, :] .= something(m0, false)
+    for i in axes(h1, 2), t in axes(h1, 1)
+        marks[t + 1, i] = h1[t, i] || (!isfinite(eps[t, i]) && marks[t, i])
+    end
+    return marks
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)

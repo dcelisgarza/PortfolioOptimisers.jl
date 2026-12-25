@@ -23,6 +23,7 @@ cross_sectional_shared_qr
 leverage_one_nan
 last_residual_leverage_one
 leverage_one_variance_mask
+leverage_one_lagged_mask
 leverage_one_variances
 cross_sectional_least_squares
 ```

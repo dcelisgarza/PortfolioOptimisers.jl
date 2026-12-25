@@ -615,8 +615,8 @@ function cross_sectional_regression_stage(pe::CrossSectionalFactorPrior, st::Exp
     # ignores the two keywords.
     emr = emsk[rw[r], :]
     if needs_second_pass(pe.wa)
-        W = cs_weights_refine(pe.wa, W, csr.eps, pe.ve, msk; estimation_mask = emr,
-                              active_mask = amr)
+        W = cs_weights_refine(pe.wa, W, csr.eps, pe.ve, msk; h1 = csr.h1,
+                              estimation_mask = emr, active_mask = amr)
         ud = unseen_member_design(pe.unseen, fbl, Bl, Zl, W)
         (; csr, lv) = cross_sectional_live_regression(pe.cre, ud.Z, Xr, W)
         csr = unseen_member_returns(csr, ud.P)

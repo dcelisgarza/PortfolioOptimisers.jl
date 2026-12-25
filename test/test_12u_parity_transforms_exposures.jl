@@ -722,7 +722,7 @@ end
     @testset "Half or more zero idiosyncratic variances: the limit" begin
         alg = BlendedInverseVarianceWeights(; p = 1.0, lambda = 0.5)
         blend(IV, W0) = PortfolioOptimisers.cs_weights_blend(alg, W0, copy(IV),
-                                                             trues(size(IV)))
+                                                             trues(size(IV)), nothing)
         cap = [0.1 0.2 0.3 0.4]
         r = blend([1.0 2.0 Inf Inf], cap)
         @test r ≈ 0.5 .* cap .+ 0.5 .* [0.0 0.0 0.5 0.5] rtol = 1e-15
