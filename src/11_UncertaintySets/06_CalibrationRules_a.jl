@@ -513,6 +513,7 @@ Where:
   - [`DimensionalRateRadius`](@ref)
   - [`DualNormRadius`](@ref)
   - [`moving_radius_scale`](@ref)
+  - [`moving_return_mask`](@ref)
 """
 function calibration_series_dispersion(::ReturnsSeries, pr::AbstractPriorResult)
     return sqrt.(LinearAlgebra.diag(pr.sigma))
@@ -520,9 +521,36 @@ end
 function calibration_series_dispersion(series::AbstractDrawdownSeries,
                                        pr::AbstractPriorResult)
     s = vec(Statistics.std(calibration_series_matrix(series, pr.X); dims = 1))
-    # A constant loss has a falling drawdown path, and that path has no sampling error.
-    flat = map(x -> all(==(first(x)), x), eachcol(pr.X))
-    return ifelse.(flat, zero(eltype(s)), s)
+    p = moving_return_mask(pr.X)
+    if !isnothing(p)
+        s[.!p] .= zero(eltype(s))
+    end
+    return s
+end
+"""
+    moving_return_mask(X::MatNum) -> Option{BitVector}
+
+Return the mask of the columns of the returns matrix `X` that move, or `nothing` when every column moves.
+
+A drawdown rule reads this mask of the returns, because the drawdown of a constant return can move. The drawdown of a constant loss, such as cash at a negative rate, falls on a fixed path. That path has a variance over the sample, but it has no sampling error and no tail. The asset is thus constant in each series.
+
+# Arguments
+
+  - $(arg_dict[:X])
+
+# Returns
+
+  - `p::Option{BitVector}`: `true` for each column whose returns are not all equal. `nothing` when every entry is `true`. A column that holds a `NaN` counts as one that moves.
+
+# Related
+
+  - [`calibration_series_dispersion`](@ref)
+  - [`radial_series_inputs`](@ref)
+  - [`positive_variance_mask`](@ref)
+"""
+function moving_return_mask(X::MatNum)
+    flat(x) = all(==(first(x)), x)
+    return any(flat, eachcol(X)) ? .!flat.(eachcol(X)) : nothing
 end
 """
     moving_radius_scale(scale::Option{<:Number}, series::AbstractCalibrationSeries,
@@ -1679,7 +1707,7 @@ A [`ReturnsSeries`](@ref) reads the three from the prior result: `pr.X`, `pr.mu`
 
 A drawdown series reads the three from the **drawdown sample**, because a prior result states no moment of a drawdown. [`calibration_series_matrix`](@ref) makes the sample. The centre is the vector of column means of that sample, and the factor is the Cholesky factor of its covariance matrix. So all three come from the quantity that the measure prices. `pr.mu` and `pr.sigma` are not read, because they are the moments of the returns, and no scaling of them gives the moments of a drawdown.
 
-A column that does not move, such as cash at a constant return, has a variance of exactly zero. It has no shape and adds nothing to a distance, so [`moving_columns`](@ref) leaves it out of the three.
+A column that does not move, such as cash at a constant return, has a variance of exactly zero. It has no shape and adds nothing to a distance, so [`moving_columns`](@ref) leaves it out of the three. The drawdown of a constant loss moves, but on a fixed path. A drawdown series therefore leaves out each column whose return is constant, with [`moving_return_mask`](@ref).
 
 # Arguments
 
@@ -1702,6 +1730,7 @@ A column that does not move, such as cash at a constant return, has a variance o
   - [`AbstractCalibrationSeries`](@ref)
   - [`calibration_series_matrix`](@ref)
   - [`moving_columns`](@ref)
+  - [`moving_return_mask`](@ref)
   - [`radial_tail_index`](@ref)
   - [`whitening_factor`](@ref)
 """
@@ -1710,7 +1739,10 @@ function radial_series_inputs(::ReturnsSeries, pr::AbstractPriorResult)
     return Y, mu, whitening_factor(sigma, F)
 end
 function radial_series_inputs(series::AbstractDrawdownSeries, pr::AbstractPriorResult)
-    Y = calibration_series_matrix(series, pr.X)
+    # The drawdown of a constant loss moves on a fixed path, so its column leaves the sample
+    # before the drawdown is made (#3136).
+    p = moving_return_mask(pr.X)
+    Y = calibration_series_matrix(series, isnothing(p) ? pr.X : pr.X[:, p])
     mu = vec(Statistics.mean(Y; dims = 1))
     # A prior result states the moments of the RETURNS, so the moments of the drawdown
     # sample come off that sample. `whitening_factor` is not the verb here: its precedence

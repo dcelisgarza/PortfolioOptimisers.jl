@@ -81,6 +81,29 @@ end
     end
 end
 
+@testset "The radial estimate leaves out a constant return (#3136)" begin
+    (; X, T, N) = cash_fixture()
+    kappa(p, s) = RadialTailDecay(; kmin = 5)(:kappa, p, nothing, nothing,
+                                              CalibrationContext(; alpha = 0.1, series = s))
+    @test isnothing(CAR.moving_return_mask(X))
+    @test CAR.moving_return_mask([0.1 -0.2 0.3; 0.1 0.2 0.3]) == [false, true, false]
+    # A gap is not a constant, so the reader of the column sees it.
+    @test isnothing(CAR.moving_return_mask([NaN 0.1; NaN 0.2]))
+    prk = prior(EmpiricalPrior(), X)
+    # The drawdown of a constant loss moves on a fixed path, which is no tail.
+    for c in (0.0003, 0.0, -0.0003),
+        s in (AbsoluteDrawdownSeries(), RelativeDrawdownSeries())
+
+        pr = prior(EmpiricalPrior(), hcat(X[:, 1:4], fill(c, T), X[:, 5:end]))
+        @test kappa(pr, s) === kappa(prk, s)
+        @test size(CAR.radial_series_inputs(s, pr)[1]) == (T, N)
+    end
+    p0 = prior(EmpiricalPrior(), repeat([0.01 -0.02 0.03], T))
+    for s in (ReturnsSeries(), AbsoluteDrawdownSeries(), RelativeDrawdownSeries())
+        @test_throws CAR.SingularFitError kappa(p0, s)
+    end
+end
+
 @testset "A regression fits a constant asset exactly (#2975)" begin
     (; F, X, Xc, c, T, N, keep) = cash_fixture()
     w = AnalyticWeights(collect(eweights(1:T, 0.02; scale = true)))

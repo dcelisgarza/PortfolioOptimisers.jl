@@ -26,6 +26,7 @@ hill_tail_index
 series_end_sign
 whitening_factor
 moving_columns
+moving_return_mask
 moving_radius_scale
 radial_tail_index
 radial_series_inputs
