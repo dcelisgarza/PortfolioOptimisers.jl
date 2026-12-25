@@ -748,10 +748,11 @@ Where:
 
 # Arguments
 
-  - $(arg_dict[:model]) It holds the solution of the stage before when `j` is above zero.
+  - $(arg_dict[:model])
   - `alg`: The objective of the finaliser.
   - `j`: The level that shares the stage, or zero.
   - `M`: The highest level that holds a weight.
+  - `x`: The weights of the first solve that succeeded, whose level `M` each later stage holds.
   - `wi`: The limit book, before the bounds.
   - `wl`: The levels of `wi`.
 
@@ -765,7 +766,7 @@ Where:
   - [`solve_level_stages!`](@ref)
 """
 function penalty_step_term!(model::JuMP.Model, alg::WfF_ProjG, j::Integer, M::Number,
-                            wi::VecNum, wl::WeightLevels)
+                            x::VecNum, wi::VecNum, wl::WeightLevels)
     op = shared_get(model, :op)
     if iszero(j)
         return JuMP.@expression(model, level_penalty, op)
@@ -773,7 +774,7 @@ function penalty_step_term!(model::JuMP.Model, alg::WfF_ProjG, j::Integer, M::Nu
     (; c, k) = wl
     p = isa(alg.alg, LpNorm) ? alg.alg.p : 2
     hi = findall(==(M), k)
-    A = LinearAlgebra.norm(JuMP.value.(get_w(model)[hi]) ./ c[hi], p)
+    A = LinearAlgebra.norm(x[hi] ./ c[hi], p)
     b = sum(view(c, iszero.(k))) / sum(wi)
     # The term of the stage reads the coefficients in units of the largest one.
     top = maximum(view(c, k .== j))
@@ -873,13 +874,15 @@ function solve_level_stages!(model::JuMP.Model, alg::WfF_ProjG, lo::VecNum, st::
     if isnothing(name)
         return name, trials
     end
-    M, x = penalty_stage(model, alg, lo, st, wl, iszero(m) ? 0 : stages[m])
+    M, pl = penalty_stage(model, alg, lo, st, wl, iszero(m) ? 0 : stages[m])
+    # JuMP reads a solution only before the model changes.
+    x = JuMP.value.(get_w(model))
     if m > 0
         append!(free, hold_level!(model, alg, stages[m], sets[stages[m]], lo))
     end
-    for (j, pen) in level_steps(view(stages, 1:(m - 1)), x)
+    for (j, pen) in level_steps(view(stages, 1:(m - 1)), pl)
         f = if pen
-            penalty_step_term!(model, alg, j, M, wi, wl)
+            penalty_step_term!(model, alg, j, M, x, wi, wl)
         else
             state_get(model, Symbol(""), :level_term_, j)
         end

@@ -287,7 +287,7 @@ end
             (rel(L1Norm()), rel(L2Norm()), EntropicProjection(), LogBarrierProjection())
             whole, n = counted(clarabel)
             @test solved(fin(alg, c, k, free(5); slv = whole, lcse = slot)[1])
-            for stop in unique((0, 1, n[] ÷ 2, n[] - 1))
+            for stop in 0:(n[] - 1)
                 part, _ = counted(clarabel, stop)
                 rc, w = @test_logs (:warn,) match_mode = :any fin(alg, c, k, free(5);
                                                                   slv = part, lcse = slot)
