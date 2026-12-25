@@ -417,8 +417,17 @@ end
     @test f0.sigma[k, k] == fz.sigma[k, k] && f0.theta[k, k] == fz.theta[k, k]
     @test iszero(cov(raw(OffDiagonalPenalty()), Xc)[5, :])
     @test vec(var(raw(FullMatrixPenalty()), Xc)) == diag(fz.sigma)
-    # A Gerber estimator raises the variance of a constant asset to the square of `eps`, and the
-    # rule still finds the asset.
+    # The returns of a cash account differ by round-off, so its variance is not zero, and the rule
+    # still finds the asset.
+    p = 100 .* cumprod(fill(1.0001, 31))
+    Xr = hcat(X[:, 1:4], p[2:end] ./ p[1:30] .- 1, X[:, 5:12])
+    for inner in
+        (Covariance(), GerberCovariance(), GerberIQCovariance(), SmythBrobyCovariance())
+        @test 0 < cov(inner, Xr)[5, 5] <= abs2(2 * eps())
+        g0 = graphical_lasso(raw(keep, inner), Xr)
+        @test iszero(g0.sigma[5, :]) && iszero(g0.sigma[:, 5]) && g0.theta[5, 5] == Inf
+    end
+    # A Gerber estimator gives a constant asset a variance of zero, as `Covariance` does.
     for inner in (GerberCovariance(), GerberIQCovariance(), SmythBrobyCovariance())
         fg, g0 = graphical_lasso(raw(FullMatrixPenalty(), inner), Xc),
                  graphical_lasso(raw(keep, inner), Xc)

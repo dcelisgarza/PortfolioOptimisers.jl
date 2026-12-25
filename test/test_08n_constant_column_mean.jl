@@ -20,6 +20,14 @@ function Statistics.cov(ce::ConstantColumnMatrix, ::PortfolioOptimisers.MatNum; 
     return ce.sigma
 end
 
+# A variance estimator that returns the array it holds, as an estimator of a user can.
+struct StoredDeviation{T} <: PortfolioOptimisers.AbstractVarianceEstimator
+    sd::T
+end
+function Statistics.std(ve::StoredDeviation, ::PortfolioOptimisers.MatNum; kwargs...)
+    return ve.sd
+end
+
 # A value whose plain and weighted means miss it, over every count and weight of `cases`.
 function rounding_constant(T::Integer, ws...)
     return first(c
@@ -175,6 +183,143 @@ end
         @test isnothing(CCM.covariance_centre(ls, X, nothing, nothing))
         @test CCM.covariance_centre(ce, X, nothing, 1.0) === 1.0
         @test CCM.covariance_centre(ce, Xc, nothing, nothing)[5] === c
+    end
+end
+
+@testset "The Gerber covariances give a constant column a variance of zero (#3092)" begin
+    (; X, Xc, w, c, T, N, keep) = constant_fixture()
+    zero_row(S) = iszero(S[5, :]) && iszero(S[:, 5])
+    # The repair of a matrix that is not positive definite can leave round-off in the row.
+    unit_row(R) = isone(R[5, 5]) && all(abs.(R[5, keep]) .< 1e-12)
+    wv = SimpleVariance(; w = w, me = SimpleExpectedReturns(; w = w))
+    family(; kw...) = (GerberCovariance(; kw...), GerberIQCovariance(; kw...),
+                       SmythBrobyCovariance(; kw...))
+    @testset "$(nameof(typeof(ce))), $(nameof(typeof(ce.alg))), $name" for (name, ve) in
+                                                                           ("no weights" =>
+                                                                                SimpleVariance(),
+                                                                            "weights" => wv,
+                                                                            "a covariance" =>
+                                                                                Covariance()),
+                                                                           ce in (family(;
+                                                                                         ve = ve)...,
+                                                                                  GerberCovariance(;
+                                                                                                   ve = ve,
+                                                                                                   alg = Gerber0()),
+                                                                                  GerberCovariance(;
+                                                                                                   ve = ve,
+                                                                                                   alg = Gerber2()),
+                                                                                  GerberCovariance(;
+                                                                                                   ve = ve,
+                                                                                                   t = 0.0,
+                                                                                                   pdm = nothing),
+                                                                                  SmythBrobyCovariance(;
+                                                                                                       ve = ve,
+                                                                                                       alg = SmythBrobyCount2()))
+
+        R, sd = cor(ce, Xc), vec(std(ve, Xc))
+        @test iszero(sd[5]) && unit_row(R)
+        # The other rows are the correlation times the deviations of `ve`, bit for bit.
+        S = cov(ce, Xc)
+        @test zero_row(S) && S == cor2cov(R, sd)
+        St = cov(ce, permutedims(Xc); dims = 2)
+        @test zero_row(St) && isapprox(St, S; rtol = 1e-12)
+        @test iszero(var(ce, Xc)[5]) && iszero(std(ce, Xc)[5])
+    end
+    @testset "The other ways to call $(nameof(typeof(ce)))" for ce in family()
+        S = cov(ce, Xc)
+        st = CCM.update_online_estimator(Online(ce))
+        for rows in (1:100, 101:T)
+            st = partial_fit!(st, Xc[rows, :])
+        end
+        @test isapprox(cov(st), S; rtol = 1e-12) && zero_row(cov(st))
+        @test cov(ce, Xc,
+                  AssetPanel(; pf = [NumericPanelField(; name = "m", vals = ones(N + 1))])) ==
+              S
+        # An asset with a gap leaves the panel fit, and the constant keeps its zero.
+        Xg = copy(Xc)
+        Xg[15, 2] = NaN
+        on = trues(T, N + 1)
+        pnl = AssetPanel(; pf = [NumericPanelField(; name = "m", vals = ones(T, N + 1))],
+                         amsk = on, emsk = on)
+        Sg = cov(ce, Xg, pnl)
+        @test all(isnan, Sg[2, :]) && iszero(Sg[5, [1; 3:(N + 1)]])
+        @test zero_row(cov(WindowedCovariance(; ce = ce, window = 60), Xc))
+        @test iszero(CCM.variance_series(ce, Xc[1:12, :])[12, 5])
+        @test zero_row(cov(PortfolioOptimisersCovariance(; ce = ce), Xc))
+    end
+    @testset "Float32, $(nameof(typeof(ce)))" for ce in (family()...,
+                                                         GerberCovariance(; alg = Gerber0()))
+        X32, Xc32 = Float32.(X), Float32.(Xc)
+        @test zero_row(cov(ce, Xc32))
+        # The zero of a pair with no crossing has the type of the other entries.
+        @test eltype(cor(ce, Xc32)) == eltype(cor(ce, X32))
+        @test isconcretetype(eltype(cor(ce, Xc32)))
+    end
+    @testset "The floor of the thresholds" begin
+        sd = std(SimpleVariance(), X)
+        @test CCM.threshold_deviation(sd) === sd
+        sc = std(SimpleVariance(), Xc)
+        lo = CCM.threshold_deviation(sc)
+        @test lo[5] == eps() && lo[1, keep] == sc[1, keep] && iszero(sc[5])
+    end
+    @testset "A cash account whose returns differ by round-off" begin
+        p = 100 .* cumprod(fill(1.0001, T + 1))
+        Xr = copy(Xc)
+        Xr[:, 5] .= p[2:end] ./ p[1:T] .- 1
+        v = var(SimpleVariance(), Xr)[5]
+        # The variance is not zero, and it is below the bound of a graphical lasso.
+        @test v > 0 && CCM.is_zero_variance(v)
+        for ce in family()
+            @test cov(ce, Xr)[5, 5] ≈ v
+        end
+    end
+    stored = StoredDeviation(vec(std(SimpleVariance(), Xc)))
+    @testset "The estimator keeps its array, $(nameof(typeof(ce)))" for ce in family(;
+                                                                                     ve = stored)
+        sd, S = copy(ce.ve.sd), cov(ce, Xc)
+        @test zero_row(S)
+        # A second call reads the same deviations, so neither method can write into them.
+        R = cor(ce, Xc)
+        @test ce.ve.sd == sd && cov(ce, Xc) == S == cor2cov(R, sd)
+    end
+    # These steps read the whole matrix, so a constant with a small variance moved the other
+    # assets. The default decay of `GerberIQCovariance` reads the number of assets, so its other assets
+    # move with the constant in every case, and the test leaves it out.
+    @testset "Matrix processing leaves the asset out, $(nameof(typeof(ce)))" for ce in
+                                                                                 (GerberCovariance(),
+                                                                                  SmythBrobyCovariance())
+        for mp in (MatrixProcessing(; dn = Denoise(; alg = FixedDenoise())),
+                   MatrixProcessing(; dn = NonlinearShrinkage()),
+                   MatrixProcessing(; alg = LoGo()))
+            pc = PortfolioOptimisersCovariance(; ce = ce, mp = mp)
+            D = cov(pc, Xc)
+            @test zero_row(D)
+            @test isapprox(D[keep, keep], cov(pc, X); rtol = 1e-10)
+        end
+    end
+    @testset "The distance of $(nameof(typeof(ce)))" for ce in family()
+        # The estimator defines the correlation of a constant, so the distance reader keeps the
+        # asset. A covariance matrix alone does not, so its distances have no value there.
+        D = distance(Distance(), ce, Xc)
+        @test iszero(D[5, 5]) && all(≈(sqrt(0.5)), D[5, keep])
+        @test all(isnan, distance(Distance(), cov(ce, Xc))[5, :])
+    end
+    @testset "A correlation view on a constant is refused" begin
+        nx = ["A$i" for i in 1:(N + 1)]
+        rd = ReturnsResult(; nx = nx, X = Xc)
+        sets = UniverseSets(; dict = Dict("nx" => nx))
+        # The second view reads the prior correlation of the constant, which is `NaN`.
+        views = ("(A1, A5) == 0.3" => DomainError,
+                 "(A1, A2) == prior(A1, A5)" => ArgumentError)
+        for ce in family()
+            pe = EmpiricalPrior(; ce = PortfolioOptimisersCovariance(; ce = ce))
+            for (val, err) in views
+                epp = EntropyPoolingPrior(; pe = pe, sets = sets,
+                                          rho_views = LinearConstraintEstimator(;
+                                                                                val = val))
+                @test_throws err prior(epp, rd)
+            end
+        end
     end
 end
 

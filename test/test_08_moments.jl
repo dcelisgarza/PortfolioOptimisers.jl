@@ -2263,6 +2263,31 @@
             @test cov(sc, Xve) ≈ cov(T(), Xve)
             @test cor(sc, Xve) ≈ cor(T(), Xve)
         end
+        # #3115: some estimators give their deviations as a vector. Each asset keeps its own
+        # threshold, also on a square sample, where a vector broadcasts down the rows.
+        for (Tv, Nv) in ((90, 4), (90, 90)),
+            ve in
+            (SimpleVariance(), WindowedVariance(; window = 60), ExpWeightedVariance(),
+             RegimeAdjustedExpWeightedVariance(), Covariance(),
+             WindowedCovariance(; window = 60), ExpWeightedCovariance(),
+             RegimeAdjustedExpWeightedCovariance())
+
+            local Xs, Xd, sd, R, ce, r13, m1, m3
+            Xs = randn(StableRNG(3115), Tv, Nv) ./ 100 .* range(0.5, 2; length = Nv)'
+            sd = vec(std(ve, Xs))
+            Xd = Xs .- mean(Xs; dims = 1)
+            for alg in (Gerber0(), Gerber1(), Gerber2())
+                ce = GerberCovariance(; ve = ve, alg = alg)
+                R = PortfolioOptimisers.gerber(ce, Xd, reshape(sd, 1, :), nothing)
+                @test all(isfinite, R) && isapprox(cor(ce, Xs), R; rtol = 1e-10)
+                @test isapprox(cov(ce, Xs), cor2cov(R, sd); rtol = 1e-10)
+            end
+            # The counts of one pair, by hand.
+            m1, m3 = (ifelse.(abs.(Xd[:, i]) .>= 0.5 * sd[i], sign.(Xd[:, i]), 0.0)
+                      for i in (1, 3))
+            r13 = cor(GerberCovariance(; ve = ve, alg = Gerber0(), pdm = nothing), Xs)[1, 3]
+            @test r13 ≈ dot(m1, m3) / dot(abs.(m1), abs.(m3))
+        end
         # A matrix and a covariance estimator still pass the `sigma` slot.
         @test Variance(; sigma = [1.0 0.0; 0.0 1.0]).sigma == [1.0 0.0; 0.0 1.0]
         @test Variance(; sigma = Covariance()).sigma isa Covariance

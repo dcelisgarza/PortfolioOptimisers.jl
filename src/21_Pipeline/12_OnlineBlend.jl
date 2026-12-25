@@ -45,7 +45,7 @@ Each member steps by its own rule, as each step of a [`Pipeline`](@ref) does.
   - An optimisation estimator, a nested `Blend` among them, folds through its own [`partial_fit!`](@ref), and its own refusals stand.
   - A `Pipeline` folds through its own `partial_fit!`, bare or as `Online(pipe)`. A `Pipeline` that starts from prices is refused, because the step of a `Blend` holds returns alone.
   - A Result is held.
-  - A [`TimeDependent`](@ref) schedule of optimisers is refused, because a schedule swaps the member that carries the state.
+  - A [`TimeDependent`](@ref) schedule of optimisers is refused, because a step taken by hand has no fold to read an entry from. The fold loop puts the entry of the fold in place before it steps, see [`swap_step_schedules`](@ref).
   - An [`Online`](@ref) declaration that no warm-up resolved is refused.
 
 # Arguments
@@ -110,8 +110,9 @@ function assert_blend_member_returns(p::Pipeline, k::Integer)::Nothing
 end
 """
     blend_member_view(p::Pipeline, i, X::MatNum)
+    blend_member_view(o::Online, i, X::MatNum)
 
-View a [`Pipeline`](@ref) member of a [`Blend`](@ref) at the asset indices `i`.
+View a [`Pipeline`](@ref) member of a [`Blend`](@ref) at the asset indices `i`. The member of an [`Online`](@ref) declaration is viewed inside its wrapper.
 
 The `Blend` fits a `Pipeline` that starts from returns on the returns of the view, as a nested `Pipeline` step fits on the `returns` slot. The caller states the values of its steps over the assets of the `Blend`. The view views each step that writes no data slot at `i`, through [`pipeline_step_view`](@ref). A `Pipeline` that starts from prices reads the `prices` slot of the `Pipeline` that holds the `Blend`. A universe step cuts no prices, so the steps of that member stay unchanged. The `Blend` puts the weights of each member on the assets of the view by name.
 
@@ -140,6 +141,9 @@ A `Pipeline` that folded rows holds a state over all the assets of the `Blend`. 
 function blend_member_view(p::Pipeline, i, X::MatNum)
     p = pipeline_member_view(p, p.cache, i)
     return :prices in pipe_reads(p) ? p : pipeline_step_view(p, i, X)
+end
+function blend_member_view(o::Online, i, X::MatNum)
+    return rebuild_struct(o, (; est = blend_member_view(o.est, i, X)))
 end
 """
     pipeline_member_view(p::Pipeline, cache::PipelineBufferState, i)
@@ -192,7 +196,7 @@ For the refit, append `rd` to the buffer with [`partial_fit!`](@ref), and rebuil
 # Validation
 
   - `rd.X` is not `nothing`. An `IsNothingError` is thrown otherwise.
-  - For the member step, `members` is not a [`TimeDependent`](@ref) schedule. An `ArgumentError` that names `Online(blend)` is thrown otherwise.
+  - For the member step, `members` is not a [`TimeDependent`](@ref) schedule. An `ArgumentError` that names the fold loop and `Online(blend)` is thrown otherwise.
   - Everything that [`step_blend_member`](@ref) refuses.
 
 # Returns
@@ -240,7 +244,7 @@ end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Build the error that refuses a [`TimeDependent`](@ref) schedule on the members of a [`Blend`](@ref) whose members step.
+Build the error that refuses a [`TimeDependent`](@ref) schedule on the members of a [`Blend`](@ref) that steps by hand.
 
 # Arguments
 
@@ -248,15 +252,15 @@ Build the error that refuses a [`TimeDependent`](@ref) schedule on the members o
 
 # Returns
 
-  - `err::ArgumentError`: The error, which names `Online(blend)`.
+  - `err::ArgumentError`: The error, which names the fold loop and `Online(blend)`.
 
 # Related
 
-  - [`assert_stateless_schedule(bl::Blend)`](@ref)
+  - [`resolve_member_schedules`](@ref)
   - [`partial_fit!(bl::Blend{<:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Option{<:Union{ReturnsBufferState, PipelineBufferState}}}, rd::ReturnsResult)`](@ref)
 """
 function member_schedule_error(field::AbstractString)::ArgumentError
-    return ArgumentError("`Blend.$(field)` holds a `TimeDependent` schedule, and the online step of a Blend folds each member into its own state: a schedule replaces the member at every fold, so the member that a fold is handed never saw the rows folded before it. Declare the refit of the whole Blend with `Online(blend; max_history = …)`, under which no member folds and a schedule on the members passes, or hold one member and schedule a field that carries no state.")
+    return ArgumentError("`Blend.$(field)` holds a `TimeDependent` schedule, and a step taken by hand has no fold to read its entry from. The fold loop of an Online Scheme resolves the schedule at each fold and fits a new entry again from the rows of the fold: run `cross_val_predict(blend, rd, OnlineIndexWalkForward(…))`. To step by hand, hold one member in each place, or declare the refit of the whole Blend with `Online(blend; max_history = …)`, under which no member folds.")
 end
 """
     optimise(bl::Blend; kwargs...)
@@ -307,7 +311,7 @@ end
 
 Read out the members of a folded [`Blend`](@ref), by the form that its state selects.
 
-After member steps, each member with a positive Combination Weight reads out its result through [`read_out_blend_member`](@ref) under `bl.ex`. A member with a zero Combination Weight stays as it is. Under `Online(blend)` no member folded, so the members are batch configuration and stay as they are.
+After member steps, each member with a positive Combination Weight reads out its result through [`read_out_blend_member`](@ref) under `bl.ex`. A member with a zero Combination Weight is read by no step of the batch path. Only its [`Online`](@ref) wrappers go, through [`update_online_estimator`](@ref), because the batch path refuses a wrapper. The entry of a schedule in the fallback of an [`OnlinePortfolioSelection`](@ref) member can hold one. Under `Online(blend)` no member folded, so the members are batch configuration and stay as they are.
 
 # Arguments
 
@@ -328,8 +332,10 @@ function read_out_blend_members(bl::Blend, ::ReturnsBufferState; kwargs...)
     scale = bl.scale
     out = Vector{Union{AbstractEstimator, AbstractResult}}(members)
     FLoops.@floop bl.ex for k in eachindex(members)
-        if is_blend_member_active(scale, k)
-            out[k] = read_out_blend_member(members[k]; kwargs...)
+        out[k] = if is_blend_member_active(scale, k)
+            read_out_blend_member(members[k]; kwargs...)
+        else
+            update_online_estimator(members[k])
         end
     end
     return out
@@ -505,8 +511,9 @@ end
 """
     blend_member_wrapper_path(members::AbstractVector)
     blend_member_wrapper_path(members::TimeDependent)
+    blend_member_wrapper_path(member)
 
-Name the first member of a [`Blend`](@ref) that holds an [`Online`](@ref) declaration, as `"[k]"` and the path below it, or answer `nothing`. A schedule answers `nothing`, because its constructor refuses a declaration among its entries.
+Name the first member of a [`Blend`](@ref) that holds an [`Online`](@ref) declaration, as `"[k]"` and the path below it, or answer `nothing`. A schedule answers the path in its entries and in its `default`, as [`online_wrapper_path`](@ref) does, for example `"val[2][1]"` for member 1 of entry 2. An entry that is no vector is read as one member.
 
 # Related
 
@@ -515,8 +522,11 @@ Name the first member of a [`Blend`](@ref) that holds an [`Online`](@ref) declar
 function blend_member_wrapper_path(members::AbstractVector)
     return element_path(online_wrapper_path, members)
 end
-function blend_member_wrapper_path(::TimeDependent)
-    return nothing
+function blend_member_wrapper_path(members::TimeDependent)
+    return schedule_wrapper_path(blend_member_wrapper_path, members)
+end
+function blend_member_wrapper_path(member)
+    return online_wrapper_path(member)
 end
 """
     step_online_cap(bl::Blend)
@@ -540,40 +550,58 @@ function step_online_cap(bl::Blend)
                   Tuple{Union{AbstractEstimator, StatsBase.CovarianceEstimator}}, bl)
 end
 """
-    assert_stateless_schedule(bl::Blend)
+    resolve_member_schedules(f, members::AbstractVector) -> (members′, entries)
+    resolve_member_schedules(f, members::TimeDependent) -> (members′, entries)
 
-Refuse a [`TimeDependent`](@ref) schedule on the members of a [`Blend`](@ref) whose members step, with an error that names the field and `Online(blend)`.
+Replace each Step Schedule in the members of a [`Blend`](@ref) with its value under `f`.
 
-Each member carries its own state when it steps. A schedule of the whole `members` field or of one member replaces a value that holds a state. The check then recurses into each member, so a schedule on the prior of a member optimiser is refused too. `Online(blend)` folds no member, so its entry check does not call this method.
+Each member steps and carries its own state. A [`TimeDependent`](@ref) schedule of `members`, or of one member, is thus a Step Schedule. A schedule in a slot that the step of a member reads, such as its prior or its Allocation Set, is one too, see [`resolve_step_schedules`](@ref). The method for a schedule goes on in the vector that it gives. A member under `Online(pipe)` or `Online(blend)` folds no member of its own, so the walk does not go on in it.
 
-# Validation
+# Arguments
 
-  - `bl.members` and each of its entries is not a `TimeDependent`. An `ArgumentError` is thrown otherwise.
-  - Everything that [`assert_stateless_schedule`](@ref) refuses on each member.
+  - `f`: The function that gives the value of one schedule.
+  - `members`: The `members` field of the `Blend`.
+
+# Returns
+
+  - `members′`: The members with the values in place, or `members` itself when they hold no Step Schedule.
+  - `entries::Tuple`: The values, in the order of the members.
 
 # Related
 
-  - [`assert_stateless_schedule`](@ref)
-  - [`assert_online_entry(bl::Blend)`](@ref)
+  - [`resolve_step_schedules`](@ref)
+  - [`swap_step_schedules`](@ref)
+  - [`Blend`](@ref)
 """
-function assert_stateless_schedule(bl::Blend)
-    members = bl.members
-    @argcheck(!isa(members, TimeDependent), member_schedule_error("members"))
-    for (k, m) in pairs(members)
-        @argcheck(!isa(m, TimeDependent), member_schedule_error("members[$k]"))
-        assert_stateless_schedule(m)
+function resolve_member_schedules(f, members::AbstractVector)
+    resolved = [resolve_step_schedules(f, m) for m in members]
+    entries = mapreduce(last, (a, b) -> (a..., b...), resolved; init = ())
+    if isempty(entries)
+        return members, ()
     end
-    return nothing
+    return Union{AbstractEstimator, AbstractResult}[first(r) for r in resolved], entries
+end
+function resolve_member_schedules(f, members::TimeDependent)
+    return resolve_schedule_value(resolve_member_schedules, f, members)
+end
+function resolve_step_schedules(f, bl::Blend)
+    members, entries = resolve_member_schedules(f, bl.members)
+    return if isempty(entries)
+        (bl, ())
+    else
+        (rebuild_step_estimator(f, bl, (; members = members)), entries)
+    end
 end
 """
     assert_online_entry(bl::Blend)
+    assert_online_entry(members::AbstractVector)
     assert_online_entry(o::Online{<:Blend})
 
 Refuse a [`Blend`](@ref) that cannot take the online step, at the entry of the online arm of the fold loop.
 
-A bare `Blend` passes the checks of [`assert_online_entry`](@ref) for an optimiser. It holds no schedule on its members ([`assert_stateless_schedule(bl::Blend)`](@ref)) and no partial-fit state at entry. It holds no [`Online`](@ref) declaration where the warm-up leaves it unresolved. Each member then passes its own entry check through [`assert_online_blend_member`](@ref).
+A bare `Blend` passes the checks of [`assert_online_entry`](@ref) for an optimiser. It holds no partial-fit state at entry, and no [`Online`](@ref) declaration where the warm-up leaves it unresolved. Each member then passes its own entry check through [`assert_online_blend_member`](@ref), and so does each member in a vector schedule of `members`.
 
-Under `Online(blend)`, the `Blend` carries no state, and no member or field holds an `Online` of its own. No member folds under a refit, so the cap of such a declaration has no effect. A schedule on the members passes.
+Under `Online(blend)`, the `Blend` carries no state, and no member or field holds an `Online` of its own. No member folds under a refit, so the cap of such a declaration has no effect. A schedule on the members passes under both forms.
 
 # Validation
 
@@ -588,7 +616,11 @@ Under `Online(blend)`, the `Blend` carries no state, and no member or field hold
 function assert_online_entry(bl::Blend)
     invoke(assert_online_entry,
            Tuple{Union{AbstractEstimator, StatsBase.CovarianceEstimator}}, bl)
-    for (k, m) in pairs(bl.members)
+    # The call above read the entries of a schedule of the whole field.
+    return isa(bl.members, TimeDependent) ? nothing : assert_online_entry(bl.members)
+end
+function assert_online_entry(members::AbstractVector)
+    for (k, m) in pairs(members)
         assert_online_blend_member(m, k)
     end
     return nothing
@@ -629,7 +661,7 @@ An estimator, a nested `Blend`, a [`Pipeline`](@ref) and an [`Online`](@ref) dec
 
   - [`assert_online_entry(bl::Blend)`](@ref)
 """
-function assert_online_blend_member(m::AbstractEstimator, ::Integer)::Nothing
+function assert_online_blend_member(m, ::Integer)::Nothing
     return assert_online_entry(m)
 end
 function assert_online_blend_member(p::Pipeline, k::Integer)::Nothing

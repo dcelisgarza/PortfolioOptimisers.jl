@@ -813,12 +813,18 @@ end
         smed = Covariance(; me = med, ce = SCovariance(; rho = asy_rho))
         @test isnothing(POS.fit_rows_message(smed, W[1:6, :]))
         @test isposdef(cov(smed, W[1:6, :]))
-        # An estimator whose limit does not read the centre gives its cause of `fit_rows_message`.
+        # An estimator with no limit of the rows gives no cause. The limit of a Tyler fit with
+        # no shrinkage reads the centre: its joint location needs one observation more (#2994).
         @test isnothing(POS.fixed_centre_rows_message(Covariance(), W[1:6, :], nothing,
                                                       nothing, true))
-        @test POS.fixed_centre_rows_message(TylerCovariance(), W[1:6, :], nothing, nothing,
-                                            true) ==
-              POS.fit_rows_message(TylerCovariance(), W[1:6, :])
+        tyler_rows(k) = POS.fixed_centre_rows_message(TylerCovariance(), W[1:k, :], nothing,
+                                                      nothing, true)
+        @test occursin("larger than p, got", tyler_rows(6))
+        @test isnothing(tyler_rows(7))
+        for k in (6, 7)
+            @test occursin("larger than p + 1, got",
+                           POS.fit_rows_message(TylerCovariance(), W[1:k, :]))
+        end
         # The Tyler start fits about the centre that the S estimate passes, at an intensity
         # below the bound of its joint fit. The S search from it can still fail on the values.
         @test occursin("`PenalisedShrinkage` needs an intensity above",
