@@ -483,7 +483,7 @@ commit = "6cb53c7ef1"
 "src/18_ExpectedReturns/02_BrinsonAttribution.jl" = { cyc = 2, cog = 1, arg = 7, macros = [] }
 "src/18_ExpectedReturns/03_PerformanceSummary.jl" = { cyc = 8, cog = 10, arg = 30, macros = [] }
 "src/18_ExpectedReturns/04_SharpeRatioInference.jl" = { cyc = 5, cog = 5, arg = 5, macros = [] }
-"src/18_ExpectedReturns/06_DoubleBootstrap.jl" = { cyc = 7, cog = 10, arg = 9, macros = [] }
+"src/18_ExpectedReturns/06_DoubleBootstrap.jl" = { cyc = 7, cog = 10, arg = 10, macros = [] }
 "src/19_FactorAttribution/01_FactorAttribution_a.jl" = { cyc = 3, cog = 6, arg = 13, macros = [] }
 "src/19_FactorAttribution/01_FactorAttribution_b.jl" = { cyc = 3, cog = 3, arg = 3, macros = [] }
 "src/19_FactorAttribution/02_FactorAttributionRealised.jl" = { cyc = 3, cog = 3, arg = 12, macros = [] }

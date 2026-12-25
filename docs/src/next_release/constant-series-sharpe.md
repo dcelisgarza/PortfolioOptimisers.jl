@@ -22,7 +22,7 @@ The returns of a cash account can differ in their last digits alone. Before, the
 
 A trial that drops out also changes the number of tested trials, so the hurdle of the other trials moves.
 
-**A rule decides which series is constant.** Each of these functions takes it in the new keyword `constant`, and so do [`forecast_portfolio`](@ref), [`forecast_quantile_spread`](@ref), [`forecast_evaluation_summary`](@ref), [`forecast_holding_period`](@ref) and [`forecast_decay`](@ref). The exception is [`exposure_ic_summary`](@ref), which reads coefficients and not returns. It takes the bound of [`mean_test`](@ref).
+**A rule decides which series is constant.** A [`DoubleBootstrap`](@ref) holds it in its new field `constant`, which [`multiple_testing_hurdle`](@ref) reads. Each of the other functions takes it in the new keyword `constant`, and so do [`forecast_portfolio`](@ref), [`forecast_quantile_spread`](@ref), [`forecast_evaluation_summary`](@ref), [`forecast_holding_period`](@ref) and [`forecast_decay`](@ref). The exception is [`exposure_ic_summary`](@ref), which reads coefficients and not returns. It takes the bound of [`mean_test`](@ref).
 
 | Rule | A series is constant when no entry is further from the mean than | Use |
 | --- | --- | --- |
@@ -46,6 +46,16 @@ PerformanceSummaryResult(; n_periods, ppy, alpha, compound, rf, fields...)
 # Now, `constant` is required, as `ppy`, `alpha`, `compound` and `rf` are
 PerformanceSummaryResult(; n_periods, ppy, alpha, compound, rf, constant = PriceRatioRoundOff(),
                          fields...)
+```
+
+**A `DoubleBootstrap` holds the rule too, and this is a breaking change for its positional constructor.** It takes `constant` after `block_size`. The keyword constructor keeps every call, with `PriceRatioRoundOff` as the default:
+
+```julia
+# Before, 9 positional arguments
+DoubleBootstrap(p0, target, hurdles, n_perturb, n_sim, bootstrap, block_size, rng, seed)
+# Now, 10 positional arguments
+DoubleBootstrap(p0, target, hurdles, n_perturb, n_sim, bootstrap, block_size,
+                PriceRatioRoundOff(), rng, seed)
 ```
 
 **The figures take the keywords of their tables.** [`plot_forecast_evaluation_summary`](@ref) takes `constant`, `mt`, `align` and `paired`, and passes them to [`forecast_evaluation_summary`](@ref). [`plot_forecast_portfolio_by_holding_period`](@ref), [`plot_forecast_portfolio_decay`](@ref), [`plot_forecast_ic_by_holding_period`](@ref) and [`plot_forecast_ic_decay`](@ref) take `constant` and `mt`. Before, the chart took such a keyword and ignored it. [`plot_performance_summary`](@ref) and [`plot_factor_model_summary`](@ref) take `constant` too.

@@ -1609,11 +1609,11 @@ A constant series has no volatility, so it has no Sharpe ratio. The returns of a
 
 Two errors make the distance. The computed mean misses the exact mean by an error of the size of the entries, which grows with their number. A return is a price ratio less one, so its own error has the size of the ratio, which is near one. The members differ in the second error.
 
-Each public function that reads the spread of a return series takes the rule in its keyword `constant`:
+Each public function that reads the spread of a return series takes the rule in its keyword `constant`. An estimator holds it in its field `constant`:
 
   - [`performance_summary`](@ref) and [`factor_model_summary`](@ref).
   - [`probabilistic_sharpe_ratio`](@ref), [`minimum_track_record_length`](@ref) and [`deflated_sharpe_ratio`](@ref).
-  - [`multiple_testing_hurdle`](@ref), for each trial.
+  - [`multiple_testing_hurdle`](@ref), for each trial, by the field of its [`DoubleBootstrap`](@ref).
   - A realised [`factor_attribution`](@ref).
   - [`forecast_portfolio`](@ref), [`forecast_quantile_spread`](@ref) and [`forecast_evaluation_summary`](@ref).
   - [`forecast_holding_period`](@ref) and [`forecast_decay`](@ref).

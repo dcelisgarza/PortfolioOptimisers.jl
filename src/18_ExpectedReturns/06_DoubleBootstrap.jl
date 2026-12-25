@@ -256,6 +256,7 @@ $(DocStringExtensions.FIELDS)
         n_sim::Integer = 1_000,
         bootstrap::ARCHBootstrapSet = StationaryBootstrap(),
         block_size::Integer = 1,
+        constant::AbstractConstantSeriesRule = PriceRatioRoundOff(),
         rng::Random.AbstractRNG = Random.default_rng(),
         seed::Option{<:Integer} = nothing
     ) -> DoubleBootstrap
@@ -286,6 +287,7 @@ FractionOf
   - [`ARCHBootstrapSet`](@ref)
   - [`deflated_sharpe_ratio`](@ref): The test of the best trial of a search alone.
   - [`resolve_rng`](@ref)
+  - [`AbstractConstantSeriesRule`](@ref)
 
 # References
 
@@ -321,6 +323,10 @@ FractionOf
     """
     block_size
     """
+    $(field_dict[:constant_series])
+    """
+    constant
+    """
     $(field_dict[:rng])
     """
     rng
@@ -331,8 +337,8 @@ FractionOf
     function DoubleBootstrap(p0::Real_CountFraction, target::AbstractHurdleTarget,
                              hurdles::AbstractVector{<:Real}, n_perturb::Integer,
                              n_sim::Integer, bootstrap::ARCHBootstrapSet,
-                             block_size::Integer, rng::Random.AbstractRNG,
-                             seed::Option{<:Integer})
+                             block_size::Integer, constant::AbstractConstantSeriesRule,
+                             rng::Random.AbstractRNG, seed::Option{<:Integer})
         # A `CountOf` and a `FractionOf` refuse a part with no member, and a belief that no
         # trial is true is such a part. The field holds that zero as the number it is.
         p0 = p0 isa Real && iszero(p0) ? p0 : count_or_fraction(p0)
@@ -350,9 +356,9 @@ FractionOf
         assert_resource_cap(widemul(n_perturb, n_sim), RESOURCE_LIMITS[].max_n_sim,
                             "n_perturb * n_sim", :max_n_sim)
         return new{typeof(p0), typeof(target), typeof(hurdles), typeof(n_perturb),
-                   typeof(n_sim), typeof(bootstrap), typeof(block_size), typeof(rng),
-                   typeof(seed)}(p0, target, hurdles, n_perturb, n_sim, bootstrap,
-                                 block_size, rng, seed)
+                   typeof(n_sim), typeof(bootstrap), typeof(block_size), typeof(constant),
+                   typeof(rng), typeof(seed)}(p0, target, hurdles, n_perturb, n_sim,
+                                              bootstrap, block_size, constant, rng, seed)
     end
 end
 function DoubleBootstrap(; p0::Real_CountFraction,
@@ -361,10 +367,11 @@ function DoubleBootstrap(; p0::Real_CountFraction,
                          n_perturb::Integer = 100, n_sim::Integer = 1_000,
                          bootstrap::ARCHBootstrapSet = StationaryBootstrap(),
                          block_size::Integer = 1,
+                         constant::AbstractConstantSeriesRule = PriceRatioRoundOff(),
                          rng::Random.AbstractRNG = Random.default_rng(),
                          seed::Option{<:Integer} = nothing)::DoubleBootstrap
     return DoubleBootstrap(p0, target, hurdles, n_perturb, n_sim, bootstrap, block_size,
-                           rng, seed)
+                           constant, rng, seed)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -473,7 +480,7 @@ $(DocStringExtensions.FIELDS)
 
 # Constructors
 
-    StandardisedTrials(R::MatNum, rf::Number,
+    StandardisedTrials(R::MatNum, rf::Number;
                        constant::AbstractConstantSeriesRule) -> StandardisedTrials
 
 `R` holds the returns of the trials, observations × trials, `rf` is the risk-free rate, and `constant` is the rule of a constant series.
@@ -514,7 +521,7 @@ $(DocStringExtensions.FIELDS)
     """
     t_stats
 end
-function StandardisedTrials(R::MatNum, rf::Number, constant::AbstractConstantSeriesRule)
+function StandardisedTrials(R::MatNum, rf::Number; constant::AbstractConstantSeriesRule)
     # The square root of the variance and the risk-free rate widen the type of the returns.
     Tf = promote_type(typeof(sqrt(one(eltype(R)))), typeof(rf))
     Z = zeros(Tf, size(R))
@@ -883,14 +890,13 @@ function least_hurdle(target::AbstractHurdleTarget, hs::VecNum, type1::VecNum,
     return h
 end
 """
-    multiple_testing_hurdle(db::DoubleBootstrap, R::MatNum; rf::Number = 0,
-                            constant::AbstractConstantSeriesRule = PriceRatioRoundOff()) -> DoubleBootstrapResult
+    multiple_testing_hurdle(db::DoubleBootstrap, R::MatNum; rf::Number = 0) -> DoubleBootstrapResult
 
 Find the hurdle that the t-statistic of a trial must exceed, when a search tests many trials on one sample.
 
 The null of each trial is that the mean of its returns is `rf`, and the alternative is a larger mean. The t-statistic of a trial is its mean excess return over the standard error of the mean. [`mean_test`](@ref) reads one series alone, and its p-value is two-sided.
 
-A trial with fewer than three entries that are not `NaN`, or with a series that is constant to round-off, is not tested. All the trials share the periods of a resample, and trials of different lengths keep their dependence. A resample that holds no spread of a trial does not reject it. The rule `constant` decides which trials are tested. In a resample, the round-off is that of the returns and of one price ratio, under each rule.
+A trial with fewer than three entries that are not `NaN`, or with a series that is constant to round-off, is not tested. All the trials share the periods of a resample, and trials of different lengths keep their dependence. A resample that holds no spread of a trial does not reject it. The rule in the field `constant` of `db` decides which trials are tested. In a resample, the round-off is that of the returns and of one price ratio, under each rule.
 
 !!! warning
 
@@ -904,7 +910,7 @@ A trial with fewer than three entries that are not `NaN`, or with a series that 
 
 # Algorithm
 
- 1. Check `R` and `rf`, as `# Validation` states. Standardise the trials with [`StandardisedTrials`](@ref) under `constant`.
+ 1. Check `R` and `rf`, as `# Validation` states. Standardise the trials with [`StandardisedTrials`](@ref) under the rule `db.constant`.
  2. Take `K`, the number of true trials, with [`believed_true_count`](@ref).
  3. When `K` is positive, draw one resample with [`draw_resamples!`](@ref), and choose the true trials and their means with [`choose_true_trials!`](@ref).
  4. Draw `n_sim` resamples in batches. A batch holds no more resamples than there are observations. It also holds no more than 256, or than the number of tested trials when that is larger. The size of a batch does not change the draws. For each one, count the rejections with [`count_rejections!`](@ref), and add its error rates with [`add_error_rates!`](@ref).
@@ -916,7 +922,6 @@ A trial with fewer than three entries that are not `NaN`, or with a series that 
   - `db`: The estimator.
   - $(arg_dict[:R_trials])
   - $(arg_dict[:rf]) It defaults to `0`, in the frequency of `R`.
-  - $(arg_dict[:constant_series])
 
 # Validation
 
@@ -962,15 +967,14 @@ julia> round.(res.t_stats; digits = 4)
 
   - $(ref_dict[:harveyliu2020]) Section I.B, Steps I to IV.
 """
-function multiple_testing_hurdle(db::DoubleBootstrap, R::MatNum; rf::Number = 0,
-                                 constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
+function multiple_testing_hurdle(db::DoubleBootstrap, R::MatNum; rf::Number = 0)
     @argcheck(!any(isinf, R), IsNonFiniteError("R must not hold an infinite entry"))
     @argcheck(isfinite(rf), IsNonFiniteError("rf must be finite, got $rf"))
     T = size(R, 1)
     @argcheck(db.block_size < T,
               DomainError(db.block_size,
                           "`block_size` must be less than the $T periods of `R`. A resample of so long a block is almost a copy of the sample, and the hurdle is then too low. State a block that is short against the number of periods."))
-    st = StandardisedTrials(R, rf, constant)
+    st = StandardisedTrials(R, rf; constant = db.constant)
     M = size(st.Z, 2)
     @argcheck(T * eps(eltype(st.Z)) < 2,
               DomainError(T,
