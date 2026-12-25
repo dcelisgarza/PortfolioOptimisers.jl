@@ -5,8 +5,7 @@
 #     RESULT=success SUITE="Julia 1 - ubuntu-latest - x64 - push" RUN_ID=<id> \
 #         GH_REPO=dcelisgarza/PortfolioOptimisers.jl bash .github/suite_verdict.sh
 #
-# By hand, `RESULT` must be the real result of the matrix. `success` on a run that did not end can
-# give a false green.
+# By hand, `RESULT` must be the real result of the matrix.
 #
 # A merge into `main` waits for this verdict, so it is green only on three facts together:
 #
@@ -36,10 +35,10 @@ set -euo pipefail
 : "${RUN_ID:?the id of the run}" "${GH_REPO:?owner/repo}"
 SUMMARY="${GITHUB_STEP_SUMMARY:-/dev/null}"
 TIMES="${TIMES:-$(dirname "$0")/../test/suite_times.toml}"
-# The seconds before each new try. A run that was cancelled gets one try, because the next push waits
-# for its end.
+# The seconds before each new try. When `RESULT` is not `success`, no answer can make the verdict
+# green, so the script tries one time. The next push waits for the end of a cancelled run.
 PAUSES="${PAUSES-5 10 20 40 60 120}"
-[ "$RESULT" != cancelled ] || PAUSES=""
+[ "$RESULT" = success ] || PAUSES=""
 
 n="$(sed -nE 's/^parts = ([1-9][0-9]*)$/\1/p' "$TIMES")"
 [ -n "$n" ] || { echo "::error::$TIMES does not state the number of parts."; exit 1; }

@@ -1486,7 +1486,7 @@ end
 
         # Each word but `success` is red, for each part, whatever the matrix says. A lost runner reads
         # `failure`, and a job at its limit `cancelled` or `timed_out`. A result that did
-        # not reach the API is red too, after each try.
+        # not reach the API is red too, after each try. A red matrix gets one try.
         words = ("failure", "cancelled", "timed_out", "neutral", "skipped", "stale",
                  nothing)
         for k in 1:3, matrix in ("success", "failure"), word in words
@@ -1496,8 +1496,18 @@ end
             @test code == 1 && occursin("::error::Part $k-of-3 of the suite: $name.", out)
             @test occursin("| [$k-of-3](https://x/1) | $name |", summary)
             @test count("| success |", summary) == 2
-            @test calls == (word === nothing ? 3 : 1)
+            @test calls == (word === nothing && matrix == "success" ? 3 : 1)
         end
+        # A part with no result is named beside a red part, and beside a missing one.
+        code, out, _ = suite_verdict("success", page(part(1, nothing), part(2, "failure")))
+        @test code == 1 && count("::error::", out) == 3
+        @test occursin("::error::Part 1-of-3 of the suite: no-result.", out)
+        # The waits end long before the limit of the job.
+        waits = match(r"PAUSES-([0-9 ]+)\}", read(SUITE_VERDICT, String))[1]
+        flow = read(joinpath(dirname(SUITE_VERDICT), "workflows", "ReusableTest.yml"),
+                    String)
+        limit = match(r"\n  verdict:.*?timeout-minutes: (\d+)"s, flow)[1]
+        @test sum(parse.(Int, split(waits))) < 60 * parse(Int, limit) / 2
 
         # In a second attempt, a part with no result can hide its failure in the first one.
         for first in ("failure", "success")
