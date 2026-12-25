@@ -95,6 +95,7 @@ Folds two [`CovarianceState`](@ref) fitted on disjoint blocks into the state of 
  1. Refuse the pair with [`assert_mergeable_states`](@ref).
  2. If one of the two states holds no coverage counts, fold the counts, the means and the accumulators with [`chan_merge`](@ref). Its outer-product method reads a co-moment accumulator.
  3. Otherwise, fold the centre and the accumulator of each pair with the pairwise counts `nu` of the two states. A pair with no shared observation in the two blocks keeps a centre and an accumulator of zero. Read the mean of each asset from the diagonal of the centre, and merge the coverage counts too.
+ 4. Fold the squares over the shared observations of each pair with [`coverage_merge_shared`](@ref).
 
 # Arguments
 
@@ -104,6 +105,7 @@ Folds two [`CovarianceState`](@ref) fitted on disjoint blocks into the state of 
 # Validation
 
   - `a` and `b` pass [`assert_mergeable_states`](@ref).
+  - The coverage counts of `a` and `b` come from one `pair_variance` rule. An `ArgumentError` is thrown otherwise.
 
 # Returns
 
@@ -114,6 +116,7 @@ Folds two [`CovarianceState`](@ref) fitted on disjoint blocks into the state of 
   - [`CovarianceState`](@ref)
   - [`merge_states`](@ref)
   - [`chan_merge`](@ref)
+  - [`coverage_merge_shared`](@ref)
 """
 function merge_states(a::CovarianceState, b::CovarianceState)
     assert_mergeable_states(a, b)
@@ -141,7 +144,80 @@ function merge_states(a::CovarianceState, b::CovarianceState)
     mu = [centre[i, i] for i in axes(centre, 1)]
     return CovarianceState(a.n + b.n, mu, M,
                            CoverageCounts(nu, centre, copy(cb.active),
-                                          coverage_merge_stale(ca, cb, b.n)))
+                                          coverage_merge_stale(ca, cb, b.n),
+                                          coverage_merge_shared(ca.shared, cb.shared, a, b,
+                                                                nu)))
+end
+"""
+    coverage_merge_shared(Va::Nothing, Vb::Nothing, a::CovarianceState, b::CovarianceState,
+                          nu::MatNum) -> Nothing
+    coverage_merge_shared(Va::Base.RefValue, Vb::Base.RefValue, a::CovarianceState,
+                          b::CovarianceState, nu::MatNum) -> Base.RefValue
+    coverage_merge_shared(Va::Option{<:Base.RefValue}, Vb::Option{<:Base.RefValue},
+                          a::CovarianceState, b::CovarianceState, nu::MatNum)
+
+Folds the squares over the shared observations of two available-case [`CovarianceState`](@ref).
+
+A `Ref` that holds `nothing` states that every asset has the same observations in its block. Each entry of its squares is then the diagonal entry of the accumulator. When both blocks state it, the concatenated block states it too.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+V_{ij} &= V^{a}_{ij} + V^{b}_{ij} + \\left(c^{b}_{ij} - c^{a}_{ij}\\right)^{2} \\frac{\\nu^{a}_{ij} \\nu^{b}_{ij}}{\\nu_{ij}}\\,.
+\\end{align}
+```
+
+Where:
+
+  - ``V_{ij}``: The sum of the squared deviations of asset ``i`` over the observations that it shares with asset ``j``. The superscript names the block, and a symbol with none is that of the two blocks together.
+  - ``c_{ij}``: The mean of asset ``i`` over those observations.
+  - ``\\nu_{ij}``: The number of those observations. The last term is zero where it is zero.
+
+# Arguments
+
+  - `Va`: The squares of the first state.
+  - `Vb`: The squares of the second state.
+  - `a`: The state of the first block of observations.
+  - `b`: The state of the second block of observations.
+  - `nu`: The sum of the pairwise counts of the two states.
+
+# Validation
+
+  - `Va` and `Vb` are both `nothing`, or neither is. An `ArgumentError` is thrown otherwise, because one of the two blocks holds no square of a shared observation.
+
+# Returns
+
+  - `V::Option{<:Base.RefValue}`: The squares of the two blocks, in a new `Ref`.
+
+# Related
+
+  - [`merge_states`](@ref)
+  - [`shared_row_squares`](@ref)
+  - [`CoverageCounts`](@ref)
+"""
+function coverage_merge_shared(::Nothing, ::Nothing, ::CovarianceState, ::CovarianceState,
+                               ::MatNum)
+    return nothing
+end
+function coverage_merge_shared(Va::Base.RefValue, Vb::Base.RefValue, a::CovarianceState,
+                               b::CovarianceState, nu::MatNum)
+    V = typeof(Va)(nothing)
+    if isnothing(Va[]) && isnothing(Vb[])
+        return V
+    end
+    A = something(Va[], LinearAlgebra.diag(a.M))
+    B = something(Vb[], LinearAlgebra.diag(b.M))
+    ca, cb = a.cvg, b.cvg
+    S = similar(a.M)
+    S .= A .+ B .+
+         abs2.(cb.centre .- ca.centre) .* (ca.nu .* cb.nu ./ max.(nu, one(eltype(nu))))
+    V[] = S
+    return V
+end
+function coverage_merge_shared(::Option{<:Base.RefValue}, ::Option{<:Base.RefValue},
+                               ::CovarianceState, ::CovarianceState, ::MatNum)
+    return throw(ArgumentError("the two states come from two `pair_variance` rules of a `CoveragePolicy`, and the one of `OwnRowVariance()` holds no squares over the shared observations. Fold the two blocks under one rule."))
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -373,6 +449,18 @@ for each pair ``(j, k)`` whose two assets are finite and active at observation `
   - ``c_{jk}``: The running mean of asset ``j`` over the observations of the pair ``(j, k)``, and ``c_{kj}`` is the running mean of asset ``k`` over the same observations.
   - ``M_{jk}``: The running co-moment accumulator of the pair.
 
+Under [`SharedRowVariance`](@ref) the state also holds the squares of each asset over the observations of each pair. They start at the first observation at which some assets are valid and others are not. They take the step of the diagonal:
+
+```math
+\\begin{align}
+V_{jk} &\\leftarrow V_{jk} + d_{jk} (r_{tj} - c_{jk})\\, .
+\\end{align}
+```
+
+Where:
+
+  - ``V_{jk}``: The running sum of the squares of asset ``j`` over the observations of the pair ``(j, k)``, with ``c_{jk}`` after its update.
+
 This is the Welford recursion for each pair. A covariance that folds one observation at a time is the covariance of the same rows in one block fit. The diagonal is the ordinary available-case variance of each asset. The pair is the unit of the centre and of the count, and this makes the recursion exact. An entry centred on the mean of the whole window needs a correction of all past terms when the window grows.
 
 # Algorithm
@@ -380,9 +468,10 @@ This is the Welford recursion for each pair. A covariance that folds one observa
  1. Refuse an observation whose length is not the number of assets that the state describes.
  2. Read the valid assets, and the assets that became inactive at this observation, with [`coverage_valid`](@ref).
  3. Apply the fold-time rule of the coverage algorithm with [`fold_inactive!`](@ref).
- 4. Fold the observation into each pair of valid assets. Compute the upper triangle and copy it to the lower triangle, so that the accumulator stays exactly symmetric.
- 5. Copy the diagonal of the centre to `mu`. The diagonal is the available-case mean of each asset.
- 6. Update the per-asset records with [`coverage_step!`](@ref). Add one to the observation count, and return the state.
+ 4. Fold the observation into the squares over the shared observations with [`coverage_shared_step!`](@ref), before the centres move.
+ 5. Fold the observation into each pair of valid assets. Compute the upper triangle and copy it to the lower triangle, so that the accumulator stays exactly symmetric.
+ 6. Copy the diagonal of the centre to `mu`. The diagonal is the available-case mean of each asset.
+ 7. Update the per-asset records with [`coverage_step!`](@ref). Add one to the observation count, and return the state.
 
 # Arguments
 
@@ -405,6 +494,7 @@ This is the Welford recursion for each pair. A covariance that folds one observa
   - [`CoveragePolicy`](@ref)
   - [`coverage_valid`](@ref)
   - [`fold_inactive!`](@ref)
+  - [`coverage_shared_step!`](@ref)
   - [`coverage_step!`](@ref)
 """
 function partial_fit!(state::CovarianceState, x::VecNum, cvg::CoveragePolicy,
@@ -415,6 +505,7 @@ function partial_fit!(state::CovarianceState, x::VecNum, cvg::CoveragePolicy,
     state = fold_inactive!(cvg.alg, state, ni)
     counts = state.cvg
     nu, centre, M = counts.nu, counts.centre, state.M
+    coverage_shared_step!(counts.shared, M, counts, x, valid)
     idx = findall(valid)
     for a in eachindex(idx)
         i = idx[a]
@@ -441,17 +532,72 @@ function partial_fit!(state::CovarianceState, x::VecNum, cvg::CoveragePolicy,
     return CovarianceState(state.n + 1, state.mu, M, counts)
 end
 """
+    coverage_shared_step!(V::Nothing, M::MatNum, counts::CoverageCounts, x::VecNum,
+                          valid::AbstractVector{<:Bool}) -> Nothing
+    coverage_shared_step!(V::Base.RefValue, M::MatNum, counts::CoverageCounts, x::VecNum,
+                          valid::AbstractVector{<:Bool}) -> Nothing
+
+Folds one observation into the squares of each asset over the observations that it shares with each other asset.
+
+The available-case fold calls it before it moves the centres, the counts and the accumulator. The squares can start from the diagonal of that accumulator. The operations are those of that diagonal. An entry of two assets with the same observations thus has every bit of the diagonal entry.
+
+[`shared_row_step!`](@ref) serves a recursion with a decay, where an asset has one deviation for every pair. Here each pair has its own centre, and the deviation of an asset is a number for each pair. The loop makes no array of them.
+
+# Algorithm
+
+ 1. Make the matrix with [`shared_row_split!`](@ref) at the first observation that splits the assets. Return where the assets still have one history.
+ 2. For each pair of valid assets, take the deviation of the first asset from its mean over the pair. Multiply it by the deviation from the moved mean, and add the product.
+
+# Arguments
+
+  - `V`: The squares of [`shared_row_squares`](@ref). The method writes them in place.
+  - `M`: The co-moment accumulator before the observation.
+  - `counts`: The counts and the centres of the pairs before the observation.
+  - `x`: One observation, with one entry for each asset.
+  - `valid`: The valid assets of the observation.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`shared_row_squares`](@ref)
+  - [`shared_row_split!`](@ref)
+  - [`partial_fit!`](@ref)
+"""
+function coverage_shared_step!(::Nothing, ::MatNum, ::CoverageCounts, ::VecNum,
+                               ::AbstractVector{<:Bool})
+    return nothing
+end
+function coverage_shared_step!(V::Base.RefValue, M::MatNum, counts::CoverageCounts,
+                               x::VecNum, valid::AbstractVector{<:Bool})
+    A = shared_row_split!(V, M, valid)
+    if isnothing(A)
+        return nothing
+    end
+    nu, centre = counts.nu, counts.centre
+    idx = findall(valid)
+    for j in idx, i in idx
+        d = x[i] - centre[i, j]
+        A[i, j] += d * (x[i] - (centre[i, j] + d / (nu[i, j] + 1)))
+    end
+    return nothing
+end
+"""
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-This is the [`CovarianceState`](@ref) method of [`fold_inactive!`](@ref) under [`ResetCoverage`](@ref). It sets to zero the count, the centre and the accumulator of each row and column of an asset that became inactive at this observation. Each pair of a relisted asset then starts cold.
+This is the [`CovarianceState`](@ref) method of [`fold_inactive!`](@ref) under [`ResetCoverage`](@ref). It reads the assets that became inactive at this observation. In the row and the column of each one, it sets the count, the centre, the accumulator and the shared squares to zero. Each pair of a relisted asset then starts cold. The squares go first, because they can start from the accumulator.
 
 # Related
 
   - [`fold_inactive!`](@ref)
+  - [`shared_row_reset!`](@ref)
   - [`ResetCoverage`](@ref)
   - [`CovarianceState`](@ref)
 """
 function fold_inactive!(::ResetCoverage, state::CovarianceState, ni::AbstractVector{<:Bool})
+    shared_row_reset!(state.cvg.shared, state.M, ni)
     coverage_reset!(state.cvg.nu, ni)
     coverage_reset!(state.cvg.centre, ni)
     coverage_reset!(state.mu, ni)
@@ -706,7 +852,7 @@ end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-This is the [`CoveragePolicy`](@ref) method of [`coverage_covariance`](@ref) for a state. `cov(ce)` with no data calls it. The method divides the accumulator of each pair by the count of that pair less the Bessel correction. An asset that the policy refuses is `NaN` in all of its row and column.
+This is the [`CoveragePolicy`](@ref) method of [`coverage_covariance`](@ref) for a state. `cov(ce)` with no data calls it. The method divides the accumulator of each pair by the count of that pair less the Bessel correction. Then the `pair_variance` rule of the policy normalises the pairs with [`coverage_pair_covariance`](@ref). An asset that the policy refuses is `NaN` in all of its row and column.
 
 A pair of two admitted assets that share too few observations has no covariance, because a covariance of no observations is not a number. [`coverage_peel`](@ref) removes the assets of such pairs from the admitted set with the `peel` rule of the policy. It reports the peel as `strict` sets. Under `peel = nothing` the cell stays `NaN`, and the matrix repair refuses it.
 
@@ -716,6 +862,7 @@ A pair of two admitted assets that share too few observations has no covariance,
   - [`coverage_admission`](@ref)
   - [`coverage_peel`](@ref)
   - [`coverage_divide`](@ref)
+  - [`coverage_pair_covariance`](@ref)
 """
 function coverage_covariance(ce::Covariance{<:Any, <:Any, <:FullMoment},
                              cvg::CoveragePolicy, state::CovarianceState;
@@ -724,7 +871,121 @@ function coverage_covariance(ce::Covariance{<:Any, <:Any, <:FullMoment},
     corrected = partial_fit_corrected(ce)
     cmsk = coverage_peel(cvg, coverage_admission(cvg, counts, state.n), counts.nu,
                          corrected, strict)
-    return coverage_divide(state.M, counts.nu, corrected, cmsk)
+    return coverage_pair_covariance(n -> n - corrected, cvg.pair_variance,
+                                    coverage_divide(state.M, counts.nu, corrected, cmsk),
+                                    counts.shared, counts.nu)
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Normalises each pair of an available-case covariance under the `pair_variance` rule of its [`CoveragePolicy`](@ref).
+
+Every available-case arm of [`coverage_covariance`](@ref) calls it after the frame. It asks the rule for the variances of each pair with [`shared_row_variance`](@ref), and [`pair_covariance`](@ref) applies them. Where `V` holds no matrix, the diagonal of `C` holds the variances of each pair. The rule then answers `nothing`, and the function returns `C` itself.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+\\hat{\\rho}_{ij} &= \\frac{M_{ij}}{\\sqrt{V_{ij} V_{ji}}}\\,, &
+\\hat{\\mathbf{\\Sigma}}_{ij} &= \\hat{\\rho}_{ij} \\sqrt{\\hat{\\mathbf{\\Sigma}}_{ii} \\hat{\\mathbf{\\Sigma}}_{jj}}\\,.
+\\end{align}
+```
+
+Where:
+
+  - ``M_{ij}``: The sum of the products of the deviations of the pair over its shared observations.
+  - ``V_{ij}``: The sum of the squared deviations of asset ``i`` over the observations that it shares with asset ``j``.
+  - ``\\hat{\\rho}_{ij}``: The correlation of the pair. It lies in ``[-1, 1]``, because the two squares and the product read the same observations about the same centres.
+  - $(math_dict[:Sigma_hat_ij])
+
+A square of zero gives a correlation of zero. Under [`OwnRowVariance`](@ref) the entry stays ``M_{ij}`` over its divisor.
+
+# Arguments
+
+  - `weight`: Function that gives the weight of the squares of a pair from the count of its observations. A sum of squares takes the divisor of the covariance, and a variance takes one.
+  - `rule`: The rule of the policy.
+  - `C`: The covariance of each pair over its shared observations, in its frame.
+  - `V`: The squares of [`shared_row_squares`](@ref).
+  - `nu`: The count of the shared observations of each pair.
+
+# Validation
+
+  - Under [`SharedRowVariance`](@ref), `V` is not `nothing`. An `ArgumentError` is thrown otherwise.
+
+# Returns
+
+  - `sigma::MatNum`: The covariance, with the diagonal and the frame of `C`.
+
+# Related
+
+  - [`AbstractPairVarianceRule`](@ref)
+  - [`shared_row_variance`](@ref)
+  - [`pair_covariance`](@ref)
+"""
+function coverage_pair_covariance(weight::F, rule::AbstractPairVarianceRule, C::MatNum,
+                                  V::Option{<:Base.RefValue},
+                                  nu::AbstractMatrix{<:Integer}) where {F}
+    W = isnothing(V) || isnothing(V[]) ? nu : weight.(nu)
+    return pair_covariance(C, shared_row_variance(rule, V, W, axes(nu, 1)))
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Writes the own square of an asset into each entry of a pair that shares all the observations of that asset.
+
+The two sums hold the same terms there, and two matrix products can round them differently. One number for both keeps every bit of a pair of assets with one history. Its covariance is then that of a fit of the two, whatever the gaps of the other assets are. The fold of the full moment needs no such step, because its two recursions take the same operations. The weighted arm compares the weights too, with [`is_own_sample`](@ref).
+
+# Arguments
+
+  - `A`: The squares of each asset over the observations of each pair, mutated in place.
+  - `S`: The matrix whose diagonal holds the squares of each asset over all its observations.
+  - `nu`: The count of the shared observations of each pair, with the count of each asset on its diagonal.
+
+# Returns
+
+  - `A::MatNum`: The same array.
+
+# Related
+
+  - [`coverage_pair_covariance`](@ref)
+  - [`is_own_sample`](@ref)
+"""
+function own_row_entries!(A::MatNum, S::MatNum, nu::AbstractMatrix{<:Integer})
+    for j in axes(A, 2), i in axes(A, 1)
+        if nu[i, j] == nu[i, i]
+            A[i, j] = S[i, i]
+        end
+    end
+    return A
+end
+"""
+    own_row_estimator(ce::AbstractCovarianceEstimator) -> AbstractCovarianceEstimator
+    own_row_estimator(ce::Covariance{<:Any, <:Any, <:Any, <:Any, <:CoveragePolicy}) -> Covariance
+
+Returns the covariance estimator that a reader of the variances or of the centre alone fits.
+
+The diagonal of an available-case covariance and its centre are the same under every `pair_variance` rule. A caller that reads no pair therefore fits under [`OwnRowVariance`](@ref), which holds no square of a shared observation and reads a state of either rule. Every other estimator comes back as it is.
+
+# Arguments
+
+  - $(arg_dict[:ce])
+
+# Returns
+
+  - `ce::AbstractCovarianceEstimator`: The same configuration and state, with the rule `OwnRowVariance()` in its policy.
+
+# Related
+
+  - [`CoveragePolicy`](@ref)
+  - [`OwnRowVariance`](@ref)
+  - [`forecast_location`](@ref)
+"""
+function own_row_estimator(ce::AbstractCovarianceEstimator)
+    return ce
+end
+function own_row_estimator(ce::Covariance{<:Any, <:Any, <:Any, <:Any, <:CoveragePolicy})
+    cvg = rebuild_struct(ce.cvg, (; pair_variance = OwnRowVariance()))
+    return rebuild_struct(ce, (; cvg = cvg))
 end
 function Statistics.cov(ce::Union{GeneralCovariance, Covariance}; strict::Bool = false)
     return Statistics.cov(ce, partial_fit_cache(ce); strict = strict)

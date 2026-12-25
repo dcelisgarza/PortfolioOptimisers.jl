@@ -851,7 +851,7 @@ function merge_states(a::SimpleVarianceState, b::SimpleVarianceState)
     end
     return SimpleVarianceState(a.n + b.n, mu, M,
                                CoverageCounts(nu, nothing, copy(cb.active),
-                                              coverage_merge_stale(ca, cb, b.n)))
+                                              coverage_merge_stale(ca, cb, b.n), nothing))
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)

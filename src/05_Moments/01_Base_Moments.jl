@@ -859,7 +859,7 @@ function coverage_comoment_block(alg::AbstractMomentAlgorithm, cvg::CoveragePoli
     o = transpose(ones(Int, size(Xo, 2)))
     z = kron(o, Y) ⊙ kron(Y, o)
     zc = kron(o, Mi) ⊙ kron(Mi, o)
-    counts = CoverageCounts(vec(sum(Mi; dims = 1)), nothing, active, stale)
+    counts = CoverageCounts(vec(sum(Mi; dims = 1)), nothing, active, stale, nothing)
     return Xo, Y, Mi, z, zc, coverage_admission(cvg, counts, size(Xo, 1))
 end
 """

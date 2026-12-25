@@ -343,6 +343,8 @@ end
         Xg = copy(X)
         Xg[5:9, 2] .= NaN
         for kind in WNT_KINDS
+            # A float sum over a range can take another path of the CPU than the sum of a
+            # vector, so a value that is such a sum takes a tolerance.
             r, v = kind(1:T), kind(collect(1:T))
             for corrected in (true, false), m in (f, trues(T))
                 c, cv = PO.simple_variance_count(r, corrected, m),
@@ -351,13 +353,14 @@ end
                 @test c.m == cv.m
             end
             for bins in (HacineGharbiRavier(), 6)
-                @test mutual_info_of(bins, r, X) == mutual_info_of(bins, v, X)
-                @test isequal(PO.mutual_info(Xg, bins, true, PO.gapped_columns(Xg), r),
-                              PO.mutual_info(Xg, bins, true, PO.gapped_columns(Xg), v))
+                @test mutual_info_of(bins, r, X) ≈ mutual_info_of(bins, v, X)
+                @test isapprox(PO.mutual_info(Xg, bins, true, PO.gapped_columns(Xg), r),
+                               PO.mutual_info(Xg, bins, true, PO.gapped_columns(Xg), v);
+                               nans = true)
             end
             for ce in (KendallCovariance(), SpearmanCovariance(), DistanceCovariance(),
                        GerberCovariance(), LowerTailDependenceCovariance(; alpha = 0.2))
-                @test cor(PO.factory(ce, r), X) == cor(PO.factory(ce, v), X)
+                @test cor(PO.factory(ce, r), X) ≈ cor(PO.factory(ce, v), X)
             end
         end
         # The views of an entropy pooling fit cut the prior probabilities at their support.
