@@ -6,15 +6,17 @@ Description = "Two estimators have one more field for the online step of a prior
 
 Two estimators have a new field. This breaks their positional constructors, as below. Every call of their keyword constructors stays as it is, and each default keeps the numbers of the release before. Two results can move, and one case raises a new error, as the paragraphs below state.
 
-```julia
-# Before, 1 positional argument
-PriorExpectedReturns(pe)
-# Now
-PriorExpectedReturns(; pe = pe)
+Before, `PriorExpectedReturns` took 1 positional argument and `EmpiricalPrior` took 7:
 
-# Before, 7 positional arguments
+```julia
+PriorExpectedReturns(pe)
 EmpiricalPrior(ce, me, horizon, fill_limit, max_scenarios, cache, x_src)
-# Now, 8 positional arguments
+```
+
+Now, write the keyword constructor of `PriorExpectedReturns`, and give `EmpiricalPrior` 8 arguments:
+
+```julia
+PriorExpectedReturns(; pe = pe)
 EmpiricalPrior(ce, me, horizon, fill_limit, max_scenarios, cache, x_src, nothing)
 ```
 

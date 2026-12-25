@@ -1740,7 +1740,7 @@ Returns the Factor Families of a Cross-Sectional Factor Prior with the dropped m
 
 # Algorithm
 
- 1. Answer `nothing` when `pnl` is `nothing`. The fit refuses such rows, so there is no first fit.
+ 1. With no `pnl`, the other method answers `nothing`. The fit refuses such rows, so there is no first fit.
  2. Run [`cross_sectional_exposure_stage`](@ref) over `X`, with the Exogenous Series and the implied volatilities. Answer `nothing` when fewer than `pe.lag + 2` rows remain after the Descriptor warm-up. The fit gives the `NaN` estimate over them, so no first fit is made yet.
  3. Neutralise the exposures after the warm-up with [`neutralise_exposures!`](@ref), and build the Factor Family Basis with [`factor_family_basis`](@ref).
  4. Name the dropped member of each family in the order of `pe.families`.
@@ -1766,15 +1766,15 @@ Returns the Factor Families of a Cross-Sectional Factor Prior with the dropped m
   - [`PinnedChoice`](@ref)
   - [`factor_family_basis`](@ref)
 """
+function cross_sectional_pinned_families(::CrossSectionalFactorPrior, ::MatNum, ::Nothing;
+                                         kwargs...)
+    return nothing
+end
 function cross_sectional_pinned_families(pe::CrossSectionalFactorPrior, X::MatNum,
-                                         pnl::Option{<:AssetPanel};
-                                         ne::Option{<:VecStr} = nothing,
+                                         pnl::AssetPanel; ne::Option{<:VecStr} = nothing,
                                          E::Option{<:MatNum} = nothing,
                                          iv::Option{<:MatNum} = nothing,
                                          ivpa::Option{<:Num_VecNum} = nothing, kwargs...)
-    if isnothing(pnl)
-        return nothing
-    end
     (; BW, Ms, nf, fam, rw) = cross_sectional_exposure_stage(pe, X, nothing, pnl; ne = ne,
                                                              E = E, iv = iv, ivpa = ivpa)
     if length(rw) - pe.lag < 2

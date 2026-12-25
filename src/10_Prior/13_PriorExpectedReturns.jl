@@ -439,7 +439,10 @@ end
 """
     fold_step_member(est, rd::Option{<:ReturnsResult}, gaps::Option{<:AbstractVector{Bool}},
                      rows::NamedTuple, X::VecNum_MatNum; kwargs...)
-    fold_step_member(me::PriorExpectedReturns, rd::Option{<:ReturnsResult},
+    fold_step_member(me::PriorExpectedReturns, rd::Nothing,
+                     gaps::Option{<:AbstractVector{Bool}}, rows::NamedTuple,
+                     X::VecNum_MatNum; kwargs...)
+    fold_step_member(me::PriorExpectedReturns, rd::ReturnsResult,
                      gaps::Option{<:AbstractVector{Bool}}, rows::NamedTuple,
                      X::VecNum_MatNum; kwargs...)
 
@@ -454,6 +457,8 @@ An expected returns estimator folds the returns and the active mask. A [`PriorEx
  3. Otherwise put the marked observations back in `X` with [`whole_step_rows`](@ref), so that the inner prior gets every observation with its mark. Its buffer keeps the marks, and its fits cut the rows and the fixed observation weights together, as the outer prior does.
  4. With no `rd`: fold `X`, `kwargs`, the implied volatilities of `rows` and `gaps` into the prior with [`partial_fit!`](@ref). The method passes the parts that the step holds.
  5. With `rd`: fold the data of [`inner_prior_step`](@ref) and `gaps` into the prior with [`fold_prior_step`](@ref).
+
+Steps 1 to 3 are the same in the method with no `rd` and in the method with `rd`.
 
 # Arguments
 
@@ -479,7 +484,7 @@ function fold_step_member(est, ::Option{<:ReturnsResult}, ::Option{<:AbstractVec
     return fold_member(est, X;
                        Base.structdiff(values(kwargs), NamedTuple{(:estimation_mask,)})...)
 end
-function fold_step_member(me::PriorExpectedReturns, rd::Option{<:ReturnsResult},
+function fold_step_member(me::PriorExpectedReturns, ::Nothing,
                           gaps::Option{<:AbstractVector{Bool}}, rows::NamedTuple,
                           X::VecNum_MatNum; kwargs...)
     if !folds_on_step(me.rule) || supports_partial_fit(me.pe)
@@ -488,13 +493,21 @@ function fold_step_member(me::PriorExpectedReturns, rd::Option{<:ReturnsResult},
                                            NamedTuple{(:estimation_mask,)})...)
     end
     X = whole_step_rows(X, gaps)
-    if isnothing(rd)
-        # A prior of the caller can take none of these keywords, so the step gives what it has.
-        given = (; iv = rows.iv, ivpa = rows.ivpa, gaps = gaps)
-        given = NamedTuple(k => v for (k, v) in pairs(given) if !isnothing(v))
-        return partial_fit!(me, X; map(A -> whole_step_rows(A, gaps), values(kwargs))...,
-                            given...)
+    # A prior of the caller can take none of these keywords, so the step gives what it has.
+    given = (; iv = rows.iv, ivpa = rows.ivpa, gaps = gaps)
+    given = NamedTuple(k => v for (k, v) in pairs(given) if !isnothing(v))
+    return partial_fit!(me, X; map(A -> whole_step_rows(A, gaps), values(kwargs))...,
+                        given...)
+end
+function fold_step_member(me::PriorExpectedReturns, rd::ReturnsResult,
+                          gaps::Option{<:AbstractVector{Bool}}, ::NamedTuple,
+                          X::VecNum_MatNum; kwargs...)
+    if !folds_on_step(me.rule) || supports_partial_fit(me.pe)
+        return fold_member(me, X;
+                           Base.structdiff(values(kwargs),
+                                           NamedTuple{(:estimation_mask,)})...)
     end
+    X = whole_step_rows(X, gaps)
     pe = fold_prior_step(me.pe, inner_prior_step(me.pe, rd, X), gaps)
     return PriorExpectedReturns(; pe = pe, rule = me.rule)
 end
