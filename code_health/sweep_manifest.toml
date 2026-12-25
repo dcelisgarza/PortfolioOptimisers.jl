@@ -258,8 +258,10 @@
 "src/05_Moments/36_RankOneCovariance.jl" = { map = 3, units = 5, algorithm = 2, swept = true, bindings = ["RankOneCovariance", "cor", "cov", "rank_one_rows_message", "show_fields"] }
 "src/05_Moments/37_GeodesicShrinkageCovariance.jl" = { map = 3, units = 25, algorithm = 8, swept = true, bindings = ["AbstractCovarianceShrinkageTarget", "CommonCovarianceTarget", "ConstantCorrelationTarget", "CovarianceShrinkageTarget", "GeodesicShrinkageCovariance", "IdentityTarget", "ScaledIdentityTarget", "assert_shrinkage_target", "clear_zero_variances!", "cov", "cov", "cov", "gap_fill_value", "geodesic_block_mask", "geodesic_point", "geodesic_power", "geodesic_shrinkage!", "observation_count", "partial_fit!", "port_opt_view", "show_fields", "shrinkage_target", "supports_partial_fit", "var", "variance_series"] }
 "src/05_Moments/38_ElasticNet/01_PenaltyStrength.jl" = { map = 3, units = 7, swept = false }
-"src/05_Moments/38_ElasticNet/02_ElasticNet.jl" = { map = 3, units = 20, swept = false }
+"src/05_Moments/38_ElasticNet/02_ElasticNet.jl" = { map = 3, units = 23, swept = false }
 "src/05_Moments/38_ElasticNet/03_CoordinateDescent.jl" = { map = 3, units = 3, swept = false }
+"src/05_Moments/38_ElasticNet/04_LeastAngleRegression.jl" = { map = 3, units = 16, swept = false }
+"src/05_Moments/38_ElasticNet/05_StrengthPath.jl" = { map = 3, units = 2, swept = false }
 "src/05_Moments/38_ElasticNet/06_CrossValidatedStrength.jl" = { map = 3, units = 10, swept = false }
 "src/05_Moments/39_WeightedAvailableCase.jl" = { map = 3, units = 18, swept = false }
 "src/05_Moments/40_RobustCovariance/01_Base_RobustCovariance.jl" = { map = 3, units = 13, swept = false }

@@ -3,42 +3,110 @@ $(DocStringExtensions.TYPEDEF)
 
 Abstract supertype for the algorithms that solve the problem of an elastic net at one strength.
 
-[`CoordinateDescent`](@ref) is the library member. The `alg` field of [`ElasticNet`](@ref) holds the algorithm.
+[`CoordinateDescent`](@ref) serves every `theta`, and [`LeastAngleRegression`](@ref) is exact at `theta = 1`. The `alg` field of [`ElasticNet`](@ref) holds the algorithm.
 
 # Interfaces
 
-To add an algorithm, subtype `AbstractElasticNetAlgorithm`, keep its settings in the fields of the struct, and add the method below.
+To add an algorithm, subtype `AbstractElasticNetAlgorithm`, keep its settings in the fields of the struct, and add the methods below. [`strength_path`](@ref) alone reads `elastic_net_knots`. An algorithm that does not add it gets a method that throws an `ArgumentError`.
 
 ## `elastic_net_solve`
 
-  - `elastic_net_solve(alg::MyElasticNetAlgorithm, P::MatNum, Q::MatNum, y::VecNum, z::VecNum, r::VecNum, nrm2::VecNum, a::VecNum, ridge::VecNum, pen::AbstractVector{Bool}) -> VecNum`: Return the coefficients that minimise the objective of [`ElasticNet`](@ref) at the strength that `a` and `ridge` hold.
+  - `elastic_net_solve(alg::MyElasticNetAlgorithm, prob::ElasticNetProblem, a::VecNum, ridge::VecNum) -> VecNum`: Return the coefficients that minimise the objective of [`ElasticNet`](@ref) at the strength that `a` and `ridge` hold.
 
 [`StatsAPI.fit(::ElasticNet, ::MatNum, ::VecNum)`](@ref) calls it once. It does not call it when the start point is the optimum. The method raises no warning of its own. The fit measures the duality gap of the coefficients, and warns when the gap is above the tolerance of the target.
 
 ### Arguments
 
   - `alg`: The new algorithm.
-  - `P`: The standardised design, `observations × columns`. The method must not change it.
-  - `Q`: The weighted design, ``\\mathbf{V} \\mathbf{P}``. It is `P` itself when the fit has no weights.
-  - `y`: The response. The method must not change it.
-  - `z`: The coefficients of the start point, zero on each penalised column. The method can change them.
-  - `r`: The residual of the start point. The method can change it.
-  - `nrm2`: The weighted squared norm of each column. It is zero for a column of zeros, and the coefficient of that column is then zero.
+  - `prob`: The problem, see [`ElasticNetProblem`](@ref). The method can change `prob.z` and `prob.r`, and no other field.
   - `a`: The ``L_1`` threshold of each column, ``\\gamma \\vartheta``, or zero at the intercept column.
   - `ridge`: The ridge term of each column, ``\\gamma (1 - \\vartheta)``, or zero at the intercept column.
-  - `pen`: Whether each column is penalised. It is `false` at the intercept column alone.
 
 ### Returns
 
-  - `z::VecNum`: The coefficients on the columns of `P`, with an exact zero at each column outside the active set.
+  - `z::VecNum`: The coefficients on the columns of `prob.P`, with an exact zero at each column outside the active set.
+
+## `elastic_net_knots`
+
+  - `elastic_net_knots(alg::MyElasticNetAlgorithm, prob::ElasticNetProblem) -> Tuple`: Return the strengths at which the active set moves, and the coefficients at each strength.
+
+[`strength_path`](@ref) calls it once.
+
+### Arguments
+
+  - `alg`: The new algorithm.
+  - `prob`: The problem. The method must not change it.
+
+### Returns
+
+  - `(gammas, Z)::Tuple`: The strengths in decreasing order, from the largest strength of the path down to zero, and a vector with the coefficients at each strength.
 
 # Related
 
   - [`ElasticNet`](@ref)
+  - [`ElasticNetProblem`](@ref)
   - [`CoordinateDescent`](@ref)
+  - [`LeastAngleRegression`](@ref)
   - [`elastic_net_solve`](@ref)
+  - [`elastic_net_knots`](@ref)
 """
 abstract type AbstractElasticNetAlgorithm <: AbstractAlgorithm end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+Holds the data of one fit of an elastic net, which an algorithm of the target reads.
+
+[`elastic_net_problem`](@ref) makes it from an [`ElasticNet`](@ref), a design and a response. It does not hold the strength, because one problem serves every strength.
+
+# Fields
+
+$(DocStringExtensions.FIELDS)
+
+# Related
+
+  - [`AbstractElasticNetAlgorithm`](@ref)
+  - [`elastic_net_problem`](@ref)
+  - [`elastic_net_solve`](@ref)
+  - [`elastic_net_knots`](@ref)
+"""
+@concrete struct ElasticNetProblem <: AbstractResult
+    """
+    The standardised design ``\\mathbf{P}``, `observations × columns`.
+    """
+    P
+    """
+    The weighted design, ``\\mathbf{V} \\mathbf{P}``. It is `P` itself when the fit has no weights.
+    """
+    Q
+    """
+    The response.
+    """
+    y
+    """
+    The frequency weights of the rows, or `nothing`.
+    """
+    v
+    """
+    Whether each column is penalised. It is `false` at the intercept column alone.
+    """
+    pen
+    """
+    The weighted squared norm of each column. It is zero for a column of zeros, and the coefficient of that column is then zero.
+    """
+    nrm2
+    """
+    The coefficients of the start point, zero on each penalised column.
+    """
+    z
+    """
+    The residual of the start point.
+    """
+    r
+    """
+    The product of each penalised column of `Q` with the residual of the start point, one entry per penalised column.
+    """
+    g
+end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -50,7 +118,9 @@ The target adds no intercept and does not standardise the columns by default, as
 
 The observation weights enter as the frequency weights of [`kish_frequency_weights`](@ref), the weights that [`LinearModel`](@ref) passes to `GLM`. Weights that are not `StatsBase.FrequencyWeights` then sum to their Kish effective sample size. Uniform weights give the unweighted fit at the same strength. The scale of the weights moves the fit under [`FixedStrength`](@ref) alone, because [`MiddleOfPath`](@ref) scales with them.
 
-`alg` solves the problem at that strength, and [`CoordinateDescent`](@ref) is the default. The fit then measures the duality gap of the coefficients, which bounds the distance of their objective from its minimum. The fit warns when the gap is above `gap_tol` times the weighted sum of squares of the response. That sum is about the intercept, or about zero when the design has no intercept column. The limit adds one rounding unit of the element type, at the weighted sum of squares of the response about zero. [`ElasticNetFit`](@ref) records the gap.
+`alg` solves the problem at that strength, and [`CoordinateDescent`](@ref) is the default. [`LeastAngleRegression`](@ref) is exact, and it serves `theta = 1` alone. It is the default of [`Lasso`](@ref).
+
+The fit then measures the duality gap of the coefficients, which bounds the distance of their objective from its minimum. The fit warns when the gap is above `gap_tol` times the weighted sum of squares of the response. That sum is about the intercept, or about zero when the design has no intercept column. The limit adds one rounding unit of the element type, at the weighted sum of squares of the response about zero. [`ElasticNetFit`](@ref) records the gap.
 
 The default `gap_tol` suits `Float64`. Over `Float32` at `theta = 1`, the rounding of the coefficients alone leaves a gap above the limit. Most fits of a [`Lasso`](@ref) then warn at their optimum, and at `theta = 0.99` they do not. Pass `Float64` data. A `gap_tol` of about `1e-4` also stops these warnings, but it can hide a fit on nearly collinear columns that stopped early.
 
@@ -106,6 +176,7 @@ Keywords correspond to the struct's fields. The constructor passes `w` to `ve` t
 
   - `0 <= theta <= 1`. A `DomainError` is thrown otherwise.
   - `theta > 0` when `strength` is a [`MiddleOfPath`](@ref). A `DomainError` is thrown otherwise, because a ridge alone has no strength above which every coefficient is zero.
+  - `theta == 1` when `alg` is a [`LeastAngleRegression`](@ref). A `DomainError` is thrown otherwise.
   - `strength` does not read the observations, as [`reads_observations`](@ref) states. An `ArgumentError` is thrown otherwise.
   - `gap_tol >= 0`. A `DomainError` is thrown otherwise.
   - If `w` is a vector, `!isempty(w)`. An `IsEmptyError` is thrown otherwise.
@@ -149,6 +220,8 @@ true
   - [`FixedStrength`](@ref)
   - [`AbstractElasticNetAlgorithm`](@ref)
   - [`CoordinateDescent`](@ref)
+  - [`LeastAngleRegression`](@ref)
+  - [`strength_path`](@ref)
   - [`InterceptColumn`](@ref)
   - [`LinearModel`](@ref)
   - [`KernelTrendPattern`](@ref)
@@ -207,6 +280,9 @@ true
         @argcheck(!(iszero(theta) && isa(strength, MiddleOfPath)),
                   DomainError(theta,
                               "theta = 0 is a ridge alone, which has no strength above which every coefficient is zero, so MiddleOfPath has no path to read. State theta > 0, or a FixedStrength"))
+        @argcheck(isone(theta) || !isa(alg, LeastAngleRegression),
+                  DomainError(theta,
+                              "LeastAngleRegression follows the path of a lasso, which is theta = 1. State theta = 1, or a CoordinateDescent"))
         @argcheck(!reads_observations(strength),
                   ArgumentError("a $(nameof(typeof(strength))) reads the observations of the sample, and an ElasticNet gives its strength rule a summary of them. Use MiddleOfPath or FixedStrength."))
         @argcheck(gap_tol >= zero(gap_tol),
@@ -236,7 +312,9 @@ end
 
 Fits each response by the lasso, a least-squares fit with a penalty on the ``L_1`` norm of the coefficients alone.
 
-It is an [`ElasticNet`](@ref) at `theta = 1`, with every other default of that target. When the design has more columns than observations, the lasso can have more than one minimiser, and the fit returns one of them.
+It is an [`ElasticNet`](@ref) at `theta = 1`, with [`LeastAngleRegression`](@ref) as its algorithm and every other default of that target. The fit is then exact but for rounding, and the docstring of [`LeastAngleRegression`](@ref) states the limit that rounding sets for columns that are almost equal. `alg = CoordinateDescent()` gives the coordinate sweeps. They can be faster when the columns have little correlation, and they can stop before the optimum when the columns are almost collinear.
+
+A lasso can have more than one minimiser when two columns are equal, or when the design has more columns than observations. The fit returns one of them, and that docstring states which one.
 
 # Arguments
 
@@ -259,9 +337,7 @@ ElasticNet
      theta ┼ Int64: 1
   strength ┼ FixedStrength
            │   gamma ┴ Float64: 0.5
-       alg ┼ CoordinateDescent
-           │   max_iters ┼ Int64: 10000
-           │         tol ┴ Float64: 1.0e-10
+       alg ┼ LeastAngleRegression()
    gap_tol ┼ Float64: 1.0e-8
       sdiv ┼ nothing
         ve ┼ nothing
@@ -272,6 +348,9 @@ ElasticNet
 # Related
 
   - [`ElasticNet`](@ref)
+  - [`LeastAngleRegression`](@ref)
+  - [`CoordinateDescent`](@ref)
+  - [`strength_path`](@ref)
   - [`MiddleOfPath`](@ref)
   - [`FixedStrength`](@ref)
   - [`TargetRegression`](@ref)
@@ -279,7 +358,7 @@ ElasticNet
 function Lasso(; kwargs...)::ElasticNet
     @argcheck(!haskey(kwargs, :theta),
               ArgumentError("a Lasso is the ElasticNet at theta = 1, so it takes no theta. State theta on an ElasticNet"))
-    return ElasticNet(; theta = 1, kwargs...)
+    return ElasticNet(; theta = 1, alg = LeastAngleRegression(), kwargs...)
 end
 """
     factory(tgt::ElasticNet, w::ObsWeights) -> ElasticNet
@@ -708,11 +787,9 @@ function elastic_net_design(tgt::ElasticNet, X::MatNum)
     return P, Q, s, v
 end
 """
-    StatsAPI.fit(tgt::ElasticNet, X::MatNum, y::VecNum) -> ElasticNetFit
+    elastic_net_problem(tgt::ElasticNet, X::MatNum, y::VecNum) -> Tuple
 
-Fit an [`ElasticNet`](@ref) to the design `X` and the response `y`.
-
-[`ElasticNet`](@ref) states the objective. The fit solves it at one strength, which the strength rule gives, with the algorithm of the target.
+Return the problem of an [`ElasticNet`](@ref) on a design and a response, the scale of its columns and the limit of its duality gap.
 
 # Algorithm
 
@@ -720,11 +797,7 @@ Fit an [`ElasticNet`](@ref) to the design `X` and the response `y`.
  2. Mark the penalised columns in `pen`: every column but `tgt.ic`. Compute `nrm2`, the weighted squared norm of each column.
  3. Start from the coefficients `z` at zero and the residual `r` equal to `y`. With an intercept column, fit that column alone first, and take its residual as `r`.
  4. Compute `lim`, the largest duality gap that raises no warning. It is `tgt.gap_tol` times the weighted sum of squares of `r`, plus a rounding term. That term is the rounding unit of the element type times `yy`, the weighted sum of squares of `y`.
- 5. Compute `g`, the product of each penalised column of `Q` with `r`, and the strength `lam` with [`penalty_strength`](@ref). Compute the ridge term `ridge` of each column, zero at the intercept column.
- 6. When every entry of `g` is zero, the start point is the optimum. Otherwise compute the threshold `a` of each column, zero at the intercept column, and solve the problem from the start point with [`elastic_net_solve`](@ref).
- 7. Compute the residual `res` of the fit, its counts with [`elastic_net_counts`](@ref), and its duality gap `gap` with [`elastic_net_gap!`](@ref).
- 8. Warn with [`warn_elastic_net_gap`](@ref) when `gap` is above `lim`.
- 9. Divide the coefficients by `s`, and return them with `lam`, the counts and `gap` in an [`ElasticNetFit`](@ref).
+ 5. Compute `g`, the product of each penalised column of `Q` with `r`.
 
 # Arguments
 
@@ -732,20 +805,21 @@ Fit an [`ElasticNet`](@ref) to the design `X` and the response `y`.
   - `X`: The design matrix `observations × regressors`.
   - `y`: The response vector.
 
+# Validation
+
+  - $(val_dict[:ofw])
+
 # Returns
 
-  - `m::ElasticNetFit`: The fitted model.
+  - `(prob, s, lim)::Tuple`: The [`ElasticNetProblem`](@ref), the scale of the columns or `nothing`, and the limit of the gap.
 
 # Related
 
-  - [`ElasticNet`](@ref)
-  - [`ElasticNetFit`](@ref)
-  - [`elastic_net_design`](@ref)
-  - [`elastic_net_solve`](@ref)
-  - [`elastic_net_counts`](@ref)
-  - [`elastic_net_gap!`](@ref)
+  - [`ElasticNetProblem`](@ref)
+  - [`StatsAPI.fit(::ElasticNet, ::MatNum, ::VecNum)`](@ref)
+  - [`strength_path`](@ref)
 """
-function StatsAPI.fit(tgt::ElasticNet, X::MatNum, y::VecNum)
+function elastic_net_problem(tgt::ElasticNet, X::MatNum, y::VecNum)
     P, Q, s, v = elastic_net_design(tgt, X)
     n = size(P, 2)
     pen = fill(true, n)
@@ -763,12 +837,43 @@ function StatsAPI.fit(tgt::ElasticNet, X::MatNum, y::VecNum)
     end
     lim = tgt.gap_tol * LinearAlgebra.dot(r, V, r) + eps(eltype(z)) * yy
     g = [LinearAlgebra.dot(view(Q, :, k), r) for k in findall(pen)]
-    lam = penalty_strength(tgt.strength, g, tgt.theta)
-    ridge = (lam * (one(tgt.theta) - tgt.theta)) .* pen
-    if !all(iszero, g)
-        a = (lam * tgt.theta) .* pen
-        z = elastic_net_solve(tgt.alg, P, Q, y, z, r, nrm2, a, ridge, pen)
-    end
+    return ElasticNetProblem(P, Q, y, v, pen, nrm2, z, r, g), s, lim
+end
+"""
+    elastic_net_fit(tgt::ElasticNet, prob::ElasticNetProblem, s::Option{<:VecNum}, z::VecNum, lam::Number, ridge::VecNum, lim::Number) -> ElasticNetFit
+
+Return the fitted model of an [`ElasticNet`](@ref) from its coefficients at one strength.
+
+# Algorithm
+
+ 1. Compute the residual `res` of the coefficients.
+ 2. Compute the counts of the fit with [`elastic_net_counts`](@ref), and its duality gap `gap` with [`elastic_net_gap!`](@ref).
+ 3. Warn with [`warn_elastic_net_gap`](@ref) when `gap` is above `lim`.
+ 4. Divide the coefficients by `s`, and return them with `lam`, the counts and `gap` in an [`ElasticNetFit`](@ref).
+
+# Arguments
+
+  - `tgt`: The regression target.
+  - `prob`: The problem.
+  - `s`: The scale of the columns, or `nothing`.
+  - `z`: The coefficients on the columns of `prob.P`.
+  - `lam`: The strength.
+  - `ridge`: The ridge term of each column, zero at the intercept column.
+  - `lim`: The largest gap that raises no warning.
+
+# Returns
+
+  - `m::ElasticNetFit`: The fitted model.
+
+# Related
+
+  - [`elastic_net_problem`](@ref)
+  - [`StatsAPI.fit(::ElasticNet, ::MatNum, ::VecNum)`](@ref)
+  - [`strength_path`](@ref)
+"""
+function elastic_net_fit(tgt::ElasticNet, prob::ElasticNetProblem, s::Option{<:VecNum},
+                         z::VecNum, lam::Number, ridge::VecNum, lim::Number)
+    (; P, Q, y, v, pen, nrm2, g) = prob
     res = P * z
     res .= y .- res
     sys = (; P = P, Q = Q, y = y, z = z, res = res, pen = pen, ridge = ridge, g = g,
@@ -780,13 +885,64 @@ function StatsAPI.fit(tgt::ElasticNet, X::MatNum, y::VecNum)
                          cnt.rdof, gap)
 end
 """
+    StatsAPI.fit(tgt::ElasticNet, X::MatNum, y::VecNum) -> ElasticNetFit
+
+Fit an [`ElasticNet`](@ref) to the design `X` and the response `y`.
+
+[`ElasticNet`](@ref) states the objective. The fit solves it at one strength, which the strength rule gives, with the algorithm of the target.
+
+# Algorithm
+
+ 1. Build the problem `prob`, the scale `s` of the columns and the limit `lim` of the duality gap with [`elastic_net_problem`](@ref).
+ 2. Compute the strength `lam` with [`penalty_strength`](@ref) from `prob.g`, and refuse one that is negative or not finite. Compute the ridge term `ridge` of each column, zero at the intercept column.
+ 3. When every entry of `prob.g` is zero, the start point is the optimum. Otherwise compute the threshold `a` of each column, zero at the intercept column, and solve the problem with [`elastic_net_solve`](@ref).
+ 4. Return the fitted model with [`elastic_net_fit`](@ref), which measures the counts and the duality gap, and warns when the gap is above `lim`.
+
+# Arguments
+
+  - `tgt`: The regression target.
+  - `X`: The design matrix `observations × regressors`.
+  - `y`: The response vector.
+
+# Validation
+
+  - `0 <= lam < Inf`, whichever rule and algorithm the target holds. A `DomainError` is thrown otherwise. Data with a `NaN` give such a strength under [`MiddleOfPath`](@ref).
+
+# Returns
+
+  - `m::ElasticNetFit`: The fitted model.
+
+# Related
+
+  - [`ElasticNet`](@ref)
+  - [`ElasticNetFit`](@ref)
+  - [`elastic_net_problem`](@ref)
+  - [`elastic_net_solve`](@ref)
+  - [`elastic_net_fit`](@ref)
+  - [`strength_path`](@ref)
+"""
+function StatsAPI.fit(tgt::ElasticNet, X::MatNum, y::VecNum)
+    prob, s, lim = elastic_net_problem(tgt, X, y)
+    (; pen, z, g) = prob
+    lam = penalty_strength(tgt.strength, g, tgt.theta)
+    @argcheck(zero(lam) <= lam < Inf,
+              DomainError(lam,
+                          "the strength rule must return a strength that is not negative and is finite. A NaN in the design or in the response makes MiddleOfPath return NaN"))
+    ridge = (lam * (one(tgt.theta) - tgt.theta)) .* pen
+    if !all(iszero, g)
+        a = (lam * tgt.theta) .* pen
+        z = elastic_net_solve(tgt.alg, prob, a, ridge)
+    end
+    return elastic_net_fit(tgt, prob, s, z, lam, ridge, lim)
+end
+"""
     warn_elastic_net_gap(alg::AbstractElasticNetAlgorithm, gap::Number, lim::Number) -> Nothing
 
 Warns when the duality gap of a fit of an elastic net is not at or below its limit.
 
 A gap of `NaN` comes from coefficients that are not finite, and it warns too.
 
-[`StatsAPI.fit(::ElasticNet, ::MatNum, ::VecNum)`](@ref) calls it after each fit. [`log_limit`](@ref) caps the warnings.
+[`elastic_net_fit`](@ref) calls it after each fit. [`log_limit`](@ref) caps the warnings.
 
 # Arguments
 
@@ -808,7 +964,7 @@ function warn_elastic_net_gap(alg::AbstractElasticNetAlgorithm, gap::Number,
                               lim::Number)::Nothing
     # The negation also catches a gap of `NaN`, which compares below no limit.
     if !(gap <= lim)
-        @warn("The fit of an ElasticNet did not reach the optimum. Its duality gap is $gap, and the tolerance of the target allows $lim. The coefficients are the ones that $(nameof(typeof(alg))) returned. Give the algorithm more iterations, or raise gap_tol when this gap is small enough.",
+        @warn("The fit of an ElasticNet did not reach the optimum. Its duality gap is $gap, and the tolerance of the target allows $lim. The coefficients are the ones that $(nameof(typeof(alg))) returned. Give an algorithm that iterates more iterations, use LeastAngleRegression at theta = 1 when it is not the algorithm, give the data a wider element type, or raise gap_tol when this gap is small enough.",
               maxlog = log_limit(:warn), _id = @log_id())
     end
     return nothing
@@ -920,7 +1076,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Holds the counts of a fitted elastic net and its weighted residual sum of squares.
 
-This type is an implementation detail and is not intended for direct use. [`elastic_net_counts`](@ref) makes it, and [`StatsAPI.fit(::ElasticNet, ::MatNum, ::VecNum)`](@ref) copies its fields into the [`ElasticNetFit`](@ref) that it returns. [`ElasticNetFit`](@ref) states each count and its derivation.
+This type is an implementation detail and is not intended for direct use. [`elastic_net_counts`](@ref) makes it, and [`elastic_net_fit`](@ref) copies its fields into the [`ElasticNetFit`](@ref) that it returns. [`ElasticNetFit`](@ref) states each count and its derivation.
 
 # Fields
 
@@ -1067,4 +1223,4 @@ function strength_divergence(::StrengthDivergence, tgt::ElasticNet, sys::NamedTu
 end
 
 export ElasticNet, Lasso
-public AbstractElasticNetAlgorithm, strength_divergence
+public AbstractElasticNetAlgorithm, ElasticNetProblem, strength_divergence
