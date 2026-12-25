@@ -476,7 +476,8 @@ using PortfolioOptimisers, Clarabel, LinearAlgebra, StableRNGs, Statistics, Test
     @testset "A step by hand refuses a schedule that owns the rows of a Pipeline" begin
         # The step asks each other step for the mask, and then refuses the schedule by name.
         for steps in ((TimeDependent([EqualWeighted(), InverseVolatility()]),),
-                      [TimeDependent(ctx -> EqualWeighted())])
+                      [PipelineStep(; est = TimeDependent(ctx -> EqualWeighted()),
+                                    reads = (:returns,), writes = :opt)])
             @test_throws ArgumentError partial_fit!(Pipeline(; steps = steps),
                                                     rows(narrow, 1:20))
             @test occursin("has no online step",
