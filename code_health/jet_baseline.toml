@@ -215,6 +215,8 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/05_Moments/38_ElasticNet/01_PenaltyStrength.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/38_ElasticNet/02_ElasticNet.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/38_ElasticNet/03_CoordinateDescent.jl" = { raw = 0, reviewed = 0 }
+"src/05_Moments/38_ElasticNet/04_LeastAngleRegression.jl" = { raw = 0, reviewed = 0 }
+"src/05_Moments/38_ElasticNet/05_StrengthPath.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/38_ElasticNet/06_CrossValidatedStrength.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/39_WeightedAvailableCase.jl" = { raw = 1, reviewed = 1 }
 "src/05_Moments/40_RobustCovariance/01_Base_RobustCovariance.jl" = { raw = 0, reviewed = 0 }
@@ -726,6 +728,8 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/05_Moments/38_ElasticNet/01_PenaltyStrength.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/38_ElasticNet/02_ElasticNet.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/38_ElasticNet/03_CoordinateDescent.jl" = { raw = 0, reviewed = 0 }
+"src/05_Moments/38_ElasticNet/04_LeastAngleRegression.jl" = { raw = 0, reviewed = 0 }
+"src/05_Moments/38_ElasticNet/05_StrengthPath.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/38_ElasticNet/06_CrossValidatedStrength.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/39_WeightedAvailableCase.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/40_RobustCovariance/01_Base_RobustCovariance.jl" = { raw = 0, reviewed = 0 }
@@ -1237,6 +1241,8 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/05_Moments/38_ElasticNet/01_PenaltyStrength.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/38_ElasticNet/02_ElasticNet.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/38_ElasticNet/03_CoordinateDescent.jl" = { raw = 0, reviewed = 0 }
+"src/05_Moments/38_ElasticNet/04_LeastAngleRegression.jl" = { raw = 0, reviewed = 0 }
+"src/05_Moments/38_ElasticNet/05_StrengthPath.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/38_ElasticNet/06_CrossValidatedStrength.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/39_WeightedAvailableCase.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/40_RobustCovariance/01_Base_RobustCovariance.jl" = { raw = 0, reviewed = 0 }
@@ -1748,6 +1754,8 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/05_Moments/38_ElasticNet/01_PenaltyStrength.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/38_ElasticNet/02_ElasticNet.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/38_ElasticNet/03_CoordinateDescent.jl" = { raw = 0, reviewed = 0 }
+"src/05_Moments/38_ElasticNet/04_LeastAngleRegression.jl" = { raw = 0, reviewed = 0 }
+"src/05_Moments/38_ElasticNet/05_StrengthPath.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/38_ElasticNet/06_CrossValidatedStrength.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/39_WeightedAvailableCase.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/40_RobustCovariance/01_Base_RobustCovariance.jl" = { raw = 0, reviewed = 0 }

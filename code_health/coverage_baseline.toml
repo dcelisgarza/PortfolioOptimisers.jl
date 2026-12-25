@@ -205,9 +205,11 @@ commit = "391be5e"
 "src/05_Moments/35_CompositePriceLevelStatistics.jl" = { lines = 162, misses = 0 }
 "src/05_Moments/36_RankOneCovariance.jl" = { lines = 26, misses = 0 }
 "src/05_Moments/37_GeodesicShrinkageCovariance.jl" = { lines = 127, misses = 0 }
-"src/05_Moments/38_ElasticNet/01_PenaltyStrength.jl" = { lines = 25, misses = 0 }
-"src/05_Moments/38_ElasticNet/02_ElasticNet.jl" = { lines = 139, misses = 0 }
-"src/05_Moments/38_ElasticNet/03_CoordinateDescent.jl" = { lines = 51, misses = 0 }
+"src/05_Moments/38_ElasticNet/01_PenaltyStrength.jl" = { lines = 26, misses = 0 }
+"src/05_Moments/38_ElasticNet/02_ElasticNet.jl" = { lines = 150, misses = 0 }
+"src/05_Moments/38_ElasticNet/03_CoordinateDescent.jl" = { lines = 52, misses = 0 }
+"src/05_Moments/38_ElasticNet/04_LeastAngleRegression.jl" = { lines = 154, misses = 0 }
+"src/05_Moments/38_ElasticNet/05_StrengthPath.jl" = { lines = 11, misses = 0 }
 "src/05_Moments/38_ElasticNet/06_CrossValidatedStrength.jl" = { lines = 35, misses = 0 }
 "src/05_Moments/39_WeightedAvailableCase.jl" = { lines = 120, misses = 0 }
 "src/05_Moments/40_RobustCovariance/01_Base_RobustCovariance.jl" = { lines = 19, misses = 0 }
