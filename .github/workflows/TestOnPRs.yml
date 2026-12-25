@@ -31,9 +31,11 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ startsWith(github.ref, 'refs/pull/') }}
 
-# The caller sets the ceiling for `ReusableTest.yml`, which only builds and tests.
+# The caller sets the ceiling for `ReusableTest.yml`, which builds and tests, and reads the results
+# and the artifacts of its own run.
 permissions:
   contents: read
+  actions: read
 
 jobs:
   test:

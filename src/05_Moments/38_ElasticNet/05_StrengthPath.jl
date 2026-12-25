@@ -48,7 +48,7 @@ The coefficients are linear in the strength between two knots, and the fits of t
 
 The function reads neither the strength rule nor the `sdiv` field of `tgt`. Each fit states its effective degrees of freedom at a fixed strength. An information criterion of `StatsAPI` reads it.
 
-A fit at a small strength can warn although it is right, when the units of the columns are many orders of magnitude apart. The rounding of the largest column is then large against the strength. State a variance estimator in the `ve` field of `tgt`, which gives each penalised column the same scale.
+A fit at a small strength can warn although it is right. [`ElasticNet`](@ref) states the strength below which the rounding decides the gap. The path can have a knot there when a coefficient of the least-squares fit is zero but for rounding. That strength grows with the norm of the largest column. It is thus large when the units of the columns are many orders of magnitude apart. State a variance estimator in the `ve` field of `tgt`, which gives each penalised column the same scale.
 
 A column whose squared norm rounds to zero keeps a coefficient of zero at each knot. The last fit is then the least-squares fit on the other columns, and it does not warn. [`LeastAngleRegression`](@ref) states the range of the norm of a column, and the element type that cures it.
 

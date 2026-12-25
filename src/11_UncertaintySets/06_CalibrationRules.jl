@@ -2903,7 +2903,8 @@ function (alg::TailTermParity)(::Symbol, pr::AbstractPriorResult, w, ::Any,
     m = if isnothing(ws)
         -Statistics.mean(X)
     else
-        -sum(j -> LinearAlgebra.dot(view(X, :, j), ws), axes(X, 2)) / (N * sum(ws))
+        -sum(j -> LinearAlgebra.dot(view(X, :, j), ws), axes(X, 2)) /
+        (N * widen_if_integer(sum(ws)))
     end
     @argcheck(abs(m) > 0,
               SingularFitError("`TailTermParity` read a mean-term scale of $m on the sample, so the ratio `ratio * abs(m) / c` is zero and the slot admits no such weight. The rule prices one term of the loss against the other, and a sample whose pooled mean loss is zero states no exchange rate between them: every tail weight prices a mean term of zero alike. State `l` on the slot instead."))
