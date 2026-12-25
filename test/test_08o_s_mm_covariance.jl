@@ -636,7 +636,10 @@ end
         for (mu, S) in starts
             scales = [POS.s_isteps(rho, Xt, mu, S, false, k, b, j, 1000,
                                    DropDegenerateStart())[3] for j in 1:30]
-            @test issorted(scales; rev = true)
+            # The step at which the I-steps converge is taken with no comparison, so the last bits
+            # of the BLAS kernel can raise the M-scale there: by 20 `eps` with the kernel `Haswell`.
+            # The whole steps rise by 4 % or more.
+            @test all(<=(tol), diff(scales) ./ scales[1:(end - 1)])
             m, V, s, done = POS.s_isteps(rho, Xt, mu, S, false, k, b, 1000, 1000,
                                          DropDegenerateStart())
             @test done
