@@ -370,7 +370,7 @@ end
 function set_level_term!(model::JuMP.Model, proj::AbstractProjectionGeometry, j::Integer,
                          a::VecInt, wl::WeightLevels)
     w = get_w(model)[a]
-    if !shared_has(model, :w_lb)
+    if !state_has(model, Symbol(""), :w_lb)
         sc = get_constraint_scale(model)
         state_set!(model, Symbol(""), :level_floor_, j,
                    JuMP.@constraint(model, sc * w >= 0))
@@ -657,7 +657,7 @@ function solve_level_stages!(model::JuMP.Model, alg::WfF_ProjG, lo::VecNum, st::
         return name, trials
     end
     part = set_level_barrier!(model, alg, free, wi, wl)
-    JuMP.@expression(model, level_obj, shared_get(model, :obj_expr) + part)
+    JuMP.@expression(model, level_obj, state_get(model, Symbol(""), :obj_expr) + part)
     return solve_least_term!(model, level_obj, slv)
 end
 """

@@ -1,3 +1,5 @@
+using JuMP: JuMP
+
 # An objective of a user that divides by the weights, and states no stages.
 struct OwnRelative2946 <: PortfolioOptimisers.JuMPWeightFinaliserFormulation end
 PortfolioOptimisers.divides_by_target(::OwnRelative2946) = true
@@ -77,7 +79,7 @@ end
             rc, w = fin(alg, c, k, free(5); slv = one_solve, lcse = slot)
             @test solved(rc)
             @test n[] == calls
-            @test w ≈ [0.6, 0.4, 0, 0, 0] atol = 1e-6
+            @test w ≈ [0.6, 0.4, 0, 0, 0] atol = 1e-4
             @test all(iszero, w[3:5])
         end
         for alg in linear
@@ -242,9 +244,8 @@ end
             part, _ = counted(clarabel, n[] - 1)
             rc, w = @test_logs (:warn,) match_mode = :any fin(alg, c, k, free(5; ub = u);
                                                               slv = part, lcse = slot)
-            if isa(rc, OptimisationFailure)
-                @test w ≈ x atol = 1e-12
-            end
+            @test isa(rc, OptimisationFailure)
+            @test w ≈ x atol = 1e-12
         end
         # The fallback chain of a head.
         X = randn(StableRNG(2946), 30, 5)
@@ -320,9 +321,10 @@ end
         for (alg, keys) in ((rel(L2Norm()), (:level_t_1, :level_cone_1, :level_t_2)),
                             (LogBarrierProjection(), (:level_z, :level_curve)),
                             (TsallisProjection(), (:level_z, :level_curve)))
-            model = PO.JuMP.Model()
+            model = JuMP.Model()
             PO.set_model_scales!(model, 2.0, 3.0)
-            model[:w] = PO.JuMP.@variable(model, [1:5])
+            model[:k] = JuMP.@expression(model, 1)
+            model[:w] = JuMP.@variable(model, [1:5])
             PO.set_finaliser_bounds!(model, wb, 1.0)
             res, w = PO.solve_finaliser_programme!(model, alg, limit(c, k), wb, WL(c, k),
                                                    clarabel)

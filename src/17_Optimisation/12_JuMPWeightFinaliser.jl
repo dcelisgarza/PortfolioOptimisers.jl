@@ -682,6 +682,10 @@ end
                                          wi::VecNum, w::AbstractVector = get_w(model))
     set_clustering_weight_finaliser_alg!(model::JuMP.Model,
                                          proj::AbstractProjectionGeometry, wi::VecNum)
+    set_clustering_weight_finaliser_alg!(model::JuMP.Model,
+                                         proj::Union{EntropicProjection, TsallisProjection,
+                                                     LogBarrierProjection}, wi::VecNum,
+                                         w::AbstractVector)
 
 Adds the objective of a [`JuMPWeightFinaliser`](@ref) to its programme.
 
@@ -755,6 +759,13 @@ end
 function set_clustering_weight_finaliser_alg!(model::JuMP.Model,
                                               proj::AbstractProjectionGeometry, wi::VecNum)
     return set_projection_objective!(model, proj, wi)
+end
+function set_clustering_weight_finaliser_alg!(model::JuMP.Model,
+                                              proj::Union{EntropicProjection,
+                                                          TsallisProjection,
+                                                          LogBarrierProjection}, wi::VecNum,
+                                              w::AbstractVector)
+    return set_projection_objective!(model, proj, wi, w)
 end
 function finaliser_moves_weights(wf::JuMPWeightFinaliser, wb::WeightBounds, w::VecNum)::Bool
     return holds_block_slot(wf.cbe) || weights_break_bounds(wb, w)
