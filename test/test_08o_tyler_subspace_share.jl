@@ -150,7 +150,7 @@ end
                            mean = 0))
         # Every observation at the centre leaves no direction to read.
         @test POR.subspace_intensity_bound(SubspaceShareTest(), zeros(9, 3), ones(9), true,
-                                           0.0) == POR.tyler_intensity_bound(ones(9), 3)
+                                           0.0) == 1
     end
     @testset "A hyperplane of an asset with no return on most days" begin
         X = randn(StableRNG(7), 200, 4) ./ 100
@@ -187,5 +187,14 @@ end
         ce = TylerCovariance(; share_test = TimeDependent([nothing, LineShareTest()]))
         @test isa(ce.share_test, TimeDependent)
         @test_throws TypeError TylerCovariance(; share_test = PivotShareTest())
+    end
+    @testset "The cause of an intensity below its bound, with one bound" begin
+        # The second bound is the first one by default. The call is dynamic, because the
+        # compiler inlines the method of the default, which then leaves no coverage record.
+        cause(rho) = Base.invokelatest(POR.tyler_intensity_message, PenalisedShrinkage(),
+                                       rho, 0.2, nothing)
+        @test isnothing(cause(0.3))
+        @test occursin("above 0.2 on this sample, got 0.1", cause(0.1))
+        @test !occursin("With no observation at the centre", cause(0.1))
     end
 end

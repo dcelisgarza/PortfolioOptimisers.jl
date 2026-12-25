@@ -618,7 +618,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 State whether a variance is zero up to rounding, so that a graphical lasso reads its asset as constant.
 
-Not every inner estimator gives a constant asset a variance of exactly zero. [`GerberCovariance`](@ref), [`GerberIQCovariance`](@ref) and [`SmythBrobyCovariance`](@ref) raise each standard deviation to at least `eps`. A recursive mean can leave rounding noise. The bound is a standard deviation of `2 * eps`, which is twice that floor. A later step on the matrix can thus round the variance.
+Not every constant asset has a variance of exactly zero. The returns of a cash account can differ in their last digits alone, because each one comes from two rounded prices. A centre that misses the constant leaves rounding noise too. The bound is a standard deviation of `2 * eps`, and the round-off of such a return is about `eps`.
 
 The bound is far below the variance of a return in `Float64` and in `Float32`. In `Float16` it is a standard deviation of `0.002`, which a quiet asset can have. Use a wider number type for such an asset.
 

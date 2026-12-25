@@ -17,7 +17,6 @@ PortfolioOptimisers.port_opt_view(opt::OnlinePortfolioSelection, i, args...)
 Online(::OnlinePortfolioSelection, args...)
 _optimise(opt::OnlinePortfolioSelection, rd::ReturnsResult; dims::Int = 1, kwargs...)
 PortfolioOptimisers.rows_needed(opt::OnlinePortfolioSelection)
-PortfolioOptimisers.rows_needed(td::TimeDependent)
 PortfolioOptimisers.needs_previous_weights(opt::OnlinePortfolioSelection)
 PortfolioOptimisers.relative_mask
 ```
