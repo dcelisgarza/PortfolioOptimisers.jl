@@ -17,7 +17,7 @@ The comparison operators that a view accepts depend on the moment that it constr
 
 A skewness, kurtosis or correlation view divides by the variance of an asset. A staged algorithm holds that variance at its value from the stage before. Both read the variance from the diagonal of the `sigma` that `pe` fits, but the rows state the uncorrected moment of the scenarios. The default covariance estimator is corrected. So under [`H1_EntropyPooling`](@ref) or [`H2_EntropyPooling`](@ref), a skewness or kurtosis view moves the variance of the scenarios up by the correction factor of the stage before. To hold the uncorrected variance and divide by it, give `pe` an uncorrected covariance estimator, as [`EntropyPoolingPrior`](@ref) shows.
 
-A `prior(...)` reference in a skewness or kurtosis view reads the sample statistic under the observation weights of the prior of the stage.
+A `prior(...)` reference in a skewness or kurtosis view reads the sample statistic under the observation weights of the prior of the stage. A view can apply a function to prior values, such as `A == sqrt(prior(A))`, as [`EntropyPoolingPrior`](@ref) states.
 
 !!! warning
 

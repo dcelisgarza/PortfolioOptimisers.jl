@@ -335,6 +335,7 @@ unique_key_dict!(ref_dict, :ref_dict,
                  :pison2002 => "[pison2002](@cite) G. Pison, S. Van Aelst and G. Willems. *Small sample corrections for LTS and MCD*. Metrika 55, 111–123 (2002).",#
                  :tyler1987 => "[tyler1987](@cite) D. E. Tyler. *A distribution-free M-estimator of multivariate scatter*. The Annals of Statistics 15, 234–251 (1987).",#
                  :hettmansperger2002 => "[hettmansperger2002](@cite) T. P. Hettmansperger and R. H. Randles. *A practical affine equivariant multivariate median*. Biometrika 89, 851–860 (2002).",#
+                 :harveyliu2020 => "[harveyliu2020](@cite) C. R. Harvey and Y. Liu. *False (and missed) discoveries in financial economics*. The Journal of Finance 75, 2503–2553 (2020).",#
                  :ledoitwolf2020 => "[ledoitwolf2020](@cite) O. Ledoit and M. Wolf. *Analytical nonlinear shrinkage of large-dimensional covariance matrices*. The Annals of Statistics 48, 3043–3065 (2020).",#
                  :ledoitwolf2022 => "[ledoitwolf2022](@cite) O. Ledoit and M. Wolf. *Quadratic shrinkage for large covariance matrices*. Bernoulli 28, 1519–1547 (2022).",#
                  :oriol2024 => "[oriol2024](@cite) B. Oriol. *Asymptotic non-linear shrinkage and eigenvector overlap for weighted sample covariance*. arXiv preprint arXiv:2410.14420 (2024).")

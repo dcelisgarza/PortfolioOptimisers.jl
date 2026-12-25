@@ -307,6 +307,7 @@ unique_key_dict!(arg_dict, :arg_dict,
                  # Inference on the Sharpe ratio of a return series.
                  :sr_x => "`x`: Periodic return series, or a matrix with one return series in each column. A `NaN` entry is an observation that is not available, and the function drops it.",#
                  :bsr => "`bsr`: Benchmark Sharpe ratio per period, in the frequency of `x`.",#
+                 :R_trials => "`R`: Periodic returns of every trial of the search, observations × trials. A `NaN` entry is an observation that the trial does not have.",#
                  # The value-level verbs that reduce a prior to the Investable Mask.
                  :strict_inv => "`strict`: If `true`, weights that hold an asset outside the Investable Mask raise an `ArgumentError` that names the assets. If `false`, a warning names the assets, and the function drops their weights.",#
                  # The fold context of the online step.

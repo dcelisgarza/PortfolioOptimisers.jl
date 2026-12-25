@@ -55,8 +55,8 @@ rd = synthetic_panel()
 N = size(rd.X, 2)
 
 #=
-The prior has a [`CoveragePolicy`](@ref) on both moments. Each asset's mean uses the rows where
-that asset has a return, each covariance entry uses the rows where both assets have one, and an
+The prior has a [`CoveragePolicy`](@ref) on both moments. Each asset's mean and variance use the
+rows where that asset has a return, each correlation uses the rows where both assets have one, and an
 asset enters the universe when it lists. Under that policy the online update gives the batch
 estimate exactly. The two schemes below cut the same windows. An update of the moments adds rows
 and never removes them, so `OnlineIndexWalkForward` sets `expand_train = true`, and a rolling window goes
