@@ -9,11 +9,11 @@ The rule treats the pairs as follows:
 
   - The unfitted pairs are those of every other rule in the field, see [`AbstractUnfittedPairRule`](@ref). No placeholder of the covariance estimator enters the mean, and a measured correlation of zero does.
   - The mean reads the fitted pairs alone. A number that a [`StatedCorrelation`](@ref) gives a pair does not enter it.
-  - A block with no fitted pair has no mean. Each pair then takes the rule in the field `unfitted` of this rule.
+  - A block with no fitted pair has no mean. Each pair then takes the rule in the field `unfitted` of this rule. The unfitted pairs also take it when each fitted pair has a weight of zero in `measure`.
   - Under [`JointRows`](@ref), a block with a joint fit has no unfitted pair. A block with too few joint observations, or with a joint fit that is not finite, has none. Each pair is then judged on the observations that it shares itself. A pair that the covariance estimator measured there keeps its entry, and the mean of these entries goes to the other pairs.
   - In the field `inferred` of a [`StatedCorrelation`](@ref), the rule acts for the inferred pairs, and the pairs of a Known Group take the stated number.
 
-The number makes no link, because the blocks form before the rule runs. The check of `weak` in [`BlockDiagonalCovariance`](@ref) reads the fitted pairs alone, and not the mean. In a block with no fitted pair, it reads the numbers of the rule in `unfitted`, and no stated number. The repair of the block runs after the rule.
+The number makes no link, because the blocks form before the rule runs. The check of `weak` in [`BlockDiagonalCovariance`](@ref) reads the fitted pairs alone, and not the mean. In a block with no mean, it reads the numbers of the rule in `unfitted` too, and no stated number. The repair of the block runs after the rule.
 
 # Fields
 
@@ -57,7 +57,7 @@ BlockAverageCorrelation
     """
     measure
     """
-    Rule of each pair of a block with no fitted pair, an [`AbstractUnfittedPairRule`](@ref).
+    Rule of each unfitted pair of a block with no mean, an [`AbstractUnfittedPairRule`](@ref).
     """
     unfitted
     function BlockAverageCorrelation(measure::Union{VectorToScalarMeasure, Function},
@@ -133,14 +133,14 @@ Return the correlation of an unfitted pair when the average of its block is know
 
 The method that Julia selects is the algorithm.
 
- 1. [`BlockAverageCorrelation`](@ref): return `a`. When `a` is `NaN`, the block has no fitted pair, so ask the rule in `rule.unfitted`.
+ 1. [`BlockAverageCorrelation`](@ref): return `a`. When `a` is `NaN`, the block has no average, so ask the rule in `rule.unfitted`.
  2. [`StatedCorrelation`](@ref) with a [`BlockAverageCorrelation`](@ref) in `inferred`: return `rule.rho` for a pair of one Known Group. For another pair, ask the rule in `rule.inferred`.
  3. Any other rule reads one pair: return [`unfitted_correlation`](@ref).
 
 # Arguments
 
   - `rule`: The rule of the unfitted pairs.
-  - `a`: The average of the fitted pairs of the block, or `NaN` for a block with none.
+  - `a`: The average of the fitted pairs of the block, or `NaN` for a block with no average.
   - `r`: The entry of the covariance estimator for the pair, as a correlation.
   - `known`: The argument `known` of [`unfitted_correlation`](@ref).
 
@@ -176,12 +176,13 @@ function block_unfitted_correlation(rule::StatedCorrelation{<:Any,
 end
 function complete_block!(bcor::Union{PairwiseRows{<:Any, <:BkA_StcBkA},
                                      JointRows{<:Any, <:Any, <:BkA_StcBkA}}, P::MatNum,
-                         R::MatNum, code::VecInt, mem::VecInt)
+                         R::MatNum, code::VecInt, mem::VecInt)::Bool
     if !any(isnan, P)
-        return P
+        return false
     end
     a = common_correlation(block_reduction(bcor.unfitted), P)
-    return write_unfitted!(bcor.unfitted, P, a, R, code, mem)
+    write_unfitted!(bcor.unfitted, P, a, R, code, mem)
+    return isnan(a)
 end
 
 export BlockAverageCorrelation

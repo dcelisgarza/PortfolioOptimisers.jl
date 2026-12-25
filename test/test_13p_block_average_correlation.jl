@@ -188,7 +188,7 @@ end
             e[k] += sum(abs2, bac_off(R) .- 0.6)
         end
     end
-    # The simulation of ADR 0256 gives 0.344 and 0.025.
+    # The simulation of ADR 0256 gives 0.344 and 0.024.
     rmse = sqrt.(e ./ 900)
     @test 0.2 < rmse[1] < 0.5 && rmse[2] < 0.06
 end
@@ -232,4 +232,79 @@ end
         R = cor(bac_block(average(rule)), O; groups = g)
         @test abs(R[1, 2]) < 1e-12 && R[1:3, 4] ≈ fill(2 / (3 * sqrt(3)), 3)
     end
+end
+
+@testset "7. A reduction with no weight at the fitted pairs has no value" begin
+    # The pairs of the first three assets are fitted, and those of the fourth are not. The weights
+    # go down the columns of the upper triangle.
+    X = [1.0 2 1 NaN; 2 1 3 NaN; 3 4 2 1; 4 3 5 3]
+    g = ones(Int, 4)
+    w = aweights([0.0, 0, 0, 1, 1, 1])
+    st = StatedCorrelation(; rho = 0.3)
+    for rule in (PairwiseRows, JointRows),
+        rho in (MeanValue(; w = w), MedianValue(; w = w)), v in (KeepInnerEntry(), st)
+
+        # The block has the numbers of the inner rule alone.
+        S = cov(bac_block(rule(; min_obs = 3, unfitted = v)), X; groups = g)
+        @test all(isfinite, S)
+        u = BlockAverageCorrelation(; measure = rho, unfitted = v)
+        c = CommonCorrelation(; measure = rho, bcor = rule(; min_obs = 3, unfitted = v))
+        for bcor in (rule(; min_obs = 3, unfitted = u), c)
+            @test cov(bac_block(bcor), X; groups = g) == S
+        end
+    end
+    # The check of `weak` reads the numbers that the unfitted pairs then take. Each fitted pair is
+    # above the limit, and one entry of the fourth asset is not.
+    Y = [1.0 1 1 NaN; 2 2 3 NaN; 3 4 2 1; 4 3 5 3; 5 6 4 2; 6 5 6 2]
+    keep = cor(Covariance(; cvg = CoveragePolicy()), Y)
+    @test minimum(bac_off(keep[1:3, 1:3])) > 0.5 > minimum(keep[1:3, 4])
+    few(u) = PairwiseRows(; min_obs = 5, unfitted = u)
+    for rho in (MeanValue(; w = w), MedianValue(; w = w)), v in (KeepInnerEntry(), st),
+        bcor in (few(v), few(BlockAverageCorrelation(; measure = rho, unfitted = v)),
+                 CommonCorrelation(; measure = rho, bcor = few(v)))
+
+        ce = bac_block(bcor; weak = 0.5)
+        if v === st
+            @test_logs cov(ce, Y; groups = g)
+        else
+            @test_logs (:warn, r"below 0.5: 1\.") cov(ce, Y; groups = g)
+        end
+    end
+    # A function has no such rule, so its `NaN` is refused.
+    @test_throws DomainError BAC.common_correlation(v -> NaN, [1 0.9; 0.9 1])
+    @test isnan(BAC.common_correlation(MeanValue(; w = aweights([0.0])), [1 0.9; 0.9 1]))
+end
+
+# A dynamic weight type that gives its own first weights.
+struct BACWeights{T} <: PortfolioOptimisers.DynamicAbstractWeights
+    w::T
+end
+function PortfolioOptimisers.get_observation_weights(d::BACWeights, x::AbstractVector;
+                                                     kwargs...)
+    return aweights(d.w[eachindex(x)])
+end
+
+@testset "8. A negative weight of a dynamic weight type is refused" begin
+    P = [1 0.2 0.6; 0.2 1 0.7; 0.6 0.7 1]
+    reduce_pairs(w) = BAC.common_correlation(MeanValue(; w = BACWeights(w)), P)
+    # The mean of the first weights is 1.1, and that of the second is 0.3, which is a correlation.
+    X = [1.0 2 1 NaN; 2 1 3 NaN; 3 4 2 1; 4 3 5 3]
+    g = ones(Int, 4)
+    for w in ([-1.0, 1, 1], [1.0, 1, -0.5])
+        @test_throws DomainError reduce_pairs(w)
+        rho = MeanValue(; w = BACWeights(w))
+        for bcor in
+            (CommonCorrelation(; measure = rho, bcor = PairwiseRows(; min_obs = 3)),
+             PairwiseRows(; min_obs = 3,
+                          unfitted = BlockAverageCorrelation(; measure = rho)))
+            @test_throws DomainError cov(bac_block(bcor), X; groups = g)
+        end
+    end
+    @test reduce_pairs([1.0, 2, 3]) ≈ (0.2 + 2 * 0.6 + 3 * 0.7) / 6
+    @test reduce_pairs([0.0, 1, 1]) ≈ 0.65
+    r = bac_off(cor(X[:, 1:3]))
+    c = CommonCorrelation(; measure = MeanValue(; w = BACWeights([1.0, 2, 3])),
+                          bcor = PairwiseRows(; min_obs = 3))
+    @test bac_off(cor(bac_block(c), X; groups = g)) ≈
+          fill((r[1] + 2 * r[2] + 3 * r[3]) / 6, 6)
 end
