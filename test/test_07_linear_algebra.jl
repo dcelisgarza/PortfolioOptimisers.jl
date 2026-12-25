@@ -592,6 +592,51 @@ end
         @test all(iszero, sigma[3, :])
         @test LinearAlgebra.isposdef(sigma[p, p])
     end
+    @testset "Issue 3103: a `NaN` cell of a zero variance is zero, and no check refuses it" begin
+        # An implied volatility of zero scales the `NaN` correlation of a constant asset, so
+        # the raw covariance holds a zero variance whose row is `0 * NaN`.
+        X = 0.01 .* randn(StableRNG(1), 60, 4)
+        X[:, 2] .= 0.0005
+        IV = 0.2 .+ 0.01 .* abs.(randn(StableRNG(2), 60, 4))
+        IV[end, 2] = 0
+        pnl = AssetPanel(; amsk = trues(60, 4), emsk = trues(60, 4))
+        kw = (; iv = IV, ivpa = 1.1)
+        ive = ImpliedVolatility(; ppy = 252, alg = ImpliedVolatilityPremium())
+        raw = cov(ive, X; kw...)
+        @test iszero(raw[2, 2])
+        @test isnan(raw[1, 2])
+        p = [1, 3, 4]
+        ce = PortfolioOptimisersCovariance(; ce = ive)
+        plain = cov(ce, X; kw...)
+        panel = cov(ce, X, pnl; kw...)
+        @test panel ≈ plain
+        @test all(iszero, panel[2, :])
+        @test all(iszero, panel[:, 2])
+        # Both methods of the block repair.
+        mp = MatrixProcessing()
+        r = PortfolioOptimisers.matrix_processing_block!(mp, copy(raw), X)
+        rs = PortfolioOptimisers.matrix_processing_block!(mp, copy(raw), size(X, 1),
+                                                          size(X, 2))
+        @test r[p, p] == matrix_processing(mp, raw[p, p], X[:, p])
+        @test rs ≈ r
+        @test all(iszero, r[2, :])
+        @test all(iszero, rs[:, 2])
+        # The geodesic shrinkage has the same block rule.
+        gce = GeodesicShrinkageCovariance(; ce = ive)
+        g = cov(gce, X; kw...)
+        @test all(isfinite, g)
+        @test all(iszero, g[2, :])
+        @test all(iszero, g[:, 2])
+        @test cov(gce, X, pnl; kw...) ≈ g
+        # A `NaN` between two positive variances is a pair that the fit did not estimate.
+        F = copy(raw)
+        F[1, 3] = F[3, 1] = NaN
+        E = PortfolioOptimisers.IsNonFiniteError
+        @test_throws E PortfolioOptimisers.matrix_processing_block!(mp, copy(F), X)
+        @test_throws E PortfolioOptimisers.matrix_processing_block!(mp, copy(F), size(X, 1),
+                                                                    size(X, 2))
+        @test_throws E PortfolioOptimisers.geodesic_shrinkage!(gce, copy(F))
+    end
     @testset "Ticket 1731: Denoise and Detone leave a zero variance out on the plain route" begin
         # `denoise!` and `detone!` each divide by the standard deviations, so a constant asset
         # gave `0 / 0` and `eigen` refused the matrix. Each verb now works on the block of the
