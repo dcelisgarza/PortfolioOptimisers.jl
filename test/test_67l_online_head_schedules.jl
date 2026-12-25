@@ -231,10 +231,14 @@ expanding walk-forward, and on small markets the weights by hand.
         # The rebuild checks the values as the constructor does, and stores them as it does.
         @test_throws ArgumentError po.rebuild_struct(td, (; val = [td, td]))
         @test_throws ArgumentError po.rebuild_struct(td, (; bind = :nearest))
-        opts = po.rebuild_struct(td,
-                                 (; val = [EqualWeighted(), EqualWeighted()],
-                                  default = po.NoDefault()))
-        @test isa(opts.val, Vector{po.OptE_Opt}) && opts.bind === :threaded
+        # A vector of optimisers keeps its element type, and a `Vector{Any}` of them takes
+        # `OptE_Opt`. A field that holds an optimiser takes both.
+        for val in
+            ([EqualWeighted(), EqualWeighted()], Any[EqualWeighted(), InverseVolatility()])
+            opts = po.rebuild_struct(td, (; val = val, default = po.NoDefault()))
+            @test typeof(opts) === typeof(TimeDependent(val))
+            @test isa(opts, po.TD_OptE_Opt) && opts.bind === :threaded
+        end
         near = TimeDependent([a, b], :nearest; default = c)
         @test po.port_opt_view(near, [1, 3]).bind === :nearest
         # The mark still turns off the check of a pair that no fold makes.
@@ -276,24 +280,34 @@ expanding walk-forward, and on small markets the weights by hand.
         mcd(a) = RobustExpectedReturns(;
                                        ce = MinimumCovarianceDeterminant(; alpha = a,
                                                                          shr = shr))
-        fr(a) = ForecastReversion(; me = mcd(a))
+        # The target return is inside the range of the forecasts. A target out of their reach
+        # puts each fold on a corner of the simplex, and the entry of the fold does not show.
+        fr(a) = ForecastReversion(; me = mcd(a), eps = 1.002)
         md(views) = MirrorDescent(; eta = 50.0,
                                   obj = RiskLoss(; window = 10, pe = bl(views)))
         alphas = TimeDependent([0.5, 0.5, 0.9, 0.5])
-        for (alg, still) in ((fr(alphas), fr(0.5)), (md(vecv), md(va)),
-                             (ExpertMixture(; experts = [BuyAndHold(), fr(alphas)]),
-                              ExpertMixture(; experts = [BuyAndHold(), fr(0.5)])))
+        ex(a) = ExpertMixture(; experts = [BuyAndHold(), fr(a)])
+        for (alg, still, other) in
+            ((fr(alphas), fr(0.5), fr(0.9)), (md(vecv), md(va), md(vd)),
+             (ex(alphas), ex(0.5), ex(0.9)))
             head = OPS(; alg = alg)
             @test po.holds_step_schedule(head)
             o = cross_val_predict(head, rd, online_cv)
             @test maxdiff(o, cross_val_predict(head, rd, batch_cv)) < 1e-10
-            @test maxdiff(o, cross_val_predict(OPS(; alg = still), rd, online_cv)) > 1e-8
+            # Fold 3 is the static head of its entry, and each other fold is that of the first
+            # entry. The two static heads differ at each fold, so a fold under the wrong entry
+            # fails.
+            s = weights(cross_val_predict(OPS(; alg = still), rd, online_cv))
+            z = weights(cross_val_predict(OPS(; alg = other), rd, online_cv))
+            @test all(isapprox(weights(o)[i], (i == 3 ? z : s)[i]; atol = 1e-10)
+                      for i in 1:K)
+            @test all(maximum(abs, z[i] - s[i]) > 1e-3 for i in 1:K)
         end
         # An entry that repeats keeps the state, also below a vector of rules.
         ctx(i) = TimeDependentContext(; i = i, n = K, rd = rd,
                                       train_idx = [1:20, 1:30, 1:40, 1:50],
                                       test_idx = [21:30, 31:40, 41:50, 51:60])
-        mix = OPS(; alg = ExpertMixture(; experts = [BuyAndHold(), fr(alphas)]))
+        mix = OPS(; alg = ex(alphas))
         e1, _ = po.swap_step_schedules(po.step_scheduled_estimator(mix), ctx(1), 0, nothing)
         e2, l2 = po.swap_step_schedules(e1, ctx(2), 20, nothing)
         @test e2 === e1 && l2 == 20 && !po.is_time_dependent(e1.step)
