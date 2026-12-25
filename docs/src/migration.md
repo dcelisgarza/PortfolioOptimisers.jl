@@ -3418,3 +3418,43 @@ performance_summary(r; constant = EntryCountRoundOff())
 The second rule misses a leveraged hedge over few entries too, near 12 and below. In `Float32` it reaches ordinary series, because its distance grows with the number of entries. The distance is a return of `3e-5` for 252 entries, `3e-4` for 2500 and `1.2e-2` for 98000. Ten years of daily returns of a treasury bill fund then have a volatility of zero. Compute the returns in `Float64` from the prices for this rule. A conversion of `Float32` returns to `Float64` keeps the round-off of `Float32`, and then no rule sees a cash account.
 
 A series with a greater spread keeps its numbers. For a rule of your own, add a subtype of [`AbstractConstantSeriesRule`](@ref) and a method of [`is_round_off_spread`](@ref).
+
+## From v0.76.0 to v0.76.1
+
+### [A schedule of the set of an online selection head](@id migration-next-online-head-scheduled-set)
+
+**The weights of an online walk-forward change when an `OnlinePortfolioSelection` holds a `TimeDependent` schedule in `set` or in `alg`, at any depth.** The leader of a `FollowTheLeader` and the views of the prior of a `ProgrammeAllocationSet` are two such places. Fold `i` now runs over every row that it trains on under entry `i`, from the start allocation. Each fold gives the weights of the batch walk-forward `IndexWalkForward(train, test; expand_train = true)`. Before, the online run and the batch run gave different weights, and the same head as a member of a `Blend` ignored its schedule during the step.
+
+Take two assets. The first doubles at each row, and the second is flat. `BuyAndHold()` starts at `[1/2, 1/2]`, the cap of fold 1 is 0.6, and fold 2 has no cap.
+
+| Run | Fold 1 | Fold 2 |
+| --- | --- | --- |
+| Batch, before and after | `[0.6, 0.4]` | `[8/9, 1/9]` |
+| Online, before | `[0.6, 0.4]` | `[3/4, 1/4]` |
+| Online in a `Blend`, before | `[4/5, 1/5]` | `[8/9, 1/9]` |
+| Online, after, alone and in a `Blend` | `[0.6, 0.4]` | `[8/9, 1/9]` |
+
+Four things can touch your code:
+
+- **The weights.** A run with no schedule in `set` or in `alg` gives the same weights as before. So does a schedule of `fees` or of `fb`.
+- **The time.** A fold whose entry changes runs over all its rows again, as the batch fold does. A fold with the entry of the fold before adds only its new rows.
+- **The field `opt` of the Result** is a `ScheduledOnlineEstimator` for such a run. Your head is in its field `est`, so `res.opt.set` becomes `res.opt.est.set`.
+- **The method `rows_needed(td::TimeDependent)`** is removed, because a head steps with the entry of the fold and never with a schedule. When you call it, take the entry of the fold and call `rows_needed` on that. The other methods of `rows_needed` stay.
+
+The reading that carries one allocation through the sets in their order is not available in this release.
+
+### [A schedule of priors in an online walk-forward](@id migration-next-online-step-schedule)
+
+**An online walk-forward takes a `TimeDependent` schedule of the prior and of the optimiser itself.** Before, the run threw an `ArgumentError` before the first fold. The same holds for a schedule of the members of a `Blend`, of one member, and of the optimisation step of a `Pipeline` that holds no prior step. At a fold where the entry changes, the loop fits the new entry again from every row that the fold trains on. At every other fold it adds only the new rows. Each fold gives the weights of the batch walk-forward.
+
+**An entry of a schedule can be an `Online`.** `TimeDependent([Online(prior_1), Online(prior_2)])` states a refit prior for each fold, and `TimeDependent(Online(prior))` states one for every fold. Before, the constructor refused both.
+
+**The fallback of an `OnlinePortfolioSelection` takes the same schedules.** Before, `fb = TimeDependent([InverseVolatility(), EqualWeighted()])` raised an error at the first fold whose head failed, and a schedule in the prior of `fb` raised one before the first fold. Now a fold whose head fails gives the weights of the batch walk-forward. The head keeps its rows for such a fallback, and it fits an entry only at a fold that needs it. The head can also be a member of a `Blend`, or of a `Blend` in a `Pipeline`.
+
+Three things can touch your code:
+
+- **A `try` block around such a run** no longer catches an error.
+- **The field `opt` of the Result** of such a run is a `ScheduledOnlineEstimator`. Its field `step` holds the estimator of the last fold, and its field `est` holds your configuration. `optimise(res.opt)`, `fit_and_predict(res.opt, rd, nothing, test_idx)`, `partial_fit(res.opt, rows)` and `Resume(res)` take it as it is.
+- **A schedule `TimeDependent(Returns(x))` in a run over a part of the assets.** `x` holds one entry for each asset of the full data, as each entry of a vector schedule does, and the run takes the entries of its own assets. Before, the run used the whole of `x` for every subset. Take six assets and `cols = [1, 3, 5]`. The six bounds of `TimeDependent(Returns(wb))` work now, and three bounds that you cut by hand raise a `BoundsError`.
+
+A step that you take by hand, `partial_fit!(opt, rows)`, has no fold to read an entry from. So it still refuses a schedule of the prior and of the optimiser itself. An `OnlinePortfolioSelection` is the exception. Its step by hand takes a schedule in the fallback and reads the `default` of the schedule.
