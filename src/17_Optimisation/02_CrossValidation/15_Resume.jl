@@ -223,7 +223,7 @@ A [`Resume`](@ref) hands this estimator back to the loop. Its configuration `est
   - [`fold_loop`](@ref)
   - [`ScheduledOnlineEstimator`](@ref)
 """
-is_time_dependent(::ScheduledOnlineEstimator) = true
+is_time_dependent(::ScheduledOnlineEstimator)::Bool = true
 needs_previous_weights(est::ScheduledOnlineEstimator) = needs_previous_weights(est.est)
 function assert_time_dependent_fold_count(est::ScheduledOnlineEstimator, n::Integer,
                                           all_binds::Bool = true)::Nothing

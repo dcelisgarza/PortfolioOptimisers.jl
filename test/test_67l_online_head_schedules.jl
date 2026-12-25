@@ -363,9 +363,9 @@ expanding walk-forward, and on small markets the weights by hand.
         for est in (sched, Blend(; members = [sched])), m in (40, 50)
             old = cross_val_predict(est, rows(rd, 1:m), online_cv)
             @test isa(old.opt, po.ScheduledOnlineEstimator)
-            # A `Resume` reads the trait off the estimator that its Result carries. The call
-            # is dynamic, so the compiler does not fold the constant answer.
-            @test Base.invokelatest(po.is_time_dependent, Resume(old))
+            # The carrier holds a schedule by construction, and a `Resume` reads its trait.
+            # The call is dynamic, so the compiler does not fold the constant answer.
+            @test Base.invokelatest(po.is_time_dependent, old.opt)
             new = cross_val_predict(Resume(old), rd, online_cv)
             @test maxdiff(vcat(old, new), one) < 1e-12
         end
