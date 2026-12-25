@@ -6,7 +6,7 @@
 [provenance]
 julia = "1.13.5"
 julia_syntax = "1.0.2"
-commit = "c67f772b85"
+commit = "3a16555036"
 
 [file]
 "ext/PortfolioOptimisersCovarianceEstimationExt.jl" = { code = 144 }
@@ -480,7 +480,7 @@ commit = "c67f772b85"
 "src/17_Optimisation/13_Blend/01_Blend.jl" = { code = 377 }
 "src/17_Optimisation/13_Blend/02_BlendCandidates.jl" = { code = 94 }
 "src/17_Optimisation/13_Blend/03_BlendPredictions.jl" = { code = 182 }
-"src/17_Optimisation/14_LevelledWeightProgramme.jl" = { code = 255 }
+"src/17_Optimisation/14_LevelledWeightProgramme.jl" = { code = 330 }
 "src/18_ExpectedReturns/01_ExpectedReturns.jl" = { code = 234 }
 "src/18_ExpectedReturns/02_BrinsonAttribution.jl" = { code = 37 }
 "src/18_ExpectedReturns/03_PerformanceSummary.jl" = { code = 476 }

@@ -119,7 +119,9 @@ on one of the other assets it did not reach the fallback: that asset took the wh
    the answer, so such a book has one solve. Otherwise one solve minimises the term of each level,
    from the highest level in use to the first, and holds it. The last solve has the objective of the
    finaliser. The entropic divergence needs one solve for all the levels above zero, whatever their
-   number. A stage that fails is a failure of the finaliser, so the fallback chain runs.
+   number. A penalty of the block belongs to level zero, except under a norm that is not squared: the
+   small risk gives it a level of its own there, `K (p - 1) / p` (`penalty_level`), and it has a stage
+   before level zero, as in the second stage of a `DiagonalProjection`. A stage that fails is a failure of the finaliser, so the fallback chain runs.
 3. **The loop gives the exact limit under a floor.** At a small positive risk the loop pins an asset
    at a floor under its share and never frees it, so it has no sharp limit there. The exact limit
    gives the asset its share.

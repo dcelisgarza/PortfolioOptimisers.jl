@@ -594,23 +594,247 @@ function solve_least_term!(model::JuMP.Model, f, slv::Slv_VecSlv)
     return solve_with_any!(model, slv)
 end
 """
+    penalty_level(alg::ErrorWeightFinaliser, M::Number) -> Number
+    penalty_level(alg::L2Norm, M::Number) -> Number
+    penalty_level(alg::LpNorm, M::Number) -> Number
+    penalty_level(alg::LInfNorm, M::Number) -> Number
+    penalty_level(alg::Any, M::Number) -> Number
+
+Gives the level at which the Objective Penalty enters the limit of the programme, when `M` is the highest level that holds a weight.
+
+# Mathematical definition
+
+Take a norm of order ``p`` that is not squared, and a level ``j < M``. The term of level ``j`` has the power ``e^{p (M - j) - M}`` of the small risk ``e``. The penalty has the power zero. Its level is the ``j`` of equal powers:
+
+```math
+x = M\\, \\frac{p - 1}{p}\\,.
+```
+
+Where:
+
+  - ``x``: The level of the penalty. A level above ``x`` comes before the penalty, and a level under ``x`` comes after it.
+  - ``M``: The highest level that holds a weight, or infinity for a true zero.
+  - ``p``: The order of the norm.
+
+The terms of an [`L1Norm`](@ref), a [`SquaredL2Norm`](@ref) and a geometry add up with no such power, so the penalty belongs to level zero.
+
+# Arguments
+
+  - `alg`: The objective of the finaliser, or the norm of an [`ErrorWeightFinaliser`](@ref).
+  - `M`: The highest level that holds a weight.
+
+# Returns
+
+  - `x::Number`: The level of the penalty.
+
+# Related
+
+  - [`penalty_stage`](@ref)
+"""
+function penalty_level(alg::ErrorWeightFinaliser, M::Number)
+    return penalty_level(alg.alg, M)
+end
+function penalty_level(::L2Norm, M::Number)
+    return M / 2
+end
+function penalty_level(alg::LpNorm, M::Number)
+    return M * (alg.p - 1) / alg.p
+end
+function penalty_level(::LInfNorm, M::Number)
+    return M
+end
+function penalty_level(::Any, M::Number)
+    return zero(M)
+end
+"""
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Solves the stages of a programme whose level zero cannot hold the budget.
+Gives the highest level that holds a weight, and the stage of the Objective Penalty.
 
-[`solve_finaliser_programme!`](@ref) states the stages. The model holds each asset above stage zero at its least weight, and it holds the objective of the finaliser over the assets of stage zero.
+# Arguments
+
+  - $(arg_dict[:model])
+  - `alg`: The objective of the finaliser.
+  - `lo`: The least weight of each asset.
+  - `st`: The stage of each asset, from [`level_stages`](@ref).
+  - `wl`: The levels of the raw book.
+  - `m`: The active stage. An asset above it holds a weight when its least weight is not zero.
+
+# Returns
+
+  - `(M, x)::Tuple`: The level, infinite for a true zero, and the answer of [`penalty_level`](@ref). `x` is zero for a model with no penalty.
+
+# Related
+
+  - [`penalty_level`](@ref)
+  - [`solve_level_stages!`](@ref)
+"""
+function penalty_stage(model::JuMP.Model, alg::WfF_ProjG, lo::VecNum, st::VecInt,
+                       wl::WeightLevels, m::Integer)
+    top = maximum((st[i] for i in eachindex(st, lo) if !iszero(lo[i])); init = m)
+    M = top > maximum(wl.k) ? Inf : float(top)
+    return M, shared_has(model, :op) ? penalty_level(alg, M) : zero(M)
+end
+"""
+    level_power!(model::JuMP.Model, alg::L2Norm, t) -> JuMP.QuadExpr
+    level_power!(model::JuMP.Model, alg::LpNorm, t) -> JuMP.VariableRef
+
+Gives the power ``t^{p}`` of the norm of a stage, for the order ``p`` of the norm.
+
+# JuMP formulation
+
+## Variables
+
+  - `level_u`: ``u``, created for an [`LpNorm`](@ref).
+
+## Constraints
+
+  - `level_pow`: ``s_c u \\geq s_c \\lvert t \\rvert^{p}`` as a power cone, added for an [`LpNorm`](@ref).
+
+Where:
+
+  - ``t``: The norm of the stage.
+  - $(math_dict[:sc_scale])
+
+# Arguments
+
+  - $(arg_dict[:model])
+  - `alg`: The norm.
+  - `t`: The term of the stage, from [`set_level_term!`](@ref).
+
+# Returns
+
+  - `u`: The power.
+
+# Related
+
+  - [`penalty_step_term!`](@ref)
+"""
+function level_power!(::JuMP.Model, ::L2Norm, t)
+    return t * t
+end
+function level_power!(model::JuMP.Model, alg::LpNorm, t)
+    sc = get_constraint_scale(model)
+    JuMP.@variable(model, level_u)
+    JuMP.@constraint(model, level_pow,
+                     [sc * level_u, sc, sc * t] in JuMP.MOI.PowerCone(inv(alg.p)))
+    return level_u
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Gives the term of the stage that minimises the Objective Penalty.
+
+# Mathematical definition
+
+```math
+f = \\pi(\\boldsymbol{w}) + \\frac{b\\, B_{j}^{p}}{p\\, A^{p - 1}}\\,.
+```
+
+Where:
+
+  - ``f``: The term.
+  - ``\\pi``: The penalty.
+  - ``A``: The norm of ``w_{i} / c_{i}`` over the highest level that holds a weight. The stages before hold it.
+  - ``B_{j}``: The norm of ``w_{i} / c_{i}`` over level ``j``, which has the power of the penalty in the small risk. The second part is absent when no level has it.
+  - ``b``: The sum of the coefficients of level zero for each unit of the input weights.
+  - ``p``: The order of the norm.
+
+# JuMP formulation
+
+## Expressions
+
+  - `level_penalty`: ``f``.
+
+# Arguments
+
+  - $(arg_dict[:model]) It holds the solution of the stage before when `j` is above zero.
+  - `alg`: The objective of the finaliser.
+  - `j`: The level that shares the stage, or zero.
+  - `M`: The highest level that holds a weight.
+  - `wi`: The limit book, before the bounds.
+  - `wl`: The levels of `wi`.
+
+# Returns
+
+  - `f`: The term.
+
+# Related
+
+  - [`penalty_level`](@ref)
+  - [`solve_level_stages!`](@ref)
+"""
+function penalty_step_term!(model::JuMP.Model, alg::WfF_ProjG, j::Integer, M::Number,
+                            wi::VecNum, wl::WeightLevels)
+    op = shared_get(model, :op)
+    if iszero(j)
+        return JuMP.@expression(model, level_penalty, op)
+    end
+    (; c, k) = wl
+    p = isa(alg.alg, LpNorm) ? alg.alg.p : 2
+    hi = findall(==(M), k)
+    A = LinearAlgebra.norm(JuMP.value.(get_w(model)[hi]) ./ c[hi], p)
+    b = sum(view(c, iszero.(k))) / sum(wi)
+    # The term of the stage reads the coefficients in units of the largest one.
+    top = maximum(view(c, k .== j))
+    g = b / (p * A^(p - 1) * top^p)
+    u = level_power!(model, alg.alg, state_get(model, Symbol(""), :level_term_, j))
+    return JuMP.@expression(model, level_penalty, op + g * u)
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Gives the order of the stages under the active one.
+
+# Arguments
+
+  - `stages`: The stages above zero and under the active one, in ascending order.
+  - `x`: The stage of the Objective Penalty, from [`penalty_stage`](@ref).
+
+# Returns
+
+  - `steps::Vector{Tuple{Int, Bool}}`: One entry for each solve, in order. It has the stage, and `true` when the solve minimises the penalty. A stage of zero with `true` is the penalty alone. A penalty at level zero has no entry, because the last solve holds it.
+
+# Related
+
+  - [`solve_level_stages!`](@ref)
+"""
+function level_steps(stages::VecInt, x::Number)
+    steps = [(Int(j), isapprox(j, x)) for j in reverse(stages)]
+    if x > 0 && !any(last, steps)
+        insert!(steps, count(>(x), stages) + 1, (0, true))
+    end
+    return steps
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Solves the stages of a programme with [`WeightLevels`](@ref) after the solve of level zero.
+
+[`solve_finaliser_programme!`](@ref) states the stages. The model holds each asset above stage zero at its least weight. Its objective is the one of the finaliser over the assets of stage zero.
 
 # Algorithm
 
- 1. Release the stages one after the other, from the first. After each release, minimise the term of that stage. Stop at the first one that a solver solves, the active stage. When there is none, return the failures of the last solve.
- 2. Hold the term of the active stage with [`hold_level!`](@ref). Then, from the stage under it down to the first, minimise the term of the stage and hold it. When a solve fails, return its failures.
- 3. Minimise the objective of the finaliser with the part of [`set_level_barrier!`](@ref), and return the record of that solve.
+ 1. When level zero cannot hold the budget, release the stages one after the other, from the first. After each release, minimise the term of that stage. Stop at the first one that a solver solves, the active stage. When there is none, return the failures of the last solve. Hold the term of the active stage with [`hold_level!`](@ref).
+ 2. Find the stage of the Objective Penalty with [`penalty_stage`](@ref), and the order of the stages under the active one with [`level_steps`](@ref).
+ 3. For each entry of that order, minimise the term of the stage, or the one of [`penalty_step_term!`](@ref), and hold it. When a solve fails, return its failures.
+ 4. Minimise the objective of the finaliser with the part of [`set_level_barrier!`](@ref), and return the record of that solve.
 
 # JuMP formulation
 
 ## Expressions
 
   - `level_obj`: `obj_expr` plus the part of [`set_level_barrier!`](@ref), which the last stage minimises.
+
+## Constraints
+
+  - `level_penalty_hold`: ``s_c (\\pi(\\boldsymbol{w}) - v - \\tau (1 + \\lvert v \\rvert)) \\leq 0``, added when the penalty has a stage of its own. A quadratic penalty makes a quadratic row, and a solver of linear programmes refuses it.
+
+Where:
+
+  - ``\\pi``, ``v``: The penalty, and its value in its stage.
+  - ``\\tau``: The tolerance of [`weights_bound_tolerance`](@ref) for the type of the solution.
+  - $(math_dict[:sc_scale])
 
 # Arguments
 
@@ -621,7 +845,8 @@ Solves the stages of a programme whose level zero cannot hold the budget.
   - `wi`: The limit book, before the bounds.
   - `wl`: The levels of `wi`.
   - `slv`: The solver of the programme, or a vector of solvers.
-  - `trials`: The failures of the solve that holds each stage.
+  - `name`: The solver that solved level zero, or `nothing`.
+  - `trials`: The failures of that solve.
 
 # Returns
 
@@ -633,32 +858,78 @@ Solves the stages of a programme whose level zero cannot hold the budget.
   - [`solve_with_any!`](@ref)
 """
 function solve_level_stages!(model::JuMP.Model, alg::WfF_ProjG, lo::VecNum, st::VecInt,
-                             wi::VecNum, wl::WeightLevels, slv::Slv_VecSlv,
+                             wi::VecNum, wl::WeightLevels, slv::Slv_VecSlv, name,
                              trials::AbstractDict)
     stages = sort!(unique(filter(>(0), st)))
-    sets = [findall(==(j), st) for j in stages]
-    name, m = nothing, 0
+    sets = Dict(j => findall(==(j), st) for j in stages)
+    free, m = Int[], 0
     while isnothing(name) && m < length(stages)
         m += 1
-        JuMP.unfix.(get_w(model)[sets[m]])
-        f = set_level_term!(model, alg, stages[m], sets[m], wl)
+        j = stages[m]
+        JuMP.unfix.(get_w(model)[sets[j]])
+        f = set_level_term!(model, alg, j, sets[j], wl)
         name, trials = solve_least_term!(model, f, slv)
-    end
-    free = Int[]
-    while !isnothing(name) && m > 0
-        append!(free, hold_level!(model, alg, stages[m], sets[m], lo))
-        m -= 1
-        if m > 0
-            f = state_get(model, Symbol(""), :level_term_, stages[m])
-            name, trials = solve_least_term!(model, f, slv)
-        end
     end
     if isnothing(name)
         return name, trials
     end
+    M, x = penalty_stage(model, alg, lo, st, wl, iszero(m) ? 0 : stages[m])
+    if m > 0
+        append!(free, hold_level!(model, alg, stages[m], sets[stages[m]], lo))
+    end
+    for (j, pen) in level_steps(view(stages, 1:(m - 1)), x)
+        f = if pen
+            penalty_step_term!(model, alg, j, M, wi, wl)
+        else
+            state_get(model, Symbol(""), :level_term_, j)
+        end
+        name, trials = solve_least_term!(model, f, slv)
+        if isnothing(name)
+            return name, trials
+        end
+        hold_step!(model, alg, j, pen, sets, lo, free)
+    end
     part = set_level_barrier!(model, alg, free, wi, wl)
     JuMP.@expression(model, level_obj, state_get(model, Symbol(""), :obj_expr) + part)
     return solve_least_term!(model, level_obj, slv)
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Holds what one entry of [`level_steps`](@ref) minimised, for each later stage.
+
+# Arguments
+
+  - $(arg_dict[:model]) It holds the solution of the stage.
+  - `alg`: The objective of the finaliser.
+  - `j`: The stage, or zero for the penalty alone.
+  - `pen`: Whether the solve minimised the Objective Penalty.
+  - `sets`: The assets of each stage.
+  - `lo`: The least weight of each asset of the book.
+  - `free`: The assets that the last stage can move. The function adds those of stage `j`.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`hold_level!`](@ref)
+  - [`solve_level_stages!`](@ref)
+"""
+function hold_step!(model::JuMP.Model, alg::WfF_ProjG, j::Integer, pen::Bool,
+                    sets::AbstractDict, lo::VecNum, free::VecInt)::Nothing
+    # JuMP reads a solution only before the model changes.
+    v = pen ? JuMP.value(shared_get(model, :op)) : zero(eltype(lo))
+    if j > 0
+        append!(free, hold_level!(model, alg, j, sets[j], lo))
+    end
+    if pen
+        sc = get_constraint_scale(model)
+        v += weights_bound_tolerance(typeof(v)) * (1 + abs(v))
+        JuMP.@constraint(model, level_penalty_hold, sc * (shared_get(model, :op) - v) <= 0)
+    end
+    return nothing
 end
 """
     solve_finaliser_programme!(model::JuMP.Model, alg::WfF_ProjG, wi::VecNum,
@@ -697,14 +968,14 @@ Under an [`LInfNorm`](@ref) the largest deviation hides each lower level, so the
 
 When each asset above level zero can stay at its least weight, zero clipped to its bounds, that is the minimiser of each term. The answer then needs the last problem alone.
 
-Under a norm that is not squared, the order of ``\\pi`` is that of a lower level when a level above zero holds a weight. The last problem weighs the penalty against the deviation of level zero there, as it does in a book with no asset of zero risk. A [`SquaredL2Norm`](@ref), an [`L1Norm`](@ref) and a geometry have no such case, and their answer is the limit.
+Under a norm that is not squared, ``\\pi`` is of a lower order than ``f_{0}`` when a level above zero holds a weight. It then has a stage of its own before level zero, at the level of [`penalty_level`](@ref). The last problem decides among the books of least penalty. State a [`SquaredL2Norm`](@ref) to weigh the penalty against the deviation of level zero.
 
 # Algorithm
 
 With no levels, add the objective with [`set_clustering_weight_finaliser_alg!`](@ref), and solve with [`solve_projection_programme!`](@ref). With levels:
 
  1. Give each asset its stage with [`level_stages`](@ref), and fix each asset above stage zero at its least weight with [`fix_least_weights!`](@ref).
- 2. Add the objective over the assets of stage zero, and solve. A solve that succeeds has the answer.
+ 2. Add the objective over the assets of stage zero, and solve. A solve that succeeds has the answer, unless [`penalty_stage`](@ref) puts the penalty before level zero. A least weight that is not zero does that.
  3. Otherwise solve the stages with [`solve_level_stages!`](@ref). A stage that fails is a failure of the programme, so the fallback chain of the head can run. The answer of an earlier stage is not the limit.
  4. Give each asset that is still fixed its least weight exactly, and not to the tolerance of the solver.
 
@@ -741,8 +1012,8 @@ function solve_finaliser_programme!(model::JuMP.Model, alg::WfF_ProjG, wi::VecNu
     w = get_w(model)
     set_clustering_weight_finaliser_alg!(model, alg, wi[own], w[own])
     name, trials = solve_with_any!(model, slv)
-    if isnothing(name)
-        name, trials = solve_level_stages!(model, alg, lo, st, wi, wl, slv, trials)
+    if isnothing(name) || last(penalty_stage(model, alg, lo, st, wl, 0)) > 0
+        name, trials = solve_level_stages!(model, alg, lo, st, wi, wl, slv, name, trials)
     end
     res = JuMPResult(; trials = trials, success = !isnothing(name))
     if !res.success

@@ -7,9 +7,9 @@
 
 [provenance]
 julia = "1.13.5"
-commit = "c8c049db70"
+commit = "3a16555036"
 glossary_terms = 305
 
 [file]
 "docs/src/migration.md" = { comment = 2, words = 77905 }
-"docs/src/next_release/weight-levels-of-a-mix.md" = { glossary = 1, words = 539 }
+"docs/src/next_release/weight-levels-of-a-mix.md" = { glossary = 1, words = 572 }

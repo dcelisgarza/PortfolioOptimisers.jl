@@ -221,6 +221,62 @@ end
         @test w ≈ [x, 1 - x, 0, 0] atol = 1e-5
     end
 
+    @testset "A penalty under a norm that is not squared" begin
+        l2 = L2Regularisation(; val = 0.5, alg = QuadraticRiskExpression())
+        # The small risk makes the deviation of level zero smaller than the penalty, so the
+        # penalty splits level zero equally. Without it the L2 norm gives 0.1931 and 0.2069.
+        c, k = [0.7, 0.3, 1, 2], [0, 0, 1, 1]
+        slot = rows([1.0 1 0 0], [0.4])
+        w = fin(rel(L2Norm()), c, k, free(4); lcse = slot)[2]
+        @test w ≈ [0.1931034, 0.2068966, 0.12, 0.48] atol = 1e-4
+        for (n, r) in ((L2Norm(), [1, 4] / 5), (LpNorm(; p = 3), [1, 2^1.5] / (1 + 2^1.5)),
+                       (LInfNorm(), [1, 2] / 3))
+            rc, w = fin(rel(n), c, k, free(4); lcse = slot, l2 = l2)
+            @test solved(rc)
+            @test w ≈ [0.2; 0.2; 0.6 * r] atol = 1e-3
+        end
+        # The L1 norm weighs the penalty at level zero, and it fills the largest target first.
+        rc, w = fin(rel(L1Norm()), c, k, free(4); lcse = slot, l2 = l2)
+        @test solved(rc)
+        @test w[3:4] ≈ [0, 0.6] atol = 1e-5
+        # A floor of an asset of level one has the same effect, and level zero holds the rest.
+        rc, w = fin(rel(L2Norm()), c, k, free(4; lb = [0, 0, 0.2, 0]);
+                    lcse = rows([1.0 1 0 0], [1.0]), l2 = l2)
+        @test solved(rc)
+        @test w ≈ [0.4, 0.4, 0.2, 0] atol = 1e-3
+        # A true zero comes before each level, and the penalty comes next.
+        rc, w = fin(rel(L2Norm()), [1.0, 1, 3, 0], [0, 1, 1, 0], free(4);
+                    lcse = rows([1.0 0 0 0; 0 1 1 0], [0.1, 0.4]), l2 = l2)
+        @test solved(rc)
+        @test w ≈ [0.1, 0.2, 0.2, 0.5] atol = 1e-3
+        # Under the L2 norm a level one under a level two has the power of the penalty. The
+        # weights minimise `w2^2 / 0.5^2 + w3^2 / 1.5^2` over `2 A = 0.5`, plus the penalty.
+        c, k = [1.0, 0.5, 1.5, 2], [0, 1, 1, 2]
+        tie = rows([1.0 0 0 0; 0 1 1 0], [0.1, 0.4])
+        a2, a3 = 2 / 0.5^2 + 0.5, 2 / 1.5^2 + 0.5
+        x = 0.4 * a3 / (a2 + a3)
+        rc, w = fin(rel(L2Norm()), c, k, free(4); lcse = tie, l2 = l2)
+        @test solved(rc)
+        @test w ≈ [0.1, x, 0.4 - x, 0.5] atol = 1e-3
+        # The unit of the small risk moves nothing.
+        w = fin(rel(L2Norm()), c .* [1, 10, 10, 100], k, free(4); lcse = tie, l2 = l2)[2]
+        @test w ≈ [0.1, x, 0.4 - x, 0.5] atol = 1e-3
+        # Under a cubic norm, a level two under a level three.
+        rc, w = fin(rel(LpNorm(; p = 3)), c, [0, 2, 2, 3], free(4); lcse = tie, l2 = l2)
+        slope(x, c) = 16 * x^2 / c^3 + x
+        @test solved(rc)
+        @test sum(w[2:3]) ≈ 0.4 atol = 1e-5
+        @test slope(w[2], 0.5) ≈ slope(w[3], 1.5) rtol = 2e-2
+
+        @test PO.level_steps([1, 2, 3], 0.0) == [(3, false), (2, false), (1, false)]
+        @test PO.level_steps([1, 2, 3], 2.5) ==
+              [(3, false), (0, true), (2, false), (1, false)]
+        @test PO.level_steps([1, 2], 1.0) == [(2, false), (1, true)]
+        @test PO.level_steps([1, 2], Inf) == [(0, true), (2, false), (1, false)]
+        @test PO.level_steps(Int[], 0.5) == [(0, true)]
+        @test PO.penalty_level(LpNorm(; p = 1.5), 3.0) == 1
+    end
+
     @testset "A stage that fails is a failure, and the fallback runs" begin
         c, k = [0.6, 0.4, 0.5, 1.2, 0.9], [0, 0, 1, 1, 2]
         u = [0.1, 0.2, 0.15, 0.15, 1]
