@@ -616,6 +616,7 @@ Keywords correspond to the struct's fields.
 
 ## Validation
 
+  - No moment estimator that the prior holds has a [`FoldOnStep`](@ref) in its tree, see [`assert_fold_rule_place`](@ref). An `ArgumentError` is thrown otherwise.
   - `x_src` is `nothing`, `DataSource()` or `ExcessSource()`, see [`assert_returns_source`](@ref).
   - The `x_src` of `pe` is `nothing`, because the prior picks the returns that it reads, see [`assert_inner_reader`](@ref).
 
@@ -736,6 +737,8 @@ HighOrderPriorEstimator
                                      x_src::Option{<:AbstractReturnsSource})
         assert_returns_source(x_src, DATA_RETURNS_SOURCES, :HighOrderPriorEstimator)
         assert_inner_reader(pe, :pe, :HighOrderPriorEstimator)
+        assert_fold_rule_place(kte, :kte, "HighOrderPriorEstimator")
+        assert_fold_rule_place(ske, :ske, "HighOrderPriorEstimator")
         return new{typeof(pe), typeof(kte), typeof(ske), typeof(x_src)}(pe, kte, ske, x_src)
     end
 end

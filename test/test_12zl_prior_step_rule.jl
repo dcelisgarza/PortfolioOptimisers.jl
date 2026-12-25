@@ -252,24 +252,77 @@ end
         o = folded(EmpiricalPrior(; me = me), plain)
         @test isapprox(prior(o).mu, vec(mean(plain.X; dims = 1)); rtol = 1e-10)
     end
-    @testset "The step refuses the rule where it cannot fold" begin
+    @testset "The constructor refuses the rule where the step cannot fold" begin
+        me = PriorExpectedReturns(; pe = csfp, rule = FoldOnStep())
+        cov = Covariance(; me = me)
+        regression = DimensionReductionRegression(; ve = SimpleVariance(; me = me))
+        text(path) = "holds a `FoldOnStep` at `$path`"
+        host(; k...) = CrossSectionalFactorPrior(; minra = 5, factors = csfp.factors, k...)
+        # One row for each family of members that can hold the estimator.
+        for (path, build) in ("me.me.rule" =>
+                                  () -> EmpiricalPrior(; me = WindowedExpectedReturns(; me = me, window = 90)),
+                              "me.me.rule" => () -> EmpiricalPrior(; me = ShrunkExpectedReturns(; me = me)),
+                              "me.me.rule" => () -> EmpiricalPrior(; me = ExcessExpectedReturns(; me = me)),
+                              "ce.me.rule" => () -> EmpiricalPrior(; ce = cov),
+                              "ce.ce.me.rule" =>
+                                  () -> EmpiricalPrior(; ce = PortfolioOptimisersCovariance(; ce = cov)),
+                              "ce.me.rule" => () -> EmpiricalPrior(; ce = GerberCovariance(; me = me)),
+                              "ce.me.rule" =>
+                                  () -> EmpiricalPrior(; ce = MinimumCovarianceDeterminant(; me = me)),
+                              "kte.me.rule" => () -> HighOrderPriorEstimator(; kte = Cokurtosis(; me = me)),
+                              "ske.me.rule" => () -> HighOrderPriorEstimator(; ske = Coskewness(; me = me)),
+                              "ve.me.rule" => () -> host(; ve = SimpleVariance(; me = me)),
+                              "ce.me.rule" => () -> host(; ce = cov),
+                              "re.ve.me.rule" => () -> FactorPrior(; re = regression),
+                              "ve.me.rule" => () -> FactorPrior(; ve = SimpleVariance(; me = me)),
+                              "ve.me.rule" =>
+                                  () -> FactorBlackLittermanPrior(; sets = sets, views = views,
+                                                                  ve = SimpleVariance(; me = me)),
+                              "re.ve.me.rule" =>
+                                  () -> AugmentedBlackLittermanPrior(; sets = sets, a_views = views,
+                                                                     f_views = views, re = regression),
+                              "kte.me.rule" =>
+                                  () -> HighOrderFactorPriorEstimator(; kte = Cokurtosis(; me = me)),
+                              "ske.me.rule" =>
+                                  () -> HighOrderFactorPriorEstimator(; ske = Coskewness(; me = me)))
+            msg = message(build)
+            @test occursin(text(path), msg) && occursin("RefitOnRead()", msg)
+        end
+        # The positional constructor makes the check too, and the default rule passes it.
+        @test_throws ArgumentError EmpiricalPrior(cov, SimpleExpectedReturns(), nothing,
+                                                  nothing, nothing, nothing, nothing,
+                                                  nothing)
+        @test EmpiricalPrior(; ce = Covariance(; me = PriorExpectedReturns())).ce.me.rule ===
+              RefitOnRead()
+        # The place of the rule is right at each depth of priors, so each constructor takes it.
+        right = EmpiricalPrior(; me = me)
+        for pe in (right, HighOrderPriorEstimator(; pe = right), FactorPrior(; pe = right),
+                   Online(right),
+                   host(; pe = EmpiricalPrior(; me = PriorExpectedReturns(; rule = FoldOnStep()))),
+                   EmpiricalPrior(; me = PriorExpectedReturns(; pe = right)))
+            @test isa(pe, Union{PO.AbstractPriorEstimator, Online})
+        end
+        # The type of a member with no such rule answers, so the check has no cost.
+        plain_ce = PortfolioOptimisersCovariance()
+        @test Base.infer_return_type(PO.fold_rule_path, Tuple{typeof(plain_ce), Bool}) ===
+              Nothing
+        place(x) = PO.assert_fold_rule_place(x, :ce, "EmpiricalPrior")
+        place(plain_ce)
+        @test iszero(@allocated(place(plain_ce)))
+    end
+    @testset "The step refuses the rule that no constructor can judge" begin
         me = PriorExpectedReturns(; pe = csfp, rule = FoldOnStep())
         refused(pe, path) = occursin("holds a `FoldOnStep` at `$path`",
                                      message(() -> partial_fit!(pe, full)))
-        @test refused(EmpiricalPrior(;
-                                     me = WindowedExpectedReturns(; me = me, window = 90)),
-                      "me.me.rule")
-        @test refused(EmpiricalPrior(; ce = Covariance(; me = me)), "ce.me.rule")
+        # The inner prior is right by itself, and the outer prior fits it again.
         inner = PriorExpectedReturns(; pe = EmpiricalPrior(; me = me))
         @test refused(EmpiricalPrior(; me = inner), "me.pe.me.rule")
-        @test refused(HighOrderPriorEstimator(; pe = csfp, kte = Cokurtosis(; me = me)),
-                      "kte.me.rule")
+        fold = PriorExpectedReturns(; rule = FoldOnStep())
         @test refused(CrossSectionalFactorPrior(; minra = 5, factors = csfp.factors,
-                                                pe = EmpiricalPrior(;
+                                                pe = EmpiricalPrior(; me = fold,
                                                                     ce = Covariance(;
-                                                                                    me = PriorExpectedReturns(;
-                                                                                                              rule = FoldOnStep())))),
-                      "pe.ce.me.rule")
+                                                                                    alg = SemiMoment()))),
+                      "pe.me.rule")
         # The walk reads a vector and a Pair, and the default rule is not a match.
         @test PO.fold_rule_path([1, "a" => me]) == "[2].rule"
         @test isnothing(PO.fold_rule_path(PriorExpectedReturns()))

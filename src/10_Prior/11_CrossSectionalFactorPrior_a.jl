@@ -386,6 +386,7 @@ Keywords correspond to the struct's fields. `factors`, `neutralise` and `familie
   - Under [`FoldOnly`](@ref) in `carry`, no part makes the cost of a step of the carry fold grow with the stream, as [`assert_carry_rule`](@ref) states.
   - Under `srep = nothing`, `mp` is a [`MatrixProcessing`](@ref), as [`assert_systematic_repair`](@ref) states.
   - `mp` states the estimator with which the lift repairs the asset covariance, see [`assert_matrix_processing_posdef`](@ref).
+  - No moment estimator that the prior holds has a [`FoldOnStep`](@ref) in its tree, see [`assert_fold_rule_place`](@ref). An `ArgumentError` is thrown otherwise.
   - `x_src` is `nothing`, `DataSource()` or `ExcessSource()`, see [`assert_returns_source`](@ref).
   - The `x_src` of `pe` is `nothing`, because the prior picks the returns that it reads, see [`assert_inner_reader`](@ref).
 
@@ -619,6 +620,8 @@ julia> CrossSectionalFactorPrior(; factors = ["mkt" => ConstantExposure()], lag 
         assert_returns_source(x_src, DATA_RETURNS_SOURCES, :CrossSectionalFactorPrior)
         assert_inner_reader(pe, :pe, :CrossSectionalFactorPrior)
         assert_covariance_estimator(ce, :ce)
+        assert_fold_rule_place(ve, :ve, "CrossSectionalFactorPrior")
+        assert_fold_rule_place(ce, :ce, "CrossSectionalFactorPrior")
         assert_closed_unit_interval(t, :t)
         assert_finite(bp, :bp)
         assert_nonneg(bp, :bp)

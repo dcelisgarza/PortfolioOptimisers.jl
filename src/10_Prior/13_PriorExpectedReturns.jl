@@ -55,11 +55,17 @@ The rule has these limits.
 
   - The rows are stored twice, because the outer prior and the inner prior each keep them.
   - The inner prior must fold with no [`Online`](@ref) wrapper, see [`folds_unwrapped`](@ref). The constructor of [`PriorExpectedReturns`](@ref) refuses any other prior.
-  - The estimator must be the `me` of an [`EmpiricalPrior`](@ref) directly. A window, a shrinkage or a covariance around it fits it again, so the first step refuses the rule there.
+  - The estimator must be the `me` of an [`EmpiricalPrior`](@ref) directly. A window, a shrinkage, a covariance or a co-moment around it fits it again, and cannot keep the rule.
   - The state of a [`CrossSectionalFactorPrior`](@ref) has no merge and no view of the assets. An outer prior over it thus refuses a view of the assets after its first step.
   - A row that the inner prior refuses raises at the step. A [`CrossSectionalFactorPrior`](@ref) refuses a row with fewer than `minra` eligible assets, such as a holiday of every asset. Under [`RefitOnRead`](@ref) the step takes that row, and the call with no data raises.
 
 A [`PinnedChoice`](@ref) or a [`SeedWindow`](@ref) in the inner prior keeps its first value, because the inner prior holds its own state.
+
+An `ArgumentError` refuses the rule in any other place, and names the path to it. Three checks make the refusal.
+
+  - The constructor of a prior refuses the rule in a moment estimator or a regression that the prior holds, at any depth, see [`assert_fold_rule_place`](@ref). The refusal holds for a batch fit too.
+  - The constructor of a forecast rule of an [`OnlinePortfolioSelection`](@ref) refuses it in its forecaster.
+  - The first online step refuses a rule that no constructor can judge, see [`assert_carry_members`](@ref). An example is a prior that is correct by itself, inside an estimator that fits it again.
 
 # Constructors
 
@@ -78,6 +84,7 @@ FoldOnStep()
   - [`RefitOnRead`](@ref)
   - [`PriorExpectedReturns`](@ref)
   - [`folds_unwrapped`](@ref)
+  - [`assert_fold_rule_place`](@ref)
 """
 struct FoldOnStep <: AbstractPriorStepRule end
 """
@@ -586,15 +593,25 @@ function inner_prior_step(pe::AbstractPriorEstimator, rd::ReturnsResult, X::MatN
     return rebuild_struct(rd, (; X = X, nf = nothing, F = nothing, pnl = pnl))
 end
 """
-    fold_rule_path(est) -> Option{String}
+    fold_rule_path(est, enter::Bool = true) -> Option{String}
+    fold_rule_path(pe::AbstractPriorEstimator, enter::Bool = true) -> Option{String}
 
 Name the first field of an estimator tree that holds a [`FoldOnStep`](@ref), or answer `nothing`.
 
-The walk reads every field, the elements of a vector and the value of a Pair, as [`seed_window_path`](@ref) does.
+The walk reads every field, the elements of a vector and the value of a Pair, as [`seed_window_path`](@ref) does. The type of an estimator decides the answer of a tree with no such rule, so the walk then costs nothing at run time.
+
+# Algorithm
+
+ 1. A rule: answer the empty path when [`folds_on_step`](@ref) answers `true`, and `nothing` otherwise.
+ 2. An estimator: walk its fields in order, and answer the first path found, with the field name before it, as [`tree_path`](@ref) joins them.
+ 3. A prior: answer `nothing` when `enter` is `false`, and walk its fields otherwise.
+ 4. Any other value: answer `nothing`.
 
 # Arguments
 
   - `est`: The estimator, or any value that a field holds.
+  - `pe`: A prior in the tree.
+  - `enter`: Whether the walk enters a prior. A constructor gives `false`, because the constructor of the inner prior made the check of its own members.
 
 # Returns
 
@@ -606,25 +623,73 @@ The walk reads every field, the elements of a vector and the value of a Pair, as
   - [`assert_member_rules`](@ref)
   - [`tree_path`](@ref)
 """
-function fold_rule_path(est::Union{AbstractEstimator, StatsBase.CovarianceEstimator})
-    for f in fieldnames(typeof(est))
-        path = fold_rule_path(getfield(est, f))
-        if !isnothing(path)
-            return tree_path(f, path)
-        end
-    end
-    return nothing
+@generated function fold_rule_path(est::Union{AbstractEstimator,
+                                              StatsBase.CovarianceEstimator},
+                                   enter::Bool = true)
+    # One read for each field, as in `online_wrapper_path`, so each constructor of a prior
+    # makes the check at no cost (#2536).
+    reads = [:(path = fold_rule_path(getfield(est, $(QuoteNode(f))), enter);
+             isnothing(path) || return tree_path($(QuoteNode(f)), path))
+             for f in fieldnames(est)]
+    walk = Expr(:block, reads..., :(return nothing))
+    return est <: AbstractPriorEstimator ? :(enter ? $walk : nothing) : walk
 end
-function fold_rule_path(rule::AbstractPriorStepRule)
+function fold_rule_path(rule::AbstractPriorStepRule, ::Bool = true)
     return folds_on_step(rule) ? "" : nothing
 end
-function fold_rule_path(v::AbstractVector)
-    return element_path(fold_rule_path, v)
+function fold_rule_path(v::AbstractVector, enter::Bool = true)
+    return element_path(x -> fold_rule_path(x, enter), v)
 end
-function fold_rule_path(p::Pair)
-    return fold_rule_path(p.second)
+function fold_rule_path(p::Pair, enter::Bool = true)
+    return fold_rule_path(p.second, enter)
 end
-function fold_rule_path(::Any)
+function fold_rule_path(::Any, ::Bool = true)
+    return nothing
+end
+"""
+    assert_fold_rule_place(est, field::Symbol, name::AbstractString, enter::Bool = false) -> nothing
+    assert_fold_rule_place(me::PriorExpectedReturns, field::Symbol, name::AbstractString) -> nothing
+
+Refuse a [`FoldOnStep`](@ref) in a member of a prior that is not the place for it.
+
+The constructor of each prior that holds a moment estimator or a regression calls it on that member. The first online step calls it again with `enter = true`, through [`assert_carry_members`](@ref). An inner prior can be correct by itself and wrong in the prior that holds it.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. Any member: find the first rule with [`fold_rule_path`](@ref), and refuse it.
+ 2. A [`PriorExpectedReturns`](@ref) at construction: return. Only the `me` of an [`EmpiricalPrior`](@ref) holds one directly, which is the place of the rule. The constructor of its prior made its own check.
+
+# Arguments
+
+  - `est`, `me`: The member.
+  - `field`: The field of the prior that holds the member.
+  - `name`: The name of the prior in the message.
+  - `enter`: Whether the check enters a prior that `est` holds.
+
+# Validation
+
+  - The walk finds no [`FoldOnStep`](@ref). An `ArgumentError` that names the path and the cure is thrown otherwise.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`FoldOnStep`](@ref)
+  - [`fold_rule_path`](@ref)
+  - [`assert_carry_members`](@ref)
+"""
+function assert_fold_rule_place(est, field::Symbol, name::AbstractString,
+                                enter::Bool = false)::Nothing
+    path = fold_rule_path(est, enter)
+    @argcheck(isnothing(path),
+              ArgumentError("`$name` holds a `FoldOnStep` at `$(tree_path(field, path))`, and its online step cannot fold that prior. The step folds the prior that a `PriorExpectedReturns` holds in the `me` of an `EmpiricalPrior`, with no other estimator between them. Set the rule to `RefitOnRead()`, which fits the prior again over the rows."))
+    return nothing
+end
+function assert_fold_rule_place(::PriorExpectedReturns, ::Symbol, ::AbstractString)::Nothing
     return nothing
 end
 """
@@ -705,7 +770,7 @@ Refuse a rule in a member of a prior that the online step of the prior cannot ke
 
 # Validation
 
-  - No estimator in the tree of `est` holds a [`FoldOnStep`](@ref), see [`fold_rule_path`](@ref). The step folds only the prior that the `me` of an [`EmpiricalPrior`](@ref) holds directly. An `ArgumentError` that names the path is thrown otherwise.
+  - No estimator in the tree of `est` holds a [`FoldOnStep`](@ref), see [`assert_fold_rule_place`](@ref). The step folds only the prior that the `me` of an [`EmpiricalPrior`](@ref) holds directly. An `ArgumentError` that names the path is thrown otherwise.
   - When `folds` is `false`, no windowed estimator in the tree of `est` holds a [`SeedWindow`](@ref), see [`seed_window_path`](@ref). The step records no start of the window, so a new fit reads the last rows and not the window of the first fit. An `ArgumentError` that names the path is thrown otherwise. [`Online`](@ref) refuses such a tree too.
 
 # Returns
@@ -715,13 +780,11 @@ Refuse a rule in a member of a prior that the online step of the prior cannot ke
 # Related
 
   - [`assert_carry_members`](@ref)
-  - [`fold_rule_path`](@ref)
+  - [`assert_fold_rule_place`](@ref)
   - [`seed_window_path`](@ref)
 """
 function assert_member_rules(est, field::Symbol, name::AbstractString, folds::Bool)::Nothing
-    path = fold_rule_path(est)
-    @argcheck(isnothing(path),
-              ArgumentError("`$name` holds a `FoldOnStep` at `$(tree_path(field, path))`, and its online step cannot fold that prior. The step folds the prior that a `PriorExpectedReturns` holds in the `me` of an `EmpiricalPrior`, with no other estimator between them. Set the rule to `RefitOnRead()`, which fits the prior again over the rows."))
+    assert_fold_rule_place(est, field, name, true)
     if folds
         return nothing
     end

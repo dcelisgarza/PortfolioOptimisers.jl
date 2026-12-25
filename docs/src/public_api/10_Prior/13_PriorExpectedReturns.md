@@ -12,6 +12,8 @@ The field `rule` says what happens when an [`EmpiricalPrior`](@ref) holds the es
 EmpiricalPrior(; me = PriorExpectedReturns(; pe = CrossSectionalFactorPrior(; factors), rule = FoldOnStep()))
 ```
 
+The estimator with `FoldOnStep()` must be the `me` of the `EmpiricalPrior` itself. Below a shrinkage, a window, a covariance or a co-moment, the constructor of the prior throws an error that names the path to the rule. Use `RefitOnRead()` there.
+
 ```@docs
 PriorExpectedReturns
 PortfolioOptimisers.AbstractPriorStepRule

@@ -74,6 +74,7 @@ Keywords correspond to the struct's fields.
   - If `fill_limit` is not `nothing`, `0 < fill_limit <= 1`. The constructor refuses zero. Where no arm states a coverage floor, `nothing` already names every fill. The fit refuses a value above `1 - min_coverage` of the binding floor of the arms, because such a value can never fire.
   - If `max_scenarios` is not `nothing`, `max_scenarios > 0`.
   - `x_src` is `nothing`, `DataSource()` or `ExcessSource()`, see [`assert_returns_source`](@ref).
+  - `ce` holds no [`FoldOnStep`](@ref), and `me` holds none below another estimator, see [`assert_fold_rule_place`](@ref). An `ArgumentError` is thrown otherwise.
 
 ## The incremental fit
 
@@ -195,6 +196,8 @@ EmpiricalPrior
                             mask_record::Option{<:AbstractMaskRecord})
         assert_covariance_estimator(ce, :ce)
         assert_returns_source(x_src, DATA_RETURNS_SOURCES, :EmpiricalPrior)
+        assert_fold_rule_place(ce, :ce, "EmpiricalPrior")
+        assert_fold_rule_place(me, :me, "EmpiricalPrior")
         if !isnothing(horizon)
             @argcheck(horizon > 0, DomainError(horizon, "horizon must be > 0"))
         end

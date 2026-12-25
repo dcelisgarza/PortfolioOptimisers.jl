@@ -314,7 +314,15 @@ reads the estimate. So the choice goes to the caller, behind a type.
   message names `RefitOnRead()`. An inner `EmpiricalPrior` folds always, because it fits a member that
   does not fold over its own rows.
 - **The rule acts in the `me` of an `EmpiricalPrior` alone.** A window, a shrinkage, a covariance or a
-  co-moment around the estimator fits it again, so the first step refuses `FoldOnStep()` there by name.
+  co-moment around the estimator fits it again. The maintainer ruled that the refusal comes at
+  construction where a constructor can know the place (#3074, 2026-12-25). So `assert_fold_rule_place`
+  refuses `FoldOnStep()` by name in the constructor of each of the seven priors that hold a moment
+  estimator or a regression. The step made no check in four of them, where the rule had no effect. The
+  type of the member answers, so a prior with no such rule pays nothing. A constructor never refuses the direct `me` of an
+  `EmpiricalPrior`, at any depth of priors. Whether an outer estimator fits that prior again is a fact
+  of the outer step, so the first step keeps its own refusal for it. The other form was a check in each
+  of the 13 moment estimators that hold a `me`. It gives the error one constructor earlier, and each
+  new moment estimator must then remember the check.
   The forecaster of an online portfolio selection refuses it too. That head folds the returns alone and
   gives its forecaster a first row at which no covariance exists. Under `Online`, and in a batch fit,
   the rule has no effect, as `FoldOnly()` has none there.
