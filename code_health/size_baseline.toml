@@ -6,7 +6,7 @@
 [provenance]
 julia = "1.13.5"
 julia_syntax = "1.0.2"
-commit = "f273863cce"
+commit = "6cb53c7ef1"
 
 [file]
 "ext/PortfolioOptimisersCovarianceEstimationExt.jl" = { code = 144 }
@@ -230,7 +230,7 @@ commit = "f273863cce"
 "src/05_Moments/42_ObservationLaw.jl" = { code = 48 }
 "src/05_Moments/45_GraphicalLasso/01_GraphicalLassoSolver.jl" = { code = 184 }
 "src/05_Moments/45_GraphicalLasso/02_GraphicalLassoCovariance.jl" = { code = 342 }
-"src/05_Moments/45_GraphicalLasso/03_GraphicalLassoCrossValidation.jl" = { code = 174 }
+"src/05_Moments/45_GraphicalLasso/03_GraphicalLassoCrossValidation.jl" = { code = 172 }
 "src/06_Distance/01_Base_Distance.jl" = { code = 31 }
 "src/06_Distance/02_Distance.jl" = { code = 168 }
 "src/06_Distance/03_DistanceDistance.jl" = { code = 42 }

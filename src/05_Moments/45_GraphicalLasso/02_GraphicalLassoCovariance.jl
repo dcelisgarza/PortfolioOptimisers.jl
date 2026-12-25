@@ -537,7 +537,7 @@ Renders every field of a [`GraphicalLassoCovariance`](@ref) except `cache`.
 
 # Returns
 
-  - `fields::Tuple`: The names of the fields to render.
+  - `fields::Tuple`: The field names to render, every field but `cache`.
 
 # Related
 
@@ -880,7 +880,7 @@ end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Convert the matrix and the strength of a graphical lasso to one floating point type, the wider of their two.
+Convert the matrix and the strength of a graphical lasso to one type, the wider of their two. `S` is a covariance matrix, so that type is a floating point one, also for an integer strength.
 
 # Arguments
 
@@ -897,7 +897,7 @@ Convert the matrix and the strength of a graphical lasso to one floating point t
   - [`graphical_lasso_solve`](@ref)
 """
 function graphical_lasso_promote(S::MatNum, g::Num_VecNum)
-    T = float(promote_type(eltype(S), eltype(g)))
+    T = promote_type(eltype(S), eltype(g))
     return convert(Matrix{T}, S), T.(g)
 end
 """

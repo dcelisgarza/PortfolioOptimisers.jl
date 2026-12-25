@@ -750,11 +750,18 @@ end
     cs = GraphicalLassoCovariance(; ce = Covariance(; cvg = CoveragePolicy()),
                                   strength = CrossValidatedStrength(; cv = KFold(; n = 5),
                                                                     grid = grid))
-    for args in ((Xs,), (Xs, AssetPanel(; amsk = isfinite.(Xs), emsk = isfinite.(Xs))))
+    for args in ((Xs,), (Xs, AssetPanel(; amsk = trues(size(Xs)), emsk = isfinite.(Xs))))
         fs = graphical_lasso(cs, args...; strict = true)
         @test all(isfinite, fs.sigma) && all(isfinite, fs.curve.loss)
         @test fs.curve.loss == graphical_lasso(cs, args...).curve.loss
     end
+    # An asset that is inactive at the last row left the universe. It has no estimate, as in the
+    # covariance matrix without the penalty, and the folds still score the others.
+    gone = AssetPanel(; amsk = isfinite.(Xs), emsk = isfinite.(Xs))
+    fs = graphical_lasso(cs, Xs, gone; strict = true)
+    @test isnan.(fs.sigma) == isnan.(cov(cs.ce, Xs, gone; strict = true))
+    @test all(isnan, fs.sigma[1, :]) && all(isfinite, fs.sigma[2:3, 2:3])
+    @test all(isfinite, fs.curve.loss)
     @test_throws ArgumentError cov(cs.ce, Xs[[1:51; 61:T], :]; strict = true)
     @test_throws ArgumentError graphical_lasso(cs, Xs[[1:51; 61:T], :]; strict = true)
     # A part of a fold that covers no asset is left out.
