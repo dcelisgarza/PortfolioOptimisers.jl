@@ -1649,12 +1649,16 @@ end
             @test !isequal(b_flat, bars_fp(plot_forecast_evaluation_summary(args...)))
         end
         # Evaluations on different dates raise, unless the caller aligns or lists them.
+        # One panel with a blank first row starts a date later.
+        late_fp = copy(alpha_fp)
+        late_fp[1, :] .= NaN
+        fe_late_fp = forecast_evaluation(late_fp, y_fp; ppy = 252)
         @test_throws PortfolioOptimisers.ConflictingArgumentError plot_forecast_evaluation_summary([fe_fp,
-                                                                                                    fe3_fp])
+                                                                                                    fe_late_fp])
         for kw in ((; align = true), (; paired = false))
-            @test isequal(bars_fp(plot_forecast_evaluation_summary([fe_fp, fe3_fp]; kw...)),
-                          bars_fp(plot_forecast_evaluation_summary(forecast_evaluation_summary([fe_fp,
-                                                                                                fe3_fp];
+            fes = [fe_fp, fe_late_fp]
+            @test isequal(bars_fp(plot_forecast_evaluation_summary(fes; kw...)),
+                          bars_fp(plot_forecast_evaluation_summary(forecast_evaluation_summary(fes;
                                                                                                kw...))))
         end
         @test is_plot(plot_forecast_evaluation_summary([fe_fp]; quantiles = (0.2,)))
