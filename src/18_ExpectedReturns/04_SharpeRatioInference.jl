@@ -50,7 +50,8 @@ function sharpe_ratio_variance_factor(sr::Number, g1::Number, g2::Number)
     return one(sr) - g1 * sr + (g2 + 2) / 4 * sr^2
 end
 """
-    sharpe_ratio_moments(x::VecNum, rf::Number)
+    sharpe_ratio_moments(x::VecNum, rf::Number;
+                         constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
 
 Return the number of observations, the sample Sharpe ratio and its variance factor for a return series without its `NaN` entries.
 
@@ -60,7 +61,7 @@ Return the number of observations, the sample Sharpe ratio and its variance fact
 
  1. Drop the `NaN` entries of `x`.
  2. Take `T`, the number of entries that remain. When `T < 3`, the Sharpe ratio and the factor are `NaN`. Two observations always have a skewness of zero and a kurtosis of one, so they give no data about the shape of the distribution.
- 3. Take `m`, the sample mean of `x`, clamped to the least and the greatest entry, and `s`, the corrected sample standard deviation about `m`. The clamp moves nothing in exact arithmetic. On a constant series it makes `s` exactly zero. When `s` is not positive, the Sharpe ratio and the factor are `NaN`.
+ 3. Take `m` and `s`, the sample mean and the corrected sample standard deviation of `x`, with [`sample_mean_std`](@ref) under `constant`. A series that is constant to round-off has an `s` of exactly zero. When `s` is not positive, the Sharpe ratio and the factor are `NaN`.
  4. Divide the excess `m - rf` by `s`, to get `sr`.
  5. Read the sample skewness and the sample excess kurtosis of `x` about `m`. Give them with `sr` to [`sharpe_ratio_variance_factor`](@ref), to get `v`. When `v` is not positive, it is `NaN`.
 
@@ -68,6 +69,7 @@ Return the number of observations, the sample Sharpe ratio and its variance fact
 
   - `x`: Periodic return series.
   - $(arg_dict[:rf])
+  - $(arg_dict[:constant_series])
 
 # Returns
 
@@ -78,8 +80,10 @@ Return the number of observations, the sample Sharpe ratio and its variance fact
   - [`sharpe_ratio_variance_factor`](@ref)
   - [`probabilistic_sharpe_ratio`](@ref)
   - [`minimum_track_record_length`](@ref)
+  - [`sample_mean_std`](@ref)
 """
-function sharpe_ratio_moments(x::VecNum, rf::Number)
+function sharpe_ratio_moments(x::VecNum, rf::Number;
+                              constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
     if any(isnan, x)
         x = filter(!isnan, x)
     end
@@ -91,10 +95,7 @@ function sharpe_ratio_moments(x::VecNum, rf::Number)
     if T < 3
         return T, nan, nan
     end
-    # The clamp moves nothing in exact arithmetic. On a constant series it makes the mean the
-    # common value, so `s` is exactly zero.
-    m = clamp(mean(x), extrema(x)...)
-    s = std(x; mean = m)
+    m, s = sample_mean_std(x, o; constant = constant)
     if !(s > zero(s))
         return T, nan, nan
     end
@@ -103,8 +104,10 @@ function sharpe_ratio_moments(x::VecNum, rf::Number)
     return T, sr, v > zero(v) ? v : oftype(v, NaN)
 end
 """
-    probabilistic_sharpe_ratio(x::VecNum; bsr::Number = 0, rf::Number = 0)
-    probabilistic_sharpe_ratio(X::MatNum; bsr::Number = 0, rf::Number = 0)
+    probabilistic_sharpe_ratio(x::VecNum; bsr::Number = 0, rf::Number = 0,
+                               constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
+    probabilistic_sharpe_ratio(X::MatNum; bsr::Number = 0, rf::Number = 0,
+                               constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
 
 Compute the Probabilistic Sharpe Ratio, the probability that the true Sharpe ratio of a return series is greater than a benchmark.
 
@@ -134,7 +137,7 @@ The denominator is the square root of the variance factor of [`sharpe_ratio_vari
 # Algorithm
 
  1. Check `bsr` and `rf`, as `# Validation` states.
- 2. Take `T`, `sr` and `v`, the number of observations, the sample Sharpe ratio and its variance factor, through [`sharpe_ratio_moments`](@ref). It drops the `NaN` entries of `x`.
+ 2. Take `T`, `sr` and `v`, the number of observations, the sample Sharpe ratio and its variance factor, through [`sharpe_ratio_moments`](@ref) under `constant`. It drops the `NaN` entries of `x`.
  3. Multiply the excess `sr - bsr` by the square root of `T - 1`, and divide it by the square root of `v`, to get `z`.
  4. Evaluate the standard normal distribution function at `z`. A `NaN` from step 2 gives a `NaN`.
 
@@ -143,6 +146,7 @@ The denominator is the square root of the variance factor of [`sharpe_ratio_vari
   - $(arg_dict[:sr_x])
   - $(arg_dict[:bsr]) It defaults to `0`.
   - $(arg_dict[:rf]) It defaults to `0`, in the frequency of `x`.
+  - $(arg_dict[:constant_series])
 
 # Validation
 
@@ -151,7 +155,7 @@ The denominator is the square root of the variance factor of [`sharpe_ratio_vari
 
 # Returns
 
-  - `psr::Number`: The probability, for a vector `x`. It is `NaN` when `x` has fewer than three entries that are not `NaN`, when its standard deviation is zero, or when its variance factor is not positive.
+  - `psr::Number`: The probability, for a vector `x`. It is `NaN` when `x` has fewer than three entries that are not `NaN`, when its standard deviation is zero, or when its variance factor is not positive. The standard deviation of a series that is constant under `constant` counts as zero.
   - `psr::Vector`: One probability for each column, for a matrix `X`.
 
 # Examples
@@ -177,10 +181,11 @@ julia> round(probabilistic_sharpe_ratio(x; bsr = 0.2); digits = 6)
 
   - $(ref_dict[:sharpe_stderr]) Equation 11.
 """
-function probabilistic_sharpe_ratio(x::VecNum; bsr::Number = 0, rf::Number = 0)
+function probabilistic_sharpe_ratio(x::VecNum; bsr::Number = 0, rf::Number = 0,
+                                    constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
     @argcheck(isfinite(bsr), IsNonFiniteError("bsr must be finite, got $bsr"))
     @argcheck(isfinite(rf), IsNonFiniteError("rf must be finite, got $rf"))
-    T, sr, v = sharpe_ratio_moments(x, rf)
+    T, sr, v = sharpe_ratio_moments(x, rf; constant = constant)
     # The count enters in the type of the Sharpe ratio, so a `Float32` series stays `Float32`.
     z = (sr - bsr) * sqrt(max(T - 1, 0) * one(sr)) / sqrt(v)
     return Distributions.cdf(Distributions.Normal(zero(z), one(z)), z)
@@ -193,9 +198,11 @@ function probabilistic_sharpe_ratio(X::MatNum; kwargs...)
 end
 """
     minimum_track_record_length(x::VecNum; bsr::Number = 0, rf::Number = 0,
-                                alpha::Number = 0.05)
+                                alpha::Number = 0.05,
+                                constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
     minimum_track_record_length(X::MatNum; bsr::Number = 0, rf::Number = 0,
-                                alpha::Number = 0.05)
+                                alpha::Number = 0.05,
+                                constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
 
 Compute the Minimum Track Record Length, the number of observations that a return series needs for its Sharpe ratio to exceed a benchmark at a confidence level.
 
@@ -225,7 +232,7 @@ The length solves ``\\mathrm{PSR}(\\mathrm{SR}^{*}) = 1 - \\alpha`` for ``T``. W
 # Algorithm
 
  1. Check `alpha`, `bsr` and `rf`, as `# Validation` states.
- 2. Take `sr` and `v`, the sample Sharpe ratio and its variance factor, through [`sharpe_ratio_moments`](@ref). It drops the `NaN` entries of `x`.
+ 2. Take `sr` and `v`, the sample Sharpe ratio and its variance factor, through [`sharpe_ratio_moments`](@ref) under `constant`. It drops the `NaN` entries of `x`.
  3. Take the excess `d = sr - bsr`, and `za`, the quantile of the standard normal distribution at `1 - alpha`.
  4. Add one to `v` times the square of `za / d`, to get `n`.
  5. When `d` is not positive and `n` is not `NaN`, replace `n` with `Inf`.
@@ -236,6 +243,7 @@ The length solves ``\\mathrm{PSR}(\\mathrm{SR}^{*}) = 1 - \\alpha`` for ``T``. W
   - $(arg_dict[:bsr]) It defaults to `0`.
   - $(arg_dict[:rf]) It defaults to `0`, in the frequency of `x`.
   - `alpha`: Significance level. It defaults to `0.05`, a confidence level of 95 %.
+  - $(arg_dict[:constant_series])
 
 # Validation
 
@@ -270,12 +278,13 @@ Inf
   - $(ref_dict[:sharpe_stderr]) Equation 13.
 """
 function minimum_track_record_length(x::VecNum; bsr::Number = 0, rf::Number = 0,
-                                     alpha::Number = 0.05)
+                                     alpha::Number = 0.05,
+                                     constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
     @argcheck(zero(alpha) < alpha < one(alpha) / 2,
               DomainError(alpha, "alpha must satisfy 0 < alpha < 1/2"))
     @argcheck(isfinite(bsr), IsNonFiniteError("bsr must be finite, got $bsr"))
     @argcheck(isfinite(rf), IsNonFiniteError("rf must be finite, got $rf"))
-    _, sr, v = sharpe_ratio_moments(x, rf)
+    _, sr, v = sharpe_ratio_moments(x, rf; constant = constant)
     d = sr - bsr
     za = Distributions.quantile(Distributions.Normal(zero(d), one(d)), one(alpha) - alpha)
     n = one(d) + v * (za / d)^2
@@ -374,7 +383,8 @@ function expected_max_sharpe_ratio(N::Number, sigma::Number, mu::Number = 0)
 end
 """
     deflated_sharpe_ratio(x::VecNum_MatNum, srs::VecNum; rf::Number = 0,
-                          ntrials::Option{<:Number} = nothing)
+                          ntrials::Option{<:Number} = nothing,
+                          constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
 
 Compute the Deflated Sharpe Ratio, the probability that the true Sharpe ratio of the best of several trials is greater than zero.
 
@@ -405,7 +415,7 @@ Where:
  1. Check `srs`, as `# Validation` states, and drop its `NaN` entries.
  2. Take `M`, the number of entries that remain, and `sigma`, their corrected sample standard deviation. When `M = 1`, `sigma` is zero.
  3. Take the number of trials `ntrials`, or `M` when it is `nothing`, and compute the expected maximum Sharpe ratio at a zero mean with [`expected_max_sharpe_ratio`](@ref), to get `bsr`.
- 4. Compute the [`probabilistic_sharpe_ratio`](@ref) of `x` against `bsr`.
+ 4. Compute the [`probabilistic_sharpe_ratio`](@ref) of `x` against `bsr`, under `constant`.
 
 # Arguments
 
@@ -413,6 +423,7 @@ Where:
   - `srs`: Sharpe ratios per period of every trial of the search, the selected trial included. Their number and their dispersion set the benchmark.
   - $(arg_dict[:rf]) It defaults to `0`, in the frequency of `x`.
   - `ntrials`: Number of independent trials. It defaults to `nothing`, which counts every entry of `srs` that is not `NaN` as an independent trial. Correlated trials are fewer independent trials, and [`implied_independent_trials`](@ref) estimates their number.
+  - $(arg_dict[:constant_series])
 
 # Validation
 
@@ -445,7 +456,8 @@ julia> round(deflated_sharpe_ratio(x, [0.1, 0.3, 0.5, 0.2, 0.4]); digits = 6)
   - $(ref_dict[:bailey2014deflated]) Equation 2.
 """
 function deflated_sharpe_ratio(x::VecNum_MatNum, srs::VecNum; rf::Number = 0,
-                               ntrials::Option{<:Number} = nothing)
+                               ntrials::Option{<:Number} = nothing,
+                               constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
     @argcheck(!any(isinf, srs), IsNonFiniteError("srs must not hold an infinite entry"))
     srs = filter(!isnan, srs)
     @argcheck(!isempty(srs),
@@ -454,7 +466,7 @@ function deflated_sharpe_ratio(x::VecNum_MatNum, srs::VecNum; rf::Number = 0,
     s = std(srs)
     sigma = M > 1 ? s : zero(s)
     bsr = expected_max_sharpe_ratio(something(ntrials, M), sigma)
-    return probabilistic_sharpe_ratio(x; bsr = bsr, rf = rf)
+    return probabilistic_sharpe_ratio(x; bsr = bsr, rf = rf, constant = constant)
 end
 """
     implied_independent_trials(M::Integer, rho::Number)
