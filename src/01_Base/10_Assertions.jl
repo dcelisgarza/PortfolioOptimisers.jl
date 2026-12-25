@@ -833,7 +833,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Turn each matrix keyword of a call to `observations × assets`, as [`dims_oriented`](@ref) turns the returns.
 
-A wrapper that turns `X` and calls its inner estimator with `dims = 1` must turn the matrices that follow the orientation of `X` too, such as the masks, the implied volatilities and the codes of Known Groups. A matrix that is not turned raises a `DimensionMismatch`, and a square one gives a wrong answer.
+A wrapper that turns `X` calls its inner estimator with `dims = 1`. It must then also turn each matrix that follows the orientation of `X`. Examples are the masks, the implied volatilities and the codes of Known Groups. A matrix that is not turned raises a `DimensionMismatch`, and a square one gives a wrong answer.
 
 # Arguments
 

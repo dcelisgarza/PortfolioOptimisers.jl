@@ -655,7 +655,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Compute the variance series of a call with Known Groups, one fit of the panel method of `var` at each row.
 
-A call with the keyword `groups` reads the groups of each row, so no reduce-and-expand series answers it. [`panel_series_row`](@ref) reduces the window to its Coverage Universe for a plain estimator, with and without an Asset Panel, and it cuts the codes with the assets.
+A call with the keyword `groups` reads the groups of each row, so no reduce-and-expand series answers it. [`panel_series_row`](@ref) reduces the window to its Coverage Universe for a plain estimator, with and without an Asset Panel. It cuts the codes with the assets.
 
 # Algorithm
 
