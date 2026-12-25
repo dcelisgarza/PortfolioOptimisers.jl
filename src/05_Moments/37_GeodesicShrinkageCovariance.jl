@@ -1017,7 +1017,7 @@ When `ce.ce` is mask-aware, by [`reads_active_mask`](@ref), each row fits the pa
 """
 function variance_series(ce::GeodesicShrinkageCovariance, X::MatNum,
                          pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)
-    return if haskey(kwargs, :groups)
+    return if !isnothing(get(kwargs, :groups, nothing))
         expanding_panel_series(ce, X, pnl; dims = dims, kwargs...)
     elseif reads_active_mask(ce) || reads_panel_fields(ce)
         variance_series(ce, nothing, nothing, X, pnl; dims = dims, kwargs...)

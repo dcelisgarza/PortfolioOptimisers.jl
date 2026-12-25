@@ -1380,7 +1380,7 @@ Run the reduce-and-expand variance series over an Asset Panel, the body of the r
 
 The root method states the rule and the `# Algorithm`. The body is a function of its own, because a [`PortfolioOptimisersCovariance`](@ref) over a plain leaf estimator, by [`reduces_each_window`](@ref), takes this series too. Its own panel method of `variance_series` overrides the root, so it calls this function and does not refit through [`panel_series_row`](@ref), which costs more for each row and gives the same values.
 
-The codes `groups` of Known Groups and the implied volatilities `iv` hold one entry for each observation and asset, so each row needs its own cut of them. [`expanding_panel_series`](@ref) makes that cut, so it answers a call with `groups`, and a call with `iv` of an estimator that reads the surface, by [`reads_implied_volatility`](@ref).
+The codes `groups` of Known Groups and the implied volatilities `iv` hold one entry for each observation and asset, so each row needs its own cut of them. [`expanding_panel_series`](@ref) makes that cut, so it answers a call with `groups`, and a call with `iv` of an estimator that reads the surface, by [`reads_implied_volatility`](@ref). The value `nothing` of `groups` states no codes. The other keywords turn with `X`, through [`dims_oriented_keywords`](@ref), because each row is a fit with `dims = 1`.
 
 # Arguments
 
@@ -1388,7 +1388,7 @@ The codes `groups` of Known Groups and the implied volatilities `iv` hold one en
   - $(arg_dict[:X])
   - $(arg_dict[:pnl_moment])
   - $(arg_dict[:dims])
-  - `kwargs...`: Additional keyword arguments passed to the estimator.
+  - `kwargs...`: Additional keyword arguments passed to the estimator. A matrix that has the axes of `X` has the orientation of `X`.
 
 # Returns
 
@@ -1399,13 +1399,16 @@ The codes `groups` of Known Groups and the implied volatilities `iv` hold one en
   - [`PortfolioOptimisersCovariance`](@ref)
   - [`reduces_each_window`](@ref)
   - [`expanding_panel_series`](@ref)
+  - [`dims_oriented_keywords`](@ref)
 """
 function coverage_variance_series(ce::AbstractCovarianceEstimator, X::MatNum,
                                   pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)
-    if haskey(kwargs, :groups) || (haskey(kwargs, :iv) && reads_implied_volatility(ce))
+    if !isnothing(get(kwargs, :groups, nothing)) ||
+       (haskey(kwargs, :iv) && reads_implied_volatility(ce))
         return expanding_panel_series(ce, X, pnl; dims = dims, kwargs...)
     end
     X = dims_oriented(dims, X)
+    kw = dims_oriented_keywords(dims; kwargs...)
     val, amsk = coverage_series_frame(X, pnl)
     for t in axes(X, 1)
         Xt = view(X, 1:t, :)
@@ -1417,7 +1420,7 @@ function coverage_variance_series(ce::AbstractCovarianceEstimator, X::MatNum,
             continue
         end
         val[t, cmsk] = vec(Statistics.var(obs_weights_view(ce, 1:t), Xt[:, cmsk]; dims = 1,
-                                          kwargs...))
+                                          kw...))
     end
     return isone(dims) ? val : permutedims(val)
 end

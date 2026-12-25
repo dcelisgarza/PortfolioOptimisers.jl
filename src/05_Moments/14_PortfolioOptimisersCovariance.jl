@@ -417,10 +417,11 @@ Compute the variance series of a [`PortfolioOptimisersCovariance`](@ref) in one 
 
 # Algorithm
 
- 1. Allocate the series with the element type of `X`.
- 2. For each observation `t`, fold row `t` of `X` into the composite, with row `t` of the masks that [`fold_mask_keywords`](@ref) gives for the inner estimator.
- 3. Read the processed covariance with `Statistics.cov` of the folded composite, and write its diagonal into row `t`.
- 4. Return the series.
+ 1. Drop the keyword `groups`, the codes of Known Groups. No estimator that folds reads it, and the batch fit of such an estimator ignores it, so the series is the same with and without it.
+ 2. Allocate the series with the element type of `X`.
+ 3. For each observation `t`, fold row `t` of `X` into the composite, with row `t` of the masks that [`fold_mask_keywords`](@ref) gives for the inner estimator.
+ 4. Read the processed covariance with `Statistics.cov` of the folded composite, and write its diagonal into row `t`.
+ 5. Return the series.
 
 # Arguments
 
@@ -443,13 +444,14 @@ Compute the variance series of a [`PortfolioOptimisersCovariance`](@ref) in one 
 function fold_variance_series(ce::PortfolioOptimisersCovariance, X::MatNum,
                               amsk::Option{<:AbstractMatrix{<:Bool}},
                               emsk::Option{<:AbstractMatrix{<:Bool}}; kwargs...)
+    kw = Base.structdiff(values(kwargs), NamedTuple{(:groups,)})
     val = Matrix{eltype(X)}(undef, size(X)...)
     est = ce
     for t in axes(X, 1)
         rows = t:t
         est = partial_fit!(est, view(X, rows, :); dims = 1,
                            fold_mask_keywords(ce.ce, windowed_rows(amsk, rows, 1),
-                                              windowed_rows(emsk, rows, 1))..., kwargs...)
+                                              windowed_rows(emsk, rows, 1))..., kw...)
         val[t, :] = LinearAlgebra.diag(Statistics.cov(est))
     end
     return val
@@ -516,7 +518,7 @@ The reduce-and-expand series of [`variance_series(ce::AbstractCovarianceEstimato
   - $(arg_dict[:X])
   - $(arg_dict[:pnl_moment])
   - $(arg_dict[:dims])
-  - `kwargs...`: More keyword arguments for the inner estimator, which can carry `active_mask` and `estimation_mask` in the matrix method, and the codes `groups` of a [`BlockDiagonalCovariance`](@ref). A mask, `iv` and a matrix `groups` have the orientation of `X`.
+  - `kwargs...`: More keyword arguments for the inner estimator, which can carry `active_mask` and `estimation_mask` in the matrix method, and the codes `groups` of a [`BlockDiagonalCovariance`](@ref). An inner estimator that reads no codes ignores them. A mask, `iv` and a matrix `groups` have the orientation of `X`.
 
 # Validation
 

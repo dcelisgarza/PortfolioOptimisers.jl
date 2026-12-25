@@ -94,7 +94,7 @@ function graphical_lasso_fold_matrix(ce::StatsBase.CovarianceEstimator,
     end
     ce = WindowedCovariance(; ce = library_covariance_estimator(ce), window = rows)
     kw = Base.structdiff(smp.kwargs, NamedTuple{(:strict,)})
-    if ((!isempty(smp.pnl) || haskey(kw, :groups)) &&
+    if ((!isempty(smp.pnl) || !isnothing(get(kw, :groups, nothing))) &&
         !covers_an_asset(ce, smp.X, get(smp.pnl, 1, nothing); kw...)) ||
        !isnothing(fit_rows_message(ce, smp.X, smp.pnl...;
                                    active_mask = get(kw, :active_mask, nothing)))

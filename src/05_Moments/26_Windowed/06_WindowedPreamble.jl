@@ -380,7 +380,7 @@ Step 2 passes `iv = ivt` also when `ivt` is `nothing`, as the generated `var` me
 function windowed_series_row(est, w::Option{<:ObsWeights}, rows::VecInt, X::MatNum,
                              ::Nothing; dims::Int = 1, kwargs...)
     inner, Xt, ivt, kw = windowed_preamble(est, w, rows, X; dims = dims, kwargs...)
-    if haskey(kw, :groups) &&
+    if !isnothing(get(kw, :groups, nothing)) &&
        !covers_an_asset(inner, Xt, nothing; dims = dims, iv = ivt, kw...)
         return coverage_nan_frame(similar(Xt, size(Xt, 3 - dims)))
     end
