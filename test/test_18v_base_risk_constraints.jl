@@ -1063,6 +1063,11 @@ end
         @test isa(res1.retcode, OptimisationSuccess)
         @test isapprox(res1.w, res2.w; rtol = 1e-3)
     end
+    # A head that solves its model once refuses a sweep on a later measure too.
+    swept = [MaximumDrawdown(), MaximumDrawdown(; settings = bound_ui(Frontier(; N = 3)))]
+    for head in heads[2:3]
+        @test_throws ArgumentError optimise(head(swept), rd_ui)
+    end
     # The two sides of the barrier of the centring hold the same number of measures, so a
     # second equal measure does not move the weights.
     ws = [optimise(noc(UnconstrainedNearOptimalCentering())(r), rd_ui).w

@@ -24,6 +24,9 @@ MeanRisk(; r = [bound, MaximumDrawdown(), StandardDeviation()], opt = opt)
 | `[MaximumDrawdown(), bound]` | The bound was not in the model | The bound holds |
 | Two bounds | The first bound held | The smaller bound holds |
 | Two instances with `rke = true` | The first instance counted | Each one counts, times its `scale` |
+| A [`Frontier`](@ref) or a vector of bounds on a later instance | The sweep was not in the model | [`MeanRisk`](@ref) and [`NearOptimalCentering`](@ref) sweep it. Every other JuMP optimiser throws an `ArgumentError`, as it does for a sweep on the first instance |
+
+A sweep on a later instance changes the shape of the result. `[MaximumDrawdown(), swept]`, where `swept` has `ub = Frontier(; N = 3)`, gave one portfolio and now gives three. Two instances with three points each give nine, one for each pair of bounds. Give the later instance one number for one portfolio.
 
 The weights of [`NearOptimalCentering`](@ref) move too. Its risk targets already held each instance with `rke = true`, but its model held the first instance alone. The two sides now agree. To keep the risk of the last release, remove the instances that the warning named.
 
