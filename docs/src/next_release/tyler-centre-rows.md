@@ -47,7 +47,8 @@ cov(TylerCovariance(), X)
 - Most such windows have no fit. The fit left out the days near its location, and gave a covariance of the usual size with no message. That covariance solves no equation of the fit. It now raises a `SingularFitError`. In 1,152 windows of three to eight assets, with 0.9 to 1.4 times this limit on a line or a plane, 37 raised before and 325 raise now. A long run finds no fit on any of them.
 - `PenalisedShrinkage` follows the same rule. An intensity `rho` raises the limit by the factor `1 / (1 - rho)`. `TraceNormalisedShrinkage` with a positive intensity has no limit.
 - The limit is exact for a location on the line. With its location off the line, a window can have a fit above the limit, and the fit returns it.
-- The rule reads a window with an observation near the last location. On the others, the fit can still give a volatility near zero, in most cases with the warning of `iters`. One asset of two with no return on more than half of the days gives either result.
+- The unit of an asset does not change which observations count as near the location.
+- The rule reads a window with an observation near the last location. It reads the last shape of iterations that did not converge too, so some windows that gave the warning of `iters` now raise. On the others, the fit can still give a volatility near zero, in most cases with that warning. One asset of two with no return on more than half of the days gives either result.
 
 Use `shr = TylerShrinkage()`, or remove the assets that do not trade.
 

@@ -195,7 +195,7 @@ end
 
 Returns the runs of the observations near the last location of a joint fit, the nearest first, each with its location.
 
-A run holds the observations at one point, by the rule of [`away_from_centre`](@ref) on the distances from it. Its location is the observation in the element type of `mu`, which the weights can make wider than the one of `X`. A run can hold different observations, whose distance is below the resolution of the fit. When `mu` lies at them too, it stays the location. With one asset, it is thus the median of the sample, and not one of the two middle observations.
+A run holds the observations at one point, by the rule of [`away_from_centre`](@ref) on the distances of [`unit_free_distances`](@ref) from it. Its location is the observation in the element type of `mu`, which the weights can make wider than the one of `X`. A run can hold different observations, whose distance is below the resolution of the fit. When `mu` lies at them too, it stays the location. With one asset, it is thus the median of the sample, and not one of the two middle observations.
 
 # Arguments
 
@@ -213,6 +213,7 @@ A run holds the observations at one point, by the rule of [`away_from_centre`](@
 
   - [`vertex_run_fit`](@ref)
   - [`off_every_run`](@ref)
+  - [`unit_free_distances`](@ref)
 """
 function near_runs(X::MatNum, mu::VecNum, d2::VecNum, wt::VecNum,
                    near::AbstractVector{Bool})
@@ -222,16 +223,49 @@ function near_runs(X::MatNum, mu::VecNum, d2::VecNum, wt::VecNum,
         if left[i]
             # A copy in the type of the iterate, which the weights can widen.
             x = convert(typeof(mu), X[i, :])
-            e2 = vec(sum(abs2, X .- transpose(x); dims = 2))
+            e2, s = unit_free_distances(X, x)
             m = Statistics.median(e2)
             run = .!iszero.(wt) .& .!away_from_centre(e2, m)
             left[run] .= false
             same = all(j -> view(X, j, :) == view(X, i, :), findall(run))
-            at = sum(abs2, mu - x) <= eps(typeof(m)) * m
+            at = sum(abs2, (mu - x) ./ s) <= eps(typeof(m)) * m
             push!(runs, (!same && at ? mu : x, run))
         end
     end
     return runs
+end
+"""
+    unit_free_distances(X::MatNum, mu::VecNum) -> Tuple{VecNum, VecNum}
+
+Returns the squared distance of each observation from a location, with each asset in a unit of its own size.
+
+The function divides each column of `X .- mu` by its mean absolute value. A change of the unit of one asset thus moves no distance. In the coordinates of the data, an asset with large returns hides the distance along the other assets. Two different observations then read as one, and an observation away from the location reads as at it.
+
+The mean absolute value of an asset that never leaves the location is zero, and the function divides by one there.
+
+# Arguments
+
+  - `X`: The data matrix of the iterations, `observations × assets`.
+  - `mu`: The location.
+
+# Returns
+
+  - `d2::VecNum`: The squared distance of each observation.
+  - `s::VecNum`: The size of each asset.
+
+# Related
+
+  - [`near_runs`](@ref)
+  - [`drops_away_row`](@ref)
+  - [`stalled_steps`](@ref)
+  - [`away_from_centre`](@ref)
+"""
+function unit_free_distances(X::MatNum, mu::VecNum)
+    D = X .- transpose(mu)
+    s = vec(sum(abs, D; dims = 1)) ./ size(D, 1)
+    s .= ifelse.(iszero.(s), one(eltype(s)), s)
+    D ./= transpose(s)
+    return vec(sum(abs2, D; dims = 2)), s
 end
 """
     settled_iterate(X::MatNum, mu::VecNum, V::MatNum, wt::VecNum,
@@ -310,9 +344,9 @@ end
 
 Answer whether the metric of a shape leaves out an observation that is not at the location.
 
-An observation away from the location has a direction, and the equations of the fit read that direction at each distance. An iteration leaves out an observation whose squared distance in the metric of the shape is zero by the rule of [`away_from_centre`](@ref). The observation must then be at the location in the coordinates of the data too, by the same rule. Otherwise, the iterate solves the equations of the sample without that observation, and it is no fit of the sample.
+An observation away from the location has a direction, and the equations of the fit read that direction at each distance. An iteration leaves out an observation whose squared distance in the metric of the shape is zero by the rule of [`away_from_centre`](@ref). The observation must then be at the location in the distances of [`unit_free_distances`](@ref) too, by the same rule. Otherwise, the iterate solves the equations of the sample without that observation, and it is no fit of the sample.
 
-The two metrics agree on a sound shape, to a factor of about the number of assets. They differ when the shape is almost singular. An observation on a flat that the shape collapses is then near the location only because the other observations are far from it.
+Relative to their medians, the two distances of an observation differ by at most the condition number of the shape in the same units. On a sound shape, an observation that the iteration leaves out is thus near the location in both. When the shape is almost singular, the factor is large. An observation on a flat that the shape collapses is then near the location only because the other observations are far from it.
 
 # Arguments
 
@@ -329,6 +363,7 @@ The two metrics agree on a sound shape, to a factor of about the number of asset
 
   - [`settled_iterate`](@ref)
   - [`flat_collapses`](@ref)
+  - [`unit_free_distances`](@ref)
   - [`away_from_centre`](@ref)
 """
 function drops_away_row(X::MatNum, mu::VecNum, d2::VecNum, wt::VecNum)
@@ -336,7 +371,7 @@ function drops_away_row(X::MatNum, mu::VecNum, d2::VecNum, wt::VecNum)
     if !any(dropped)
         return false
     end
-    pos = away_from_centre(vec(sum(abs2, X .- transpose(mu); dims = 2)))
+    pos = away_from_centre(first(unit_free_distances(X, mu)))
     return any(i -> dropped[i] && pos[i], eachindex(dropped, pos))
 end
 """
@@ -575,8 +610,8 @@ function run_fit(X::MatNum, mu::VecNum, wt::VecNum, run::AbstractVector{Bool},
     end
     # The constructor, not the generic `weights` of StatsAPI, whose other methods return vectors.
     fit = tyler_steps(X, StatsBase.Weights(wk), mu, reg, iters)
-    # The location is on each flat of the test, so the test holds in every metric. It comes before
-    # the next iterations, because a shape that collapses takes the flat to the location.
+    # The location is on each flat of the test, so the test holds in every metric. `settled_iterate`
+    # refuses the same windows. This read comes first because it saves the time of its iterations.
     C = isnothing(fit) ? nothing : scatter_cholesky(fit[2], size(X, 1))
     if isnothing(C) || flat_collapses(reg, X, mu, C, squared_distances(X, mu, C), wk, true)
         return nothing

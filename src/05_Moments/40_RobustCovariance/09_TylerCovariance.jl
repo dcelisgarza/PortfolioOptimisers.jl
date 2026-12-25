@@ -821,7 +821,11 @@ With a fixed centre, the result is the last iterate and the flag `false`. With n
 
 With no fixed centre, the location can reach an observation, and its squared distance then stays near `eps` times the median. [`away_from_centre`](@ref) then keeps the term of the observation at one step and leaves it out at the next, so the shape does not converge.
 
-The function reads the location as [`converged_steps`](@ref) does, see [`vertex_fit`](@ref), but with the squared distances in the coordinates of the data. A shape that does not converge can tend to a singular matrix. In its metric, an observation away from the location can read as near it.
+The function reads the location as [`converged_steps`](@ref) does, in the metric of the last shape, see [`vertex_fit`](@ref). A shape that does not converge can tend to a singular matrix, and its metric can then hide an observation near the location. An observation that is near it in the distances of [`unit_free_distances`](@ref) thus counts as one at the location too. Neither reading depends on the unit of an asset.
+
+The metric of the last shape can also read an observation away from the location as near it. [`settled_iterate`](@ref) then goes on from the last shape, and refuses it when a flat collapses it. A last shape that [`scatter_cholesky`](@ref) reads as singular gives `nothing`.
+
+The method of a fixed centre reads the squared distances of [`unit_free_distances`](@ref), and not the metric of that shape. It counts the observations away from the centre, and a shape that is almost singular hides some of them.
 
 A location on observations that the others do not hold in balance is a failed fit, and the function returns `nothing`. A location that they hold in balance is the fixed point. The function then returns the shape fitted without these observations, and the flag of that fit. Otherwise, it returns the last iterate and the flag `false`.
 
@@ -843,6 +847,8 @@ A location on observations that the others do not hold in balance is a failed fi
 
   - [`tyler_steps`](@ref)
   - [`converged_steps`](@ref)
+  - [`near_scale`](@ref)
+  - [`unit_free_distances`](@ref)
 """
 @inline function stalled_steps(::MatNum, mu::VecNum, V::MatNum, ::VecNum, ::VecNum,
                                ::ShapeShrinkage, ::Integer)
@@ -850,8 +856,9 @@ A location on observations that the others do not hold in balance is a failed fi
 end
 @inline function stalled_steps(X::MatNum, mu::VecNum, V::MatNum, ::VecNum, wt::VecNum,
                                ::Nothing, ::Integer)
-    # The coordinates of the data, for the reason that the method of the joint location gives.
-    d2 = vec(sum(abs2, X .- transpose(mu); dims = 2))
+    # Not the metric of the shape: when it is almost singular, an observation away from the
+    # centre reads as at it.
+    d2 = first(unit_free_distances(X, mu))
     return if away_shape_exists(d2, wt, Statistics.median(d2), size(V, 1))
         mu, V, false
     else
@@ -861,10 +868,15 @@ end
 @inline function stalled_steps(X::MatNum, mu::VecNum, V::MatNum, ::Nothing, wt::VecNum,
                                reg::Option{<:ShapeShrinkage}, iters::Integer)
     # Inlined, as `tyler_steps` is, so that its result is not boxed.
-    # The squared distances in the coordinates of the data, not in the metric of the last
-    # shape: a shape that does not converge can tend to a singular matrix, in whose metric an
-    # observation away from the location reads as near it.
-    d2 = vec(sum(abs2, X .- transpose(mu); dims = 2))
+    C = scatter_cholesky(V, size(X, 1))
+    if isnothing(C)
+        return nothing
+    end
+    d2 = squared_distances(X, mu, C)
+    # The metric of a shape that is almost singular can hide an observation near the location.
+    e2 = first(unit_free_distances(X, mu))
+    tol = sqrt(eps(eltype(e2))) * near_scale(e2, wt, Statistics.median(e2))
+    d2 .= ifelse.(e2 .<= tol, zero(eltype(d2)), d2)
     return vertex_fit(X, mu, V, d2, wt, Statistics.median(d2), reg, iters, false)
 end
 """

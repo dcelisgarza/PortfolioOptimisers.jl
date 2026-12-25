@@ -3077,9 +3077,55 @@ end
         # Below the share, the fit exists.
         @test isposdef(cov(ce, one_moves(StableRNG(2), Float64, 60, 3, 15)))
     end
+    @testset "The unit of an asset moves the shape by that unit alone (#3051)" begin
+        ce = TylerCovariance()
+        function in_unit(X, j, u)
+            Y = copy(X)
+            Y[:, j] .*= u
+            return Y
+        end
+        # The line holds more than its share. In the coordinates of the data, the second asset
+        # hid the rows that the shape left out. The volatility was 727 times the one of an asset.
+        X = Float32.(in_unit(one_moves(StableRNG(33), Float64, 60, 5, 18), 2, 1000))
+        @test_throws SingularFitError cov(ce, X)
+        # The line holds less than its share. Different rows near the location read as one, and
+        # the fit raised.
+        for (seed, n, p, m, j, u) in
+            ((192, 40, 5, 6, 1, 1.0f-3), (4, 60, 3, 18, 1, 1.0f-3),
+             (7, 60, 5, 10, 2, 1.0f3), (19, 60, 5, 10, 1, 1.0f-3))
+            X = one_moves(StableRNG(seed), Float32, n, p, m)
+            v = ones(Float32, p)
+            v[j] = u
+            @test cov(ce, in_unit(X, j, u)) ≈ v .* cov(ce, X) .* transpose(v) rtol = 1e-3
+        end
+        # The runs of two different rows near the location.
+        X = [0.0 0; 1e-3 0; 1e3 1; -2e3 1; 1e3 -2; 3e3 2]
+        for u in (1, 1e9)
+            Y = in_unit(X, 2, u)
+            runs = POR.near_runs(Y, Y[1, :], [0.0, 1, 9, 9, 9, 9], ones(6),
+                                 [true; true; falses(4)])
+            @test last.(runs) == [1:6 .== 1, 1:6 .== 2]
+            @test POR.unit_free_distances(Y, Y[1, :])[1] ≈
+                  POR.unit_free_distances(X, X[1, :])[1]
+        end
+        # An asset that never leaves the location has the size one.
+        d2, s = POR.unit_free_distances([1.0 2; 1 4; 1 6], [1.0, 2])
+        @test d2 == [0, 1, 4]
+        @test s == [1, 2]
+        # Iterations that `iters` cuts short read the same rows near the location in each unit.
+        X = still(StableRNG(4), Float32, 60, 36)
+        for u in (1.0f0, 1.0f3)
+            @test_throws SingularFitError cov(TylerCovariance(; iters = 5),
+                                              in_unit(X, 2, u))
+        end
+        # About a fixed centre, two of the five rows read as at the centre.
+        X = in_unit(Float32[0 1 0; 0 0.5 1; 1 0.2 -0.4; -0.7 1 0.6; 0.8 -0.5 1], 1, 1.0f4)
+        c, V = zeros(Float32, 3), Matrix{Float32}(I, 3, 3)
+        @test POR.stalled_steps(X, c, V, c, ones(Float32, 5), nothing, 1) == (c, V, false)
+    end
     @testset "The shape leaves out the observations at the location alone (#3051)" begin
-        # The metric of the shape reads the second row as at the location, and its distance is
-        # 1 % of the median in the coordinates of the data.
+        # The metric of the shape reads the second row as at the location. In the units of the
+        # assets, it is away from the location.
         X = [0.0 0; 0.01 0; 1 0; 0 1; 0 -1; 0.5 1]
         d2(V) = POR.squared_distances(X, zeros(2), cholesky(V))
         flat = [1.0 0; 0 1e-14]
