@@ -545,6 +545,7 @@ A drawdown rule reads this mask of the returns, because the drawdown of a consta
 # Related
 
   - [`calibration_series_dispersion`](@ref)
+  - [`hill_tail_pool`](@ref)
   - [`radial_series_inputs`](@ref)
   - [`positive_variance_mask`](@ref)
 """
@@ -1188,13 +1189,13 @@ Returns the pool of standardised values of the columns of `X` that move, signed 
 
 `series` names the series of each column, and [`calibration_series_vec`](@ref) makes it. The function centres each series and divides it by its sample standard deviation. A drawdown series has one entry for each observation, so each column adds `T` values under every marker.
 
-A constant series has no dispersion, so it has no standardised value and no tail. The pool leaves it out. So a constant asset, such as cash, changes neither the pool nor the count that a rule takes from its length. The pool of a sample with only constant series is empty.
+A constant series has no dispersion, so it has no standardised value and no tail. The pool leaves it out. The drawdown of a constant loss moves, but on a fixed path that has no tail. The pool therefore leaves out each column whose return is constant, also under a drawdown marker. A constant asset, such as cash, changes neither the pool nor the count that a rule takes from its length. The pool of a sample with only constant assets is empty.
 
 The pool has the element type of `X`. A rule reads `pr.X` from an [`AbstractPriorResult`](@ref), whose field types no signature states, and this function is the boundary where the type becomes concrete.
 
 # Algorithm
 
- 1. Make the series of each column of `X` with [`calibration_series_vec`](@ref), and collect them into `cols`.
+ 1. Make the series of each column of `X` whose return moves with [`calibration_series_vec`](@ref), and collect them into `cols`. [`moving_return_mask`](@ref) gives these columns.
  2. Remove from `cols` each series that [`constant_row`](@ref) finds constant.
  3. Make `pool` with `T` rows and one column for each series of `cols`.
  4. Take the sample mean `mu` and the sample standard deviation of each series `col`. Write `-s * (v - mu)`, divided by that deviation, into the column of `pool` for each value `v` of `col`.
@@ -1217,9 +1218,12 @@ The pool has the element type of `X`. A rule reads `pr.X` from an [`AbstractPrio
   - [`AbstractCalibrationSeries`](@ref)
   - [`calibration_series_vec`](@ref)
   - [`constant_row`](@ref)
+  - [`moving_return_mask`](@ref)
 """
 function hill_tail_pool(series::AbstractCalibrationSeries, X::MatNum, s::Integer)
-    cols = [calibration_series_vec(series, view(X, :, j)) for j in axes(X, 2)]
+    p = moving_return_mask(X)
+    cols = [calibration_series_vec(series, view(X, :, j))
+            for j in axes(X, 2) if isnothing(p) || p[j]]
     filter!(col -> isnothing(constant_row(col)), cols)
     pool = Matrix{eltype(X)}(undef, size(X, 1), length(cols))
     for (p, col) in zip(eachcol(pool), cols)
@@ -1318,7 +1322,7 @@ Computes the Kaniadakis deformation parameter whose tail decays at the rate of t
 
 The inverse of [`kappa_log`](@ref) is the ``\\kappa``-exponential ``\\exp_{\\kappa}(x) = \\left(\\kappa x + \\sqrt{1 + \\kappa^{2} x^{2}}\\right)^{1/\\kappa}`` of Equation 53 of [kaniadakis2001](@cite). It approaches ``(2 \\kappa x)^{1/\\kappa}`` for large ``x``, as page 20 of [kaniadakis2001](@cite) states. So a ``\\kappa``-deformed exponential tail is a power law of index ``1/\\kappa``, and ``\\kappa`` is the reciprocal of a tail index. The rule estimates the tail index ``\\hat{a}`` of the sample and returns ``1/\\hat{a}``, so the deformation decays at the rate of the sample. The band of the slot, ``(0,\\, 1)``, is ``\\hat{a} > 1``, which is the condition for a finite mean. So the rule refuses an estimate outside the band, as [`EntropyBudget`](@ref) refuses a target outside its band.
 
-The estimator is that of [hill1975](@cite), over the `k` most extreme order statistics of a **pool**. The rule centres each column of `pr.X` and divides it by its sample standard deviation. It gives the standardised values the sign of the end that the slot prices, and it pools them. A column whose series is constant has no dispersion and no tail, so the pool leaves it out. `N` below counts the columns whose series moves. **The rule reads only `pr.X`, and never `pr.sigma`.** The dispersion of a column comes from that column. This is the difference from [`RadialTailDecay`](@ref). This rule measures how far one end of one column moves, and its sibling measures how far the whole cross-section moves. So this rule keeps the sign of the end and gives one answer for each end. Its sibling reads a distance and gives one answer for both ends.
+The estimator is that of [hill1975](@cite), over the `k` most extreme order statistics of a **pool**. The rule centres each column of `pr.X` and divides it by its sample standard deviation. It gives the standardised values the sign of the end that the slot prices, and it pools them. A column with a constant return or a constant series has no tail, so the pool leaves it out. `N` below counts the other columns. **The rule reads only `pr.X`, and never `pr.sigma`.** The dispersion of a column comes from that column. This is the difference from [`RadialTailDecay`](@ref). This rule measures how far one end of one column moves, and its sibling measures how far the whole cross-section moves. So this rule keeps the sign of the end and gives one answer for each end. Its sibling reads a distance and gives one answer for both ends.
 
 The pool has two assumptions:
 
@@ -1416,7 +1420,7 @@ Where:
   - $(math_dict[:kappa_rm])
   - $(math_dict[:alpha_rm]) It is the probability of the end that this slot prices, so a head slot reads its own ``\\beta``.
   - $(math_dict[:T])
-  - ``N``: Number of columns whose series is not constant. The sum, the count and ``j`` run over these columns alone.
+  - ``N``: Number of columns whose return and series are not constant. The sum, the count and ``j`` run over these columns alone.
   - $(math_dict[:r_tj])
   - ``\\boldsymbol{r}_{j}``: Column ``j`` of the sample.
   - ``\\mathcal{S}``: The series that `ctx.series` names, made from one column. It is the identity for a [`ReturnsSeries`](@ref), and a drawdown series for the two markers of [`AbstractDrawdownSeries`](@ref).
@@ -1487,7 +1491,7 @@ function (alg::HillTailDecay)(key::Symbol, pr::AbstractPriorResult, ::Any, ::Any
     pool = hill_tail_pool(ctx.series, pr.X, s)
     np = length(pool)
     @argcheck(np > 0,
-              SingularFitError("Every $(nameof(typeof(ctx.series))) of the sample is constant, so `HillTailDecay` has no dispersion to standardise with and no tail to read. State a number in the slot, or give a sample in which one series moves."))
+              SingularFitError("Every $(nameof(typeof(ctx.series))) of the sample is constant or comes from a constant return, so `HillTailDecay` has no dispersion to standardise with and no tail to read. State a number in the slot, or give a sample in which one series moves."))
     k = fraction_ceil(ctx.alpha, np)
     @argcheck(k >= alg.kmin,
               NoInvestableAssetError("`HillTailDecay` reads the worst `k = ceil(alpha * T * N) = $k` of the $np pooled standardised values, and `HillTailDecay.kmin` puts the floor at $(alg.kmin). A Hill estimate over fewer order statistics moves from fold to fold for no reason in the data, and the deformation parameter moves with it. Lengthen the sample, widen `alpha`, or lower `kmin` and take the noise."))
