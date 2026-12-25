@@ -40,7 +40,13 @@ function PortfolioOptimisers.partial_fit!(c::LateMember,
                                                                            kwargs...))))
 end
 Statistics.cov(c::LateCovariance; kwargs...) = cov(c.ce; kwargs...)
-Statistics.cov(c::LateCovariance, X::AbstractMatrix; kwargs...) = cov(c.ce, X; kwargs...)
+function Statistics.cov(c::LateCovariance, X::PortfolioOptimisers.MatNum; kwargs...)
+    return cov(c.ce, X; kwargs...)
+end
+Statistics.var(c::LateVariance; kwargs...) = var(c.ce; kwargs...)
+function Statistics.var(c::LateVariance, X::PortfolioOptimisers.MatNum; kwargs...)
+    return var(c.ce, X; kwargs...)
+end
 PortfolioOptimisers.coskewness(c::LateCoskewness; kwargs...) = coskewness(c.ce; kwargs...)
 
 # A covariance of a caller that keeps its state outside a tree of library states: the state is
