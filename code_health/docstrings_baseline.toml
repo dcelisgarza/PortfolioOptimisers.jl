@@ -21,7 +21,7 @@ commit = "b0bd54d7d67"
 "src/01_Base/01_DocstringDictionaries/09_MathDataAndMoments.jl" = { long_sentence = 1, private_word = 4, words = 2450 }
 "src/01_Base/01_DocstringDictionaries/10_MathPriorsAndNetworks.jl" = { long_sentence = 1, private_word = 1, words = 895 }
 "src/01_Base/01_DocstringDictionaries/11_MathRiskAndOptimisation.jl" = { long_sentence = 3, modal = 1, words = 3280 }
-"src/01_Base/02_TypeRoots.jl" = { long_sentence = 10, long_paragraph = 2, so_opener = 1, rationale = 1, summary_long = 3, words = 3609 }
+"src/01_Base/02_TypeRoots.jl" = { long_sentence = 10, long_paragraph = 2, so_opener = 1, rationale = 1, summary_long = 3, words = 3632 }
 "src/01_Base/03_PrettyShow.jl" = { long_sentence = 2, long_paragraph = 1, words = 1419 }
 "src/01_Base/04_ScopedConfig.jl" = { long_sentence = 10, long_paragraph = 5, so_opener = 1, private_word = 35, summary_link = 2, summary_long = 1, words = 5801 }
 "src/01_Base/05_Preferences.jl" = { long_sentence = 1, long_paragraph = 1, private_word = 1, words = 1758 }
@@ -44,7 +44,7 @@ commit = "b0bd54d7d67"
 "src/02_Tools/04_Factory.jl" = { long_sentence = 2, so_opener = 1, private_word = 4, words = 1054 }
 "src/02_Tools/05_Propagatable.jl" = { long_sentence = 22, long_paragraph = 1, modal = 1, so_opener = 12, rationale = 3, bold_label = 4, words = 7332 }
 "src/02_Tools/06_ForwardProperties.jl" = { long_sentence = 14, long_paragraph = 5, modal = 1, so_opener = 5, unknown_section = 1, words = 3431 }
-"src/02_Tools/07_VectorToScalarMeasures.jl" = { long_sentence = 2, so_opener = 4, bold_label = 1, words = 2008 }
+"src/02_Tools/07_VectorToScalarMeasures.jl" = { long_sentence = 2, so_opener = 4, bold_label = 1, words = 2226 }
 "src/02_Tools/08_MeanTest.jl" = { long_sentence = 35, long_paragraph = 3, so_opener = 7, filler = 5, summary_link = 2, summary_long = 8, unknown_section = 1, field_prose_repeat = 6, words = 5611 }
 "src/02_Tools/09_MeanTestDraws.jl" = { long_sentence = 9, filler = 1, summary_link = 3, summary_long = 3, words = 2284 }
 "src/03_InputData/01_AssetPanel.jl" = { long_sentence = 21, long_paragraph = 1, modal = 2, so_opener = 6, private_word = 1, filler = 1, bold_label = 3, summary_link = 1, unknown_section = 4, field_prose_repeat = 8, words = 5496 }
