@@ -145,7 +145,7 @@ unique_key_dict!(math_dict, :math_dict,
                  # and the weighted count of the record are each stated by two or
                  # more Units of that file.
                  :cal_r_radius => "``r``: Ambiguity radius.",#
-                 :cal_N_m => "``N_{m}``: Number of columns of the series that move, whose dispersion ``\\hat{s}_{i}`` is not zero.",#
+                 :cal_N_m => "``N_{m}``: Moving column count, the number of columns of the series whose dispersion ``\\hat{s}_{i}`` is not zero.",#
                  :cal_s_radius => "``s``: Scale of the radius, in the units of the series the slot owner prices.",#
                  :cal_s_i_series => "``\\hat{s}_{i}``: Sample dispersion of the series the slot owner prices, over column ``i``. It is ``\\sqrt{\\hat{\\mathbf{\\Sigma}}_{ii}}`` under a [`ReturnsSeries`](@ref), and the dispersion of column ``i`` of the drawdown sample under a drawdown marker.",#
                  :cal_T_e => "``T_{e}``: Effective sample size. With observation weights, it is the sum of `StatsBase.FrequencyWeights`, and Kish's for every other type.",#

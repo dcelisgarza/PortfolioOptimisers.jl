@@ -1,5 +1,5 @@
 ```@meta
-Description = "A constant asset adds nothing to the other assets: the chi-squared radius of an uncertainty set, the loading of a constant factor, and the rule of the Schur optimiser."
+Description = "A constant asset adds nothing to the others: the radius of an uncertainty set or an ambiguity ball, the loading of a factor, and the Schur optimiser."
 ```
 
 # [A constant asset adds nothing to the others](@id migration-next-zero-variance-rule)
