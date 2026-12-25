@@ -11,6 +11,7 @@ The returns of a cash account can differ in their last digits alone. Before, the
 - [`probabilistic_sharpe_ratio`](@ref), [`minimum_track_record_length`](@ref) and [`deflated_sharpe_ratio`](@ref).
 - The Sharpe ratio, its standard error and the information ratio of [`performance_summary`](@ref). The information ratio reads the difference from the benchmark, with the round-off of the two series.
 - The Sharpe ratio and the autocorrelation of a factor in [`factor_model_summary`](@ref), and the information ratios of [`exposure_ic_summary`](@ref) and of a forecast evaluation.
+- The t-statistic of such a trial in [`multiple_testing_hurdle`](@ref), when its returns come from prices. The trial is not tested, and it no longer counts in `p0` as a fraction.
 - The correlation of a factor, of an asset or of a component with the portfolio in a realised [`factor_attribution`](@ref).
 
 **One call now raises a `DomainError`.** A realised [`factor_attribution`](@ref) divides by the volatility of the portfolio, so it refuses such a net return series, as it refuses an exactly constant one.

@@ -1607,6 +1607,7 @@ Each public function that reads the spread of a return series takes the rule in 
 
   - [`performance_summary`](@ref) and [`factor_model_summary`](@ref).
   - [`probabilistic_sharpe_ratio`](@ref), [`minimum_track_record_length`](@ref) and [`deflated_sharpe_ratio`](@ref).
+  - [`multiple_testing_hurdle`](@ref), for each trial.
   - A realised [`factor_attribution`](@ref).
   - [`forecast_portfolio`](@ref), [`forecast_quantile_spread`](@ref) and [`forecast_evaluation_summary`](@ref).
   - [`forecast_holding_period`](@ref) and [`forecast_decay`](@ref).

@@ -465,7 +465,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Holds the returns of the tested trials with a mean of zero and a standard deviation of one.
 
-A trial with fewer than three entries that are not `NaN`, or with a constant series, is not tested. The type holds no column for it. A series whose spread is the round-off of its entries is constant, by the rule of [`mean_test`](@ref) that [`zero_round_off_spread!`](@ref) applies.
+A trial with fewer than three entries that are not `NaN`, or with a constant series, is not tested. The type holds no column for it. [`is_round_off_spread`](@ref) decides under `constant` which series is constant to round-off, at the size of one price ratio.
 
 # Fields
 
@@ -473,9 +473,10 @@ $(DocStringExtensions.FIELDS)
 
 # Constructors
 
-    StandardisedTrials(R::MatNum, rf::Number) -> StandardisedTrials
+    StandardisedTrials(R::MatNum, rf::Number,
+                       constant::AbstractConstantSeriesRule) -> StandardisedTrials
 
-`R` holds the returns of the trials, observations × trials, and `rf` is the risk-free rate.
+`R` holds the returns of the trials, observations × trials, `rf` is the risk-free rate, and `constant` is the rule of a constant series.
 
 ## Validation
 
@@ -484,6 +485,7 @@ $(DocStringExtensions.FIELDS)
 # Related
 
   - [`multiple_testing_hurdle`](@ref)
+  - [`is_round_off_spread`](@ref)
   - [`draw_resamples!`](@ref)
 """
 @concrete struct StandardisedTrials
@@ -504,7 +506,7 @@ $(DocStringExtensions.FIELDS)
     """
     sr
     """
-    Round-off of the largest return of each tested trial, over its standard deviation.
+    Round-off of the largest return and of half a price ratio, over the standard deviation of each tested trial.
     """
     e
     """
@@ -512,7 +514,7 @@ $(DocStringExtensions.FIELDS)
     """
     t_stats
 end
-function StandardisedTrials(R::MatNum, rf::Number)
+function StandardisedTrials(R::MatNum, rf::Number, constant::AbstractConstantSeriesRule)
     # The square root of the variance and the risk-free rate widen the type of the returns.
     Tf = promote_type(typeof(sqrt(one(eltype(R)))), typeof(rf))
     Z = zeros(Tf, size(R))
@@ -532,13 +534,16 @@ function StandardisedTrials(R::MatNum, rf::Number)
             # The bound of the rounding error of a mean grows with the count. It stops here at
             # half of the largest return, so a long sample keeps its trials in a short type.
             u = round_off_unit(typeof(m))
-            zero_round_off_spread!(z, f, m, floor(Int, min(n, inv(2 * u))))
+            k = floor(Int, min(n, inv(2 * u)))
+            # `Z` can be in a wider type than the returns, whose round-off is that of `m`.
+            d = oftype(m, maximum(abs, z))
+            a = maximum(abs, x)
             s = sqrt(sum(abs2, z) / (n - 1))
-            if s > zero(s)
+            if s > zero(s) && !is_round_off_spread(constant, d, a, one(m), k)
                 M += 1
                 z ./= s
                 sr[M] = (m - rf) / s
-                e[M] = u * maximum(abs, x) / s
+                e[M] = u * (a + one(m) / 2) / s
                 t_stats[j] = sr[M] * sqrt(n)
             end
         end
@@ -693,11 +698,13 @@ function draw_resamples!(A::MatNum, B::MatNum, C::MatNum, W::MatNum, st::Standar
         #
         # The other term is for returns that are one value `y` to round-off. Take `X`, the
         # largest absolute return of the trial, `m` its mean and `s` its deviation, so that
-        # `e = u X / s`. An entry of `Z` is `(x - m) / s`. The errors of `m` and of `s` shift
-        # and scale all the entries alike, and they add no spread. Three errors differ between
-        # the entries: `x - y`, at most `u X`, the subtraction, at most `u |x - m| / 2 <= u X`,
-        # and the division, at most `u |z| / 2 <= e`. The entries lie within `3e` of one value,
-        # and `4e` also covers the products of the errors. The count `c` does not enter.
+        # `e = u (X + 1/2) / s`. An entry of `Z` is `(x - m) / s`. The errors of `m` and of `s`
+        # shift and scale all the entries alike, and they add no spread. Three errors differ
+        # between the entries, here in the units of `x`. The error of `x` is at most
+        # `3 u (1 + X) / 2`, from two rounded prices and one division. Those of the subtraction
+        # and of the division are at most `u |x - m| / 2 <= u X` each. The entries of `Z` lie
+        # within `u (7 X + 3) / (2 s)` of one value, and `4e` also covers the products of the
+        # errors. The count `c` does not enter.
         #
         # With no return, `v` is `NaN`, and the comparison is false.
         if v > min(4 * c * u, one(u) / 2) * q + abs2(4 * st.e[k])
@@ -879,13 +886,14 @@ function least_hurdle(target::AbstractHurdleTarget, hs::VecNum, type1::VecNum,
     return h
 end
 """
-    multiple_testing_hurdle(db::DoubleBootstrap, R::MatNum; rf::Number = 0) -> DoubleBootstrapResult
+    multiple_testing_hurdle(db::DoubleBootstrap, R::MatNum; rf::Number = 0,
+                            constant::AbstractConstantSeriesRule = PriceRatioRoundOff()) -> DoubleBootstrapResult
 
 Find the hurdle that the t-statistic of a trial must exceed, when a search tests many trials on one sample.
 
 The null of each trial is that the mean of its returns is `rf`, and the alternative is a larger mean. The t-statistic of a trial is its mean excess return over the standard error of the mean. [`mean_test`](@ref) reads one series alone, and its p-value is two-sided.
 
-A trial with fewer than three entries that are not `NaN`, or with a series that is constant to round-off, is not tested. All the trials share the periods of a resample, and trials of different lengths keep their dependence. A resample that holds no spread of a trial does not reject it.
+A trial with fewer than three entries that are not `NaN`, or with a series that is constant to round-off, is not tested. All the trials share the periods of a resample, and trials of different lengths keep their dependence. A resample that holds no spread of a trial does not reject it. The rule `constant` decides which trials are tested. In a resample, the round-off is that of the returns and of one price ratio, under each rule.
 
 !!! warning
 
@@ -899,7 +907,7 @@ A trial with fewer than three entries that are not `NaN`, or with a series that 
 
 # Algorithm
 
- 1. Check `R` and `rf`, as `# Validation` states. Standardise the trials with [`StandardisedTrials`](@ref).
+ 1. Check `R` and `rf`, as `# Validation` states. Standardise the trials with [`StandardisedTrials`](@ref) under `constant`.
  2. Take `K`, the number of true trials, with [`believed_true_count`](@ref).
  3. When `K` is positive, draw one resample with [`draw_resamples!`](@ref), and choose the true trials and their means with [`choose_true_trials!`](@ref).
  4. Draw `n_sim` resamples in batches. A batch holds no more resamples than there are observations. It also holds no more than 256, or than the number of tested trials when that is larger. The size of a batch does not change the draws. For each one, count the rejections with [`count_rejections!`](@ref), and add its error rates with [`add_error_rates!`](@ref).
@@ -911,6 +919,7 @@ A trial with fewer than three entries that are not `NaN`, or with a series that 
   - `db`: The estimator.
   - $(arg_dict[:R_trials])
   - $(arg_dict[:rf]) It defaults to `0`, in the frequency of `R`.
+  - $(arg_dict[:constant_series])
 
 # Validation
 
@@ -956,14 +965,15 @@ julia> round.(res.t_stats; digits = 4)
 
   - $(ref_dict[:harveyliu2020]) Section I.B, Steps I to IV.
 """
-function multiple_testing_hurdle(db::DoubleBootstrap, R::MatNum; rf::Number = 0)
+function multiple_testing_hurdle(db::DoubleBootstrap, R::MatNum; rf::Number = 0,
+                                 constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
     @argcheck(!any(isinf, R), IsNonFiniteError("R must not hold an infinite entry"))
     @argcheck(isfinite(rf), IsNonFiniteError("rf must be finite, got $rf"))
     T = size(R, 1)
     @argcheck(db.block_size < T,
               DomainError(db.block_size,
                           "`block_size` must be less than the $T periods of `R`. A resample of so long a block is almost a copy of the sample, and the hurdle is then too low. State a block that is short against the number of periods."))
-    st = StandardisedTrials(R, rf)
+    st = StandardisedTrials(R, rf, constant)
     M = size(st.Z, 2)
     @argcheck(T * eps(eltype(st.Z)) < 2,
               DomainError(T,

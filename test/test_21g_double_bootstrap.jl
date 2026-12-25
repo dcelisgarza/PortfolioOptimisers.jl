@@ -142,7 +142,7 @@ end
     @test isapprox(rate_matrix(multiple_testing_hurdle(db, S)),
                    literal_rates(S, 0, hurdles, 2, 200, StationaryBootstrap(), 1,
                                  StableRNG(3)); atol = 1e-12)
-    st = PortfolioOptimisers.StandardisedTrials(S, 0)
+    st = PortfolioOptimisers.StandardisedTrials(S, 0, PriceRatioRoundOff())
     A, B, C, W = zeros(3, 200), zeros(3, 200), zeros(3, 200), zeros(3, 200)
     PortfolioOptimisers.draw_resamples!(A, B, C, W, st, db, StableRNG(3))
     @test any(w -> maximum(w) == 3, eachcol(W))
@@ -311,7 +311,8 @@ end
     # this return holds values one unit in the last place apart, and it has no spread.
     one_off = [isodd(t) ? 1.0 : nextfloat(1.0) for t in 1:40]
     one_off[7] = 1 - 1e-9
-    st = PortfolioOptimisers.StandardisedTrials(hcat(X[:, 1], one_off), 0)
+    st = PortfolioOptimisers.StandardisedTrials(hcat(X[:, 1], one_off), 0,
+                                                PriceRatioRoundOff())
     @test size(st.Z, 2) == 2
     A, B, C, W = zeros(2, 200), zeros(2, 200), zeros(2, 200), zeros(40, 200)
     PortfolioOptimisers.draw_resamples!(A, B, C, W, st, DoubleBootstrap(; p0 = 0),
@@ -322,19 +323,54 @@ end
     @test all(>(0), B[2, setdiff(1:200, absent)])
     @test all(>(0), B[1, :])
 
+    # Cash whose returns come from its prices has the round-off of a price ratio. The trial is
+    # not tested, and it is no discovery. A trial that leaves cash for two periods, with a gain
+    # and a loss of one size, is tested. A resample without these periods has no spread.
+    for T in (Float64, Float32)
+        p = T.(100 .* (1 + big(1e-4)) .^ (0:40))
+        cash = p[2:end] ./ p[1:(end - 1)] .- 1
+        @test std(cash) > 40 * eps(T) * maximum(abs, cash)
+        c = run(hcat(T.(X[:, 1:3]), cash, T.(X[:, 4:6])))
+        @test isnan(c.t_stats[4])
+        @test isequal(c.t_stats[[1:3; 5:7]], run(T.(X)).t_stats)
+        trade = copy(cash)
+        trade[7] += T(0.01)
+        trade[23] -= T(0.01)
+        st = PortfolioOptimisers.StandardisedTrials(hcat(T.(X[:, 1]), trade), 0,
+                                                    PriceRatioRoundOff())
+        @test size(st.Z, 2) == 2
+        A, B, C = ntuple(_ -> zeros(T, 2, 200), 3)
+        W = zeros(T, 40, 200)
+        PortfolioOptimisers.draw_resamples!(A, B, C, W, st, DoubleBootstrap(; p0 = 0),
+                                            StableRNG(1))
+        absent = findall(iszero, W[7, :] .+ W[23, :])
+        @test 0 < length(absent) < 200
+        @test all(iszero, B[2, absent])
+        @test all(>(0), B[2, setdiff(1:200, absent)])
+        @test all(>(0), B[1, :])
+        # The rule is the caller's. A book that multiplies two cash accounts is constant under
+        # the rule that grows with the number of entries alone.
+        q = T.(100 .* (1 + big(2e-4)) .^ (0:40))
+        h = T(11) .* cash .- T(10) .* (q[2:end] ./ q[1:(end - 1)] .- 1)
+        db = DoubleBootstrap(; p0 = 0, n_perturb = 1, n_sim = 10, rng = StableRNG(1))
+        t(rule) = multiple_testing_hurdle(db, hcat(T.(X), h); constant = rule).t_stats[7]
+        @test isfinite(t(PriceRatioRoundOff())) && isnan(t(EntryCountRoundOff()))
+    end
+
     # A long `Float32` trial with one large return keeps its spread in every resample. The
     # round-off of an entry does not grow with the number of periods.
     T = 100_000
     long = randn(StableRNG(72), Float32, T, 1) ./ 1000
     long[7] = 0.1f0
-    st = PortfolioOptimisers.StandardisedTrials(long, 0)
+    st = PortfolioOptimisers.StandardisedTrials(long, 0, PriceRatioRoundOff())
     @test eltype(st.Z) === Float32
     @test all(>(0), resample_factors(st))
 
     # At 504 periods the worst-case bound of the rounding error of a `Float16` variance is
     # twice the variance. Returns with a spread keep it, and constant returns have none.
     short_type = Float16.(randn(StableRNG(73), 1500, 3))
-    st = PortfolioOptimisers.StandardisedTrials(short_type[1:504, :], 0)
+    st = PortfolioOptimisers.StandardisedTrials(short_type[1:504, :], 0,
+                                                PriceRatioRoundOff())
     @test eltype(st.Z) === Float16
     @test all(>(0), resample_factors(st))
     Z = repeat(Float16.(0.1:0.1:0.9)', 504)
@@ -357,7 +393,7 @@ end
     X = hurdle_trials(StableRNG(81), 700, 3, 0, 0.0)
     db = DoubleBootstrap(; p0 = 0, hurdles = 0.33:0.4:4.4, n_perturb = 1, n_sim = 600,
                          rng = StableRNG(1))
-    st = PO.StandardisedTrials(X, 0)
+    st = PO.StandardisedTrials(X, 0, PriceRatioRoundOff())
     A, B, C, W = zeros(3, 600), zeros(3, 600), zeros(3, 600), zeros(700, 600)
     PO.draw_resamples!(A, B, C, W, st, db, StableRNG(1))
     res = multiple_testing_hurdle(db, X)
