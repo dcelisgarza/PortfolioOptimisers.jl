@@ -174,8 +174,8 @@ using HiGHS
 
     #=
     Issue #537. A `>=` value at risk view reaches `ep_var_views!` normalised to `A * p <= B`,
-    so `B` is the negated target and never positive. The sign rule read `B[i] >= 0` as a `<=`
-    view, which only a ZERO target can satisfy, and flipped that row: the view `AAPL >= 0`
+    so `B` is the negated target and not positive. The sign rule read `B[i] >= 0` as a `<=`
+    view, which a ZERO target satisfies, and flipped that row: the view `AAPL >= 0`
     wrote `sum(p) <= alpha` over the losing observations rather than `>= alpha`. That row is
     already met at the prior, so the posterior stayed on the prior and the view was silently
     dropped.
@@ -939,22 +939,86 @@ end
     end
 end
 
-# #538: the guard read `any` where it needed `all`. A row over a universe of more than one
-# asset always carries a zero, so `any` held for every view and the guard never fired. The
-# body then read the target off `B` while it discarded the coefficient, which doubled the
-# threshold a `2*AAPL` view asks for: 28 observations sat below `-0.04` where 124 sat below
-# the `-0.02` the view means.
-@testset "A ValueatRiskView takes a coefficient of one alone" begin
-    pr0 = prior(EmpiricalPrior(), rd)
-    epc() = Dict{Symbol, Tuple{<:PortfolioOptimisers.MatNum, <:PortfolioOptimisers.VecNum}}()
-    vv(s) = ValueatRiskView(; views = LinearConstraintEstimator(; val = s), alpha = 0.05)
-    @test_throws ArgumentError PortfolioOptimisers.ep_var_views!(vv("2*AAPL == 0.04"),
-                                                                 epc(), pr0, sets)
-    @test_throws ArgumentError PortfolioOptimisers.ep_var_views!(vv("0.5*AAPL >= 0.04"),
-                                                                 epc(), pr0, sets)
-    e = epc()
-    PortfolioOptimisers.ep_var_views!(vv("AAPL == 0.04"), e, pr0, sets)
-    @test size(e[:eq][1], 1) == 1
+# #3137: the direction of an inequality is the sign of the coefficient of its row, not the sign
+# of the target. A target of zero has no sign, so `0 >= A` was read as `A >= 0`, which the prior
+# usually meets, and the view had no effect. The division by the coefficient also gives a
+# coefficient other than one its meaning, as in a tail view. #538 refused such a view, because
+# the row before it read the target and not the coefficient.
+@testset "A ValueatRiskView reads its direction and its target through its coefficient" begin
+    using StableRNGs
+    PO = PortfolioOptimisers
+    T, alpha = 250, 0.05
+    xa = 0.01 .* randn(StableRNG(3137), T) .+ 0.0005
+    # The value at risk of B is zero: five losses, and 5 % of 250 is 12.5 observations.
+    xb = [t <= 5 ? -0.01 : (iseven(t) ? 0.0 : 0.004) for t in 1:T]
+    # Each return of C is zero, as for cash.
+    xc = zeros(T)
+    rd3 = ReturnsResult(; nx = ["A", "B", "C"], X = [xa xb xc])
+    s3 = UniverseSets(; dict = Dict("nx" => rd3.nx))
+    pr0 = prior(EmpiricalPrior(), rd3)
+    vv(s) = ValueatRiskView(; views = LinearConstraintEstimator(; val = s), alpha = alpha)
+    # The rows of one view, one `(lhs, rhs)` pair per block.
+    function rows(s)
+        epc = Dict{Symbol, Tuple{<:PO.MatNum, <:PO.VecNum}}()
+        PO.ep_var_views!(vv(s), epc, pr0, s3)
+        return epc
+    end
+    lower(v, x = xa) = (-permutedims(float.(x .<= -v)), [-alpha])
+    upper(v, x = xa) = (permutedims(float.(x .< -v)), [alpha])
+    for (s, row) in (("A >= 0", lower(0)), ("0 >= A", upper(0)), ("-A >= 0", upper(0)),
+                     ("0.01 >= A", upper(0.01)), ("-A >= -0.01", upper(0.01)),
+                     ("A >= 0.01", lower(0.01)), ("2*A >= 0.04", lower(0.02)),
+                     ("-2*A >= -0.04", upper(0.02)), ("0.5*A >= 0.01", lower(0.02)))
+        epc = rows(s)
+        @test only(keys(epc)) == :ineq
+        @test epc[:ineq] == row
+    end
+    epc = rows("2*A == 0.04")
+    @test only(keys(epc)) == :eq
+    @test epc[:eq] == (permutedims(float.(xa .<= -0.02)), [alpha])
+    @test rows("-2*A == -0.04") == epc
+    # A reference that resolves to zero.
+    @test iszero(PO.get_pr_value(pr0, 2, Val(:var), alpha))
+    @test rows("prior(B) >= A")[:ineq] == upper(0)
+    # A loss at the target meets an upper bound, so the bound counts the losses above it. The
+    # five losses of B and the zero returns of C meet `0 >= B` and `0 >= C`.
+    @test rows("0 >= B")[:ineq] == upper(0, xb)
+    @test isempty(rows("0 >= C"))
+    # No loss is above the target, so every posterior meets the bound. A lower bound and an
+    # equality at the same target have no posterior.
+    @test isempty(rows("0.9 >= A"))
+    @test_throws DomainError rows("A >= 0.9")
+    @test_throws DomainError rows("A == 0.9")
+    # The target is negative after the division, whatever the sign of the coefficient.
+    for s in ("-0.01 >= A", "A >= -0.01", "-A >= 0.01", "-2*A == 0.04")
+        @test_throws DomainError rows(s)
+    end
+
+    # The posterior of the one row in closed form: `alpha` on the losses above the target, in
+    # proportion to the prior, and the rest of the mass on the other observations.
+    ev = xa .< 0
+    m = count(ev) / T
+    @test m > 0.3
+    closed = ifelse.(ev, alpha / count(ev), (1 - alpha) / (T - count(ev)))
+    var0 = ValueatRisk(; alpha = alpha)(xa)
+    next_loss = minimum(-xa[ev])
+    for E in (EntropyPoolingPrior, MeucciEntropyPoolingPrior)
+        post(s) = prior(E(; sets = s3, var_views = vv(s)), rd3)
+        pr = post("0 >= A")
+        @test isapprox(pr.w, closed; rtol = 1e-5)
+        @test isapprox(sum(pr.w[ev]), alpha; rtol = 1e-5)
+        # The reading is a sample order statistic, so the residual of the solve picks the
+        # observation on one side of the target.
+        @test ValueatRisk(; alpha = alpha, w = pr.w)(xa) <= next_loss < var0
+        @test post("-A >= 0").w == pr.w
+        @test post("prior(B) >= A").w == pr.w
+        @test post("2*A >= 0.04").w == post("A >= 0.02").w
+        @test post("-2*A >= -0.02").w == post("0.01 >= A").w
+        # The prior meets these views, so the posterior is the prior.
+        for s in ("prior(A) >= A", "0.9 >= A", "0 >= B", "0 >= C")
+            @test isapprox(post(s).w, fill(inv(T), T); rtol = 1e-6)
+        end
+    end
 end
 
 # #538: a covariance or correlation view naming an asset the universe does not hold RAISED
