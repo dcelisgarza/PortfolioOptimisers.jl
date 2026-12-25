@@ -347,3 +347,31 @@ tails in the same build. That builder is now the method of `set_risk_constraints
 `RangeRiskMeasure` (ADR [0057](0057-a-range-risk-measure-is-its-base-measure-applied-twice.md),
 amendment of 2026-11-14). The parts still separate by `nested_index(:loss_, i)` and
 `nested_index(:gain_, i)`, so this ADR does not change.
+
+## Amendment (2026-12-25) — from [#3100](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/3100): the settings of a measure belong to the instance, also when the expression does not
+
+`MaximumDrawdown`, `WorstRealisation`, `Range` and `NoRisk` have no parameter that sets two
+instances apart. Their builders register one expression for each `prefix`, under a key with no
+index. [#1810](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/1810) found that the
+memo of the expression also covered the settings, so the second instance lost its bound. It chose a
+warning in place of a second row, because one key cannot hold two rows. One presence flag then
+covered the bound and the risk term, so `[bound, MaximumDrawdown()]` lost its objective, and the
+targets of `NearOptimalCentering` counted a measure that `:risk` did not hold.
+
+This amendment replaces the rule of #1810.
+
+- **The expression has no index, and the settings have one.** Two instances share the expression,
+  because they state the same function of the weights. The bound, the `scale` and the `rke` are not
+  part of that function. So `set_unindexed_risk_bounds_and_expression!` runs once for each
+  instance, and it reads the index `i` as its indexed sibling does.
+- **Two instances with `rke = true` give two entries of `risk_vec`.** Two equal instances of an
+  indexed measure do the same, and so does `expected_risk` of the vector.
+- **The first instance that has a bound or `rke = true` keeps the bare key `<name>_ub`.** The bound
+  of a later one is `<name>_<i>_ub`. A model with one instance thus keeps each of its keys. An index
+  on every row was rejected, because it moves a key that a caller reads. A refusal of the second
+  instance was rejected, because a bound and an objective on one measure is a valid model.
+- **There is no warning**, because no setting is lost.
+
+`BrownianDistanceVariance` left this group with #2987 (ADR
+[0202](0202-a-tail-measure-reaches-its-worst-weighted-loss-at-level-zero-and-a-risk-measure-checks-its-weights-against-the-data.md)).
+Its weights set two instances apart, so its expression has an index.
