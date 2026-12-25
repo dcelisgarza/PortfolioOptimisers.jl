@@ -241,3 +241,22 @@ row of the programme counts the binaries of the observations of positive weight,
 stays off. The count row starts where `(alpha + s) W` reaches the total weight `W` less the smallest
 positive weight. A row that starts at `alpha + s >= 1` alone was rejected: just below one, the
 integrality tolerance of a solver can still switch each binary on.
+
+## Amendment (2026-12-23) — from [#2987](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/2987)
+
+`BrownianDistanceVariance` had no field for observation weights, so a prior with weights changed
+the variance and the CVaR of a portfolio and not this measure. It now has the field `w`, and the
+prior fills it.
+
+- **The two averages take the products of the normalised weights.** The value is twice the weighted
+  variance plus the square of the weighted mean distance. The measure has no bias correction, so
+  each type of weights gives one value, and frequency weights give the repeated sample.
+- **The mean distance is the ordered weighted average of the distortion `G(u) = 2(u^2 - u)`**, the
+  one of the Gini mean difference with no correction. The functor thus sorts the returns when it
+  has weights. With no weights, or with weights that are all equal, it keeps the matrix of the
+  distances, and so its last bits.
+- **Two measures with different weights are two expressions**, so each key of the build takes the
+  index of the measure, as the keys of `UlcerIndex` do. Before, the second measure of a model logged
+  a warning and had no effect.
+- **A pair with a weight of zero has no variable.** Its coefficient is zero, so nothing would pull
+  its distance down to its value.

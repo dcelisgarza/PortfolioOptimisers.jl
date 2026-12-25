@@ -217,5 +217,9 @@ function target_asset_fit!(rr::MatNum, tgt::AbstractRegressionTarget, x1::MatNum
     rr[i, :] = params
     return nu
 end
+# A method of `is_constant_preserving`, which `src/05_Moments/20_Base_Regression.jl` documents.
+function is_constant_preserving(re::Union{StepwiseRegression, TargetRegression})::Bool
+    return is_constant_preserving(factory(re.tgt, InterceptColumn(1)))
+end
 
 export TargetRegression

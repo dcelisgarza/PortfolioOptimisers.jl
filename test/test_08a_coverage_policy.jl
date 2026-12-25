@@ -139,13 +139,21 @@ end
     @test v[1] ≈ var([1.0, 3.0, 5.0, 7.0])
     @test v[2] ≈ var([2.0, 4.0, 8.0])
     @test v[3] ≈ var([5.0, 7.0, 9.0])
+    # Each pair is fitted on the rows the pair shares, and centred on that pair's own means. The
+    # assets rise in line with each other there, so each correlation is one, and the variances
+    # of the report are 20/3, 28/3 and 4.
     sigma = cov(Covariance(; cvg = cvg), X)
-    # Each pair is fitted on the rows the pair shares, and centred on that pair's own means.
-    @test sigma[1, 2] ≈ cov([1.0, 3.0, 7.0], [2.0, 4.0, 8.0])
-    @test sigma[1, 3] ≈ cov([3.0, 5.0, 7.0], [5.0, 7.0, 9.0])
-    @test sigma[2, 3] ≈ cov([4.0, 8.0], [5.0, 9.0])
-    @test issymmetric(sigma)
-    @test LinearAlgebra.diag(sigma) ≈ v
+    @test sigma[1, 2] ≈ sqrt(560 / 9)
+    @test sigma[1, 3] ≈ sqrt(80 / 3)
+    @test sigma[2, 3] ≈ sqrt(112 / 3)
+    @test cor(Covariance(; cvg = cvg), X) ≈ ones(3, 3)
+    # `OwnRowVariance` reports the sample covariance of the shared rows as it is.
+    own = cov(Covariance(; cvg = CoveragePolicy(; pair_variance = OwnRowVariance())), X)
+    @test own[1, 2] ≈ cov([1.0, 3.0, 7.0], [2.0, 4.0, 8.0])
+    @test own[1, 3] ≈ cov([3.0, 5.0, 7.0], [5.0, 7.0, 9.0])
+    @test own[2, 3] ≈ cov([4.0, 8.0], [5.0, 9.0])
+    @test issymmetric(sigma) && issymmetric(own)
+    @test LinearAlgebra.diag(sigma) == LinearAlgebra.diag(own) ≈ v
     # The variance read-out and the covariance diagonal are the same numbers.
     @test LinearAlgebra.diag(sigma) == vec(var(Covariance(; cvg = cvg), X))
 end
@@ -479,14 +487,17 @@ their type, and a dynamic weight resolves on the rows that the fit reads.
     @test var(SimpleVariance(; w = w, cvg = cvg), X[:, 2]) ≈ v[2]
     sigma = [(r = F[:, i] .& F[:, j]; cov(X[r, [i, j]], w[r], 1; corrected = true)[1, 2])
              for i in 1:N, j in 1:N]
-    @test cov(Covariance(; w = w, cvg = cvg), X) ≈ sigma
-    @test cor(Covariance(; w = w, cvg = cvg), X) ≈
+    # The sample covariance of each pair is the report of `OwnRowVariance`. The default rule
+    # has its tests in `test_08a_available_case_pair_variance.jl`.
+    ocvg = CoveragePolicy(; pair_variance = OwnRowVariance())
+    @test cov(Covariance(; w = w, cvg = ocvg), X) ≈ sigma
+    @test cor(Covariance(; w = w, cvg = ocvg), X) ≈
           StatsBase.cov2cor(sigma, sqrt.(LinearAlgebra.diag(sigma)))
     Ys = min.(X .- transpose(cen), 0.0)
     semi = [(r = F[:, i] .& F[:, j];
              sum(w[r] .* Ys[r, i] .* Ys[r, j]) * StatsBase.varcorrection(w[r], true))
             for i in 1:N, j in 1:N]
-    @test cov(Covariance(; w = w, alg = SemiMoment(), cvg = cvg), X) ≈ semi
+    @test cov(Covariance(; w = w, alg = SemiMoment(), cvg = ocvg), X) ≈ semi
     Y = X .- transpose(cen)
     cell(idx) = (r = vec(all(F[:, idx]; dims = 2));
                  sum(w[r] .* vec(prod(Y[r, idx]; dims = 2))) / sum(w[r]))
@@ -500,7 +511,7 @@ their type, and a dynamic weight resolves on the rows that the fit reads.
     @test vec(var(SimpleVariance(; w = DecayProbe1956(), cvg = cvg), X)) ≈
           [var(X[F[:, j], j], dw(count(F[:, j])); corrected = true) for j in 1:N]
     r24 = F[:, 2] .& F[:, 4]
-    @test cov(Covariance(; w = DecayProbe1956(), cvg = cvg), X)[2, 4] ≈
+    @test cov(Covariance(; w = DecayProbe1956(), cvg = ocvg), X)[2, 4] ≈
           cov(X[r24, [2, 4]], dw(count(r24)), 1; corrected = true)[1, 2]
     dcen = [mean(X[F[:, j], j], dw(count(F[:, j]))) for j in 1:N]
     r124 = F[:, 1] .& F[:, 2] .& F[:, 4]
@@ -563,7 +574,7 @@ their type, and a dynamic weight resolves on the rows that the fit reads.
     @test Covariance(; me = mew, ce = GeneralCovariance(; w = w), w = w, cvg = cvg).w === w
     # A bare `StatsBase.SimpleCovariance` states its correction to the weighted arm.
     @test cov(Covariance(; ce = StatsBase.SimpleCovariance(; corrected = true), w = w,
-                         cvg = cvg), X) ≈ sigma
+                         cvg = ocvg), X) ≈ sigma
     # The rules the constructor still holds, each with a message that names the fix.
     @test_throws r"weighted available-case fit centres each asset" SimpleVariance(;
                                                                                   me = ShrunkExpectedReturns(),
@@ -630,7 +641,7 @@ end
     @test mu[1] ≈ 4.0f0
     sigma = cov(Covariance(; cvg = cvg), X32)
     @test eltype(sigma) === Float32
-    @test isapprox(sigma[1, 2], cov(Float32[1, 3, 7], Float32[2, 4, 8]); rtol = 1.0f-5)
+    @test isapprox(sigma[1, 2], sqrt(560.0f0 / 9); rtol = 1.0f-5)
 end
 @testset "coverage_valid_block reads a window the way a fold reads its rows" begin
     X = [1.0 NaN; 2.0 4.0; NaN 6.0]
@@ -1242,13 +1253,19 @@ end
     @testset "Parity: the oracle's greedy peel" begin
         # The oracle's covariance setter, with no nearest repair, peels the available-case
         # covariance of each case. `Input` pins the matrix it read, and `GreedyPeel` reaches
-        # the matrix it wrote.
+        # the matrix it wrote. The input holds the sample covariance of the shared rows of each
+        # pair, which is the report of `OwnRowVariance`.
+        function oracle_covariance(peel)
+            return Covariance(;
+                              cvg = CoveragePolicy(; peel = peel,
+                                                   pair_variance = OwnRowVariance()))
+        end
         for case in ("Counterexample", "Windows")
             X = peel_parity_returns(Symbol(case))
-            s0 = cov(peel_covariance(nothing), X)
+            s0 = cov(oracle_covariance(nothing), X)
             @test parity_compare(s0, parity_load("peel", case, "Input");
                                  name = "peel $(case) Input").ok
-            sg = @test_logs (:warn,) cov(peel_covariance(GreedyPeel()), X)
+            sg = @test_logs (:warn,) cov(oracle_covariance(GreedyPeel()), X)
             @test parity_compare(sg, parity_load("peel", case, "Sigma");
                                  name = "peel $(case) Sigma").ok
         end
@@ -1257,7 +1274,7 @@ end
                                                             peel_parity_returns(:Counterexample))
         @test findall(!isfinite, LinearAlgebra.diag(sm)) == [3, 4, 5]
         # On the windows the greedy peel is minimum, so the minimal peel is the oracle's.
-        sw = @test_logs (:warn,) cov(peel_covariance(MinimalPeel()),
+        sw = @test_logs (:warn,) cov(oracle_covariance(MinimalPeel()),
                                      peel_parity_returns(:Windows))
         @test parity_compare(sw, parity_load("peel", "Windows", "Sigma");
                              name = "peel Windows minimal").ok

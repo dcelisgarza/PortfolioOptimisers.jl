@@ -1071,20 +1071,22 @@ epview = LinearConstraintEstimator(; val = "a == 0.001")
     @test occursin("lost every member", led[end])
     # A pair sheds jointly: a position goes when either of its names did, which is what
     # keeps the two lists the same length.
-    m1, m2 = shed(["a", "b"], ["c", "d"], other, nothing, "grp", "e")
-    @test m1 == ["b"]
-    @test m2 == ["d"]
-    m1, m2 = shed(["a", "c"], ["d", "e"], other, nothing, "grp", "e")
-    @test m1 == ["a"]
-    @test m2 == ["d"]
+    function shed_pair(m1, m2, other, led)
+        s = UniverseSets(;
+                         dict = Dict("nx" => nx[keep], "ni" => ["c"], "p" => m1, "q" => m2))
+        v = PortfolioOptimisers.ParsingResult(["(p, q)"], [1.0], "==", 0.1, "e")
+        return shed(m1, m2,
+                    PortfolioOptimisers.surviving_pair_positions(v, s, other, led, true))
+    end
+    @test shed_pair(["a", "b"], ["c", "d"], other, nothing) == (["b"], ["d"])
+    @test shed_pair(["a", "c"], ["d", "e"], other, nothing) == (["a"], ["d"])
     # And an all-lost pair group keeps its first pair, on the same reasoning.
-    m1, m2 = shed(["c"], ["c"], other, nothing, "grp", "e")
-    @test m1 == ["c"]
-    @test m2 == ["c"]
+    @test shed_pair(["c"], ["c"], other, led) == (["c"], ["c"])
+    @test led[end] == "the row `e`, whose group `(p, q)` lost every member"
+    @test length(led) == 3
     # An empty counterpart axis is the identity for the pair form too, and records nothing.
-    m1, m2 = shed(["a", "c"], ["d", "e"], String[], led, "grp", "e")
-    @test m1 == ["a", "c"]
-    @test m2 == ["d", "e"]
+    @test shed_pair(["a", "c"], ["d", "e"], String[], led) == (["a", "c"], ["d", "e"])
+    @test length(led) == 3
     # The mean divides by the SURVIVING count, so the row still computes what its
     # right-hand side asserts. `bl_flag = true` is the mean expansion.
     sred = UniverseSets(;
@@ -1313,11 +1315,18 @@ end
                                      sets = setsd), rdd)
     @test mref.kld == 0
     @test mref.w == fill(1 / T, T)
+    # A second reference that resolves is no unknown name (#3021).
+    mref2 = prior(EntropyPoolingPrior(; pe = EmpiricalPrior(),
+                                      mu_views = LinearConstraintEstimator(;
+                                                                           val = "a == prior(b) + prior(c)"),
+                                      sets = setsd), rdd; strict = true)
+    @test mref2.kld == 0
     # So does a correlation view whose prior reference names one, singly or as a group.
-    for v in ("(a, b) == 0.5*prior(a, c)",)
+    # A plain pair that names one does too, and `strict = true` refuses none of them (#3021).
+    for v in ("(a, b) == 0.5*prior(a, c)", "(a, c) == 0.5"), strict in (false, true)
         cref = prior(EntropyPoolingPrior(; pe = EmpiricalPrior(),
                                          rho_views = LinearConstraintEstimator(; val = v),
-                                         sets = setsd), rdd)
+                                         sets = setsd), rdd; strict = strict)
         @test cref.kld == 0
         @test cref.w == fill(1 / T, T)
     end
@@ -1330,6 +1339,37 @@ end
                                      sets = setsgd), rdd)
     @test gref.kld == 0
     @test gref.w == fill(1 / T, T)
+    # So does a view of references alone, in each family. A departure never raises, and the
+    # one report names the row once (#3021).
+    lce(v) = LinearConstraintEstimator(; val = v)
+    lin = ("prior(c) == 0.01", "prior(a) + prior(c) == 0.01")
+    pairs = ("prior(a, c) == 0.1", "prior(a, b) + prior(b, c) == 0.1")
+    EP, MEP = EntropyPoolingPrior, MeucciEntropyPoolingPrior
+    for (Es, fam, group, vs) in
+        (((EP, MEP), :mu_views, lce, lin), ((EP, MEP), :sigma_views, lce, lin),
+         ((EP, MEP), :sk_views, lce, lin), ((EP, MEP), :kt_views, lce, lin),
+         ((EP, MEP), :cov_views, lce, pairs), ((EP, MEP), :rho_views, lce, pairs),
+         ((EP, MEP), :var_views, v -> ValueatRiskView(; views = lce(v), alpha = 0.1), lin),
+         ((EP, MEP), :cvar_views,
+          v -> ConditionalValueatRiskView(; views = lce(v), alpha = 0.1), lin),
+         ((EP,), :evar_views, v -> EntropicValueatRiskView(; views = lce(v), alpha = 0.1),
+          lin),
+         ((EP,), :rlvar_views,
+          v -> RelativisticValueatRiskView(; views = lce(v), alpha = 0.1), lin)), E in Es,
+        v in vs, strict in (false, true)
+
+        # The dual solve of `EntropyPoolingPrior` takes no tail view below level one.
+        opt = E === EP ? (; opt = JuMPEntropyPooling(; slv = slv)) : (;)
+        pe = E(; pe = EmpiricalPrior(), sets = setsd, fam => group(v), opt...)
+        logs, pr = Test.collect_test_logs() do
+            return prior(pe, rdd; strict = strict)
+        end
+        @test pr.kld == 0
+        @test pr.w == fill(1 / T, T)
+        @test length(logs) == 1
+        @test logs[1].level == Logging.Warn
+        @test count("the row `prior(", string(logs[1].message)) == 1
+    end
 end
 
 @testset "The door reports once, naming its own process and what the departure cost" begin
@@ -1432,6 +1472,25 @@ end
     oracle = prior(EntropyPoolingPrior(; pe = EmpiricalPrior(), rho_views = rv,
                                        sets = setsgk), rddk)
     @test gapped.w == oracle.w
+    # The pairs of groups of one view match by position. `c` left, so `(p, q)` lost its second
+    # position and `(r, s)` its third. The first alone holds a pair and its own reference, so
+    # the view states `(a, b) == prior(a, d)` and nothing on `(d, e)` (#3061).
+    sp = UniverseSets(;
+                      dict = Dict("nx" => nx, "p" => ["a", "c", "d"],
+                                  "q" => ["b", "a", "e"], "r" => ["a", "b", "d"],
+                                  "s" => ["d", "e", "c"]))
+    spk = UniverseSets(; dict = Dict("nx" => nx[keep]))
+    for EP in (EntropyPoolingPrior, MeucciEntropyPoolingPrior),
+        fam in (:cov_views, :rho_views),
+        ref in ("prior(%)", "0.5*prior(%)", "abs(prior(%))")
+
+        fit(v, s, rd) = prior(EP(; sets = s, fam => LinearConstraintEstimator(; val = v)),
+                              rd)
+        group = fit("(p, q) == $(replace(ref, "%" => "r, s"))", sp, rdd)
+        named = fit("(a, b) == $(replace(ref, "%" => "a, d"))", spk, rddk)
+        @test named.kld > 1e-6
+        @test group.w ≈ named.w rtol = 1e-10
+    end
 end
 
 # ---------------------------------------------------------------------------------------

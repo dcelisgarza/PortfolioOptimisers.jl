@@ -877,7 +877,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Returns the returns data that the Return Forecast of the carry fold of a Cross-Sectional Factor Prior scores its Descriptors over.
 
-The batch fit gives the forecast the returns data that the estimated members read: the returns with the benchmark weights on the panel, and under observed factors the returns net of them. The benchmark weights of a row read that row alone, so the function builds them over the rows that it is given.
+The batch fit gives the forecast the returns data that the estimated members read: the returns with the benchmark weights on the panel, and under observed factors the returns net of them. The benchmark weights of a row read that row alone, so the function builds them over the rows that it is given. The timestamps of `win` stay on the data, because a forecast that cuts its folds at dates reads them.
 
 # Arguments
 
@@ -899,11 +899,12 @@ function cross_sectional_forecast_window(pe::CrossSectionalFactorPrior, win::Ret
                                          der::Option{<:NamedTuple})
     (; rdb) = cross_sectional_benchmark_stage(pe, win.X, nothing, win.pnl; ne = win.ne,
                                               E = win.E, iv = win.iv, ivpa = win.ivpa)
-    return if isnothing(der)
+    return if isnothing(der) && isnothing(win.ts)
         rdb
     else
-        ReturnsResult(; nx = rdb.nx, X = der.Xl, nf = rdb.nf, F = rdb.F, ne = rdb.ne,
-                      E = rdb.E, iv = rdb.iv, ivpa = rdb.ivpa, pnl = rdb.pnl)
+        ReturnsResult(; nx = rdb.nx, X = isnothing(der) ? rdb.X : der.Xl, nf = rdb.nf,
+                      F = rdb.F, ne = rdb.ne, E = rdb.E, ts = win.ts, iv = rdb.iv,
+                      ivpa = rdb.ivpa, pnl = rdb.pnl)
     end
 end
 """

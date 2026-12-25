@@ -299,13 +299,13 @@ end
 
 Appends one block of a column to its buffer, and seeds the buffer on the first step.
 
-The vector arm writes into `buffer` and returns it.
+The vector arm writes into `buffer` and returns it. A block of a wider element type, such as `DateTime` after `Date`, gives a new vector of the promoted type. A concatenation does the same, so no value is cut.
 
 # Algorithm
 
  1. When the returns data does not hold the column, return `nothing`.
  2. For a matrix column, seed a [`SampleBufferState`](@ref) with the cap when `buffer` is `nothing`, and append `column` to it with [`partial_fit!`](@ref).
- 3. For a vector column, seed an empty vector with the element type of `column` when `buffer` is `nothing`, and append `column` to it.
+ 3. For a vector column, seed an empty vector with the element type of `column` when `buffer` is `nothing`, and append `column` to it. When the promoted type of the two is not the type of `buffer`, concatenate them into a new vector.
  4. When the vector is longer than `max_history`, delete its first entries, so it keeps the last `max_history`, as a capped buffer drops its oldest rows.
 
 # Arguments
@@ -338,7 +338,12 @@ end
 function fold_column(buffer::Option{<:AbstractVector}, column::AbstractVector,
                      max_history::Option{<:Integer})
     buffer = isnothing(buffer) ? similar(column, 0) : buffer
-    append!(buffer, column)
+    # `append!` cuts a `DateTime` to its day in a vector of `Date`.
+    buffer = if promote_type(eltype(buffer), eltype(column)) === eltype(buffer)
+        append!(buffer, column)
+    else
+        vcat(buffer, column)
+    end
     if !isnothing(max_history) && length(buffer) > max_history
         # A capped vector drops from the front, as the buffer drops its oldest rows.
         deleteat!(buffer, 1:(length(buffer) - max_history))

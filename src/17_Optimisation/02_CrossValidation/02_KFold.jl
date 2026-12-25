@@ -236,6 +236,10 @@ end
 function n_splits(kf::KFold, rd::Prices_RR)
     return min(kf.n, cv_nobs(rd))
 end
+function calibrates_out_of_fold(kf::KFold, rd::ReturnsResult)::Bool
+    s = div(cv_nobs(rd), kf.n)
+    return s >= 2 && s > kf.purged_size + kf.embargo_size
+end
 
 """
     fold_evaluation(cv::KFold)

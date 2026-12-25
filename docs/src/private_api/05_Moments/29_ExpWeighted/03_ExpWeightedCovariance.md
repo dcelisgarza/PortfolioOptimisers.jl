@@ -16,7 +16,13 @@ ExpWeightedCovarianceState
 process_observation!(cache::ExpWeightedCovarianceState, ce::ExpWeightedCovariance, X::VecNum, active_mask::Option{<:AbstractVector{<:Bool}})
 exp_weighted_pass!(f, est::ExpWeightedCovariance, X::MatNum, dims::Int, active_mask::Option{<:AbstractMatrix{<:Bool}}, state::Option{<:ExpWeightedCovarianceState} = nothing)
 exp_weighted_moment(cache::ExpWeightedCovarianceState, est::ExpWeightedCovariance)
+shared_row_split!
+shared_row_step!
+shared_row_reset!
+shared_row_scale!
+pair_diagonal
 pair_weighted_block
+pair_covariance
 restore_psd!
 regime_adjusted_correlation
 gap_fill_value(::ExpWeightedCovariance)
