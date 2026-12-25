@@ -8,7 +8,7 @@ jet = "0.13.7"
 filter = "AnyFrameModule"
 attribution = "deepest_repository_frame"
 load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
-commit = "72139024d1"
+commit = "73c8d4a68b"
 
 [run.main]
 load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
