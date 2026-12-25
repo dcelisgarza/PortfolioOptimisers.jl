@@ -220,7 +220,8 @@ DiscreteAllocation
       wf ┼ ErrorWeightFinaliser
          │   alg ┼ L1Norm
          │       │   ddof ┴ Int64: 0
-         │   dev ┴ AbsoluteWeightDeviation()
+         │   dev ┼ AbsoluteWeightDeviation()
+         │   pen ┴ LimitPenaltyPlacement()
     unit ┼ LotUnit
          │   val ┴ Int64: 1
     sets ┼ nothing

@@ -6,7 +6,7 @@
 [provenance]
 julia = "1.13.5"
 julia_syntax = "1.0.2"
-commit = "2b5b287408"
+commit = "db06a40cdf"
 
 [file]
 "ext/PortfolioOptimisersCovarianceEstimationExt.jl" = { code = 144 }
@@ -371,7 +371,7 @@ commit = "2b5b287408"
 "src/17_Optimisation/01_Base_Optimisation/01_OptimisationTypes.jl" = { code = 136 }
 "src/17_Optimisation/01_Base_Optimisation/02_PipeRouting.jl" = { code = 72 }
 "src/17_Optimisation/01_Base_Optimisation/03_TimeDependent.jl" = { code = 492 }
-"src/17_Optimisation/01_Base_Optimisation/04_WeightFinalisers.jl" = { code = 301 }
+"src/17_Optimisation/01_Base_Optimisation/04_WeightFinalisers.jl" = { code = 307 }
 "src/17_Optimisation/01_Base_Optimisation/05_InvestableUniverse.jl" = { code = 243 }
 "src/17_Optimisation/01_Base_Optimisation/06_PanelCollapse.jl" = { code = 307 }
 "src/17_Optimisation/01_Base_Optimisation/07_ResultInvestableView.jl" = { code = 78 }
@@ -478,11 +478,11 @@ commit = "2b5b287408"
 "src/17_Optimisation/10_OnlinePortfolioSelection/13_SparsePortfolioAlgorithms.jl" = { code = 97 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/14_InvestableStep.jl" = { code = 305 }
 "src/17_Optimisation/11_ProjectionWeightFinalisers.jl" = { code = 489 }
-"src/17_Optimisation/12_JuMPWeightFinaliser.jl" = { code = 366 }
+"src/17_Optimisation/12_JuMPWeightFinaliser.jl" = { code = 367 }
 "src/17_Optimisation/13_Blend/01_Blend.jl" = { code = 377 }
 "src/17_Optimisation/13_Blend/02_BlendCandidates.jl" = { code = 94 }
 "src/17_Optimisation/13_Blend/03_BlendPredictions.jl" = { code = 182 }
-"src/17_Optimisation/14_LevelledWeightProgramme.jl" = { code = 331 }
+"src/17_Optimisation/14_LevelledWeightProgramme.jl" = { code = 376 }
 "src/18_ExpectedReturns/01_ExpectedReturns.jl" = { code = 234 }
 "src/18_ExpectedReturns/02_BrinsonAttribution.jl" = { code = 37 }
 "src/18_ExpectedReturns/03_PerformanceSummary.jl" = { code = 490 }

@@ -204,9 +204,81 @@ end
 """
 $(DocStringExtensions.TYPEDEF)
 
+Abstract supertype for the places of the Objective Penalty in the limit of a weight finaliser at a risk of exactly zero.
+
+A subtype is the field `pen` of an [`ErrorWeightFinaliser`](@ref). It has an effect in a [`JuMPWeightFinaliser`](@ref) alone, and only when all of these are true:
+
+  - The deviation is a [`RelativeWeightDeviation`](@ref), and the norm is an [`L2Norm`](@ref), an [`LpNorm`](@ref) or an [`LInfNorm`](@ref).
+  - The block holds a penalty.
+  - An asset of positive risk holds a weight, because a slot cuts the assets of zero risk or a bound forces it.
+
+In each other case the two members give the same programme. [`penalty_level`](@ref) reads the member.
+
+# Related
+
+  - [`LimitPenaltyPlacement`](@ref)
+  - [`LevelZeroPenaltyPlacement`](@ref)
+  - [`ErrorWeightFinaliser`](@ref)
+  - [`penalty_level`](@ref)
+"""
+abstract type AbstractPenaltyPlacement <: AbstractAlgorithm end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+Puts the Objective Penalty where the limit of the programme at a risk of zero has it.
+
+This is the default, and it is the exact limit. Under a norm that is not squared, the deviation of the assets of zero risk can vanish faster than the penalty. The penalty then comes before that deviation. The deviation decides only among the books of least penalty, and the size of the penalty has no effect on the book.
+
+[`solve_finaliser_programme!`](@ref) states the order of the solves, and [`penalty_level`](@ref) states the place.
+
+# Examples
+
+```jldoctest
+julia> LimitPenaltyPlacement()
+LimitPenaltyPlacement()
+```
+
+# Related
+
+  - [`AbstractPenaltyPlacement`](@ref)
+  - [`LevelZeroPenaltyPlacement`](@ref)
+  - [`ErrorWeightFinaliser`](@ref)
+"""
+struct LimitPenaltyPlacement <: AbstractPenaltyPlacement end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+Adds the Objective Penalty to the deviation of the assets of zero risk, after the solves of the other assets.
+
+This is an approximation, and not the limit of the programme at a risk of zero. The solves of the assets of positive risk read no penalty. The last solve then minimises the deviation of the assets of zero risk plus the penalty. The book then moves smoothly with the size of the penalty, and no solve holds the penalty in a row of its own.
+
+Assets 1 and 2 have a risk of zero, and the raw book is `[0.7, 0.3, 0, 0]`. The inverse risks of assets 3 and 4 are 1 and 2, and a slot holds `w[1] + w[2] <= 0.4`. The norm is an [`L2Norm`](@ref), and the penalty is `val * sum(abs2, w)`:
+
+| `val`  | [`LimitPenaltyPlacement`](@ref) | `LevelZeroPenaltyPlacement`      |
+|:------ |:------------------------------- |:-------------------------------- |
+| `0.05` | `[0.2, 0.2, 0.12, 0.48]`        | `[0.19319, 0.20681, 0.12, 0.48]` |
+| `0.5`  | `[0.2, 0.2, 0.12, 0.48]`        | `[0.19384, 0.20616, 0.12, 0.48]` |
+
+# Examples
+
+```jldoctest
+julia> LevelZeroPenaltyPlacement()
+LevelZeroPenaltyPlacement()
+```
+
+# Related
+
+  - [`AbstractPenaltyPlacement`](@ref)
+  - [`LimitPenaltyPlacement`](@ref)
+  - [`ErrorWeightFinaliser`](@ref)
+"""
+struct LevelZeroPenaltyPlacement <: AbstractPenaltyPlacement end
+"""
+$(DocStringExtensions.TYPEDEF)
+
 Selects the norm of a weight deviation as the objective of a JuMP weight finaliser.
 
-The field `alg` is the norm, and the field `dev` states whether the deviation is relative to the target weights or absolute.
+The field `alg` is the norm, and the field `dev` states whether the deviation is relative to the target weights or absolute. The field `pen` places the Objective Penalty of a [`JuMPWeightFinaliser`](@ref) in the limit at a risk of exactly zero, see [`AbstractPenaltyPlacement`](@ref). A [`DiscreteAllocation`](@ref) has no such penalty, so `pen` has no effect there.
 
 # Mathematical definition
 
@@ -245,7 +317,8 @@ $(DocStringExtensions.FIELDS)
 
     ErrorWeightFinaliser(;
         alg::NormError = L1Norm(),
-        dev::WeightDeviation = RelativeWeightDeviation()
+        dev::WeightDeviation = RelativeWeightDeviation(),
+        pen::AbstractPenaltyPlacement = LimitPenaltyPlacement()
     ) -> ErrorWeightFinaliser
 
 Keywords correspond to the struct's fields.
@@ -261,13 +334,15 @@ julia> ErrorWeightFinaliser()
 ErrorWeightFinaliser
   alg ┼ L1Norm
       │   ddof ┴ Int64: 0
-  dev ┴ RelativeWeightDeviation()
+  dev ┼ RelativeWeightDeviation()
+  pen ┴ LimitPenaltyPlacement()
 ```
 
 # Related
 
   - [`JuMPWeightFinaliserFormulation`](@ref)
   - [`WeightDeviation`](@ref)
+  - [`AbstractPenaltyPlacement`](@ref)
   - [`NormError`](@ref)
   - [`JuMPWeightFinaliser`](@ref)
   - [`DiscreteAllocation`](@ref)
@@ -281,18 +356,24 @@ ErrorWeightFinaliser
     $(field_dict[:wfdev])
     """
     dev
-    function ErrorWeightFinaliser(alg::NormError, dev::WeightDeviation)
+    """
+    $(field_dict[:wfpen])
+    """
+    pen
+    function ErrorWeightFinaliser(alg::NormError, dev::WeightDeviation,
+                                  pen::AbstractPenaltyPlacement)
         if isa(alg, LpNorm)
             @argcheck(alg.p > 1,
                       DomainError(alg.p,
                                   "`LpNorm.p` is $(alg.p), and the model states the `p`-norm of the deviation with a power cone of exponent `1 / p`, so `1 < p` must hold. State a value greater than `1`."))
         end
-        return new{typeof(alg), typeof(dev)}(alg, dev)
+        return new{typeof(alg), typeof(dev), typeof(pen)}(alg, dev, pen)
     end
 end
 function ErrorWeightFinaliser(; alg::NormError = L1Norm(),
-                              dev::WeightDeviation = RelativeWeightDeviation())::ErrorWeightFinaliser
-    return ErrorWeightFinaliser(alg, dev)
+                              dev::WeightDeviation = RelativeWeightDeviation(),
+                              pen::AbstractPenaltyPlacement = LimitPenaltyPlacement())::ErrorWeightFinaliser
+    return ErrorWeightFinaliser(alg, dev, pen)
 end
 """
     set_norm_error_epigraph!(model::JuMP.Model, t, r::AbstractVector, alg::NormError)
@@ -1689,7 +1770,7 @@ function assert_finaliser_fold_count(td::TimeDependent, n::Integer,
 end
 
 export IterativeWeightFinaliser, RelativeWeightDeviation, AbsoluteWeightDeviation,
-       ErrorWeightFinaliser
+       ErrorWeightFinaliser, LimitPenaltyPlacement, LevelZeroPenaltyPlacement
 public JuMPWeightFinaliserFormulation, WeightFinaliser, opt_weight_bounds, WeightDeviation,
        weight_deviation, deviation_error_term, level_weights, active_level_weights,
        tail_level_weights, finaliser_moves_weights, moved_weight_levels,

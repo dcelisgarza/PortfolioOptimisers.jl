@@ -17,7 +17,7 @@ The finaliser is the owner of its block. The head gives it its prior result, its
   - A slot that reads a prior reads the prior `pe` of the finaliser, or the prior of the head when `pe` is `nothing`, see [`finaliser_prior`](@ref). These slots are `tr`, a Calibration Rule, and an exposure row in `lcse` over a space that reads the prior, see [`block_reads_prior`](@ref). A centrality estimator in `cte` or a phylogeny estimator in `ple` that states `x_src = PriorSource()` is one too. Any other centrality or phylogeny estimator reads the returns data of the head, and no prior, so every head takes it, see [`rows_graph_constraints`](@ref). A [`FactorSpace`](@ref) reads the prior when it states no `re`, or a regression estimator under the source `nothing` or [`PriorSource`](@ref). A head that fits no prior, such as [`EqualWeighted`](@ref), [`RandomWeighted`](@ref), [`BestConstantRebalancedPortfolio`](@ref) and [`Blend`](@ref), refuses such a slot when `pe` is `nothing`, see [`assert_prior_free_finaliser`](@ref). Every head takes an exposure row over a [`DependencySpace`](@ref), which reads the Exogenous Graph of the returns data of the head. It also takes a row over a [`FactorSpace`](@ref) that states its loadings, or that fits them under [`DataSource`](@ref) or [`ExcessSource`](@ref).
   - A turnover ceiling in `tn` takes the reference that the caller gives, and a fold loop replaces it with the weights of the previous fold, as in [`JuMPOptimiser`](@ref).
   - A tracking error in `tr` reads the fees of the head. No other slot reads them.
-  - The penalties `l1`, `l2`, `lp` and `linf` and the custom objective terms `cobj` add to the objective. A penalty weighs against the distance of `alg`. A norm keeps the answer at a feasible input while the dual norm of the gradient of the penalty is at most one. So a penalty has no effect there. Use a penalty with [`SquaredL2Norm`](@ref), with [`EuclideanProjection`](@ref) or with another geometry.
+  - The penalties `l1`, `l2`, `lp` and `linf` and the custom objective terms `cobj` add to the objective. A penalty weighs against the distance of `alg`. A norm keeps the answer at a feasible input while the dual norm of the gradient of the penalty is at most one. So a penalty has no effect there. Use a penalty with [`SquaredL2Norm`](@ref), with [`EuclideanProjection`](@ref) or with another geometry. When a slot cuts an asset of zero risk, a norm that is not squared can put the penalty first. The field `pen` of the [`ErrorWeightFinaliser`](@ref) states that choice, see [`AbstractPenaltyPlacement`](@ref).
   - No slot holds a [`TimeDependent`](@ref) schedule. The optimiser schedules the whole finaliser, `wf = TimeDependent([...])`.
   - The constraints that a risk measure states, such as a risk ceiling or a return floor, are not slots of the block.
 
@@ -103,7 +103,8 @@ julia> wf.alg
 ErrorWeightFinaliser
   alg ┼ L1Norm
       │   ddof ┴ Int64: 0
-  dev ┴ RelativeWeightDeviation()
+  dev ┼ RelativeWeightDeviation()
+  pen ┴ LimitPenaltyPlacement()
 ```
 
 # Related
@@ -875,7 +876,7 @@ Resolves the block of a [`JuMPWeightFinaliser`](@ref), and adds its rows and its
 
 # Returns
 
-  - `nothing`.
+  - `cbr::ResolvedConstraintBlock`: The resolved block.
 
 # Related
 
@@ -887,7 +888,7 @@ Resolves the block of a [`JuMPWeightFinaliser`](@ref), and adds its rows and its
 function set_finaliser_block!(model::JuMP.Model, wf::JuMPWeightFinaliser, wb::WeightBounds,
                               bgt::Number, pr::Option{<:AbstractPriorResult},
                               rd::Option{<:ReturnsResult}, sets::Option{<:UniverseSets},
-                              fees::Option{<:Fees}, strict::Bool)::Nothing
+                              fees::Option{<:Fees}, strict::Bool)::ResolvedConstraintBlock
     # A mixed-integer builder reads one bound for each asset.
     wb = weight_bounds_constraints(wb; N = length(get_w(model)), datatype = typeof(bgt))
     assert_gross_budget_admissible(bgt, wf.sbgt, wf.gbgt, wb)
@@ -907,7 +908,7 @@ function set_finaliser_block!(model::JuMP.Model, wf::JuMPWeightFinaliser, wb::We
                            isnothing(tr) ? nothing : fees; tr = tr, rd = rd)
     set_block_post_risk_constraints!(model, cbr, wf, nothing)
     set_block_objective_terms!(model, cbr, wf.alg, wf)
-    return nothing
+    return cbr
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -995,12 +996,13 @@ function programme_finalised_weights(wf::JuMPWeightFinaliser, wb::WeightBounds, 
     state_set!(model, Symbol(""), :w,
                JuMP.@variable(model, [1:length(wi)], base_name = "w"))
     bgt = finaliser_budget(wi, cbe.gbgt)
-    if slotted
+    cbr = if slotted
         set_finaliser_block!(model, wf, wb, bgt, pr, rd, sets, fees, strict)
     else
         set_finaliser_bounds!(model, wb, bgt)
     end
-    res, w = solve_finaliser_programme!(model, alg, wi, wb, wl, projection_solver(alg, wf))
+    res, w = solve_finaliser_programme!(model, alg, wi, wb, wl, cbr,
+                                        projection_solver(alg, wf))
     if !isnothing(w)
         return programme_answer(alg, w, wb), res
     end

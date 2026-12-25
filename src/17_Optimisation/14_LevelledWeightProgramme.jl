@@ -391,7 +391,7 @@ Holds the term of stage `j` at the least value that the solver just found, for e
 # Algorithm
 
  1. `alg` is an [`ErrorWeightFinaliser`](@ref): continue with its norm.
- 2. `alg` is an [`L2Norm`](@ref), a [`SquaredL2Norm`](@ref) or an [`LpNorm`](@ref): the term has one minimiser, so bound the size of each weight by its value. A bound on the term lets the weights move by the square root of its slack, and a bound on the weights does not.
+ 2. `alg` is an [`L2Norm`](@ref), a [`SquaredL2Norm`](@ref) or an [`LpNorm`](@ref): the term has one minimiser, so bound the size of each weight by its value. A bound on the term lets the weights move by the square root of its slack, and a bound on the weights does not. With an integer variable two books can share the least term, so continue with step 3, see [`holds_integers`](@ref).
  3. `alg` is any other objective: bound the term by its value.
  4. `alg` is a [`LogBarrierProjection`](@ref): also fix each asset that the solver left at its least weight. The last stage takes the logarithm of the weight of each other asset, and that has no value at zero.
 
@@ -439,7 +439,10 @@ function hold_level!(model::JuMP.Model, ::Any, j::Integer, a::VecInt, ::VecNum)
     return a
 end
 function hold_level!(model::JuMP.Model, ::Union{L2Norm, SquaredL2Norm, LpNorm}, j::Integer,
-                     a::VecInt, ::VecNum)
+                     a::VecInt, lo::VecNum)
+    if holds_integers(model)
+        return hold_level!(model, nothing, j, a, lo)
+    end
     w = get_w(model)[a]
     sc = get_constraint_scale(model)
     r = abs.(JuMP.value.(w))
@@ -575,6 +578,8 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Minimises the term `f` of one stage, times the objective scale, with the first solver of `slv` that solves it.
 
+The function first drops the solver of the stage before from the model. JuMP passes each change of a model to its solver at once. An objective that this solver refuses then raises before the other solvers of `slv` have a turn. Read the solution before the call.
+
 # Arguments
 
   - $(arg_dict[:model])
@@ -590,17 +595,19 @@ Minimises the term `f` of one stage, times the objective scale, with the first s
   - [`solve_level_stages!`](@ref)
 """
 function solve_least_term!(model::JuMP.Model, f, slv::Slv_VecSlv)
+    JuMP.MOI.Utilities.drop_optimizer(model)
     JuMP.@objective(model, Min, get_objective_scale(model) * f)
     return solve_with_any!(model, slv)
 end
 """
     penalty_level(alg::ErrorWeightFinaliser, M::Number) -> Number
-    penalty_level(alg::L2Norm, M::Number) -> Number
-    penalty_level(alg::LpNorm, M::Number) -> Number
-    penalty_level(alg::LInfNorm, M::Number) -> Number
-    penalty_level(alg::Any, M::Number) -> Number
+    penalty_level(alg::AbstractProjectionGeometry, M::Number) -> Number
+    penalty_level(pen::LimitPenaltyPlacement, alg::L2Norm, M::Number) -> Number
+    penalty_level(pen::LimitPenaltyPlacement, alg::LpNorm, M::Number) -> Number
+    penalty_level(pen::LimitPenaltyPlacement, alg::LInfNorm, M::Number) -> Number
+    penalty_level(pen::AbstractPenaltyPlacement, alg::NormError, M::Number) -> Number
 
-Gives the level at which the Objective Penalty enters the limit of the programme, when `M` is the highest level that holds a weight.
+Gives the level at which the Objective Penalty enters the sequence of solves, when `M` is the highest level that holds a weight.
 
 # Mathematical definition
 
@@ -616,11 +623,12 @@ Where:
   - ``M``: The highest level that holds a weight, or infinity for a true zero.
   - ``p``: The order of the norm.
 
-The terms of an [`L1Norm`](@ref), a [`SquaredL2Norm`](@ref) and a geometry add up with no such power, so the penalty belongs to level zero.
+The terms of an [`L1Norm`](@ref), a [`SquaredL2Norm`](@ref) and a geometry add up with no such power, so the penalty belongs to level zero. A [`LevelZeroPenaltyPlacement`](@ref) puts it there under each norm.
 
 # Arguments
 
   - `alg`: The objective of the finaliser, or the norm of an [`ErrorWeightFinaliser`](@ref).
+  - `pen`: The place that the [`ErrorWeightFinaliser`](@ref) states.
   - `M`: The highest level that holds a weight.
 
 # Returns
@@ -629,22 +637,91 @@ The terms of an [`L1Norm`](@ref), a [`SquaredL2Norm`](@ref) and a geometry add u
 
 # Related
 
+  - [`AbstractPenaltyPlacement`](@ref)
   - [`penalty_stage`](@ref)
 """
 function penalty_level(alg::ErrorWeightFinaliser, M::Number)
-    return penalty_level(alg.alg, M)
+    return penalty_level(alg.pen, alg.alg, M)
 end
-function penalty_level(::L2Norm, M::Number)
+function penalty_level(::AbstractProjectionGeometry, M::Number)
+    return zero(M)
+end
+function penalty_level(::LimitPenaltyPlacement, ::L2Norm, M::Number)
     return M / 2
 end
-function penalty_level(alg::LpNorm, M::Number)
+function penalty_level(::LimitPenaltyPlacement, alg::LpNorm, M::Number)
     return M * (alg.p - 1) / alg.p
 end
-function penalty_level(::LInfNorm, M::Number)
+function penalty_level(::LimitPenaltyPlacement, ::LInfNorm, M::Number)
     return M
 end
-function penalty_level(::Any, M::Number)
+function penalty_level(::AbstractPenaltyPlacement, ::NormError, M::Number)
     return zero(M)
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Tells whether the model holds a binary or an integer variable.
+
+A convex programme has a convex set of minimisers, and a mixed-integer programme does not.
+
+# Related
+
+  - [`hold_level!`](@ref)
+  - [`penalty_fixes_weights`](@ref)
+"""
+function holds_integers(model::JuMP.Model)::Bool
+    return any(S -> !iszero(JuMP.num_constraints(model, JuMP.VariableRef, S)),
+               (JuMP.MOI.ZeroOne, JuMP.MOI.Integer))
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Tells whether the Objective Penalty has one book of least value, so that its stage gives the answer.
+
+An L2 or an Lp penalty of a block is strictly convex over the books of one net budget that is not zero. Each other penalty of the block is convex. One book then has the least penalty, and no later stage can move it. The sequence stops there, and it adds no row for the penalty. A solver that takes a quadratic objective and no quadratic row can solve it.
+
+With an integer variable, two books that hold different assets can share the least penalty, so the answer is `false`. A custom objective term can be a reward that is not convex, so a block with one gives `false` too.
+
+# Arguments
+
+  - $(arg_dict[:model])
+  - `cbr`: The resolved block of the finaliser, or `nothing` for a block with no slot.
+
+# Returns
+
+  - `flag::Bool`: `true` when the stage of the penalty gives the answer.
+
+# Related
+
+  - [`solve_level_stages!`](@ref)
+  - [`L2Regularisation`](@ref)
+  - [`LpRegularisation`](@ref)
+"""
+function penalty_fixes_weights(model::JuMP.Model,
+                               cbr::Option{<:ResolvedConstraintBlock})::Bool
+    return !isnothing(cbr) &&
+           isnothing(cbr.cobj) &&
+           !holds_integers(model) &&
+           (strictly_convex_term(cbr.l2) || strictly_convex_term(cbr.lp))
+end
+"""
+    strictly_convex_term(reg::Union{L2Reg_VecL2Reg, LpReg_VecLpReg}) -> Bool
+    strictly_convex_term(reg::Nothing) -> Bool
+
+Tells whether an L2 or an Lp penalty adds a term to the Objective Penalty.
+
+A coefficient of zero adds none.
+
+# Related
+
+  - [`penalty_fixes_weights`](@ref)
+"""
+function strictly_convex_term(::Nothing)
+    return false
+end
+function strictly_convex_term(reg::Union{L2Reg_VecL2Reg, LpReg_VecLpReg})
+    return any(x -> !iszero(x.val), reg)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -810,15 +887,61 @@ end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
+Releases the stages above zero one after the other, until a solver finds a book that holds the budget.
+
+The function does nothing when a solver already solved level zero.
+
+# Algorithm
+
+ 1. Release the assets of the next stage from their least weights.
+ 2. Minimise the term of that stage, from [`set_level_term!`](@ref).
+ 3. Stop at the first stage that a solver solves, the active stage, or after the last one.
+
+# Arguments
+
+  - $(arg_dict[:model])
+  - `alg`: The objective of the finaliser.
+  - `stages`: The stages above zero, in ascending order.
+  - `sets`: The assets of each stage.
+  - `wl`: The levels of the raw book.
+  - `slv`: The solver of the programme, or a vector of solvers.
+  - `name`: The solver that solved level zero, or `nothing`.
+  - `trials`: The failures of that solve.
+
+# Returns
+
+  - `(m, name, trials)::Tuple`: The number of stages that the function released, and the record of the last solve.
+
+# Related
+
+  - [`solve_level_stages!`](@ref)
+  - [`fix_least_weights!`](@ref)
+"""
+function release_level_stages!(model::JuMP.Model, alg::WfF_ProjG, stages::VecInt,
+                               sets::AbstractDict, wl::WeightLevels, slv::Slv_VecSlv, name,
+                               trials::AbstractDict)
+    m = 0
+    while isnothing(name) && m < length(stages)
+        m += 1
+        j = stages[m]
+        JuMP.unfix.(get_w(model)[sets[j]])
+        f = set_level_term!(model, alg, j, sets[j], wl)
+        name, trials = solve_least_term!(model, f, slv)
+    end
+    return m, name, trials
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
 Solves the stages of a programme with [`WeightLevels`](@ref) after the solve of level zero.
 
 [`solve_finaliser_programme!`](@ref) states the stages. The model holds each asset above stage zero at its least weight. Its objective is the one of the finaliser over the assets of stage zero.
 
 # Algorithm
 
- 1. When level zero cannot hold the budget, release the stages one after the other, from the first. After each release, minimise the term of that stage. Stop at the first one that a solver solves, the active stage. When there is none, return the failures of the last solve. Hold the term of the active stage with [`hold_level!`](@ref).
+ 1. When level zero cannot hold the budget, find the active stage with [`release_level_stages!`](@ref). When there is none, return the failures of the last solve. Hold the term of the active stage with [`hold_level!`](@ref).
  2. Find the stage of the Objective Penalty with [`penalty_stage`](@ref), and the order of the stages under the active one with [`level_steps`](@ref).
- 3. For each entry of that order, minimise the term of the stage, or the one of [`penalty_step_term!`](@ref), and hold it. When a solve fails, return its failures.
+ 3. For each entry of that order, minimise the term of the stage, or the one of [`penalty_step_term!`](@ref). When a solve fails, return its failures. When [`penalty_fixes_weights`](@ref) tells that the stage of the penalty gives the answer, return the record of that solve. Otherwise hold the term with [`hold_step!`](@ref).
  4. Minimise the objective of the finaliser with the part of [`set_level_barrier!`](@ref), and return the record of that solve.
 
 # JuMP formulation
@@ -829,7 +952,7 @@ Solves the stages of a programme with [`WeightLevels`](@ref) after the solve of 
 
 ## Constraints
 
-  - `level_penalty_hold`: ``s_c (\\pi(\\boldsymbol{w}) - v - \\tau (1 + \\lvert v \\rvert)) \\leq 0``, added when the penalty has a stage of its own. A quadratic penalty makes a quadratic row, and a solver of linear programmes refuses it.
+  - `level_penalty_hold`: ``s_c (\\pi(\\boldsymbol{w}) - v - \\tau (1 + \\lvert v \\rvert)) \\leq 0``, added when the penalty has a stage of its own that does not give the answer, see [`penalty_fixes_weights`](@ref). The row lets the weights move by a term of the order ``\\sqrt{\\tau}`` when the penalty is curved. A quadratic penalty makes it a quadratic row, see [`warn_quadratic_hold`](@ref).
 
 Where:
 
@@ -845,6 +968,7 @@ Where:
   - `st`: The stage of each asset, from [`level_stages`](@ref).
   - `wi`: The limit book, before the bounds.
   - `wl`: The levels of `wi`.
+  - `cbr`: The resolved block of the finaliser, or `nothing` for a block with no slot.
   - `slv`: The solver of the programme, or a vector of solvers.
   - `name`: The solver that solved level zero, or `nothing`.
   - `trials`: The failures of that solve.
@@ -859,18 +983,13 @@ Where:
   - [`solve_with_any!`](@ref)
 """
 function solve_level_stages!(model::JuMP.Model, alg::WfF_ProjG, lo::VecNum, st::VecInt,
-                             wi::VecNum, wl::WeightLevels, slv::Slv_VecSlv, name,
+                             wi::VecNum, wl::WeightLevels,
+                             cbr::Option{<:ResolvedConstraintBlock}, slv::Slv_VecSlv, name,
                              trials::AbstractDict)
     stages = sort!(unique(filter(>(0), st)))
     sets = Dict(j => findall(==(j), st) for j in stages)
-    free, m = Int[], 0
-    while isnothing(name) && m < length(stages)
-        m += 1
-        j = stages[m]
-        JuMP.unfix.(get_w(model)[sets[j]])
-        f = set_level_term!(model, alg, j, sets[j], wl)
-        name, trials = solve_least_term!(model, f, slv)
-    end
+    m, name, trials = release_level_stages!(model, alg, stages, sets, wl, slv, name, trials)
+    free = Int[]
     if isnothing(name)
         return name, trials
     end
@@ -887,7 +1006,7 @@ function solve_level_stages!(model::JuMP.Model, alg::WfF_ProjG, lo::VecNum, st::
             state_get(model, Symbol(""), :level_term_, j)
         end
         name, trials = solve_least_term!(model, f, slv)
-        if isnothing(name)
+        if isnothing(name) || pen && penalty_fixes_weights(model, cbr)
             return name, trials
         end
         hold_step!(model, alg, j, pen, sets, lo, free)
@@ -930,15 +1049,49 @@ function hold_step!(model::JuMP.Model, alg::WfF_ProjG, j::Integer, pen::Bool,
     if pen
         sc = get_constraint_scale(model)
         v += weights_bound_tolerance(typeof(v)) * (1 + abs(v))
+        # A solver in the model raises on a row that it refuses. The next solve records it.
+        JuMP.MOI.Utilities.drop_optimizer(model)
         JuMP.@constraint(model, level_penalty_hold, sc * (shared_get(model, :op) - v) <= 0)
     end
     return nothing
 end
 """
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Logs a warning that names the way out when a programme fails after a quadratic row holds its Objective Penalty.
+
+The row is quadratic when a custom objective term is quadratic. It is also quadratic when a quadratic L2 penalty stands beside a custom term or an integer variable. A solver with no quadratic rows refuses it. [`LevelZeroPenaltyPlacement`](@ref) adds no such row. The function does nothing for a model with no quadratic hold.
+
+# Arguments
+
+  - $(arg_dict[:model]) Its last solve failed.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`solve_level_stages!`](@ref)
+  - [`penalty_fixes_weights`](@ref)
+"""
+function warn_quadratic_hold(model::JuMP.Model)::Nothing
+    if state_has(model, Symbol(""), :level_penalty_hold) &&
+       isa(shared_get(model, :op), JuMP.QuadExpr)
+        @warn("A solve of the weight finalisation model failed after a quadratic row held the penalty at its least value. A solver that takes no quadratic constraint refuses that row. Give the `JuMPWeightFinaliser` a solver that takes one, or state `ErrorWeightFinaliser(; pen = LevelZeroPenaltyPlacement())`, which adds no such row.",
+              maxlog = log_limit(:warn), _id = @log_id())
+    end
+    return nothing
+end
+"""
     solve_finaliser_programme!(model::JuMP.Model, alg::WfF_ProjG, wi::VecNum,
-                               wb::WeightBounds, wl::Nothing, slv::Slv_VecSlv) -> Tuple
+                               wb::WeightBounds, wl::Nothing,
+                               cbr::Option{<:ResolvedConstraintBlock},
+                               slv::Slv_VecSlv) -> Tuple
     solve_finaliser_programme!(model::JuMP.Model, alg::WfF_ProjG, wi::VecNum,
-                               wb::WeightBounds, wl::WeightLevels, slv::Slv_VecSlv) -> Tuple
+                               wb::WeightBounds, wl::WeightLevels,
+                               cbr::Option{<:ResolvedConstraintBlock},
+                               slv::Slv_VecSlv) -> Tuple
 
 Adds the objective of a [`JuMPWeightFinaliser`](@ref) to its programme, and solves it.
 
@@ -971,7 +1124,9 @@ Under an [`LInfNorm`](@ref) the largest deviation hides each lower level, so the
 
 When each asset above level zero can stay at its least weight, zero clipped to its bounds, that is the minimiser of each term. The answer then needs the last problem alone.
 
-Under a norm that is not squared, ``\\pi`` is of a lower order than ``f_{0}`` when a level above zero holds a weight. It then has a stage of its own before level zero, at the level of [`penalty_level`](@ref). The last problem decides among the books of least penalty. State a [`SquaredL2Norm`](@ref) to weigh the penalty against the deviation of level zero.
+Under a norm that is not squared, ``\\pi`` is of a lower order than ``f_{0}`` when a level above zero holds a weight. It then has a stage of its own before level zero, at the level of [`penalty_level`](@ref). The last problem decides among the books of least penalty. An L2 or an Lp penalty leaves one such book, and the sequence stops at its stage, see [`penalty_fixes_weights`](@ref).
+
+That is the limit, under the default [`LimitPenaltyPlacement`](@ref). Under a [`LevelZeroPenaltyPlacement`](@ref) the penalty stays in the last problem, as the equations above state it, and the answer is not the limit. A [`SquaredL2Norm`](@ref) also weighs the penalty against the deviation of level zero, and its answer is the limit of its own programme.
 
 # Algorithm
 
@@ -980,7 +1135,8 @@ With no levels, add the objective with [`set_clustering_weight_finaliser_alg!`](
  1. Give each asset its stage with [`level_stages`](@ref), and fix each asset above stage zero at its least weight with [`fix_least_weights!`](@ref).
  2. Add the objective over the assets of stage zero, and solve. A solve that succeeds has the answer, unless [`penalty_stage`](@ref) puts the penalty before level zero. A least weight that is not zero does that.
  3. Otherwise solve the stages with [`solve_level_stages!`](@ref). A stage that fails is a failure of the programme, so the fallback chain of the head can run. The answer of an earlier stage is not the limit.
- 4. Give each asset that is still fixed its least weight exactly, and not to the tolerance of the solver.
+ 4. After a failure, call [`warn_quadratic_hold`](@ref).
+ 5. Give each asset that is still fixed its least weight exactly, and not to the tolerance of the solver.
 
 # Arguments
 
@@ -989,6 +1145,7 @@ With no levels, add the objective with [`set_clustering_weight_finaliser_alg!`](
   - `wi`: The weights that the optimisation produced.
   - `wb`: The weight bounds. Either bound can be `nothing`.
   - `wl`: The levels of `wi`, or `nothing`.
+  - `cbr`: The resolved block of the finaliser, or `nothing` for a block with no slot. The method for no levels does not read it.
   - `slv`: The solver of the programme, or a vector of solvers.
 
 # Returns
@@ -1002,12 +1159,14 @@ With no levels, add the objective with [`set_clustering_weight_finaliser_alg!`](
   - [`solve_projection_programme!`](@ref)
 """
 function solve_finaliser_programme!(model::JuMP.Model, alg::WfF_ProjG, wi::VecNum,
-                                    ::WeightBounds, ::Nothing, slv::Slv_VecSlv)
+                                    ::WeightBounds, ::Nothing,
+                                    ::Option{<:ResolvedConstraintBlock}, slv::Slv_VecSlv)
     set_clustering_weight_finaliser_alg!(model, alg, wi)
     return solve_projection_programme!(model, alg, wi, slv)
 end
 function solve_finaliser_programme!(model::JuMP.Model, alg::WfF_ProjG, wi::VecNum,
-                                    wb::WeightBounds, wl::WeightLevels, slv::Slv_VecSlv)
+                                    wb::WeightBounds, wl::WeightLevels,
+                                    cbr::Option{<:ResolvedConstraintBlock}, slv::Slv_VecSlv)
     lo = first(level_weight_bounds(wb, wi, wl))
     st = level_stages(alg, wl)
     own = findall(iszero, st)
@@ -1016,10 +1175,12 @@ function solve_finaliser_programme!(model::JuMP.Model, alg::WfF_ProjG, wi::VecNu
     set_clustering_weight_finaliser_alg!(model, alg, wi[own], w[own])
     name, trials = solve_with_any!(model, slv)
     if isnothing(name) || last(penalty_stage(model, alg, lo, st, wl, 0)) > 0
-        name, trials = solve_level_stages!(model, alg, lo, st, wi, wl, slv, name, trials)
+        name, trials = solve_level_stages!(model, alg, lo, st, wi, wl, cbr, slv, name,
+                                           trials)
     end
     res = JuMPResult(; trials = trials, success = !isnothing(name))
     if !res.success
+        warn_quadratic_hold(model)
         return res, nothing
     end
     x = JuMP.value.(w)

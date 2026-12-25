@@ -8,8 +8,18 @@ function PortfolioOptimisers.set_clustering_weight_finaliser_alg!(model, ::OwnRe
     alg = ErrorWeightFinaliser(; alg = L2Norm())
     return PortfolioOptimisers.set_clustering_weight_finaliser_alg!(model, alg, wi)
 end
+# A custom term of the objective: a quadratic penalty that the library reads as any custom term.
+struct OwnPenalty2946 <: PortfolioOptimisers.CustomJuMPObjective end
+function PortfolioOptimisers.add_custom_objective_term!(model::JuMP.Model, obj,
+                                                        ::OwnPenalty2946, optimiser, attrs)
+    w = PortfolioOptimisers.get_w(model)
+    PortfolioOptimisers.add_to_objective_penalty!(model,
+                                                  JuMP.@expression(model,
+                                                                   0.5 * sum(w .^ 2)))
+    return nothing
+end
 @testset "The programme of a weight finaliser at a risk of exactly zero (#2946)" begin
-    using PortfolioOptimisers, Test, LinearAlgebra, StableRNGs, Clarabel, HiGHS
+    using PortfolioOptimisers, Test, LinearAlgebra, StableRNGs, Clarabel, HiGHS, Pajarito
     #=
     A book with Weight Levels has a target `c * e^k` for each asset, with one small number `e`
     for each risk of zero. The answer of the programme is its limit at `e = 0`. Each expected
@@ -23,7 +33,16 @@ end
                       check_sol = (; allow_local = true, allow_almost = true))
     highs = Solver(; name = :highs, solver = HiGHS.Optimizer,
                    settings = Dict("log_to_console" => false))
-    rel(n) = ErrorWeightFinaliser(; alg = n)
+    quiet(opt) = JuMP.optimizer_with_attributes(opt, JuMP.MOI.Silent() => true)
+    pajarito = Solver(; name = :pajarito,
+                      solver = JuMP.optimizer_with_attributes(Pajarito.Optimizer,
+                                                              "verbose" => false,
+                                                              "oa_solver" =>
+                                                                  quiet(HiGHS.Optimizer),
+                                                              "conic_solver" =>
+                                                                  quiet(Clarabel.Optimizer)),
+                      check_sol = (; allow_local = true, allow_almost = true))
+    rel(n; kwargs...) = ErrorWeightFinaliser(; alg = n, kwargs...)
     algs = (rel(L1Norm()), rel(L2Norm()), rel(SquaredL2Norm()), rel(LpNorm(; p = 3)),
             rel(LInfNorm()), EntropicProjection(), TsallisProjection(),
             LogBarrierProjection())
@@ -233,7 +252,7 @@ end
                        (LInfNorm(), [1, 2] / 3))
             rc, w = fin(rel(n), c, k, free(4); lcse = slot, l2 = l2)
             @test solved(rc)
-            @test w ≈ [0.2; 0.2; 0.6 * r] atol = 1e-3
+            @test w ≈ [0.2; 0.2; 0.6 * r] atol = 1e-5
         end
         # The L1 norm weighs the penalty at level zero, and it fills the largest target first.
         rc, w = fin(rel(L1Norm()), c, k, free(4); lcse = slot, l2 = l2)
@@ -243,12 +262,12 @@ end
         rc, w = fin(rel(L2Norm()), c, k, free(4; lb = [0, 0, 0.2, 0]);
                     lcse = rows([1.0 1 0 0], [1.0]), l2 = l2)
         @test solved(rc)
-        @test w ≈ [0.4, 0.4, 0.2, 0] atol = 1e-3
+        @test w ≈ [0.4, 0.4, 0.2, 0] atol = 1e-5
         # A true zero comes before each level, and the penalty comes next.
         rc, w = fin(rel(L2Norm()), [1.0, 1, 3, 0], [0, 1, 1, 0], free(4);
                     lcse = rows([1.0 0 0 0; 0 1 1 0], [0.1, 0.4]), l2 = l2)
         @test solved(rc)
-        @test w ≈ [0.1, 0.2, 0.2, 0.5] atol = 1e-3
+        @test w ≈ [0.1, 0.2, 0.2, 0.5] atol = 1e-4
         # Under the L2 norm a level one under a level two has the power of the penalty. The
         # weights minimise `w2^2 / 0.5^2 + w3^2 / 1.5^2` over `2 A = 0.5`, plus the penalty.
         c, k = [1.0, 0.5, 1.5, 2], [0, 1, 1, 2]
@@ -257,10 +276,10 @@ end
         x = 0.4 * a3 / (a2 + a3)
         rc, w = fin(rel(L2Norm()), c, k, free(4); lcse = tie, l2 = l2)
         @test solved(rc)
-        @test w ≈ [0.1, x, 0.4 - x, 0.5] atol = 1e-3
+        @test w ≈ [0.1, x, 0.4 - x, 0.5] atol = 1e-4
         # The unit of the small risk moves nothing.
         w = fin(rel(L2Norm()), c .* [1, 10, 10, 100], k, free(4); lcse = tie, l2 = l2)[2]
-        @test w ≈ [0.1, x, 0.4 - x, 0.5] atol = 1e-3
+        @test w ≈ [0.1, x, 0.4 - x, 0.5] atol = 1e-4
         # Under a cubic norm, a level two under a level three.
         rc, w = fin(rel(LpNorm(; p = 3)), c, [0, 2, 2, 3], free(4); lcse = tie, l2 = l2)
         slope(x, c) = 16 * x^2 / c^3 + x
@@ -274,7 +293,129 @@ end
         @test PO.level_steps([1, 2], 1.0) == [(2, false), (1, true)]
         @test PO.level_steps([1, 2], Inf) == [(0, true), (2, false), (1, false)]
         @test PO.level_steps(Int[], 0.5) == [(0, true)]
-        @test PO.penalty_level(LpNorm(; p = 1.5), 3.0) == 1
+        limit_place, zero_place = LimitPenaltyPlacement(), LevelZeroPenaltyPlacement()
+        for (n, x) in
+            ((L1Norm(), 0), (SquaredL2Norm(), 0), (L2Norm(), 1.5), (LpNorm(; p = 1.5), 1),
+             (LInfNorm(), 3))
+            @test PO.penalty_level(limit_place, n, 3.0) ==
+                  PO.penalty_level(rel(n), 3.0) ==
+                  x
+            @test iszero(PO.penalty_level(rel(n; pen = zero_place), Inf))
+        end
+        @test iszero(PO.penalty_level(EntropicProjection(), 3.0))
+    end
+
+    @testset "The place of a penalty" begin
+        near, smooth = LimitPenaltyPlacement(), LevelZeroPenaltyPlacement()
+        @test rel(L2Norm()).pen === near
+        quad(val) = L2Regularisation(; val = val, alg = QuadraticRiskExpression())
+        c, k = [0.7, 0.3, 1, 2], [0, 0, 1, 1]
+        norms = ((L2Norm(), [1, 4] / 5), (LpNorm(; p = 3), [1, 2^1.5] / (1 + 2^1.5)),
+                 (LInfNorm(), [1, 2] / 3))
+        # A quadratic penalty. The smooth weight of asset 1 is the root of the slope of the
+        # norm plus the slope of the penalty. The L-infinity norm has a kink there, so the
+        # penalty moves nothing.
+        slot = rows([1.0 1 0 0], [0.4])
+        for ((n, r), x) in zip(norms, (0.1938413, 0.2289839, 0.28))
+            for val in (0.05, 0.5)
+                rc, w = fin(rel(n), c, k, free(4); lcse = slot, l2 = quad(val))
+                @test solved(rc)
+                @test w ≈ [0.2; 0.2; 0.6 * r] atol = 1e-5
+            end
+            rc, w = fin(rel(n; pen = smooth), c, k, free(4); lcse = slot, l2 = quad(0.5))
+            @test solved(rc)
+            @test w ≈ [x; 0.4 - x; 0.6 * r] atol = 1e-4
+        end
+        # Each strictly convex penalty splits level zero equally, whatever its cone.
+        for l2 in (L2Regularisation(; val = 0.5), quad(0.5),
+                   L2Regularisation(; val = 0.5, alg = SquaredSOCRiskExpression()),
+                   [quad(0.0), L2Regularisation(; val = 0.5, alg = RSOCRiskExpression())])
+            rc, w = fin(rel(L2Norm()), c, k, free(4); lcse = slot, l2 = l2)
+            @test solved(rc)
+            @test w ≈ [0.2, 0.2, 0.12, 0.48] atol = 1e-5
+        end
+        w = fin(rel(L2Norm()), c, k, free(4); lcse = slot,
+                lp = LpRegularisation(; p = 3, val = 0.5))[2]
+        @test w ≈ [0.2, 0.2, 0.12, 0.48] atol = 1e-5
+        # A linear penalty, the largest weight. It has many books of least value.
+        slot = rows([1.0 1 0 0], [0.8])
+        for ((n, r), x) in zip(norms, (0.5209544, 0.5361605, 0.56)),
+            slv in (clarabel, highs)
+
+            if slv === highs && !isa(n, LInfNorm)
+                continue
+            end
+            rc, w = fin(rel(n), c, k, free(4); slv = slv, lcse = slot, linf = 0.5)
+            @test solved(rc)
+            @test w ≈ [0.4; 0.4; 0.2 * r] atol = 1e-4
+            rc, w = fin(rel(n; pen = smooth), c, k, free(4); slv = slv, lcse = slot,
+                        linf = 0.5)
+            @test solved(rc)
+            @test w ≈ [x; 0.8 - x; 0.2 * r] atol = 1e-4
+        end
+        # The place has no effect where the terms of the levels add up, with no penalty, and
+        # when level zero holds the book.
+        same(alg, args...; kwargs...) = begin
+            a = fin(rel(alg), c, k, free(4); kwargs...)[2]
+            return a == fin(rel(alg; pen = smooth), c, k, free(4); kwargs...)[2]
+        end
+        slot = rows([1.0 1 0 0], [0.4])
+        @test same(L1Norm(); lcse = slot, l2 = quad(0.5))
+        @test same(SquaredL2Norm(); lcse = slot, l2 = quad(0.5))
+        @test same(L2Norm(); lcse = slot)
+        @test same(L2Norm(); lcse = rows([1.0 1 0 0], [1.0]), l2 = quad(0.5))
+    end
+
+    @testset "A solver with no quadratic row" begin
+        c, k = [0.7, 0.3, 1, 2], [0, 0, 1, 1]
+        slot = rows([1.0 1 0 0], [0.4])
+        l2 = L2Regularisation(; val = 0.5, alg = QuadraticRiskExpression())
+        smooth = rel(LInfNorm(); pen = LevelZeroPenaltyPlacement())
+        # The stage of a strictly convex penalty gives the answer, so no row holds it, and the
+        # sequence has three solves.
+        slv, n = counted(highs)
+        rc, w = fin(rel(LInfNorm()), c, k, free(4); slv = slv, lcse = slot, l2 = l2)
+        @test solved(rc)
+        @test n[] == 3
+        @test w ≈ [0.2, 0.2, 0.2, 0.4] atol = 1e-5
+        rc, w = fin(smooth, c, k, free(4); slv = highs, lcse = slot, l2 = l2)
+        @test solved(rc)
+        @test w ≈ [0.28, 0.12, 0.2, 0.4] atol = 1e-5
+        # A custom term can be a reward, so a row holds it. HiGHS refuses that row, and the
+        # warning names the way out.
+        own = (; lcse = slot, cobj = OwnPenalty2946())
+        rc, w = @test_logs((:warn, r"pen = LevelZeroPenaltyPlacement"), match_mode = :any,
+                           fin(rel(LInfNorm()), c, k, free(4); slv = highs, own...))
+        @test isa(rc, OptimisationFailure)
+        @test haskey(rc.res, :highs)
+        rc, w = fin(smooth, c, k, free(4); slv = highs, own...)
+        @test solved(rc)
+        @test w ≈ [0.28, 0.12, 0.2, 0.4] atol = 1e-5
+        # The next solver of the vector has its turn.
+        rc, w = fin(rel(LInfNorm()), c, k, free(4); slv = [highs, clarabel], own...)
+        @test solved(rc)
+        @test w ≈ [0.2, 0.2, 0.2, 0.4] atol = 1e-3
+        @test !PO.strictly_convex_term([L2Regularisation(; val = 0.0)])
+    end
+
+    @testset "Two sets of assets that share the least term" begin
+        # One asset of level zero holds 0.8, and each of the two gives the same penalty. The
+        # deviation of level zero then decides, so the answer is the larger target.
+        l2 = L2Regularisation(; val = 0.5)
+        for (c0, x) in (([0.7, 0.3], [0.8, 0]), ([0.3, 0.7], [0, 0.8]))
+            rc, w = fin(rel(L2Norm()), [c0; 1; 2], [0, 0, 1, 1],
+                        free(4; lb = [0, 0, 0.2, 0]); slv = pajarito, card = 2, l2 = l2)
+            @test solved(rc)
+            @test w ≈ [x; 0.2; 0] atol = 1e-4
+        end
+        # Assets 3 and 4 give the same term of level one. A row lets asset 1 hold a weight
+        # beside one of them alone, and level zero prefers asset 1.
+        for (row, x) in (([1.0 0 0 -2], [0, 0.4]), ([1.0 0 -2 0], [0.4, 0]))
+            rc, w = fin(rel(L2Norm()), [0.7, 0.3, 1, 1], [0, 0, 1, 1], free(4);
+                        slv = pajarito, card = 2, lcse = rows([1.0 1 0 0; row], [0.6, 0]))
+            @test solved(rc)
+            @test w ≈ [0.6; 0; x] atol = 1e-4
+        end
     end
 
     @testset "A stage that fails is a failure, and the fallback runs" begin
@@ -383,7 +524,7 @@ end
             model[:w] = JuMP.@variable(model, [1:5])
             PO.set_finaliser_bounds!(model, wb, 1.0)
             res, w = PO.solve_finaliser_programme!(model, alg, limit(c, k), wb, WL(c, k),
-                                                   clarabel)
+                                                   nothing, clarabel)
             @test res.success
             @test w ≈ fin(alg, c, k, wb)[2] atol = 1e-4
             for key in (:obj_expr, :level_obj, :level_term_1, :level_term_2, :level_hold_1,
