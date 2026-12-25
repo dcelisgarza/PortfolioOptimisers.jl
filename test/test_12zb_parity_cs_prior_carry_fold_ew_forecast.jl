@@ -256,4 +256,59 @@ end
         partial_fit!(pe, rows(rd, 92:92))
         @test st0.fst.A == A0
     end
+
+    @testset "A step keeps the mark of a variance over a missing return, asset $(i) (#3122)" for i in
+                                                                                                 (1,
+                                                                                                  2)
+        # Asset 1 is alone in "A" at each row. Asset 2 is alone in "B" at rows 61 to 79, where
+        # asset 3 is in "C", so its variance decays from a positive value there. The asset `i`
+        # has no return at row 80, and asset 3 is back in "B" from that row, so the target of
+        # the missing row is finite. A fit starts one row late, so row `t` of the returns is row
+        # `t - 1` of the fit. The step of row 81 reads the rows 79 and 80 of the fit alone, and
+        # the marked row 78 is before them.
+        T, n, tg = 110, 12, 80
+        rng = StableRNG(3122)
+        lvl = repeat(permutedims([a == 1 ? "A" : (a <= 3 ? "B" : "C") for a in 1:n]), T)
+        lvl[61:(tg - 1), 3] .= "C"
+        X = 0.01 .* randn(rng, T, n)
+        X[tg, i] = NaN
+        mcap = repeat(exp.(20 .+ randn(rng, 1, n)), T)
+        lp = ReturnsResult(; nx = ["a$a" for a in 1:n], X = X,
+                           pnl = asset_panel([NumericPanelInput(; name = "market_cap",
+                                                                vals = mcap),
+                                              NumericPanelInput(; name = "s1",
+                                                                vals = randn(rng, T, n)),
+                                              CategoricalPanelInput(; name = "industry",
+                                                                    vals = lvl)]))
+        pe = CrossSectionalFactorPrior(; lambda = 0.4, c = 0.6, minra = 5, pe = GRID_PE,
+                                       ve = ExpWeightedVariance(; decay = 2.0^(-1 / 20),
+                                                                min_obs = 2),
+                                       families = ["industry" => nothing],
+                                       factors = ["market" => ConstantExposure(),
+                                                  "industry" =>
+                                                      OneHotExposure(; field = "industry",
+                                                                     family = "industry")],
+                                       rfe = ExpWeightedReturnForecast(;
+                                                                       scores = DescriptorScores(;
+                                                                                                 descriptors = [Passthrough(;
+                                                                                                                            field = "s1")]),
+                                                                       half_life = 10,
+                                                                       horizon = 1,
+                                                                       lag = 1))
+        e = (0, 60, tg, tg + 1, tg + 2, T)
+        b = batch(pe, 5, lp, e).rr
+        @test b.csr.h1[tg - 2, i] && !b.csr.h1[tg - 1, i]
+        @test isfinite(b.vs[tg - 1, i]) && b.vs[tg - 1, i] == b.vs[tg - 2, i]
+        @test iszero(b.vs[tg - 1, i]) == (i == 1)
+        @test isfinite(b.csr.eps[tg, 2])
+        for (k, x) in enumerate(stream(pe, lp, e))
+            b = batch(pe, k, lp, e)
+            rf, rb = x.pr.rr.rf, b.rr.rf
+            @test rf.n == rb.n
+            @test relerr(rf.A, rb.A) < 1e-13 && relerr(rf.c, rb.c) < 1e-13
+            @test isequal(isnan.(rf.hist), isnan.(rb.hist)) &&
+                  relerr(rf.hist, rb.hist) < 1e-13
+            @test relerr(x.pr.mu, b.mu) < 1e-13
+        end
+    end
 end
