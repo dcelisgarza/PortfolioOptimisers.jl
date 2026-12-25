@@ -1540,9 +1540,13 @@ end
                            nans = true)
         end
         if !haskey(kw, :iv)
+            # The series of a `Covariance`, to which this lasso forwards, takes no mask keyword
+            # beside a panel (#3109).
+            skw = isa(est, GraphicalLassoCovariance) ? (; groups = kw.groups) : kw
             @test isapprox(BDC.variance_series(est, permutedims(Z), on; dims = 2,
-                                               turn(kw)...),
-                           permutedims(BDC.variance_series(est, Z, on; kw...)); nans = true)
+                                               turn(skw)...),
+                           permutedims(BDC.variance_series(est, Z, on; skw...));
+                           nans = true)
             for f in (cov, cor)
                 @test isapprox(f(est, permutedims(Z), on; dims = 2, turn(kw)...),
                                f(est, Z, on; kw...); nans = true)
