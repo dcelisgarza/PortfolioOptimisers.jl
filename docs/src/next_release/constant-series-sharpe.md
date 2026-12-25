@@ -1,5 +1,5 @@
 ```@meta
-Description = "A return series that is constant to round-off has no volatility: its Sharpe ratio is NaN, a realised factor attribution refuses it, and a rule of its own type decides."
+Description = "A return series constant to round-off has no volatility: its Sharpe ratio is NaN, a realised factor attribution refuses it, and a rule of its own type decides."
 ```
 
 # [A return series that is constant to round-off](@id migration-next-constant-series-sharpe)
