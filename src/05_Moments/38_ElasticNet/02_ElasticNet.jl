@@ -177,6 +177,7 @@ Keywords correspond to the struct's fields. The constructor passes `w` to `ve` t
   - `0 <= theta <= 1`. A `DomainError` is thrown otherwise.
   - `theta > 0` when `strength` is a [`MiddleOfPath`](@ref). A `DomainError` is thrown otherwise, because a ridge alone has no strength above which every coefficient is zero.
   - `theta == 1` when `alg` is a [`LeastAngleRegression`](@ref). A `DomainError` is thrown otherwise.
+  - `strength` does not read the observations, as [`reads_observations`](@ref) states. An `ArgumentError` is thrown otherwise.
   - `gap_tol >= 0`. A `DomainError` is thrown otherwise.
   - If `w` is a vector, `!isempty(w)`. An `IsEmptyError` is thrown otherwise.
   - If `ic` is not `nothing`, `ic >= 1`. A `DomainError` is thrown otherwise.
@@ -282,6 +283,8 @@ true
         @argcheck(isone(theta) || !isa(alg, LeastAngleRegression),
                   DomainError(theta,
                               "LeastAngleRegression follows the path of a lasso, which is theta = 1. State theta = 1, or a CoordinateDescent"))
+        @argcheck(!reads_observations(strength),
+                  ArgumentError("a $(nameof(typeof(strength))) reads the observations of the sample, and an ElasticNet gives its strength rule a summary of them. Use MiddleOfPath or FixedStrength."))
         @argcheck(gap_tol >= zero(gap_tol),
                   DomainError(gap_tol, "gap_tol must not be negative"))
         if isa(w, AbstractVector)

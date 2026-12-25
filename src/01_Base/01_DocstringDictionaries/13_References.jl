@@ -338,6 +338,10 @@ unique_key_dict!(ref_dict, :ref_dict,
                  :pison2002 => "[pison2002](@cite) G. Pison, S. Van Aelst and G. Willems. *Small sample corrections for LTS and MCD*. Metrika 55, 111–123 (2002).",#
                  :tyler1987 => "[tyler1987](@cite) D. E. Tyler. *A distribution-free M-estimator of multivariate scatter*. The Annals of Statistics 15, 234–251 (1987).",#
                  :hettmansperger2002 => "[hettmansperger2002](@cite) T. P. Hettmansperger and R. H. Randles. *A practical affine equivariant multivariate median*. Biometrika 89, 851–860 (2002).",#
+                 :banerjee2008 => "[banerjee2008](@cite) O. Banerjee, L. El Ghaoui and A. d'Aspremont. *Model selection through sparse maximum likelihood estimation for multivariate Gaussian or binary data*. Journal of Machine Learning Research 9, 485–516 (2008).",#
+                 :friedman2008 => "[friedman2008](@cite) J. Friedman, T. Hastie and R. Tibshirani. *Sparse inverse covariance estimation with the graphical lasso*. Biostatistics 9, 432–441 (2008).",#
+                 :witten2011 => "[witten2011](@cite) D. M. Witten, J. H. Friedman and N. Simon. *New insights and faster computations for the graphical lasso*. Journal of Computational and Graphical Statistics 20, 892–900 (2011).",#
+                 :mazumder2012 => "[mazumder2012](@cite) R. Mazumder and T. Hastie. *Exact covariance thresholding into connected components for large-scale graphical lasso*. Journal of Machine Learning Research 13, 781–794 (2012).",#
                  :harveyliu2020 => "[harveyliu2020](@cite) C. R. Harvey and Y. Liu. *False (and missed) discoveries in financial economics*. The Journal of Finance 75, 2503–2553 (2020).",#
                  :ledoitwolf2020 => "[ledoitwolf2020](@cite) O. Ledoit and M. Wolf. *Analytical nonlinear shrinkage of large-dimensional covariance matrices*. The Annals of Statistics 48, 3043–3065 (2020).",#
                  :ledoitwolf2022 => "[ledoitwolf2022](@cite) O. Ledoit and M. Wolf. *Quadratic shrinkage for large covariance matrices*. Bernoulli 28, 1519–1547 (2022).",#
