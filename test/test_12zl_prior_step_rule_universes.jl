@@ -105,27 +105,44 @@ include(joinpath(@__DIR__, "test06c_setup.jl"))
             @test follows(outer(p, horizon), data(c)) == (true, true, true, true)
         end
     end
-    # No asset is active on one row, which is also the only row of its step. Each prior gives
-    # under each rule what its batch fit gives.
+    # Every asset has a gap on one row, which is also the only row of its step. No asset is
+    # listed on it, or each stays listed and has no quote. Each prior gives under each rule what
+    # its batch fit gives.
     @testset "A holiday of every asset on one row" begin
-        closed = universe((A, _) -> (A[118, :] .= false; nothing))
-        for (p, data) in
-            ((EmpiricalPrior(), masks), (decay, masks), (regime, masks), (semi, masks),
-             (HighOrderPriorEstimator(), masks))
-            @test follows(outer(p, nothing), data(closed)) == (true, true, true, true)
+        unlisted = universe((A, _) -> (A[118, :] .= false; nothing))
+        unquoted = universe((_, Y) -> (Y[118, :] .= NaN; nothing))
+        aware = EmpiricalPrior(; me = ExpWeightedExpectedReturns(), ce = regime.ce)
+        @testset "$name" for (name, c) in pairs((; unlisted, unquoted))
+            rd = masks(c)
+            # A mask-aware moment holds its value over the row. The outer prior is mask-aware
+            # too, or it refuses the window.
+            for p in (decay, aware)
+                @test follows(outer(p, nothing; ce = p.ce), rd) == (true, true, true, true)
+            end
+            # A plain moment needs an asset with a return at each row. The batch fit refuses a
+            # window with the holiday, and the fold takes the step and refuses at the read.
+            for p in (EmpiricalPrior(), semi, HighOrderPriorEstimator())
+                pe = outer(p, nothing)
+                @test_throws PO.IsEmptyError prior(pe, rd)
+                o = foldl((e, r) -> partial_fit!(e, rows(rd, r)), cuts;
+                          init = PO.update_online_estimator(pe))
+                @test_throws PO.IsEmptyError prior(o)
+            end
+            # A cross-sectional factor prior refuses a row with too few eligible assets. The
+            # fold refuses it at the step, and the refit takes the step and refuses it at the
+            # read.
+            rf = fields(c)
+            refused = "fewer than"
+            @test_throws refused prior(outer(csfp, nothing), rows(rf, 1:118))
+            o = partial_fit!(PO.update_online_estimator(outer(csfp, nothing)),
+                             rows(rf, 1:117))
+            @test_throws refused partial_fit!(o, rows(rf, 118:118))
+            me = PriorExpectedReturns(; pe = csfp)
+            o = PO.update_online_estimator(EmpiricalPrior(; me = me))
+            o = partial_fit!(o, rows(rf, 1:117))
+            o = partial_fit!(o, rows(rf, 118:118))
+            @test_throws refused prior(o)
         end
-        # A cross-sectional factor prior refuses a row with too few eligible assets. The fold
-        # refuses it at the step, and the refit takes the step and refuses it at the read.
-        rd = fields(closed)
-        refused = "fewer than"
-        @test_throws refused prior(outer(csfp, nothing), rows(rd, 1:118))
-        o = partial_fit!(PO.update_online_estimator(outer(csfp, nothing)), rows(rd, 1:117))
-        @test_throws refused partial_fit!(o, rows(rd, 118:118))
-        me = PriorExpectedReturns(; pe = csfp)
-        o = PO.update_online_estimator(EmpiricalPrior(; me = me))
-        o = partial_fit!(o, rows(rd, 1:117))
-        o = partial_fit!(o, rows(rd, 118:118))
-        @test_throws refused prior(o)
     end
     @testset "A marked row and a delisting in one step" begin
         B = 0.5 .* m .+ 0.001 .* randn(StableRNG(3_065), T)
