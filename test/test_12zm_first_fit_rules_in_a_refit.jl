@@ -7,6 +7,7 @@ block, and the batch fit over every row drops `style2`.
 =#
 using PortfolioOptimisers, LinearAlgebra, StableRNGs, Statistics, Test
 include(joinpath(@__DIR__, "test06c_setup.jl"))
+include(joinpath(@__DIR__, "parity_harness.jl"))
 include(joinpath(@__DIR__, "parity_grid.jl"))
 
 @testset "A refit keeps the choice of the first fit (#3072)" begin
