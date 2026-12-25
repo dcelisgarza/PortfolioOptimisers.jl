@@ -1386,6 +1386,15 @@ message = "invalid builtin function call: getfield"
 count = 2
 rationale = "a-form-its-package-recommends"
 
+# The two families of cone rows of `set_level_barrier!`, `JuMP.@constraint(model, level_curve[i = 1:P], ...)`,
+# one row for each asset of the Tsallis and of the log-barrier divergence.
+[[dismissal]]
+file = "src/17_Optimisation/14_LevelledWeightProgramme.jl"
+kind = "BuiltinErrorReport"
+message = "invalid builtin function call: getfield"
+count = 4
+rationale = "a-form-its-package-recommends"
+
 # The inner constructor of `PanelFieldScorer` takes `bib::Option{<:Bool}` and builds
 # `new{…, typeof(bib), …}(…, bib, …)`, the form of every struct of the library. JET splits
 # `typeof(bib)` and `bib` apart, and reports the pair of the type `Bool` with the value `nothing`.

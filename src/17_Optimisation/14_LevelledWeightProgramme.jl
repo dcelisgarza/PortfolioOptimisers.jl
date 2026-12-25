@@ -62,17 +62,18 @@ function divides_by_target(::Union{RelativeWeightDeviation, EntropicProjection,
 end
 function level_weights(wf::JuMPWeightFinaliser, wb::WeightBounds, w::VecNum,
                        wl::WeightLevels)
-    if !divides_by_target(wf.alg)
+    alg::WfF_ProjG = wf.alg
+    if !divides_by_target(alg)
         return w
     end
-    ml = minimiser_levels(wf.alg, wl)
+    ml = minimiser_levels(alg, wl)
     if isnothing(ml)
         d = target_level_ratio(float(eltype(w)), maximum(wl.k))
         return tail_level_weights(w, wl, d)
     elseif holds_block_slot(wf.cbe)
         return w
     end
-    assert_geometry_admits_bounds(wf.alg, wb)
+    assert_geometry_admits_bounds(alg, wb)
     lo, hi = level_weight_bounds(wb, w, ml)
     p, m = active_level_book(lo, hi, sum(w), ml)
     # At level zero the book of the ratios is the minimiser of an objective that keeps them. A
@@ -1134,7 +1135,7 @@ function release_penalty_stages!(model::JuMP.Model, alg::WfF_ProjG, stages::VecI
             set_level_term!(model, alg, j, sets[j], wl)
         end
     end
-    if x > 0 && isa(alg.alg, LInfNorm)
+    if x > 0 && isa(alg, ErrorWeightFinaliser) && isa(alg.alg, LInfNorm)
         a = sets[top]
         l, c = abs.(lo[a]), view(wl.c, a)
         c = ifelse.(c .> zero(eltype(c)), c, one(eltype(c)))
