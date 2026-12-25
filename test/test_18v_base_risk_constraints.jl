@@ -968,10 +968,11 @@ const UNINDEXED_UI = ((MaximumDrawdown, :mdd_risk), (WorstRealisation, :wr_risk)
 @testset "#3100: each unindexed measure keeps its bound and its risk term" begin
     for (T, name) in UNINDEXED_UI
         bounded = T(; settings = RiskMeasureSettings(; ub = 1.0))
-        first_key, second_key = Symbol(name, :_ub), Symbol(name, :_2_ub)
-        # One measure keeps the bare key of its bound.
+        first_key, second_key = Symbol(name, :_1_ub), Symbol(name, :_2_ub)
+        # The key of a bound holds the position of its measure, also for one measure.
         one_m = solve_ui(bounded).model
         @test haskey(one_m, first_key) && !haskey(one_m, second_key)
+        @test !haskey(one_m, Symbol(name, :_ub))
         res = @test_logs(min_level = Logging.Warn, solve_ui([bounded, bounded]))
         @test isa(res.retcode, OptimisationSuccess)
         @test length(res.model[:risk_vec]) == 2
@@ -980,11 +981,11 @@ const UNINDEXED_UI = ((MaximumDrawdown, :mdd_risk), (WorstRealisation, :wr_risk)
         @test JuMP.num_variables(res.model) == JuMP.num_variables(one_m)
         @test JuMP.num_constraints(res.model; count_variable_in_set_constraints = true) ==
               JuMP.num_constraints(one_m; count_variable_in_set_constraints = true) + 1
-        # A measure that changes nothing adds nothing, and it is not the first measure.
+        # A measure that changes nothing adds nothing, and it keeps its position.
         quiet = T(; settings = RiskMeasureSettings(; rke = false))
         res = solve_ui([quiet, bounded, quiet])
         @test length(res.model[:risk_vec]) == 1
-        @test haskey(res.model, first_key) && !haskey(res.model, second_key)
+        @test haskey(res.model, second_key) && !haskey(res.model, first_key)
         @test !haskey(res.model, Symbol(name, :_3_ub))
     end
 end
@@ -1038,7 +1039,7 @@ end
         res = solve_ui([T(; settings = RiskMeasureSettings(; ub = [a, c])),
                         T(; settings = bound_ui([b, hi]))])
         @test all(x -> isa(x, OptimisationSuccess), res.retcode)
-        for key in (:_ub, :_ub_var, :_2_ub, :_2_ub_var)
+        for key in (:_1_ub, :_1_ub_var, :_2_ub, :_2_ub_var)
             @test haskey(res.model, Symbol(name, key))
         end
         @test isapprox(sort([T()(X_ui * w) for w in res.w]), [a, a, b, c]; rtol = 1e-5)
@@ -1080,13 +1081,12 @@ end
     a, b = lo + 0.3 * (hi - lo), lo + 0.6 * (hi - lo)
     wr(ub) = WorstRealisation(; settings = bound_ui(ub))
     range_ui(ub) = GenericValueatRiskRange(; loss = wr(ub))
-    for (r, key) in
-        (([range_ui(b), wr(a)], :wr_risk_2_ub), ([range_ui(a), wr(b)], :wr_risk_2_ub),
-         ([wr(a), range_ui(b)], :wr_risk_loss_2_ub),
-         ([wr(b), range_ui(a)], :wr_risk_loss_2_ub))
+    head, tail = (:wr_risk_loss_1_ub, :wr_risk_2_ub), (:wr_risk_1_ub, :wr_risk_loss_2_ub)
+    for (r, keys_ui) in (([range_ui(b), wr(a)], head), ([range_ui(a), wr(b)], head),
+                         ([wr(a), range_ui(b)], tail), ([wr(b), range_ui(a)], tail))
         res = solve_ui(r)
         @test isa(res.retcode, OptimisationSuccess)
-        @test haskey(res.model, :wr_risk_ub) && haskey(res.model, key)
+        @test all(key -> haskey(res.model, key), keys_ui)
         @test isapprox(WorstRealisation()(X_ui * res.w), a; rtol = 1e-5)
     end
     # Each tracking measure builds the measure that it tracks under a prefix of its own.
@@ -1120,7 +1120,7 @@ end
     wr = WorstRealisation(; settings = RiskMeasureSettings(; ub = ub))
     res = @test_logs(min_level = Logging.Warn, solve_ui([Range(), wr]))
     @test isa(res.retcode, OptimisationSuccess)
-    @test haskey(res.model, :wr_risk_ub)
+    @test haskey(res.model, :wr_risk_2_ub)
     @test WorstRealisation()(X_ui * res.w) <= ub * (1 + 1e-6)
     @test length(res.model[:risk_vec]) == 2
     # A tail of a range measure with no bound does not take the place of the measure.

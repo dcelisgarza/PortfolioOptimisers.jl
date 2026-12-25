@@ -592,7 +592,6 @@ The builder of a measure converted the request as it converts a bound, so the ow
 
   - [`TrackedRiskBound`](@ref)
   - [`set_risk_upper_bound!`](@ref)
-  - [`set_unindexed_risk_bounds_and_expression!`](@ref)
   - [`variance_risk_bounds_val`](@ref)
 """
 function set_tracked_risk_bound!(model::JuMP.Model, r_expr, ub::TrackedRiskBound)
@@ -702,9 +701,11 @@ Bounds a risk expression by `settings.ub`, and adds it to the risk that the obje
 
 Every risk measure builder ends with this call, or with a sibling that takes a separate bound expression.
 
+[`MaximumDrawdown`](@ref), [`WorstRealisation`](@ref), [`NoRisk`](@ref) and [`Range`](@ref) have no parameter that sets two instances apart. Their builders register the risk expression once for each `prefix`, under a key with no index, and each instance reads it. The bound, the `scale` and the `rke` belong to the instance, so each instance makes this call with its own index. Two bounds give two rows, and the smaller bound holds. Two instances with `rke = true` give two entries of `risk_vec`, as two equal instances of any measure do.
+
 # Algorithm
 
- 1. Compose `key` from `prefix`, `name` and, in the index method, `i`, with [`state_key`](@ref). The builder registered its risk expression under the same key, so the bound keys cannot differ from it.
+ 1. Compose `key` from `prefix`, `name` and, in the index method, `i`, with [`state_key`](@ref).
  2. Bound `r_expr` by `settings.ub` with [`set_risk_upper_bound!`](@ref), in the direction that `flag` gives.
  3. Append `r_expr` times `settings.scale` to `risk_vec` with [`set_risk_expression!`](@ref), when `settings.rke` is `true`.
 
@@ -747,76 +748,6 @@ function set_risk_bounds_and_expression!(model::JuMP.Model, opt::RiskConstraintO
                                          flag::Bool = true; prefix::Symbol = Symbol(""))
     key = state_key(prefix, name, i)
     set_risk_upper_bound!(model, opt, r_expr, settings.ub, key, flag)
-    set_risk_expression!(model, r_expr, settings.scale, settings.rke)
-    return nothing
-end
-"""
-$(DocStringExtensions.TYPEDSIGNATURES)
-
-Bounds a risk expression that all the measures of one type share by `settings.ub`, and adds it to the risk that the objective reads.
-
-[`MaximumDrawdown`](@ref), [`WorstRealisation`](@ref), [`NoRisk`](@ref) and [`Range`](@ref) have no parameter that sets two instances apart. The builder of such a measure registers the risk expression once for each `prefix`, under `name`, and each instance reads it. The bound, the `scale` and the `rke` belong to the instance, so the function runs once for each instance. Two bounds give two rows, and the smaller bound holds. Two instances with `rke = true` give two entries of `risk_vec`, as two equal instances of a measure with an index do.
-
-The first instance that has a bound or `rke = true` keeps the key of `name` for its bound. The bound of a later instance has the index `i` in its key, because one key holds one row. An instance with no bound and `rke = false` adds nothing, and it does not count as the first. A tail of a range with no bound is such an instance. A request in the bound slot is not a bound, and the function registers it first.
-
-# Algorithm
-
- 1. Register a request in `settings.ub` with [`set_tracked_risk_bound!`](@ref), which gives the own bound `ub` of the measure. When `ub` is `nothing` and `settings.rke` is `false`, return.
- 2. Compose the key of the bound with [`state_key`](@ref). When the presence flag `<name>_settings` is not registered under `prefix`, register it with [`mark_state!`](@ref) and take the key of `name`. Otherwise take the key of `<name>_` at the index `i`.
- 3. Bound `r_expr` by `ub` with [`set_risk_upper_bound!`](@ref), under that key.
- 4. Add `r_expr` times `settings.scale` to `risk_vec` with [`set_risk_expression!`](@ref), when `settings.rke` is `true`.
-
-# JuMP formulation
-
-## Expressions
-
-  - `<name>_settings`: the presence flag, `true` after the first instance applies its settings. The name carries the namespace `prefix`.
-
-# Arguments
-
-  - $(arg_dict[:model])
-  - `opt`: The owner of the constraint, a [`RiskConstraintOwner`](@ref).
-  - `r_expr::JuMP.AbstractJuMPScalar`: The risk expression.
-  - `settings::RiskMeasureSettings`: The settings of the instance, which give the bound, the weight and `rke`.
-  - `name::Symbol`: The Model State name of the risk expression. The bound keys are `<name>_ub` for the first instance and `<name>_<i>_ub` for a later one. A sweep adds a parameter under the bound key with `_var` at its end.
-  - `i`: The index of the measure.
-
-# Keyword arguments
-
-  - `prefix::Symbol`: Model State namespace for `name` (default: empty, i.e. the bare key).
-
-# Returns
-
-  - `nothing`.
-
-# Related
-
-  - [`set_risk_bounds_and_expression!`](@ref)
-  - [`set_risk_upper_bound!`](@ref)
-  - [`set_risk_expression!`](@ref)
-  - [`mark_state!`](@ref)
-  - [`state_has`](@ref)
-"""
-function set_unindexed_risk_bounds_and_expression!(model::JuMP.Model,
-                                                   opt::RiskConstraintOwner,
-                                                   r_expr::JuMP.AbstractJuMPScalar,
-                                                   settings::RiskMeasureSettings,
-                                                   name::Symbol, i;
-                                                   prefix::Symbol = Symbol(""))
-    # The caller of a request reads its expression also when the measure has no bound of its
-    # own, so the request is registered before the early return.
-    ub = set_tracked_risk_bound!(model, r_expr, settings.ub)
-    if isnothing(ub) && !settings.rke
-        return nothing
-    end
-    flag_name = Symbol(name, :_settings)
-    key = if state_has(model, prefix, flag_name)
-        state_key(prefix, Symbol(name, :_), i)
-    else
-        mark_state!(model, prefix, flag_name)
-        state_key(prefix, name)
-    end
-    set_risk_upper_bound!(model, opt, r_expr, ub, key)
     set_risk_expression!(model, r_expr, settings.scale, settings.rke)
     return nothing
 end

@@ -362,14 +362,16 @@ This amendment replaces the rule of #1810.
 
 - **The expression has no index, and the settings have one.** Two instances share the expression,
   because they state the same function of the weights. The bound, the `scale` and the `rke` are not
-  part of that function. So `set_unindexed_risk_bounds_and_expression!` runs once for each
-  instance, and it reads the index `i` as its indexed sibling does.
+  part of that function. So each builder calls `set_risk_bounds_and_expression!` once for each
+  instance, with the index `i`, as the builder of an indexed measure does. The function
+  `set_unindexed_risk_bounds_and_expression!` and the presence flag `<name>_settings` are gone.
 - **Two instances with `rke = true` give two entries of `risk_vec`.** Two equal instances of an
   indexed measure do the same, and so does `expected_risk` of the vector.
-- **The first instance that has a bound or `rke = true` keeps the bare key `<name>_ub`.** The bound
-  of a later one is `<name>_<i>_ub`. A model with one instance thus keeps each of its keys. An index
-  on every row was rejected, because it moves a key that a caller reads. A refusal of the second
-  instance was rejected, because a bound and an objective on one measure is a valid model.
+- **The key of a bound always holds the position of the measure, `<name>_<i>_ub`.** The maintainer
+  ruled this on 2026-12-25. A single measure has the position 1, so `model[:mdd_risk_ub]` is now
+  `model[:mdd_risk_1_ub]`, as `model[:cvar_risk_1_ub]` is. The other choice kept the bare key for
+  the first instance. It was rejected, because the key of a bound then depended on which instances
+  came before it, and it needed a presence flag.
 - **There is no warning**, because no setting is lost.
 
 `BrownianDistanceVariance` left this group with #2987 (ADR

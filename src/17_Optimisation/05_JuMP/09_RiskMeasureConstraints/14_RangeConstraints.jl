@@ -43,7 +43,7 @@ The method reads no side from its keywords. The range of the negated returns is 
 # Related
 
   - [`set_wr_risk_expression!`](@ref)
-  - [`set_unindexed_risk_bounds_and_expression!`](@ref)
+  - [`set_risk_bounds_and_expression!`](@ref)
 """
 function set_risk_constraints!(model::JuMP.Model, i::Any, r::Range,
                                opt::RiskConstraintOwner, pr::AbstractPriorResult, args...;
@@ -58,7 +58,7 @@ function set_risk_constraints!(model::JuMP.Model, i::Any, r::Range,
                    JuMP.@constraint(model, sc * (br_risk .+ net_X) <= 0))
         return rng
     end
-    set_unindexed_risk_bounds_and_expression!(model, opt, range_risk, r.settings,
-                                              :range_risk, i; prefix = prefix)
+    set_risk_bounds_and_expression!(model, opt, range_risk, r.settings, :range_risk_, i;
+                                    prefix = prefix)
     return range_risk
 end

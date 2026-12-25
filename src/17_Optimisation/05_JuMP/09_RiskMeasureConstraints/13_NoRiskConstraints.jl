@@ -25,16 +25,16 @@ The expression is built once for each `prefix`. Each [`NoRisk`](@ref) adds its o
 # Related
 
   - [`NoRisk`](@ref)
-  - [`set_unindexed_risk_bounds_and_expression!`](@ref)
+  - [`set_risk_bounds_and_expression!`](@ref)
 """
 function set_risk_constraints!(model::JuMP.Model, i::Any, r::NoRisk,
                                opt::RiskConstraintOwner, pr::AbstractPriorResult, args...;
                                loss::Bool = true, prefix::Symbol = Symbol(""), kwargs...)
-    key = ifelse(loss, :nr_risk, :nr_risk_gain)
+    key, name = ifelse(loss, (:nr_risk, :nr_risk_), (:nr_risk_gain, :nr_risk_gain_))
     nr_risk = state_build!(model, prefix, key) do
         return JuMP.@expression(model, zero(JuMP.AffExpr))
     end
-    set_unindexed_risk_bounds_and_expression!(model, opt, nr_risk, r.settings, key, i;
-                                              prefix = prefix)
+    set_risk_bounds_and_expression!(model, opt, nr_risk, r.settings, name, i;
+                                    prefix = prefix)
     return nr_risk
 end

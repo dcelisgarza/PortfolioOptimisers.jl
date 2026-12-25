@@ -59,7 +59,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 Add worst-realisation risk constraints to `model`.
 
 Delegates to [`set_wr_risk_expression!`](@ref) to create `wr_risk`, then calls
-[`set_unindexed_risk_bounds_and_expression!`](@ref). [`set_wr_risk_expression!`](@ref) builds
+[`set_risk_bounds_and_expression!`](@ref). [`set_wr_risk_expression!`](@ref) builds
 `wr_risk` once for each `prefix`, and [`Range`](@ref) reads the same variable. Each
 [`WorstRealisation`](@ref) adds its own bound and its own risk term on that variable.
 
@@ -78,14 +78,14 @@ Delegates to [`set_wr_risk_expression!`](@ref) to create `wr_risk`, then calls
 # Related
 
   - [`set_wr_risk_expression!`](@ref)
-  - [`set_unindexed_risk_bounds_and_expression!`](@ref)
+  - [`set_risk_bounds_and_expression!`](@ref)
 """
 function set_risk_constraints!(model::JuMP.Model, i::Any, r::WorstRealisation,
                                opt::RiskConstraintOwner, pr::AbstractPriorResult, args...;
                                loss::Bool = true, prefix::Symbol = Symbol(""), kwargs...)
-    key = ifelse(loss, :wr_risk, :wr_risk_gain)
+    name = ifelse(loss, :wr_risk_, :wr_risk_gain_)
     wr_risk = set_wr_risk_expression!(model, pr.X; loss = loss, prefix = prefix)
-    set_unindexed_risk_bounds_and_expression!(model, opt, wr_risk, r.settings, key, i;
-                                              prefix = prefix)
+    set_risk_bounds_and_expression!(model, opt, wr_risk, r.settings, name, i;
+                                    prefix = prefix)
     return wr_risk
 end

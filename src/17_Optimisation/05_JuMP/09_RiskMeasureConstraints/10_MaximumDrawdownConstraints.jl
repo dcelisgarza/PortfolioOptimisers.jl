@@ -40,7 +40,7 @@ where ``dd_t`` is the portfolio drawdown at time ``t``.
 # Related
 
   - [`set_drawdown_constraints!`](@ref)
-  - [`set_unindexed_risk_bounds_and_expression!`](@ref)
+  - [`set_risk_bounds_and_expression!`](@ref)
 """
 function set_risk_constraints!(model::JuMP.Model, i::Any, r::MaximumDrawdown,
                                opt::RiskConstraintOwner, pr::AbstractPriorResult, args...;
@@ -54,7 +54,7 @@ function set_risk_constraints!(model::JuMP.Model, i::Any, r::MaximumDrawdown,
                    JuMP.@constraint(model, sc * (mdd .- view(dd, 2:(T + 1))) >= 0))
         return mdd
     end
-    set_unindexed_risk_bounds_and_expression!(model, opt, mdd_risk, r.settings, :mdd_risk,
-                                              i; prefix = prefix)
+    set_risk_bounds_and_expression!(model, opt, mdd_risk, r.settings, :mdd_risk_, i;
+                                    prefix = prefix)
     return mdd_risk
 end
