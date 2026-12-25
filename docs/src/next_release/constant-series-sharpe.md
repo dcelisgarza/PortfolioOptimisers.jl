@@ -1,16 +1,35 @@
 ```@meta
-Description = "A return series that is constant to round-off has no volatility: its Sharpe ratio is NaN, and a realised factor attribution refuses it."
+Description = "A return series that is constant to round-off has no volatility: its Sharpe ratio is NaN, a realised factor attribution refuses it, and a rule of its own type decides."
 ```
 
 # [A return series that is constant to round-off](@id migration-next-constant-series-sharpe)
 
-The returns of a cash account or of a hedged position can differ in their last digit alone. Before, the standard deviation of such a series was that round-off. Its Sharpe ratio was about `1e16`, and its [`probabilistic_sharpe_ratio`](@ref) was `1`. Now the series has a volatility of zero, as an exactly constant series has. The rule is that of the default test of a mean, [`WildBootstrapMeanTest`](@ref). A series of returns is constant when no entry is further from the mean than the number of entries times `eps` times one plus the largest absolute return. A return is a price ratio less one, so its round-off has the size of the ratio. Cash whose returns come from its prices is thus constant too. For a series of `Float32`, this distance is near `3e-5` for 252 entries, so give the returns of a cash fund as `Float64`. A series with a greater spread keeps its numbers.
+The returns of a cash account can differ in their last digits alone. Before, the standard deviation of such a series was that round-off. Its Sharpe ratio was about `1e16`, and its [`probabilistic_sharpe_ratio`](@ref) was `1`. Now the series has a volatility of zero, as an exactly constant series has.
 
 **These numbers are now `NaN` for such a series.**
 
 - [`probabilistic_sharpe_ratio`](@ref), [`minimum_track_record_length`](@ref) and [`deflated_sharpe_ratio`](@ref).
 - The Sharpe ratio, its standard error and the information ratio of [`performance_summary`](@ref). The information ratio reads the difference from the benchmark, with the round-off of the two series.
 - The Sharpe ratio and the autocorrelation of a factor in [`factor_model_summary`](@ref), and the information ratios of [`exposure_ic_summary`](@ref) and of a forecast evaluation.
-- The correlation of a factor or of an asset with the portfolio in a realised [`factor_attribution`](@ref).
+- The correlation of a factor, of an asset or of a component with the portfolio in a realised [`factor_attribution`](@ref).
 
 **One call now raises a `DomainError`.** A realised [`factor_attribution`](@ref) divides by the volatility of the portfolio, so it refuses such a net return series, as it refuses an exactly constant one.
+
+**A rule decides which series is constant.** Each of these functions takes it in the new keyword `constant`, and so do [`forecast_portfolio`](@ref), [`forecast_quantile_spread`](@ref), [`forecast_evaluation_summary`](@ref), [`forecast_holding_period`](@ref) and [`forecast_decay`](@ref). The exception is [`exposure_ic_summary`](@ref), which reads coefficients and not returns. It takes the bound of [`mean_test`](@ref).
+
+| Rule | A series is constant when no entry is further from the mean than | Use |
+| --- | --- | --- |
+| [`PriceRatioRoundOff`](@ref), the default | `eps * (n * max(abs(r)) + 3)` | Every series of returns |
+| [`EntryCountRoundOff`](@ref) | `eps * n * (max(abs(r)) + 1)` | A book that multiplies a cash account |
+
+Here `n` is the number of entries, `r` holds the returns and `eps` is the round-off of their number type. A return is a price ratio less one, so its round-off has the size of the ratio. Two rounded prices and one division give the 3. The error of the mean grows with the number of entries.
+
+**The default does not see every hedge.** A position of 11 in one cash account and of -10 in another multiplies the round-off of each account. Its Sharpe ratio is still a ratio of round-off under the default. Give `constant = EntryCountRoundOff()` for such a book:
+
+```julia
+performance_summary(r; constant = EntryCountRoundOff())
+```
+
+The second rule misses a leveraged hedge over few entries too, near 12 and below. In `Float32` it reaches ordinary series, because its distance grows with the number of entries. The distance is a return of `3e-5` for 252 entries, `3e-4` for 2500 and `1.2e-2` for 98000. Ten years of daily returns of a treasury bill fund then have a volatility of zero. Give the returns as `Float64` with this rule.
+
+A series with a greater spread keeps its numbers. For a rule of your own, add a subtype of [`AbstractConstantSeriesRule`](@ref) and a method of [`is_round_off_spread`](@ref).

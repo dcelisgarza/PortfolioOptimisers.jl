@@ -586,7 +586,8 @@ end
 """
     realised_attribution(W::VecNum_MatNum, ret::VecNum, al::AlignedAttributionBlock,
                          fam::Option{<:VecStr}, assets::Bool, se::Bool, ppy::Number,
-                         wm::WeightMoments, unknown::AbstractUnknownEntryRule)
+                         wm::WeightMoments, unknown::AbstractUnknownEntryRule;
+                         constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
         -> FactorAttributionResult
 
 Decompose one realised return series over the factors of an aligned factor model history.
@@ -659,10 +660,11 @@ Where:
   - `ppy`: Periods per year the numbers are scaled to.
   - `wm`: The mean weight and the weight spread of each asset, from [`attribution_weight_moments`](@ref).
   - $(arg_dict[:unknown_att])
+  - $(arg_dict[:constant_series])
 
 # Validation
 
-  - The portfolio volatility is positive, else a `DomainError` is raised. A net return series that is constant to round-off, by [`sample_mean_std`](@ref), has a volatility of zero.
+  - The portfolio volatility is positive, else a `DomainError` is raised. A net return series that is constant under `constant` has a volatility of zero.
   - `ppy > 0`, else a `DomainError` is raised.
 
 # Returns
@@ -677,12 +679,12 @@ Where:
 """
 function realised_attribution(W::VecNum_MatNum, ret::VecNum, al::AlignedAttributionBlock,
                               fam::Option{<:VecStr}, assets::Bool, se::Bool, ppy::Number,
-                              wm::WeightMoments,
-                              unknown::AbstractUnknownEntryRule)::FactorAttributionResult
+                              wm::WeightMoments, unknown::AbstractUnknownEntryRule;
+                              constant::AbstractConstantSeriesRule = PriceRatioRoundOff())::FactorAttributionResult
     f, eps = al.f, al.eps
     T, K = size(f)
     N = size(eps, 2)
-    total_mu, total_vol = sample_mean_std(ret, one(eltype(ret)))
+    total_mu, total_vol = sample_mean_std(ret, one(eltype(ret)); constant = constant)
     @argcheck(total_vol > zero(total_vol),
               DomainError(total_vol,
                           "the portfolio return series must have a positive volatility for an attribution to divide by it"))
@@ -709,16 +711,20 @@ function realised_attribution(W::VecNum_MatNum, ret::VecNum, al::AlignedAttribut
     idio_pnl = [LinearAlgebra.dot(attribution_weights(W, t), view(eps, t, :)) for t in 1:T]
     unattr_pnl = attribution_remainder(ret .- sys_pnl .- idio_pnl, mag, N + K + 2)
     f_mu, g_mu = sample_mean(f), sample_mean(g)
-    f_vol = [last(sample_mean_std(view(f, :, k), one(eltype(f)))) for k in 1:K]
+    f_vol = [last(sample_mean_std(view(f, :, k), one(eltype(f)); constant = constant))
+             for k in 1:K]
     f_cov = [attribution_cov(view(f, :, k), retc) for k in 1:K]
     f_var_contrib = [attribution_cov(view(fpnl, :, k), retc) for k in 1:K]
     sers = se ? attribution_standard_errors(g, al, fam, sc.s1, T, kinds) : nothing
     sys_se, factor_se, family_se = attribution_errors(sers)
     # The idiosyncratic error is the systematic one: the portfolio return is observed, so the
     # two estimation errors sum to zero (`attribution_standard_errors`).
-    sys = attribution_series_component(sys_pnl, retc, total_vol, sc, sys_se)
-    idio = attribution_series_component(idio_pnl, retc, total_vol, sc, sys_se)
-    unattr = attribution_series_component(unattr_pnl, retc, total_vol, sc, nothing)
+    sys = attribution_series_component(sys_pnl, retc, total_vol, sc, sys_se;
+                                       constant = constant)
+    idio = attribution_series_component(idio_pnl, retc, total_vol, sc, sys_se;
+                                        constant = constant)
+    unattr = attribution_series_component(unattr_pnl, retc, total_vol, sc, nothing;
+                                          constant = constant)
     total = AttributionComponent(total_vol * sc.s2, total_vol * sc.s2, one(total_vol),
                                  total_mu * sc.s1, one(total_vol), nothing)
     fbd = AttributionBreakdown(nothing, vec(g_mu), vec(std(g; dims = 1, mean = g_mu)),
@@ -730,7 +736,7 @@ function realised_attribution(W::VecNum_MatNum, ret::VecNum, al::AlignedAttribut
     sys, idio, fbd = attribution_leverage_nan.(Ref(lv), (sys, idio, fbd))
     fmbd = attribution_family_axis(fam, fbd, attribution_family_spread(fam, g), family_se)
     abd, afc = realised_attribution_assets(assets, W, al, sysr, ret, total_vol, sc, wm,
-                                           kinds.unstated)
+                                           kinds.unstated; constant = constant)
     return FactorAttributionResult(sys, idio, unattr, total, fbd, fmbd,
                                    attribution_leverage_nan(lv, abd),
                                    attribution_leverage_nan(lv, afc), true, ppy)
@@ -796,7 +802,9 @@ function attribution_remainder(u::VecNum, mag::VecNum, n::Integer)
 end
 """
     attribution_series_component(pnl::VecNum, retc::VecNum, total_vol::Number,
-                                 sc::AnnualisationScale, mu_se) -> AttributionComponent
+                                 sc::AnnualisationScale, mu_se;
+                                 constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
+        -> AttributionComponent
 
 Return one component of a realised attribution from its own return series.
 
@@ -814,7 +822,7 @@ The systematic, the idiosyncratic and the unattributed series are decomposed ali
 \\end{align}
 ```
 
-``\\rho(c)`` is `NaN` when ``\\operatorname{sd}(c)`` is zero. A series that is constant to round-off, by [`sample_mean_std`](@ref), has a volatility and a covariance of exactly zero: the sample formulas would give round-off. For series that sum to ``r``, the covariances sum to ``\\sigma_{P}^{2}``, so the volatility contributions sum to ``\\sqrt{p}\\, \\sigma_{P}`` and the variance shares sum to ``1``.
+``\\rho(c)`` is `NaN` when ``\\operatorname{sd}(c)`` is zero. A series that is constant under `constant` has a volatility and a covariance of exactly zero. The sample formulas would give round-off. For series that sum to ``r``, the covariances sum to ``\\sigma_{P}^{2}``, so the volatility contributions sum to ``\\sqrt{p}\\, \\sigma_{P}`` and the variance shares sum to ``1``.
 
 Where:
 
@@ -834,6 +842,7 @@ Where:
   - `total_vol`: The portfolio volatility.
   - `sc`: The two annualisation factors.
   - `mu_se`: The standard error of the mean return contribution, or `nothing`.
+  - $(arg_dict[:constant_series])
 
 # Returns
 
@@ -845,9 +854,10 @@ Where:
   - [`AttributionComponent`](@ref)
 """
 function attribution_series_component(pnl::VecNum, retc::VecNum, total_vol::Number,
-                                      sc::AnnualisationScale, mu_se)
+                                      sc::AnnualisationScale, mu_se;
+                                      constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
     # The component is a weighted sum of returns, so its round-off has the size of a price ratio.
-    _, vol = sample_mean_std(pnl, one(eltype(pnl)))
+    _, vol = sample_mean_std(pnl, one(eltype(pnl)); constant = constant)
     cv = attribution_cov(pnl, retc)
     cv = iszero(vol) ? zero(cv) : cv
     return AttributionComponent(vol * sc.s2, cv / total_vol * sc.s2, cv / total_vol^2,
@@ -1485,7 +1495,8 @@ end
     realised_attribution_assets(assets::Bool, W::VecNum_MatNum, al::AlignedAttributionBlock,
                                 sysr::MatNum, ret::VecNum, total_vol::Number,
                                 sc::AnnualisationScale, wm::WeightMoments,
-                                unknown::AbstractUnknownEntryRule)
+                                unknown::AbstractUnknownEntryRule;
+                                constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
 
 Return the asset axis and the asset-by-factor matrices of a realised attribution.
 
@@ -1542,6 +1553,7 @@ Where:
   - `sc`: The two annualisation factors.
   - `wm`: The mean weight and the weight spread of each asset, from [`attribution_weight_moments`](@ref).
   - $(arg_dict[:unknown_att])
+  - $(arg_dict[:constant_series])
 
 # Returns
 
@@ -1559,7 +1571,8 @@ Where:
 function realised_attribution_assets(assets::Bool, W::VecNum_MatNum,
                                      al::AlignedAttributionBlock, sysr::MatNum, ret::VecNum,
                                      total_vol::Number, sc::AnnualisationScale,
-                                     wm::WeightMoments, unknown::AbstractUnknownEntryRule)
+                                     wm::WeightMoments, unknown::AbstractUnknownEntryRule;
+                                     constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
     if !assets
         return nothing, nothing
     end
@@ -1583,8 +1596,8 @@ function realised_attribution_assets(assets::Bool, W::VecNum_MatNum,
         a = attribution_standalone_pairs(unknown, view(al.act, :, i))
         x = ar[a, i]
         y = ret[a]
-        mx, v = sample_mean_std(x, one(eltype(x)))
-        my, sy = sample_mean_std(y, one(eltype(y)))
+        mx, v = sample_mean_std(x, one(eltype(x)); constant = constant)
+        my, sy = sample_mean_std(y, one(eltype(y)); constant = constant)
         return (; vol = v, mu = mx,
                 corr = attribution_safe_corr(attribution_cov(x, y .- my), v, sy))
     end
@@ -1702,7 +1715,8 @@ end
 """
     attribution_rolling(W::VecNum_MatNum, ret::VecNum, al::AlignedAttributionBlock, fam, assets::Bool,
                         se::Bool, ppy::Number, window::Integer, step::Integer,
-                        ddof::Integer, unknown::AbstractUnknownEntryRule)
+                        ddof::Integer, unknown::AbstractUnknownEntryRule;
+                        constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
         -> Vector{<:FactorAttributionResult}
 
 Roll a realised attribution over the windows of an aligned history.
@@ -1740,6 +1754,7 @@ Where:
   - `step`: Stride between two consecutive windows.
   - $(arg_dict[:ddof])
   - $(arg_dict[:unknown_att])
+  - $(arg_dict[:constant_series])
 
 # Validation
 
@@ -1760,7 +1775,8 @@ Where:
 function attribution_rolling(W::VecNum_MatNum, ret::VecNum, al::AlignedAttributionBlock,
                              fam::Option{<:VecStr}, assets::Bool, se::Bool, ppy::Number,
                              window::Integer, step::Integer, ddof::Integer,
-                             unknown::AbstractUnknownEntryRule)
+                             unknown::AbstractUnknownEntryRule;
+                             constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
     T = length(ret)
     @argcheck(2 <= window <= T,
               DomainError(window,
@@ -1771,7 +1787,8 @@ function attribution_rolling(W::VecNum_MatNum, ret::VecNum, al::AlignedAttributi
         Wr = attribution_window_weights(W, rows)
         return realised_attribution(Wr, view(ret, rows), attribution_window(al, rows), fam,
                                     assets, se, ppy,
-                                    attribution_weight_moments(Wr, ddof, window), unknown)
+                                    attribution_weight_moments(Wr, ddof, window), unknown;
+                                    constant = constant)
     end
 end
 """
@@ -1809,7 +1826,8 @@ end
     attribution_realised_entry(W::VecNum_MatNum, blk::AttributionBlock, ret::VecNum;
                                assets::Bool = false, se::Bool = false, ppy::Number = 1,
                                key::Option{<:AttributionRowKey} = nothing, ddof::Integer = 1,
-                               unknown::AbstractUnknownEntryRule = EntrywiseUnknown())
+                               unknown::AbstractUnknownEntryRule = EntrywiseUnknown(),
+                               constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
         -> FactorAttributionResult
 
 Align a factor model block against a realised return series and decompose it.
@@ -1834,6 +1852,7 @@ Every realised method of [`factor_attribution`](@ref) that is not rolling forms 
   - `key`: The position `idx` and the timestamp `ts` of each observation of `ret`, or `nothing` when `ret` names no row.
   - $(arg_dict[:ddof])
   - $(arg_dict[:unknown_att])
+  - $(arg_dict[:constant_series])
 
 # Validation
 
@@ -1856,20 +1875,22 @@ function attribution_realised_entry(W::VecNum_MatNum, blk::AttributionBlock, ret
                                     assets::Bool = false, se::Bool = false, ppy::Number = 1,
                                     key::Option{<:AttributionRowKey} = nothing,
                                     ddof::Integer = 1,
-                                    unknown::AbstractUnknownEntryRule = EntrywiseUnknown())::FactorAttributionResult
+                                    unknown::AbstractUnknownEntryRule = EntrywiseUnknown(),
+                                    constant::AbstractConstantSeriesRule = PriceRatioRoundOff())::FactorAttributionResult
     attribution_finite_series(ret)
     al = attribution_key_align(blk, length(ret), key)
     Wa = attribution_window_weights(W, al.rows)
     return realised_attribution(Wa, view(ret, al.rows), al, blk.fam, assets, se, ppy,
                                 attribution_weight_moments(Wa, ddof, length(al.rows)),
-                                unknown)
+                                unknown; constant = constant)
 end
 """
     attribution_rolling_entry(W::VecNum_MatNum, blk::AttributionBlock, ret::VecNum,
                               window::Integer; step::Integer = 1, assets::Bool = false,
                               se::Bool = false, ppy::Number = 1,
                               key::Option{<:AttributionRowKey} = nothing, ddof::Integer = 1,
-                              unknown::AbstractUnknownEntryRule = EntrywiseUnknown())
+                              unknown::AbstractUnknownEntryRule = EntrywiseUnknown(),
+                              constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
         -> Vector{<:FactorAttributionResult}
 
 Align a factor model block against a realised return series and roll the decomposition.
@@ -1895,6 +1916,7 @@ Every rolling method of [`factor_attribution`](@ref) forms its net return series
   - `key`: The position `idx` and the timestamp `ts` of each observation of `ret`, or `nothing` when `ret` names no row.
   - $(arg_dict[:ddof])
   - $(arg_dict[:unknown_att])
+  - $(arg_dict[:constant_series])
 
 # Validation
 
@@ -1919,11 +1941,13 @@ function attribution_rolling_entry(W::VecNum_MatNum, blk::AttributionBlock, ret:
                                    se::Bool = false, ppy::Number = 1,
                                    key::Option{<:AttributionRowKey} = nothing,
                                    ddof::Integer = 1,
-                                   unknown::AbstractUnknownEntryRule = EntrywiseUnknown())
+                                   unknown::AbstractUnknownEntryRule = EntrywiseUnknown(),
+                                   constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
     attribution_finite_series(ret)
     al = attribution_key_align(blk, length(ret), key)
     return attribution_rolling(attribution_window_weights(W, al.rows), ret[al.rows], al,
-                               blk.fam, assets, se, ppy, window, step, ddof, unknown)
+                               blk.fam, assets, se, ppy, window, step, ddof, unknown;
+                               constant = constant)
 end
 
 public AttributionErrorsResult

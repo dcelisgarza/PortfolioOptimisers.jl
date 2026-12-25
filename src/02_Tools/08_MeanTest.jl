@@ -1594,15 +1594,130 @@ function zero_round_off_spread!(d::VecNum, f::AbstractVector{Bool}, m::Number, n
     return d
 end
 """
-    is_round_off_spread(d::Number, c::Number, n::Integer) -> Bool
+$(DocStringExtensions.TYPEDEF)
 
-Return whether the spread of a series is round-off, so that the series is constant.
+Abstract supertype for the rules that decide when a return series is constant to round-off.
+
+A constant series has no volatility, so it has no Sharpe ratio. The returns of a cash account can differ in their last digits alone. The rule names the largest distance from the mean that is round-off. A series whose entries are all inside that distance has a volatility of exactly zero.
+
+Two errors make the distance. The computed mean misses the exact mean by an error of the size of the entries, which grows with their number. A return is a price ratio less one, so its own error has the size of the ratio, which is near one. The members differ in the second error.
+
+Each public function that reads the spread of a return series takes the rule in its keyword `constant`:
+
+  - [`performance_summary`](@ref) and [`factor_model_summary`](@ref).
+  - [`probabilistic_sharpe_ratio`](@ref), [`minimum_track_record_length`](@ref) and [`deflated_sharpe_ratio`](@ref).
+  - A realised [`factor_attribution`](@ref).
+  - [`forecast_portfolio`](@ref), [`forecast_quantile_spread`](@ref) and [`forecast_evaluation_summary`](@ref).
+  - [`forecast_holding_period`](@ref) and [`forecast_decay`](@ref).
+
+# Interfaces
+
+To implement a new rule, subtype `AbstractConstantSeriesRule` and implement the following method:
+
+## Round-off test
+
+  - `is_round_off_spread(rule::AbstractConstantSeriesRule, d::Number, a::Number, c::Number, n::Integer) -> Bool`: Decides whether the spread of a series is round-off.
+
+### Arguments
+
+  - `rule`: Concrete subtype instance.
+  - `d`: The largest absolute deviation of an entry from the mean.
+  - `a`: The largest absolute entry.
+  - `c`: The size of the terms whose difference is an entry. It is one for a series of returns, and about two for the difference of two such series. It is zero for a series that is no difference.
+  - `n`: The number of entries.
+
+### Returns
+
+  - `flag::Bool`: `true` when the series is constant. The caller then gives it a standard deviation of zero.
+
+### Examples
+
+```jldoctest
+julia> struct AbsoluteDistance{T} <: PortfolioOptimisers.AbstractConstantSeriesRule
+           tol::T
+       end
+
+julia> function PortfolioOptimisers.is_round_off_spread(rule::AbsoluteDistance, d::Number,
+                                                        ::Number, ::Number, ::Integer)
+           return d <= rule.tol
+       end
+
+julia> x = [0.001, 0.0010001, 0.001, 0.0010001];
+
+julia> isnan(probabilistic_sharpe_ratio(x; constant = AbsoluteDistance(1e-6)))
+true
+
+julia> isnan(probabilistic_sharpe_ratio(x))
+false
+```
+
+# Related
+
+  - [`PriceRatioRoundOff`](@ref)
+  - [`EntryCountRoundOff`](@ref)
+  - [`is_round_off_spread`](@ref)
+  - [`sample_mean_std`](@ref)
+"""
+abstract type AbstractConstantSeriesRule <: AbstractAlgorithm end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+Reads a return series as constant when its spread is the round-off of one price ratio for each entry.
+
+Two rounded prices and one division make a return. Three errors of the size of the ratio thus bound its round-off, for any number of entries. Only the error of the mean grows with the number of entries, and it has the size of the returns. This is the default rule.
 
 # Mathematical definition
 
 ```math
 \\begin{align}
-d &\\leq n \\epsilon c\\,.
+d &\\leq \\epsilon \\left(n a + 3 c\\right)\\,.
+\\end{align}
+```
+
+Where:
+
+  - ``d``: Largest absolute deviation of an entry from the mean of the series.
+  - ``\\epsilon``: The [`round_off_unit`](@ref) of the type of ``d``.
+  - ``n``: Number of entries.
+  - ``a``: Largest absolute entry.
+  - ``c``: Size of the terms whose difference is an entry, which is one for a return.
+
+The rule does not see a book that multiplies a cash account. A position of 11 in one account and of -10 in another multiplies the round-off of each. Its spread is above the bound. [`EntryCountRoundOff`](@ref) reads such a book as constant over a long series.
+
+# Constructors
+
+    PriceRatioRoundOff() -> PriceRatioRoundOff
+
+# Examples
+
+```jldoctest
+julia> p = 100 .* 1.0001 .^ (0:252);
+
+julia> x = p[2:end] ./ p[1:(end - 1)] .- 1;
+
+julia> performance_summary(x; constant = PriceRatioRoundOff()).ann_volatility
+0.0
+```
+
+# Related
+
+  - [`AbstractConstantSeriesRule`](@ref)
+  - [`EntryCountRoundOff`](@ref)
+  - [`is_round_off_spread`](@ref)
+"""
+struct PriceRatioRoundOff <: AbstractConstantSeriesRule end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+Reads a return series as constant when its spread is the round-off of one price ratio times the number of entries.
+
+The bound of this rule grows with the number of entries, in both of its errors. It suits a book that multiplies a cash account, such as a position of 11 in one account and of -10 in another. The round-off of such a book is many times the round-off of one return.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+d &\\leq n \\epsilon \\left(a + c\\right)\\,.
 \\end{align}
 ```
 
@@ -1611,14 +1726,78 @@ Where:
   - ``d``: Largest absolute deviation of an entry from the mean of the series.
   - ``n``: Number of entries.
   - ``\\epsilon``: The [`round_off_unit`](@ref) of the type of ``d``.
-  - ``c``: Size of the numbers that the round-off of the series comes from: at least its largest absolute entry.
+  - ``a``: Largest absolute entry.
+  - ``c``: Size of the terms whose difference is an entry, which is one for a return.
 
-The bound comes from the data and from their number type. [`mean_test_centred`](@ref) states why a smaller spread cannot be told apart from the error of the mean. A `NaN` deviation gives `false`.
+!!! warning
+
+    In `Float32` the bound reaches ordinary series. It is an absolute return of about 3e-5 for 252 entries, 3e-4 for 2500 and 1.2e-2 for 98000. The rule thus calls ten years of daily returns of a treasury bill fund constant, and a year of one-minute returns of an index. In `Float64` the three bounds are 6e-14, 6e-13 and 2e-11. Give the returns as `Float64` with this rule.
+
+A leveraged book over few entries can still have a spread above the bound. The bound is one unit of round-off for each entry. The position of 11 and of -10 has a spread of up to 14 units at 3 entries, and of 18 at 12 entries.
+
+# Constructors
+
+    EntryCountRoundOff() -> EntryCountRoundOff
+
+# Examples
+
+```jldoctest
+julia> cash(g) = (p = 100 .* (1 + g) .^ (0:252); p[2:end] ./ p[1:(end - 1)] .- 1);
+
+julia> x = 11 .* cash(1e-4) .- 10 .* cash(2e-4);
+
+julia> performance_summary(x; constant = EntryCountRoundOff()).ann_volatility
+0.0
+
+julia> performance_summary(x).ann_volatility > 0
+true
+```
+
+# Related
+
+  - [`AbstractConstantSeriesRule`](@ref)
+  - [`PriceRatioRoundOff`](@ref)
+  - [`is_round_off_spread`](@ref)
+"""
+struct EntryCountRoundOff <: AbstractConstantSeriesRule end
+"""
+    is_round_off_spread(d::Number, c::Number, n::Integer) -> Bool
+    is_round_off_spread(::PriceRatioRoundOff, d::Number, a::Number, c::Number,
+                        n::Integer) -> Bool
+    is_round_off_spread(::EntryCountRoundOff, d::Number, a::Number, c::Number,
+                        n::Integer) -> Bool
+
+Return whether the spread of a series is round-off, so that the series is constant.
+
+The method with no rule is the one of a series of data, such as a coefficient. Its round-off has the size of its entries. [`mean_test_centred`](@ref) states why a smaller spread cannot be told apart from the error of the mean. The methods with a rule are those of a series of returns. An [`AbstractConstantSeriesRule`](@ref) of the user adds a method here. For a series that is no difference, ``c = 0``, the two rules give the bound of the method with no rule.
+
+# Mathematical definition
+
+The three methods test, in order:
+
+```math
+\\begin{align}
+d &\\leq n \\epsilon c\\,,\\\\
+d &\\leq \\epsilon \\left(n a + 3 c\\right)\\,,\\\\
+d &\\leq n \\epsilon \\left(a + c\\right)\\,.
+\\end{align}
+```
+
+Where:
+
+  - ``d``: Largest absolute deviation of an entry from the mean of the series.
+  - ``n``: Number of entries.
+  - ``\\epsilon``: The [`round_off_unit`](@ref) of the type of ``d``.
+  - ``a``: Largest absolute entry.
+  - ``c``: Size of the numbers that the round-off of the series comes from. It is the largest absolute entry in the first line. In the last two it is the size of the terms whose difference is an entry.
+
+A bound comes from the data and from their number type. A `NaN` deviation gives `false`.
 
 # Arguments
 
   - `d`: The largest absolute deviation from the mean.
-  - `c`: The size of the numbers that the round-off comes from. It is the largest absolute entry for a series of data, and more for a series that is a difference, such as a return. [`sample_mean_std`](@ref) states the two cases.
+  - `a`: The largest absolute entry.
+  - `c`: The size of the numbers that the round-off comes from. It is the largest absolute entry in the method with no rule. With a rule it is the size of the terms of a difference, which is one for a return.
   - `n`: The number of entries.
 
 # Returns
@@ -1627,6 +1806,9 @@ The bound comes from the data and from their number type. [`mean_test_centred`](
 
 # Related
 
+  - [`AbstractConstantSeriesRule`](@ref)
+  - [`PriceRatioRoundOff`](@ref)
+  - [`EntryCountRoundOff`](@ref)
   - [`zero_round_off_spread!`](@ref)
   - [`sample_mean_std`](@ref)
   - [`round_off_unit`](@ref)
@@ -1634,28 +1816,38 @@ The bound comes from the data and from their number type. [`mean_test_centred`](
 function is_round_off_spread(d::Number, c::Number, n::Integer)
     return d <= n * round_off_unit(typeof(d)) * c
 end
+function is_round_off_spread(::PriceRatioRoundOff, d::Number, a::Number, c::Number,
+                             n::Integer)
+    return d <= round_off_unit(typeof(d)) * (n * a + 3 * c)
+end
+function is_round_off_spread(::EntryCountRoundOff, d::Number, a::Number, c::Number,
+                             n::Integer)
+    return d <= n * round_off_unit(typeof(d)) * (a + c)
+end
 """
     sample_mean_std(x::Union{VecNum, Iterators.Filter}, c::Number = zero(eltype(x)),
-                    n::Integer = length(x)) -> Tuple
+                    n::Integer = length(x);
+                    constant::AbstractConstantSeriesRule = PriceRatioRoundOff()) -> Tuple
 
 Return the sample mean of a series and its corrected sample standard deviation, which is exactly zero when the series is constant to round-off.
 
-A statistic that divides by the standard deviation of a series has no value for a constant series. Two entries one unit in the last place apart, such as `0.3 / 1000` and `(0.1 + 0.2) / 1000`, have a standard deviation of round-off. The statistic is then of the order of ``1 / \\epsilon``. This function reads such a series as [`mean_test`](@ref) does, so each caller tests for a zero alone.
+A statistic that divides by the standard deviation of a series has no value for a constant series. Two entries can be one unit in the last place apart, such as `0.3 / 1000` and `(0.1 + 0.2) / 1000`. Their standard deviation is round-off. The statistic is then of the order of ``1 / \\epsilon``. This function gives such a series a standard deviation of zero, so each caller tests for a zero alone.
 
-A difference has the round-off of its terms. A return is a ratio of two prices less one, so its round-off has the size of the ratio, which is near one. Cash whose returns come from its prices has a spread of about ``\\epsilon``, and not of ``\\epsilon`` times its small return. The caller gives the size of such a term in `c`.
+A difference has the round-off of its terms. A return is a ratio of two prices less one, so its round-off has the size of the ratio, which is near one. Cash whose returns come from its prices has a spread of about ``\\epsilon``, and not of ``\\epsilon`` times its small return. The caller gives the size of such a term in `c`, and `constant` turns it into a bound. For a series that is no difference `c` is zero. Every rule of the library then gives the bound of [`mean_test`](@ref).
 
 # Algorithm
 
  1. Return two `NaN` values when `x` is empty.
  2. Take the least and the greatest entry of `x`, and clamp the mean of `x` to them, giving `m`. The clamp changes nothing in exact arithmetic. It makes the mean of an exactly constant series its common value.
  3. Take the corrected standard deviation `s` of `x` about `m`.
- 4. When [`is_round_off_spread`](@ref) is `true` for the largest deviation from `m`, set `s` to zero. The scale is the largest absolute entry of `x` plus `c`.
+ 4. Set `s` to zero when [`is_round_off_spread`](@ref) is `true` under `constant`. It reads the largest deviation from `m`, the largest absolute entry of `x`, `c` and `n`.
 
 # Arguments
 
   - `x`: The series, a vector or a lazy filter of one, such as its finite entries.
-  - `c`: The size of the terms that a difference takes away from. It is one for a series of returns. It is one plus the largest absolute return for the difference of two series of returns. It defaults to zero, for a series that is no difference, such as a coefficient.
+  - `c`: The size of the terms that a difference takes away from. It is one for a series of returns. For the difference of two series of returns it is the size of the two price ratios together. That is two plus the largest absolute return of each series. It defaults to zero, for a series that is no difference, such as a coefficient.
   - `n`: The number of entries. A lazy filter has no length, so its caller counts them.
+  - $(arg_dict[:constant_series])
 
 # Returns
 
@@ -1664,13 +1856,15 @@ A difference has the round-off of its terms. A return is a ratio of two prices l
 
 # Related
 
+  - [`AbstractConstantSeriesRule`](@ref)
   - [`is_round_off_spread`](@ref)
   - [`sample_mean`](@ref)
   - [`sharpe_ratio_moments`](@ref)
   - [`performance_summary`](@ref)
 """
 function sample_mean_std(x::Union{VecNum, Iterators.Filter}, c::Number = zero(eltype(x)),
-                         n::Integer = length(x))
+                         n::Integer = length(x);
+                         constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
     if iszero(n)
         m = zero(eltype(x)) / n
         return m, m
@@ -1681,7 +1875,7 @@ function sample_mean_std(x::Union{VecNum, Iterators.Filter}, c::Number = zero(el
     s = std(x; mean = m)
     # One entry has a `NaN` standard deviation, which the first check keeps.
     flat = s > zero(s) &&
-           is_round_off_spread(max(hi - m, m - lo), max(abs(lo), abs(hi)) + c, n)
+           is_round_off_spread(constant, max(hi - m, m - lo), max(abs(lo), abs(hi)), c, n)
     return m, flat ? zero(s) : s
 end
 """
@@ -1776,7 +1970,9 @@ function studentised_mean(m::Real, Q::Real, n::Integer, nd::Real)
 end
 
 export OverlapMeanTest, WildBootstrapMeanTest, BartlettKernel, QuadraticSpectralKernel,
-       FiniteEntrySpan, FullGridSpan, BandCountLaw, NullMomentLaw
+       FiniteEntrySpan, FullGridSpan, BandCountLaw, NullMomentLaw, PriceRatioRoundOff,
+       EntryCountRoundOff
 public AbstractMeanTestEstimator, AbstractLongRunKernel, AbstractMeanTestSpan,
        AbstractBootstrapDraws, AbstractOverlapStudentLaw, MeanTestResult, mean_test,
-       mean_test_rng, long_run_kernel_weight, mean_test_span_length, overlap_student_law
+       mean_test_rng, long_run_kernel_weight, mean_test_span_length, overlap_student_law,
+       AbstractConstantSeriesRule, is_round_off_spread

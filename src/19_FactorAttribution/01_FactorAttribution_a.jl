@@ -1264,7 +1264,8 @@ end
                        fees::Option{<:Fees} = nothing; assets::Bool = false,
                        se::Bool = false, ppy::Number = 1, strict::Bool = false,
                        ddof::Integer = 1,
-                       unknown::AbstractUnknownEntryRule = EntrywiseUnknown())
+                       unknown::AbstractUnknownEntryRule = EntrywiseUnknown(),
+                       constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
         -> FactorAttributionResult
     factor_attribution(w::VecNum, pr::AbstractPriorResult, rd::ReturnsResult,
                        fees::Option{<:Fees} = nothing; kwargs...) -> FactorAttributionResult
@@ -1294,7 +1295,8 @@ end
                        h1::Option{<:AbstractMatrix{Bool}} = nothing,
                        dc::Option{<:AbstractMatrix{Bool}} = nothing, assets::Bool = false,
                        se::Bool = false, ppy::Number = 1, ddof::Integer = 1,
-                       unknown::AbstractUnknownEntryRule = EntrywiseUnknown())
+                       unknown::AbstractUnknownEntryRule = EntrywiseUnknown(),
+                       constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
         -> FactorAttributionResult
     factor_attribution(args..., window::Integer; step::Integer = 1,
                        kwargs...) -> Vector{<:FactorAttributionResult}
@@ -1436,6 +1438,7 @@ The method on a net series `ret` is the canonical form of the realised side. It 
   - `strict`: Whether a holding in a non-investable asset, or a non-finite return at an inactive held observation, raises an `ArgumentError` rather than a warning.
   - $(arg_dict[:ddof]) It sets the divisor `T - ddof` of the weight spread of the realised asset axis.
   - $(arg_dict[:unknown_att])
+  - $(arg_dict[:constant_series]) The realised methods read it, and the predicted methods take no such keyword.
 
 # Validation
 

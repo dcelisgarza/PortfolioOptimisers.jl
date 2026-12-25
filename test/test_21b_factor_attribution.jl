@@ -591,6 +591,60 @@ end
     @test iszero(c.vol) && iszero(c.vol_contrib) && isnan(c.corr)
 end
 
+# Two rules of the user. The first calls every series constant. The second calls constant every
+# series but the one whose largest absolute entry it holds.
+struct FaEverySeriesConstant <: PortfolioOptimisers.AbstractConstantSeriesRule end
+function PortfolioOptimisers.is_round_off_spread(::FaEverySeriesConstant, ::Number,
+                                                 ::Number, ::Number, ::Integer)
+    return true
+end
+struct FaOneSeriesVaries{T} <: PortfolioOptimisers.AbstractConstantSeriesRule
+    a::T
+end
+function PortfolioOptimisers.is_round_off_spread(rule::FaOneSeriesVaries, ::Number,
+                                                 a::Number, ::Number, ::Integer)
+    return a != rule.a
+end
+
+@testset "#3071: the rule of a constant series reaches every series of the attribution" begin
+    PO = PortfolioOptimisers
+    pr, rd = fa_prior()
+    w = fa_weights(pr)
+    ret = fa_net_returns(w, pr, rd)
+    rows = PO.attribution_align(PO.attribution_block_arrays(pr.rr, pr), length(ret)).rows
+    n = length(rows)
+    # The portfolio itself: each route refuses it, as it refuses a constant one.
+    every = FaEverySeriesConstant()
+    @test_throws DomainError factor_attribution(w, pr, ret; constant = every)
+    @test_throws DomainError factor_attribution(w, pr, ret, n; constant = every)
+    @test_throws DomainError factor_attribution(w, pr, rd; constant = every)
+    @test_throws DomainError factor_attribution(w, pr, rd.X, nothing; constant = every)
+    # The rule leaves the portfolio alone, and calls each part of it constant.
+    rule = FaOneSeriesVaries(maximum(abs, ret[rows]))
+    fa = factor_attribution(w, pr, ret; assets = true)
+    fc = factor_attribution(w, pr, ret; assets = true, constant = rule)
+    fr = only(factor_attribution(w, pr, ret, n; assets = true, constant = rule))
+    @test all(>(0), fa.fbd.vol) && fa.sys.vol > 0 && fa.idio.vol > 0
+    @test any(>(0), fa.abd.vol)
+    for f in (fc, fr)
+        @test f.total.vol ≈ fa.total.vol
+        for c in (f.sys, f.idio, f.unattr)
+            @test iszero(c.vol) && iszero(c.vol_contrib) && isnan(c.corr)
+        end
+        @test all(iszero, f.fbd.vol) && all(isnan, f.fbd.corr)
+        # An asset with no active pair has no volatility at all.
+        @test all(v -> iszero(v) || isnan(v), f.abd.vol) && all(isnan, f.abd.corr)
+        @test any(iszero, f.abd.vol)
+    end
+    # In `Float32` the bound that grows with the count of the entries reaches a portfolio with
+    # a small volatility, and the default keeps it.
+    x = Float32.(1e-4 .+ 1e-6 .* sin.(1:length(ret)))
+    @test factor_attribution(w, pr, x).total.vol > 0
+    @test_throws DomainError factor_attribution(w, pr, x; constant = EntryCountRoundOff())
+    # The predicted methods read no series, so they take no rule.
+    @test_throws MethodError factor_attribution(w, pr; constant = PriceRatioRoundOff())
+end
+
 @testset "The remainder holds the intercept, the fee and the drift" begin
     PO = PortfolioOptimisers
     pr, rd = fa_prior()

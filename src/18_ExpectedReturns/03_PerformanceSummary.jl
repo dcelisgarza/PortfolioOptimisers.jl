@@ -307,7 +307,8 @@ end
 """
     performance_summary(ret::VecNum; ppy::Number = 1, alpha::Number = 0.05,
                         compound::Bool = false, rf::Number = 0, measures = (),
-                        benchmark::Option{<:VecNum} = nothing) -> PerformanceSummaryResult
+                        benchmark::Option{<:VecNum} = nothing,
+                        constant::AbstractConstantSeriesRule = PriceRatioRoundOff()) -> PerformanceSummaryResult
     performance_summary(w::Union{ArrNum, VecVecNum}, X::MatNum,
                         fees::Option{<:Fees} = nothing; strict::Bool = false,
                         kwargs...) -> PerformanceSummaryResult
@@ -448,7 +449,7 @@ The expression corrects for the third and fourth moments and **not** for serial 
 Every method checks its keywords with [`SummaryOptions`](@ref) first, so no figure is computed for a call that is not valid. Then it makes one entry for each series of the input with [`input_entries`](@ref). A method that takes weights filters the gaps of the returns with [`filter_held_gaps`](@ref), and then makes the net returns with [`calc_net_returns`](@ref). A method that takes a prediction reads each member, and a population reads each path in turn. [`summarise_entries`](@ref) does the steps below on each entry. It gives scalar fields for one entry, or stacks the entries with [`stack_summaries`](@ref).
 
  1. Check `alpha`, `ppy`, `rf` and `measures`, as `# Validation` states.
- 2. Take `T`, the number of periods. Take `m` and `s`, the sample mean and the corrected sample standard deviation of `ret`, with [`sample_mean_std`](@ref). A `ret` that is constant to round-off has an `s` of exactly zero.
+ 2. Take `T`, the number of periods. Take `m` and `s`, the sample mean and the corrected sample standard deviation of `ret`, with [`sample_mean_std`](@ref) under `constant`. A `ret` that is constant to round-off has an `s` of exactly zero.
  3. Annualise `m` and `s`, to get `ann_ret` and `ann_vol`.
  4. Annualise `m - rf`, to get `ann_ex`. Divide `ann_ex` by `ann_vol`, to get `sharpe`. When `ann_vol` is not positive, `sharpe` is `NaN`.
  5. Subtract `rf` from each entry of `ret`, and set every positive difference to zero. Square the entries, average them over all `T` periods, annualise, and take the square root, to get the downside deviation `ddev`. Divide `ann_ex` by `ddev`, to get `sortino`. When `ddev` is not positive, `sortino` is `NaN`.
@@ -479,6 +480,7 @@ Every method checks its keywords with [`SummaryOptions`](@ref) first, so no figu
   - `rf`: Risk-free rate for each period, at the frequency of the returns. It defaults to `0`.
   - `measures`: A vector or a tuple of pairs `name::Symbol => r::AbstractBaseRiskMeasure`, the extra risk measures. It defaults to none.
   - `benchmark`: Benchmark return series over the same periods as each entry, or `nothing` for no excess statistics. It defaults to `nothing`, and on a prediction to the benchmark of its rows.
+  - $(arg_dict[:constant_series])
   - $(arg_dict[:strict_held_gap])
 
 Every keyword other than `names` is one value for the whole call, so the entries always agree on it.
@@ -522,8 +524,10 @@ function performance_summary(ret::VecNum; kwargs...)::PerformanceSummaryResult
     return summarise_input(kwargs, ret)
 end
 """
-    excess_statistics(ret::VecNum, benchmark::Nothing, ann::Number, m::Number)
-    excess_statistics(ret::VecNum, benchmark::VecNum, ann::Number, m::Number)
+    excess_statistics(ret::VecNum, benchmark::Nothing, ann::Number, m::Number,
+                      constant::AbstractConstantSeriesRule)
+    excess_statistics(ret::VecNum, benchmark::VecNum, ann::Number, m::Number,
+                      constant::AbstractConstantSeriesRule)
 
 Compute the three excess statistics of [`performance_summary`](@ref) against a benchmark series, or give three `NaN` values when no benchmark is given.
 
@@ -535,6 +539,7 @@ The closed forms are the `excess_ret`, `tracking_error` and `information_ratio` 
   - `benchmark`: Benchmark returns over the same periods, or `nothing`.
   - `ann`: Annualisation factor.
   - `m`: Sample mean of `ret`. With no benchmark, each `NaN` has the number type that its statistic has with a benchmark. The function derives that type from `m` and `ann`.
+  - $(arg_dict[:constant_series])
 
 # Validation
 
@@ -542,27 +547,31 @@ The closed forms are the `excess_ret`, `tracking_error` and `information_ratio` 
 
 # Returns
 
-  - `(excess_ret, tracking_error, information_ratio)`: Annualised mean and standard deviation of `ret - benchmark`, and their ratio. The ratio is `NaN` when the tracking error is not positive, that is when the tracking error is zero or `NaN`. An excess series that is constant to the round-off of its terms has a tracking error of zero.
+  - `(excess_ret, tracking_error, information_ratio)`: Annualised mean and standard deviation of `ret - benchmark`, and their ratio. The ratio is `NaN` when the tracking error is not positive, that is when the tracking error is zero or `NaN`. An excess series that is constant to the round-off of its terms, under `constant`, has a tracking error of zero.
 
 # Related
 
   - [`performance_summary`](@ref)
   - [`PerformanceSummaryResult`](@ref)
 """
-function excess_statistics(::VecNum, ::Nothing, ann::Number, m::Number)
+function excess_statistics(::VecNum, ::Nothing, ann::Number, m::Number,
+                           ::AbstractConstantSeriesRule)
     # Each `NaN` takes the number type the statistic takes with a benchmark.
     excess_ret = oftype(m * ann, NaN)
     tracking_error = oftype(m * sqrt(ann), NaN)
     return excess_ret, tracking_error, oftype(one(excess_ret) / one(tracking_error), NaN)
 end
-function excess_statistics(ret::VecNum, benchmark::VecNum, ann::Number, ::Number)
+function excess_statistics(ret::VecNum, benchmark::VecNum, ann::Number, ::Number,
+                           constant::AbstractConstantSeriesRule)
     @argcheck(length(benchmark) == length(ret),
               DimensionMismatch("`length(benchmark) == length(ret)` must hold.\nlength(benchmark) => $(length(benchmark))\nlength(ret) => $(length(ret))"))
     e = ret .- benchmark
-    # The difference has the round-off of its two returns, and each one is a price ratio less one.
+    # The difference has the round-off of its two returns, and each one is a price ratio less
+    # one, so the sizes of the two ratios add up.
     me, se = sample_mean_std(e,
-                             one(eltype(e)) +
-                             max(maximum(abs, ret), maximum(abs, benchmark)))
+                             2 * one(eltype(e)) +
+                             maximum(abs, ret) +
+                             maximum(abs, benchmark); constant = constant)
     excess_ret = me * ann
     tracking_error = se * sqrt(ann)
     information_ratio = if tracking_error > zero(tracking_error)
@@ -668,10 +677,12 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     SummaryOptions(ppy::Number, alpha::Number, compound::Bool, rf::Number,
-                   measures::NamedTuple) -> SummaryOptions
+                   measures::NamedTuple,
+                   constant::AbstractConstantSeriesRule) -> SummaryOptions
     SummaryOptions(; ppy::Number = 1, alpha::Number = 0.05, compound::Bool = false,
                    rf::Number = 0, measures::Union{Tuple, AbstractVector} = (),
-                   benchmark::Option{<:VecNum} = nothing) -> SummaryOptions
+                   benchmark::Option{<:VecNum} = nothing,
+                   constant::AbstractConstantSeriesRule = PriceRatioRoundOff()) -> SummaryOptions
 
 The positional constructor takes the fields in the order of the declaration, with `measures` keyed by name. The keyword constructor takes the keywords of [`performance_summary`](@ref), keys `measures` with [`summary_measures`](@ref), and calls it. It checks the type of `benchmark` and does not keep it, because [`summary_benchmark`](@ref) reads whether the caller gave one.
 
@@ -707,19 +718,25 @@ The positional constructor takes the fields in the order of the declaration, wit
     `measures`: The extra risk measures of the caller, a `NamedTuple` by name.
     """
     measures
+    """
+    `constant`: The rule that decides when a series is constant to round-off.
+    """
+    constant
     function SummaryOptions(ppy::Number, alpha::Number, compound::Bool, rf::Number,
-                            measures::NamedTuple)
+                            measures::NamedTuple, constant::AbstractConstantSeriesRule)
         assert_closed_unit_interval(alpha, :alpha)
         @argcheck(ppy > zero(ppy), DomainError(ppy, "ppy must be positive"))
         @argcheck(isfinite(rf), DomainError(rf, "rf must be finite"))
         return new{typeof(ppy), typeof(alpha), typeof(compound), typeof(rf),
-                   typeof(measures)}(ppy, alpha, compound, rf, measures)
+                   typeof(measures), typeof(constant)}(ppy, alpha, compound, rf, measures,
+                                                       constant)
     end
 end
 function SummaryOptions(; ppy::Number = 1, alpha::Number = 0.05, compound::Bool = false,
                         rf::Number = 0, measures::Union{Tuple, AbstractVector} = (),
-                        benchmark::Option{<:VecNum} = nothing)::SummaryOptions
-    return SummaryOptions(ppy, alpha, compound, rf, summary_measures(measures))
+                        benchmark::Option{<:VecNum} = nothing,
+                        constant::AbstractConstantSeriesRule = PriceRatioRoundOff())::SummaryOptions
+    return SummaryOptions(ppy, alpha, compound, rf, summary_measures(measures), constant)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -827,7 +844,7 @@ function summarise_entries(e::SummaryEntry, opts::SummaryOptions)::PerformanceSu
     compound = opts.compound
     T = length(ret)
     ann = opts.ppy
-    m, s = sample_mean_std(ret, one(eltype(ret)))
+    m, s = sample_mean_std(ret, one(eltype(ret)); constant = opts.constant)
     ann_ret = m * ann
     ann_vol = s * sqrt(ann)
     # The excess over the risk-free rate. At `rf = 0` it is `m` exactly, so no figure moves.
@@ -865,7 +882,7 @@ function summarise_entries(e::SummaryEntry, opts::SummaryOptions)::PerformanceSu
         oftype(sqrt(one(var_sr) * one(ann)), NaN)
     end
     excess_ret, tracking_error, information_ratio = excess_statistics(ret, e.benchmark, ann,
-                                                                      m)
+                                                                      m, opts.constant)
     risk = map(r -> expected_risk_from_returns(r, ret), opts.measures)
     date0, date1 = series_dates(e.ts)
     ws = entry_weight_statistics(e.ws, oftype(ann_ret, NaN))

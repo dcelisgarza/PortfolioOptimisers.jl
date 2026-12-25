@@ -9,6 +9,14 @@ states the worst value measured beside its tolerance.
 using Statistics
 include(joinpath(@__DIR__, "parity_harness.jl"))
 
+# A rule of the user that calls every series constant, so a figure that keeps its volatility did
+# not receive the rule.
+struct EverySeriesConstant <: PortfolioOptimisers.AbstractConstantSeriesRule end
+function PortfolioOptimisers.is_round_off_spread(::EverySeriesConstant, ::Number, ::Number,
+                                                 ::Number, ::Integer)
+    return true
+end
+
 @testset "Cross-sectional regression diagnostics" begin
     # The fixture the oracle was measured on. Every mutation below drives one branch, so a
     # change to any of them invalidates the literals of `the stored oracle`.
@@ -2424,6 +2432,13 @@ using Statistics
         @test fs.ann_return ≈ vec(Statistics.mean(fraw; dims = 1)) rtol = 1e-14
         @test isequal(fs.autocorr, PortfolioOptimisers.factor_summary_autocorrelation(fraw))
         @test all(isfinite, fs.ann_volatility) && all(isfinite, fs.sharpe)
+        # The summary gives the rule of a constant series to both statistics (#3071).
+        fc = factor_model_summary(blk; ppy = 1, step = 2,
+                                  weighting = RegressionWeightMetric(),
+                                  constant = EverySeriesConstant())
+        @test fc.ann_return == fs.ann_return
+        @test all(iszero, fc.ann_volatility) && all(isnan, fc.sharpe)
+        @test all(isfinite, fs.autocorr) && all(isnan, fc.autocorr)
         # The Gram columns still read the reduced axis, where the dropped factor has none.
         @test isnan(fs.mean_abs_t[2]) && isnan(fs.t_rate[2]) && isnan(fs.mean_vif[2])
         # The same block without `fr` states no return of the dropped factor, and agrees on
@@ -2541,6 +2556,16 @@ using Statistics
         # A real spread keeps its coefficient.
         z = reshape([0.3 + 1e-6 * (-1)^t for t in 1:40], :, 1)
         @test PortfolioOptimisers.factor_summary_autocorrelation(z)[1] ≈ -1
+        # The daily returns of a treasury bill fund over ten years. The bound that grows with the
+        # count of the entries reaches them in `Float32`, and the default does not (#3071).
+        tb = reshape(Float32.(1e-4 .+ 5e-5 .* randn(StableRNG(3071), 2500)), :, 1)
+        for (rule, flat) in ((PriceRatioRoundOff(), false), (EntryCountRoundOff(), true))
+            _, v, s = PortfolioOptimisers.factor_summary_return_stats(tb, 1;
+                                                                      constant = rule)
+            @test iszero(v[1]) == flat && isnan(s[1]) == flat
+            ac = PortfolioOptimisers.factor_summary_autocorrelation(tb; constant = rule)
+            @test isnan(ac[1]) == flat
+        end
         # The three sums run in one order, so a long alternating series stays inside `[-1, 1]`.
         z = reshape([isodd(t) ? 0.01 : -0.01 for t in 1:100_000], :, 1)
         @test PortfolioOptimisers.factor_summary_autocorrelation(z)[1] == -1

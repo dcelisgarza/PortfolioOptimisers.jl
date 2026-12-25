@@ -388,6 +388,12 @@ The field `alg` of `WildBootstrapMeanTest` is the algorithm that draws the boots
 The field `form` of `QuadratureSumDraws` is the rule for the weighted sum of the observed series, an `AbstractLongRunForm`. The default `FeatureLongRunForm` reads the sum through the same features as the draws, so the whole test is linear in the length of the series. `ExactLongRunForm` sums every lag at the exact weights, which is quadratic in the length.
 *Avoid*: t-test, which names the independent case. Also HAC test, which names the variance estimate and not the test.
 
+**Constant Series Rule**
+The rule (`AbstractConstantSeriesRule`, the keyword `constant`) that decides when a return series is constant to round-off. Such a series has a volatility of zero, so it has no Sharpe ratio and no correlation. The rule reads the largest deviation from the mean `d`, the number of entries `n`, the largest absolute entry `a` and the size `c` of the terms whose difference is an entry, which is one for a return, through `is_round_off_spread`.
+`PriceRatioRoundOff`, the default, tests `d <= eps * (n * a + 3c)`. The error of the mean grows with the number of entries, and the round-off of a price ratio does not. `EntryCountRoundOff` tests `d <= eps * n * (a + c)`. It also reads a book that multiplies a cash account as constant over a long series, and in `Float32` it reaches ordinary series.
+A series that is no difference of terms, such as an information coefficient, has `c = 0`. The two rules then give one bound, the bound of a Mean Test, so a function that reads coefficients alone takes no rule (#3071).
+*Avoid*: confusing it with the Constant Choice Rule and the Constant View Rule, whose keyword or field is `constant` too.
+
 **Forward Target**
 What a Return Forecast is scored against. It is the mean of a named history over the window `[t + lag, t + lag + horizon)` ahead of each observation, on the observation axis of the factor-model block. The member of the typed family (`AbstractForecastTarget`) names the history. By default the history is the idiosyncratic return, which is the component that a fitted Return Forecast forecasts. The other histories are the asset return and a numeric Panel Field. The horizon and the lag are parameters of the evaluation, not of the target.
 *Avoid*: Realised Target, which is what a covariance forecast is compared with. Also the training target of a Return Forecast inside `TargetReturnForecast`, which is the same forward mean read in sample at fit time, and label and dependent variable.

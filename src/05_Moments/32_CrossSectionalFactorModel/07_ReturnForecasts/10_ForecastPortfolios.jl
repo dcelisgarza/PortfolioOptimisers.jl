@@ -81,7 +81,8 @@ $(DocStringExtensions.FIELDS)
     hit_rate
 end
 """
-    forecast_series_summary(x::AbstractVector{<:Real}, ppy::Real) -> SeriesFigures
+    forecast_series_summary(x::AbstractVector{<:Real}, ppy::Real;
+                            constant::AbstractConstantSeriesRule = PriceRatioRoundOff()) -> SeriesFigures
 
 Return the annualised mean, volatility and information ratio of a series, and its hit rate.
 
@@ -105,7 +106,7 @@ Where:
 # Algorithm
 
  1. Drop the non-finite entries of `x`, giving `s`.
- 2. Take the mean `m` and the corrected standard deviation `v` of `s` with [`sample_mean_std`](@ref). An empty `s` gives two `NaN` values, and one entry gives a `NaN` in `v`. An `s` that is constant to round-off gives a `v` of exactly zero.
+ 2. Take the mean `m` and the corrected standard deviation `v` of `s` with [`sample_mean_std`](@ref) under `constant`. An empty `s` gives two `NaN` values, and one entry gives a `NaN` in `v`. An `s` that is constant to round-off gives a `v` of exactly zero.
  3. Annualise `m` and `v` by `ppy`, and divide. A non-positive volatility gives a `NaN` ratio.
  4. Read the hit rate of `x` with [`forecast_hit_rate`](@ref).
 
@@ -113,6 +114,7 @@ Where:
 
   - `x`: The series.
   - `ppy`: Periods per year. `1` reports the figures per period.
+  - $(arg_dict[:constant_series])
 
 # Returns
 
@@ -126,10 +128,11 @@ Where:
   - [`performance_summary`](@ref)
   - [`sample_mean_std`](@ref)
 """
-function forecast_series_summary(x::AbstractVector{<:Real}, ppy::Real)
+function forecast_series_summary(x::AbstractVector{<:Real}, ppy::Real;
+                                 constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
     Tf = eltype(x)
     s = x[isfinite.(x)]
-    m, v = sample_mean_std(s, one(Tf))
+    m, v = sample_mean_std(s, one(Tf); constant = constant)
     ann_mean = m * ppy
     ann_vol = v * sqrt(Tf(ppy))
     ann_ir = ann_vol > zero(Tf) ? ann_mean / ann_vol : Tf(NaN)
@@ -422,7 +425,8 @@ function ForecastPortfolioResult(; w::MatNum, ret::VecNum, turnover::VecNum,
     return ForecastPortfolioResult(w, ret, turnover, summary, hit_rate, mean_turnover)
 end
 """
-    forecast_portfolio(fe::ForecastEvaluationResult; kind::Symbol = :rank)
+    forecast_portfolio(fe::ForecastEvaluationResult; kind::Symbol = :rank,
+                       constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
         -> ForecastPortfolioResult
 
 Score the long-short portfolio that a Return Forecast states by itself.
@@ -463,13 +467,14 @@ The book of a gap date stays in `w`, because [`forecast_portfolio_weights`](@ref
  1. Build the weights of every evaluation date with [`forecast_portfolio_weights`](@ref) under `fe.ties`, giving `w`.
  2. For each date, contract its weights with its target over the assets that carry both a finite forecast and a finite target, giving `ret`. A date with fewer than `fe.min_count` such assets gets a `NaN` instead.
  3. Take the turnover of `w` with [`calc_turnover`](@ref), and write a `NaN` into every date whose return is a `NaN`, so the two series read the same dates.
- 4. Drop the gaps of `ret` and summarise the remainder with [`performance_summary`](@ref) at `ppy = fe.ppy`.
+ 4. Drop the gaps of `ret` and summarise the remainder with [`performance_summary`](@ref) at `ppy = fe.ppy`, under `constant`.
  5. Read the hit rate of `ret` with [`forecast_hit_rate`](@ref), and the mean of the finite entries of the turnover.
 
 # Arguments
 
   - `fe`: The [`ForecastEvaluationResult`](@ref) to score.
   - `kind`: `:rank` or `:zscore`, the two readings [`forecast_portfolio_weights`](@ref) states.
+  - $(arg_dict[:constant_series])
 
 # Validation
 
@@ -497,8 +502,8 @@ The book of a gap date stays in `w`, because [`forecast_portfolio_weights`](@ref
   - [`performance_summary`](@ref)
   - [`calc_turnover`](@ref)
 """
-function forecast_portfolio(fe::ForecastEvaluationResult;
-                            kind::Symbol = :rank)::ForecastPortfolioResult
+function forecast_portfolio(fe::ForecastEvaluationResult; kind::Symbol = :rank,
+                            constant::AbstractConstantSeriesRule = PriceRatioRoundOff())::ForecastPortfolioResult
     alpha::AbstractMatrix{<:Real} = fe.alpha
     y::AbstractMatrix{<:Real} = fe.y
     dates::AbstractVector{<:Integer} = fe.dates
@@ -524,7 +529,8 @@ function forecast_portfolio(fe::ForecastEvaluationResult;
     turnover[.!isfinite.(ret)] .= Tf(NaN)
     ftn = turnover[isfinite.(turnover)]
     return ForecastPortfolioResult(w, ret, turnover,
-                                   performance_summary(ret[isfinite.(ret)]; ppy = ppy),
+                                   performance_summary(ret[isfinite.(ret)]; ppy = ppy,
+                                                       constant = constant),
                                    forecast_hit_rate(ret),
                                    isempty(ftn) ? Tf(NaN) : sum(ftn) / length(ftn))
 end
@@ -666,12 +672,13 @@ Score the top-minus-bottom spread of a Return Forecast, one column per quantile.
 
  1. For each evaluation date, mark its cross-section with [`forecast_cross_section!`](@ref) and take the forecasts and the targets of its assets as `av` and `yv`. A date with fewer than `fe.min_count` of them stays `NaN`.
  2. For each quantile, take the spread of that cross-section with [`forecast_tail_spread`](@ref), giving a column of `spread`.
- 3. Summarise each column with [`forecast_series_summary`](@ref) at `fe.ppy`.
+ 3. Summarise each column with [`forecast_series_summary`](@ref) at `fe.ppy`, under `constant`.
 
 # Arguments
 
   - `fe`: The [`ForecastEvaluationResult`](@ref) to score.
   - `quantiles`: The tail fractions to cut. The other side of each cut is `1 - q`.
+  - $(arg_dict[:constant_series])
 
 # Validation
 
@@ -697,8 +704,8 @@ Score the top-minus-bottom spread of a Return Forecast, one column per quantile.
   - [`forecast_evaluation`](@ref)
   - [`ForecastEvaluationResult`](@ref)
 """
-function forecast_quantile_spread(fe::ForecastEvaluationResult;
-                                  quantiles = (0.1,))::ForecastQuantileSpreadResult
+function forecast_quantile_spread(fe::ForecastEvaluationResult; quantiles = (0.1,),
+                                  constant::AbstractConstantSeriesRule = PriceRatioRoundOff())::ForecastQuantileSpreadResult
     @argcheck(!isempty(quantiles), IsEmptyError("quantiles cannot be empty"))
     @argcheck(all(q -> isfinite(q) && zero(q) < q <= 0.5, quantiles),
               DomainError(quantiles, "every quantile must be finite and in (0, 0.5]"))
@@ -723,7 +730,8 @@ function forecast_quantile_spread(fe::ForecastEvaluationResult;
             end
         end
     end
-    summaries = [forecast_series_summary(view(spread, :, j), ppy) for j in 1:Q]
+    summaries = [forecast_series_summary(view(spread, :, j), ppy; constant = constant)
+                 for j in 1:Q]
     return ForecastQuantileSpreadResult(spread, [s.ann_mean for s in summaries],
                                         [s.ann_vol for s in summaries],
                                         [s.ann_ir for s in summaries],

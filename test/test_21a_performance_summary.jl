@@ -190,6 +190,36 @@ end
     @test isfinite(pq.sharpe_stderr)
 end
 
+@testset "#3071: the keyword `constant` names the rule of a constant series" begin
+    count = EntryCountRoundOff()
+    cash(T, g) = (p = T.(100 .* (1 + big(g)) .^ (0:252)); p[2:end] ./ p[1:(end - 1)] .- 1)
+    for T in (Float64, Float32)
+        # A book of 11 in one cash account and of -10 in another multiplies the round-off of
+        # each, so its spread is above the bound of one price ratio.
+        a, b = T(11) .* cash(T, 1e-4), T(10) .* cash(T, 2e-4)
+        h = a .- b
+        ps = performance_summary(h)
+        @test ps.ann_volatility ≈ std(h) && isfinite(ps.sharpe)
+        pc = performance_summary(h; constant = count)
+        @test iszero(pc.ann_volatility) && isnan(pc.sharpe) && isnan(pc.sharpe_stderr)
+        @test pc.ann_return ≈ ps.ann_return
+        # The excess over a benchmark reads the rule too.
+        @test isfinite(performance_summary(a; benchmark = b).information_ratio)
+        pe = performance_summary(a; benchmark = b, constant = count)
+        @test iszero(pe.tracking_error) && isnan(pe.information_ratio)
+        # Every series of a vector of candidates reads the one rule of the call.
+        pv = performance_summary([h, a .+ b]; constant = count)
+        @test all(iszero, pv.ann_volatility)
+        @test all(>(0), performance_summary([h, a .+ b]).ann_volatility)
+        # The weights route forms the same book.
+        X = [cash(T, 1e-4) cash(T, 2e-4)]
+        w = T[11, -10]
+        @test performance_summary(w, X).ann_volatility > 0
+        @test iszero(performance_summary(w, X; constant = count).ann_volatility)
+    end
+    @test_throws TypeError performance_summary([0.01, 0.02]; constant = nothing)
+end
+
 @testset "performance_summary: a guarded statistic keeps the number type of the series" begin
     # #1193. A guard's `NaN` must take the number type its finite branch lands in. A bare
     # `NaN` literal is `Float64`, so a `Float32` series came back with a `Float64` Sortino,
@@ -1143,9 +1173,12 @@ end
     opts = PO.SummaryOptions(; ppy = 12, measures = [:mdd => MaximumDrawdown()])
     @test opts.ppy == 12 && opts.alpha == 0.05 && !opts.compound && opts.rf == 0
     @test keys(opts.measures) == (:mdd,)
-    @test_throws DomainError PO.SummaryOptions(12, 0.05, false, NaN, (;))
-    @test_throws DomainError PO.SummaryOptions(-1, 0.05, false, 0, (;))
-    @test_throws DomainError PO.SummaryOptions(12, 1.1, false, 0, (;))
+    @test opts.constant === PriceRatioRoundOff()
+    @test_throws DomainError PO.SummaryOptions(12, 0.05, false, NaN, (;),
+                                               PriceRatioRoundOff())
+    @test_throws DomainError PO.SummaryOptions(-1, 0.05, false, 0, (;),
+                                               PriceRatioRoundOff())
+    @test_throws DomainError PO.SummaryOptions(12, 1.1, false, 0, (;), PriceRatioRoundOff())
 
     # One record for the weight statistics, and its mean over many weight vectors.
     ws = PO.weight_statistics([0.65, 0.65, -0.3])

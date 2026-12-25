@@ -165,7 +165,8 @@ function factor_summary_ratio(m::Real, v::Real)
     return isfinite(r) ? r : oftype(r, NaN)
 end
 """
-    factor_summary_return_stats(f::MatNum, ppy::Number)
+    factor_summary_return_stats(f::MatNum, ppy::Number;
+                                constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
 
 Return the annualised mean, the annualised volatility and the Sharpe ratio of every factor return series.
 
@@ -198,7 +199,7 @@ The mean is not defined for ``T_{k} = 0``, the volatility is not defined for ``T
 For each factor `k`:
 
  1. Drop the absent returns of column `k` with [`factor_summary_finite_column`](@ref), giving `v`.
- 2. Take the mean `m` and the corrected sample standard deviation `sd` of `v` with [`sample_mean_std`](@ref). A `v` that is constant to round-off has an `sd` of exactly zero.
+ 2. Take the mean `m` and the corrected sample standard deviation `sd` of `v` with [`sample_mean_std`](@ref) under `constant`. A `v` that is constant to round-off has an `sd` of exactly zero.
  3. Multiply `m` by `ppy`, giving `ann_return[k]`. An empty `v` gives `NaN`.
  4. Multiply `sd` by the square root of `ppy`, giving `ann_volatility[k]`. A `v` with fewer than two entries gives `NaN`.
  5. Divide the two with [`factor_summary_ratio`](@ref), giving `sharpe[k]`.
@@ -207,6 +208,7 @@ For each factor `k`:
 
   - `f`: Factor return history `observations × factors`.
   - `ppy`: Periods per year.
+  - $(arg_dict[:constant_series])
 
 # Returns
 
@@ -220,7 +222,8 @@ For each factor `k`:
   - [`factor_model_summary`](@ref)
   - [`sample_mean_std`](@ref)
 """
-function factor_summary_return_stats(f::MatNum, ppy::Number)
+function factor_summary_return_stats(f::MatNum, ppy::Number;
+                                     constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
     K = size(f, 2)
     Tr = promote_type(real(eltype(f)), real(typeof(ppy)))
     Tv = typeof(sqrt(one(Tr)))
@@ -230,7 +233,7 @@ function factor_summary_return_stats(f::MatNum, ppy::Number)
     s = sqrt(Tr(ppy))
     for k in 1:K
         v = factor_summary_finite_column(f, k)
-        m, sd = sample_mean_std(v, one(eltype(v)))
+        m, sd = sample_mean_std(v, one(eltype(v)); constant = constant)
         ann_return[k] = Tr(m) * Tr(ppy)
         ann_volatility[k] = Tv(sd) * s
         sharpe[k] = factor_summary_ratio(ann_return[k], ann_volatility[k])
@@ -238,7 +241,8 @@ function factor_summary_return_stats(f::MatNum, ppy::Number)
     return ann_return, ann_volatility, sharpe
 end
 """
-    factor_summary_autocorrelation(f::MatNum)
+    factor_summary_autocorrelation(f::MatNum;
+                                   constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
 
 Return the lag-one autocorrelation of every factor return series.
 
@@ -267,7 +271,7 @@ The coefficient is not defined for ``T < 2``, nor for a series with a constant h
 # Algorithm
 
  1. Return `NaN` for every factor when `T < 2`.
- 2. For each factor `k`, take the mean and the corrected sample standard deviation of each half with [`sample_mean_std`](@ref), giving `ma`, `sa`, `mb` and `sb`. A half that is constant to round-off has a deviation of exactly zero.
+ 2. For each factor `k`, take the mean and the corrected standard deviation of each half with [`sample_mean_std`](@ref) under `constant`, giving `ma`, `sa`, `mb` and `sb`. A half that is constant to round-off has a deviation of exactly zero.
  3. When `sa` or `sb` is not positive, leave `ac[k]` at `NaN`.
  4. Accumulate the cross product `cab` and the two sums of squares `caa` and `cbb` of the deviations from `ma` and `mb`. The three sums run in one order, so their rounding errors agree and two halves of opposite sign give exactly `-1`.
  5. Divide `cab` by the square root of `caa * cbb`, giving `ac[k]`.
@@ -275,6 +279,7 @@ The coefficient is not defined for ``T < 2``, nor for a series with a constant h
 # Arguments
 
   - `f`: Factor return history `observations × factors`.
+  - $(arg_dict[:constant_series])
 
 # Returns
 
@@ -285,7 +290,8 @@ The coefficient is not defined for ``T < 2``, nor for a series with a constant h
   - [`factor_model_summary`](@ref)
   - [`sample_mean_std`](@ref)
 """
-function factor_summary_autocorrelation(f::MatNum)
+function factor_summary_autocorrelation(f::MatNum;
+                                        constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
     T, K = size(f)
     Tf = typeof(sqrt(one(real(eltype(f)))))
     ac = fill(Tf(NaN), K)
@@ -295,8 +301,8 @@ function factor_summary_autocorrelation(f::MatNum)
     for k in 1:K
         a = view(f, 1:(T - 1), k)
         b = view(f, 2:T, k)
-        ma, sa = sample_mean_std(a, one(Tf))
-        mb, sb = sample_mean_std(b, one(Tf))
+        ma, sa = sample_mean_std(a, one(Tf); constant = constant)
+        mb, sb = sample_mean_std(b, one(Tf); constant = constant)
         # A `NaN` deviation, of one pair or of an absent return, fails the test too.
         if sa > zero(sa) && sb > zero(sb)
             cab = zero(Tf)
@@ -1009,7 +1015,8 @@ end
     factor_model_summary(csfm::CrossSectionalFactorModel; ppy::Number = 1,
                          threshold::Number = 2, step::Integer = 21,
                          weighting = BenchmarkWeightMetric(),
-                         coverage_weighting = RegressionWeightMetric()) -> FactorSummaryResult
+                         coverage_weighting = RegressionWeightMetric(),
+                         constant::AbstractConstantSeriesRule = PriceRatioRoundOff()) -> FactorSummaryResult
 
 Summarise every factor of a cross-sectional factor model as a [`FactorSummaryResult`](@ref).
 
@@ -1035,6 +1042,7 @@ The answer is on the **raw** factor axis. The regression group answers on the re
   - `step`: Number of observations between the two cross-sections that the stability reads.
   - `weighting`: The [`AbstractOrthogonalityMetric`](@ref) whose weight history the stability reads.
   - `coverage_weighting`: The [`AbstractOrthogonalityMetric`](@ref) whose positive weights are the universe of the coverage. Its default of [`RegressionWeightMetric`](@ref) is the estimation universe of the fit, and every asset when the block carries no regression weights. [`exposure_coverage`](@ref) reads the same default.
+  - $(arg_dict[:constant_series])
 
 # Validation
 
@@ -1057,12 +1065,15 @@ The answer is on the **raw** factor axis. The regression group answers on the re
 function factor_model_summary(csfm::CrossSectionalFactorModel; ppy::Number = 1,
                               threshold::Number = 2, step::Integer = 21,
                               weighting = BenchmarkWeightMetric(),
-                              coverage_weighting = RegressionWeightMetric())::FactorSummaryResult
+                              coverage_weighting = RegressionWeightMetric(),
+                              constant::AbstractConstantSeriesRule = PriceRatioRoundOff())::FactorSummaryResult
     @argcheck(ppy > zero(ppy), DomainError(ppy, "ppy must be positive"))
     (; f, pos) = factor_summary_returns(csfm)
     ann_return, ann_volatility, sharpe = map(v -> factor_summary_mapped(v, pos),
-                                             factor_summary_return_stats(f, ppy))
-    autocorr = factor_summary_mapped(factor_summary_autocorrelation(f), pos)
+                                             factor_summary_return_stats(f, ppy;
+                                                                         constant = constant))
+    autocorr = factor_summary_mapped(factor_summary_autocorrelation(f; constant = constant),
+                                     pos)
     mean_abs_t, t_rate, mean_vif = factor_summary_gram(csfm, threshold)
     stability, coverage = factor_summary_exposure(csfm.Ms, csfm, step, weighting,
                                                   coverage_weighting)

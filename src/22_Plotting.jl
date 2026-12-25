@@ -1895,8 +1895,8 @@ function plot_efficient_frontier end
     plot_performance_summary(ps::PerformanceSummaryResult; kwargs...) -> Plot
     plot_performance_summary(x::Union{AbstractArray, OptimisationResult,
                                       AbstractPredictionResult}, args...;
-                             ppy, alpha, compound, rf, measures, benchmark, names,
-                             strict, kwargs...) -> Plot
+                             ppy, alpha, compound, rf, measures, benchmark, constant,
+                             names, strict, kwargs...) -> Plot
 
 Plot the performance statistics of one or more portfolios as bars, blue at a value of zero or more and red below it.
 
@@ -1928,7 +1928,7 @@ Where:
 
   - `ps`: The summary to draw.
   - `x`, `args...`: The arguments of [`performance_summary`](@ref): a series, weights and returns, an optimisation result and its returns, a prediction, a population, or a vector of candidates.
-  - `ppy`, `alpha`, `compound`, `rf`, `measures`, `benchmark`, `names`, `strict`: The keywords of [`performance_summary`](@ref).
+  - `ppy`, `alpha`, `compound`, `rf`, `measures`, `benchmark`, `constant`, `names`, `strict`: The keywords of [`performance_summary`](@ref).
 
 # Validation
 
@@ -3350,6 +3350,7 @@ end
         step::Integer = 21,
         weighting = BenchmarkWeightMetric(),
         coverage_weighting = RegressionWeightMetric(),
+        constant::AbstractConstantSeriesRule = PriceRatioRoundOff(),
         kwargs...
     ) -> Plot
     plot_factor_model_summary(pr::AbstractPriorResult; kwargs...) -> Plot
@@ -3371,6 +3372,7 @@ The columns are not on one scale, and the figure rescales none of them. Read a c
   - `step`: Number of observations between the two cross-sections the stability reads.
   - `weighting`: The [`AbstractOrthogonalityMetric`](@ref) the stability reads.
   - `coverage_weighting`: The [`AbstractOrthogonalityMetric`](@ref) whose positive weights are the universe of the coverage.
+  - $(arg_dict[:constant_series])
   - `kwargs...`: Additional keyword arguments passed to the plotting backend.
 
 # Validation

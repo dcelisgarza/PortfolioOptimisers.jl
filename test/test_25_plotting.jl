@@ -912,6 +912,9 @@ end
                                                 fieldnames(PerformanceSummaryResult)[2:end])...)
         @test pext.performance_summary_entry_labels(unnamed) == ["Entry 1"]
         # One entry with an extra measure draws one bar more.
+        # The rule of a constant series goes to the summary and not to the bars (#3071).
+        @test isequal(plot_performance_summary(X * w; constant = EntryCountRoundOff()).series_list[1][:y],
+                      plot_performance_summary(X * w).series_list[1][:y])
         p_one = plot_performance_summary(X * w; measures = [:mdd => MaximumDrawdown()])
         @test length(p_one[1][:xaxis][:ticks][2]) == 12
     end
@@ -1211,6 +1214,8 @@ end
         p_fsv = plot_factor_model_summary(PortfolioOptimisers.port_opt_view(fs, 2:3))
         @test length(p_fsv.series_list) >= 2
         @test is_plot(plot_factor_model_summary(csfm_fs; ppy = 252, step = 3))
+        @test is_plot(plot_factor_model_summary(csfm_fs; step = 3,
+                                                constant = EntryCountRoundOff()))
         @test is_plot(plot_factor_model_summary(pr_fs; ppy = 252, step = 3))
         @test is_plot(plot_factor_model_summary(csfm_fs; ppy = 252, step = 3,
                                                 nf = ["a", "b", "c"], weighting = nothing,

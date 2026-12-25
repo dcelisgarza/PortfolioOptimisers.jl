@@ -114,6 +114,14 @@ ELEVEN CONVENTIONS SHAPE THE PROBES.
 include(joinpath(@__DIR__, "parity_harness.jl"))
 include(joinpath(@__DIR__, "test06c_setup.jl"))
 include(joinpath(@__DIR__, "forecast_evaluation_fixture.jl"))
+
+# A rule of the user that calls every series constant, so a figure that keeps its volatility did
+# not receive the rule.
+struct EverySpreadConstant <: PortfolioOptimisers.AbstractConstantSeriesRule end
+function PortfolioOptimisers.is_round_off_spread(::EverySpreadConstant, ::Number, ::Number,
+                                                 ::Number, ::Integer)
+    return true
+end
 # The four fields of a `MeanTestResult`, in their order, for a test that reads them all.
 mean_test_values(r) = (r.t_stat, r.p_value, r.mean_ci_lower, r.mean_ci_upper)
 # The fields of a Result, in their order. The library defines `==` on no struct, so a test
@@ -3118,6 +3126,15 @@ end
         @test h.spearman_mean_ic[1] > 0.5
         @test d.spearman_mean_ic[1] == h.spearman_mean_ic[1]
         @test all(0 .<= filter(isfinite, h.mean_coverage) .<= 1)
+        # The rule of a constant series reaches the two books of every row, and no coefficient.
+        for (f, t) in ((forecast_holding_period, h), (forecast_decay, d))
+            tc = f(fe, rd, csfm; n = 3, mt = OverlapMeanTest(),
+                   constant = EverySpreadConstant())
+            @test any(isfinite, t.rank_sharpe) && any(isfinite, t.zscore_sharpe)
+            @test all(isnan, tc.rank_sharpe) && all(isnan, tc.zscore_sharpe)
+            @test isequal(tc.rank_ann_return, t.rank_ann_return)
+            @test isequal(tc.spearman_ic_ir, t.spearman_ic_ir)
+        end
     end
 end
 
@@ -4340,6 +4357,21 @@ end
         @test fs.rank_ann_return == rk.summary.ann_return
         @test fs.rank_ann_volatility == rk.summary.ann_volatility
         @test fs.rank_sharpe == rk.summary.sharpe
+        # The rule of a constant series reaches both books and each spread, and no coefficient.
+        rule = EverySpreadConstant()
+        fq = forecast_evaluation_summary(fe; mt = OverlapMeanTest(), quantiles = (0.5, 0.1))
+        fc = forecast_evaluation_summary(fe; mt = OverlapMeanTest(), quantiles = (0.5, 0.1),
+                                         constant = rule)
+        @test fc.rank_ann_return == fq.rank_ann_return
+        @test isequal(fc.spearman_ic_ir, fq.spearman_ic_ir)
+        for (v, s) in
+            ((:rank_ann_volatility, :rank_sharpe), (:zscore_ann_volatility, :zscore_sharpe),
+             (:spread_ann_volatility, :spread_sharpe))
+            @test all(>(0), getfield(fq, v)) && all(isfinite, getfield(fq, s))
+            @test all(iszero, getfield(fc, v)) && all(isnan, getfield(fc, s))
+        end
+        @test iszero(forecast_portfolio(fe; constant = rule).summary.ann_volatility)
+        @test all(iszero, forecast_quantile_spread(fe; constant = rule).ann_vol)
         r = filter(isfinite, rk.ret)
         p = r[randperm(StableRNG(3), length(r))]
         a = performance_summary(r)
@@ -4745,6 +4777,12 @@ end
         # Two values one unit in the last place apart are constant to round-off (#3071).
         sm = PO.forecast_series_summary(repeat([0.3, 0.1 + 0.2], 20), 12)
         @test sm.ann_mean ≈ 3.6
+        @test iszero(sm.ann_vol) && isnan(sm.ann_ir)
+        # The rule of a constant series is the caller's.
+        sr = [0.01, 0.02, -0.01, 0.03]
+        @test PO.forecast_series_summary(sr, 12).ann_ir ≈ sqrt(12) * mean(sr) / std(sr)
+        sm = PO.forecast_series_summary(sr, 12; constant = EverySpreadConstant())
+        @test sm.ann_mean ≈ 12 * mean(sr)
         @test iszero(sm.ann_vol) && isnan(sm.ann_ir)
         # The coefficient series of a factor reads the same rule.
         ic = [repeat([0.3, 0.1 + 0.2], 20) fill(0.1, 40) repeat([0.1, 0.2], 20)]
