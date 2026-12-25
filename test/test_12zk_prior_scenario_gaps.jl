@@ -127,6 +127,19 @@ include(joinpath(@__DIR__, "parity_grid.jl"))
         end
         @test count(isnan, rd.X[:, [2, 4]]) > 0
     end
+    # A call on matrices, and each step, gives the masks as keywords. They name cells of the
+    # returns of the assets, so the co-moments of the factors read neither.
+    @testset "The factor co-moments read no mask of the assets" begin
+        pr = quiet() do
+            return prior(HighOrderFactorPriorEstimator(), rd.X, F;
+                         active_mask = rd.pnl.amsk, estimation_mask = rd.pnl.emsk)
+        end
+        pb = fits["HighOrderFactorPriorEstimator"]
+        @test isapprox(pr.fpr.kt, pb.fpr.kt; rtol = 1e-12)
+        @test isapprox(pr.fpr.sk, pb.fpr.sk; rtol = 1e-12)
+        @test priced(pr) == priced(pb)
+        @test isapprox(pr.sk, pb.sk; rtol = 1e-12, nans = true)
+    end
     # A view on asset 1, which has no gap, reads every scenario of every priced asset. The
     # ensemble reads no observation weights, so an entropy pooling prior refuses it.
     @testset "An asset view over $(name)" for (name, pe) in low
