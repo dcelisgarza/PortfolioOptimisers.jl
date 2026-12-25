@@ -48,7 +48,7 @@ A prior result and a bare returns matrix give different answers for one measure.
 
 The prior route reduces to the Investable Mask. A prior result holds every asset of the universe, and an asset that it could not estimate carries `NaN` in `mu`, on the diagonal of `sigma` and down its column of `pr.X`. On the whole universe, `dot(w, pr.sigma, w)` and `pr.X * w` are `NaN` at every weight, a zero weight included. The prior route therefore reduces the prior, the weights and the fees before it evaluates the measure. A bare matrix and a [`ReturnsResult`](@ref) carry no moments, so no mask exists.
 
-A [`ReturnsResult`](@ref) can hold a gap, a return that is not finite. The method sets each gap to zero once, through [`filter_held_gaps`](@ref), so the figure is the one that [`predict`](@ref) and [`performance_summary`](@ref) read. A gap at a zero weight gives no message. A Held Gap gives a warning, or an error under `strict`. A bare matrix is the plain product, with no filter, because the solves call that method at every evaluation. On a matrix with a gap, a moment measure is `NaN`, and a tail measure is a **finite wrong number**, because `partialsort` puts a `NaN` after every real number. So give a gapped sample as a `ReturnsResult`, for example `ReturnsResult(; nx = nx, X = X)`.
+A [`ReturnsResult`](@ref) can hold a gap, a return that is not finite. The scenarios `pr.X` of a prior result can hold one too, at an investable asset, when the caller built the result by hand. The method sets each gap to zero once, through [`filter_held_gaps`](@ref), so the figure is the one that [`predict`](@ref) and [`performance_summary`](@ref) read. A gap at a zero weight gives no message. A Held Gap gives a warning, or an error under `strict`. A bare matrix is the plain product, with no filter, because the solves call that method at every evaluation. On a matrix with a gap, a moment measure is `NaN`, and a tail measure is a **finite wrong number**, because `partialsort` puts a `NaN` after every real number. So give a gapped sample as a `ReturnsResult`, for example `ReturnsResult(; nx = nx, X = X)`.
 
 # Algorithm
 
@@ -60,7 +60,7 @@ The generic entry, `expected_risk(r, w, args...)`:
 
 The prior route, `expected_risk(r, w, pr, fees)`:
 
- 1. Reduce `pr`, `w` and `fees` to the Investable Mask with [`investable_reduction`](@ref), which sets the gaps of a [`ReturnsResult`](@ref) to zero.
+ 1. Reduce `pr`, `w` and `fees` to the Investable Mask with [`investable_reduction`](@ref), which sets the gaps of the reduced scenarios, or of a [`ReturnsResult`](@ref), to zero.
  2. Resolve `r` against the reduced prior with [`resolve_risk_inputs`](@ref), which gives the resolved measure `r` and the returns matrix `X`.
  3. Evaluate `expected_risk(r, w, X, fees)` through the generic entry.
 
@@ -76,7 +76,7 @@ The prior route, `expected_risk(r, w, pr, fees)`:
 # Keyword Arguments
 
   - `sca::Option{<:Scalariser} = nothing`: Scalariser that combines a vector of measures, in the keyword form. A single measure ignores it.
-  - `strict::Bool = false`: Whether a held non-investable asset of a prior result, or a Held Gap of a [`ReturnsResult`](@ref), raises an error. When it is `false`, each gives a warning. The weight of the asset is then dropped, and the gap contributes zero. The methods that take a matrix do not read it.
+  - `strict::Bool = false`: Whether a held non-investable asset of a prior result, or a Held Gap of a prior result or of a [`ReturnsResult`](@ref), raises an error. When it is `false`, each gives a warning. The weight of the asset is then dropped, and the gap contributes zero. The methods that take a matrix do not read it.
 
 # Validation
 
@@ -340,7 +340,7 @@ The measure resolves as in [`resolve_risk_inputs`](@ref), so a Deferred Quantity
 
 The two functions are separate because each answer is correct for its caller. A factor attribution needs the residual that the caller's returns carry, and every other caller of [`resolve_risk_inputs`](@ref) needs the distribution that the prior states.
 
-A prior fills no gap of its original returns. A [`CrossSectionalFactorPrior`](@ref) keeps there the gap of an asset that lists inside the window. So the prior method sets the gaps to zero once, with [`filter_held_gaps`](@ref). The gaps of a [`ReturnsResult`](@ref) are zero already, because [`investable_reduction`](@ref) filters them, and a bare matrix keeps its gaps.
+A prior fills no gap of its original returns. A [`CrossSectionalFactorPrior`](@ref) keeps there the gap of an asset that lists inside the window. So the prior method sets the gaps to zero once, with [`filter_held_gaps`](@ref). A prior that states no original returns gives its scenarios `pr.X`. The gaps of these scenarios and of a [`ReturnsResult`](@ref) are zero already, because [`investable_reduction`](@ref) filters them, and a bare matrix keeps its gaps.
 
 # Arguments
 
@@ -372,8 +372,11 @@ function resolve_factor_risk_inputs(r::BaseRM_VecBaseRM, X::Union{MatNum, Return
 end
 function resolve_factor_risk_inputs(r::BaseRM_VecBaseRM, pr::AbstractPriorResult, w::VecNum,
                                     imsk::Option{<:BitVector}, strict::Bool)
-    nx = isnothing(imsk) ? nothing : findall(imsk)
-    X = filter_held_gaps(w, original_returns(pr), strict; nx = nx)
+    X = original_returns(pr)
+    if X !== pr.X
+        nx = isnothing(imsk) ? nothing : findall(imsk)
+        X = filter_held_gaps(w, X, strict; nx = nx)
+    end
     return first(resolve_risk_inputs(r, pr)), X
 end
 """
@@ -543,7 +546,8 @@ end
 # at any weight, the optimiser's own zero included. `investable_reduction` reduces the
 # prior, the weights and the fees once here, which is ADR 0115's rule at the entry point
 # that a caller calls by hand. A bare matrix and a `ReturnsResult` carry no moments, so the
-# same call drops no asset of theirs, and it sets the gaps of a `ReturnsResult` to zero.
+# same call drops no asset of theirs. It sets the gaps of the reduced scenarios and of a
+# `ReturnsResult` to zero.
 function expected_risk(r::AbstractBaseRiskMeasure, w::VecNum, pr::Pr_RR,
                        fees::Option{<:Fees} = nothing; strict::Bool = false, kwargs...)
     _, pr, w, fees = investable_reduction(pr, w, fees, strict)
@@ -584,7 +588,7 @@ The library can score a measure that refuses a path under a drift. The question 
 
 # Algorithm
 
- 1. On the prior route, reduce the prior, the path and the fees to the Investable Mask with [`investable_reduction`](@ref). The mask selects the columns of the path, and each row keeps its observation. A [`ReturnsResult`](@ref) keeps every column, and its gaps become zero. Then resolve `r` against the reduced prior with [`resolve_risk_inputs`](@ref).
+ 1. On the prior route, reduce the prior, the path and the fees to the Investable Mask with [`investable_reduction`](@ref). The mask selects the columns of the path, and each row keeps its observation. A [`ReturnsResult`](@ref) keeps every column. Its gaps, and those of the reduced scenarios, become zero. Then resolve `r` against the reduced prior with [`resolve_risk_inputs`](@ref).
  2. Refuse a Deferred Quantity that is not resolved, and a Calibration Rule that is not calibrated, as the [`VecNum`](@ref) entry does.
  3. Read the input kind of `r`, and call the method of that kind.
 
@@ -599,7 +603,7 @@ The library can score a measure that refuses a path under a drift. The question 
 
 # Keyword Arguments
 
-  - `strict::Bool = false`: Whether a held non-investable asset of a prior result, or a Held Gap of a [`ReturnsResult`](@ref), raises an error. The methods that take a matrix do not read it.
+  - `strict::Bool = false`: Whether a held non-investable asset of a prior result, or a Held Gap of a prior result or of a [`ReturnsResult`](@ref), raises an error. The methods that take a matrix do not read it.
 
 # Validation
 
@@ -1054,7 +1058,7 @@ Compute the contribution of each asset to the risk of a portfolio with a finite 
 
 The contributions sum to the risk that [`expected_risk`](@ref) reports, because the function divides the gradient of each measure by its degree of homogeneity. [`homogeneity_degree`](@ref) gives that degree. The sum holds only for a measure that is homogeneous of a degree other than zero. The contributions of a measure of degree 0, such as [`EqualRisk`](@ref) or [`Skewness`](@ref), sum to zero. The contributions of a measure that is not homogeneous in the weights, such as a tracking error or a turnover against a target that is not zero, or a relative drawdown, do not sum to its risk. Such a measure has no degree, so its contributions are the plain marginal contributions. A fee that does not scale with the weights, such as a turnover fee against previous weights that are not zero or a fixed fee, also takes the degree from a measure that reads the net returns, unless the fee cancels from its risk. [`has_fixed_fee`](@ref) states the rule. A vector of measures decomposes its aggregate. The function corrects each element before the scalariser combines them, through [`adjusted_risk`](@ref), so the contributions sum to the aggregate when the elements have different degrees. Under [`MaximumScalariser`](@ref) and [`MinimumScalariser`](@ref), the contributions are those of the element that the scalariser picks at `w`, and at a tie they are those of the earliest such element. Under [`LogSumExpScalariser`](@ref), the contributions sum to the softmax-weighted mean of the scaled risks, which is below the aggregate.
 
-A prior result reduces to the Investable Mask before the finite difference, so no perturbed weight meets a `NaN` moment, and a non-investable asset reports exactly `0`. The prior also resolves the measure once, so a Deferred Quantity is fitted once and not once for each finite difference. The gaps of a [`ReturnsResult`](@ref) become zero once before the finite difference, as in [`expected_risk`](@ref), and a bare matrix keeps them.
+A prior result reduces to the Investable Mask before the finite difference, so no perturbed weight meets a `NaN` moment, and a non-investable asset reports exactly `0`. The prior also resolves the measure once, so a Deferred Quantity is fitted once and not once for each finite difference. The gaps of the reduced scenarios, or of a [`ReturnsResult`](@ref), become zero once before the finite difference, as in [`expected_risk`](@ref). A bare matrix keeps them.
 
 A measure whose value is a root, of the entropic, the relativistic or the power norm family, finds its root once at `w`, and the function takes the finite difference of the expected loss under the Worst-Case Distribution at that root, from [`worst_case_distribution`](@ref). By the envelope theorem, that expected loss has the gradient of the measure at `w`. The expected loss is linear in the returns, so the contributions sum to the risk to the rounding of the arithmetic, and the function finds one root for each measure, not `2N`.
 
@@ -1101,7 +1105,7 @@ Where:
   - `delta::Number = 1e-6`: Step of the finite difference.
   - `marginal::Bool = false`: Whether to return the marginal risks, without the factor ``w_i``.
   - `sca::Option{<:Scalariser} = nothing`: Scalariser that combines a vector of measures. A single measure ignores it.
-  - `strict::Bool = false`: Whether a held non-investable asset of a prior result, or a Held Gap of a [`ReturnsResult`](@ref), raises an error. A matrix does not read it.
+  - `strict::Bool = false`: Whether a held non-investable asset of a prior result, or a Held Gap of a prior result or of a [`ReturnsResult`](@ref), raises an error. A matrix does not read it.
 
 # Validation
 
@@ -1257,7 +1261,7 @@ The vector route, `risk_gradient(rs::VecBaseRM, w, X, fees)`:
  2. Set the gradient `g` to zero.
  3. For each element `r` whose weight `p` is not zero, add `p * r.settings.scale` times the gradient of `r` to `g`.
 
-The prior route reduces the prior, the weights and the fees to the Investable Mask with [`investable_reduction`](@ref), which sets the gaps of a [`ReturnsResult`](@ref) to zero, resolves the measure once with [`resolve_risk_inputs`](@ref), and expands the gradient back to the full universe, as [`risk_contribution`](@ref) does.
+The prior route reduces the prior, the weights and the fees to the Investable Mask with [`investable_reduction`](@ref), which sets the gaps of the reduced scenarios, or of a [`ReturnsResult`](@ref), to zero, resolves the measure once with [`resolve_risk_inputs`](@ref), and expands the gradient back to the full universe, as [`risk_contribution`](@ref) does.
 
 # Arguments
 
@@ -1270,7 +1274,7 @@ The prior route reduces the prior, the weights and the fees to the Investable Ma
 
   - `delta::Number = 1e-6`: Step of the finite difference.
   - `sca::Option{<:Scalariser} = nothing`: Scalariser that combines a vector of measures. A single measure ignores it.
-  - `strict::Bool = false`: Whether a held non-investable asset of a prior result, or a Held Gap of a [`ReturnsResult`](@ref), raises an error. A matrix does not read it.
+  - `strict::Bool = false`: Whether a held non-investable asset of a prior result, or a Held Gap of a prior result or of a [`ReturnsResult`](@ref), raises an error. A matrix does not read it.
 
 # Validation
 
@@ -1555,7 +1559,7 @@ Where:
   - `rd::Option{<:ReturnsResult} = nothing`: Returns result that carries the factor returns `F`, which a regression estimator reads.
   - `delta::Number = 1e-6`: Step of the finite difference.
   - `sca::Option{<:Scalariser} = nothing`: Scalariser that combines a vector of measures. A single measure ignores it.
-  - `strict::Bool = false`: Whether a held non-investable asset of a prior result, or a Held Gap of a [`ReturnsResult`](@ref), raises an error. A matrix does not read it.
+  - `strict::Bool = false`: Whether a held non-investable asset of a prior result, or a Held Gap of a prior result or of a [`ReturnsResult`](@ref), raises an error. A matrix does not read it.
 
 # Validation
 

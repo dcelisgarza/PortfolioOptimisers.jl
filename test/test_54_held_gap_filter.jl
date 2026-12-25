@@ -60,6 +60,18 @@ w_keep = w_full[keep]
 # The same portfolio, but holding the asset the prior could not estimate.
 w_held = [0.3, 0.2, 0.1, 0.3, 0.1]
 
+# The prior that states the moments of asset 2 and leaves a gap in its scenarios, and the same
+# prior with a zero at each gap. `w_out` holds no asset with a gap.
+prg = let Xg = copy(pr.X)
+    Xg[1:30, 2] .= NaN
+    LowOrderPrior(; X = Xg, mu = pr.mu, sigma = pr.sigma)
+end
+prz = let Xz = copy(pr.X)
+    Xz[1:30, 2] .= 0
+    LowOrderPrior(; X = Xz, mu = pr.mu, sigma = pr.sigma)
+end
+w_out = [0.5, 0.0, 0.0, 0.35, 0.15]
+
 @testset "filter_held_gaps: the window is cleaned once, and only a held pair is named" begin
     Y = [0.01 0.02 0.03
          0.04 NaN 0.06
@@ -448,6 +460,86 @@ end
         @test isapprox(rh, expected_risk(r, w_held[keep], prk))
         # And a refusal under `strict`.
         @test_throws ArgumentError expected_risk(r, w_held, prn; strict = true)
+        # A gap of the scenarios at a priced asset reads as a gap of a `ReturnsResult` (#3116):
+        # one warning that names the asset, a contribution of zero, a refusal under `strict`.
+        rg = @test_logs (:warn, r"Assets \[2\] carry") expected_risk(r, w_full, prg)
+        @test isequal(rg, expected_risk(r, w_full, prz))
+        @test_throws ArgumentError expected_risk(r, w_full, prg; strict = true)
+        # A gap that no weight holds is silent.
+        rs = @test_logs min_level=Logging.Warn expected_risk(r, w_out, prg; strict = true)
+        @test isequal(rs, expected_risk(r, w_out, prz))
+    end
+end
+
+# The scenarios of a prior read a gap as the returns of a `ReturnsResult` do (#3116).
+@testset "A value-level verb of a prior filters the gaps of its scenarios once" begin
+    @testset "The reduction keeps a finite prior, and copies nothing" begin
+        @test PO.filter_held_gaps(w_full, pr, true) === pr
+        @test PO.filter_held_gaps(w_full, rd, true) === rd
+        ho = prior(HighOrderPriorEstimator(), rd)
+        @test PO.filter_held_gaps(w_full, ho, true) === ho
+        _, p, _, _ = PO.investable_reduction(ho, w_full, nothing, true)
+        @test p === ho
+        # The filter leaves the matrix of the caller as it is.
+        _, p, w, _ = @test_logs((:warn, r"Assets \[2\] carry"),
+                                PO.investable_reduction(prg, w_full, nothing, false))
+        @test p.X == prz.X && w === w_full
+        @test p.mu === prg.mu && p.sigma === prg.sigma
+        @test count(isnan, prg.X) == 30
+        # A high order prior filters the low order prior that it holds.
+        hg = PO.forward_prior(ho; pr = prg)
+        _, p, _, _ = @test_logs((:warn, r"Assets \[2\] carry"),
+                                PO.investable_reduction(hg, w_full, nothing, false))
+        @test p.X == prz.X && p.kt === ho.kt && p.sk === ho.sk
+        cvar = ConditionalValueatRisk()
+        @test @test_logs((:warn, r"Assets \[2\] carry"), expected_risk(cvar, w_full, hg)) ==
+              expected_risk(cvar, w_full, prz)
+        @test_throws ArgumentError expected_risk(cvar, w_full, hg; strict = true)
+    end
+    @testset "The message names the positions of the caller, not those of the view" begin
+        # Asset 3 is not investable, and assets 2 and 4 hold a gap.
+        prm = nan_prior(prg, k)
+        prm.X[1:10, 4] .= NaN
+        zk = copy(prz.X)
+        zk[1:10, 4] .= 0
+        prmz = LowOrderPrior(; X = zk[:, keep], mu = pr.mu[keep],
+                             sigma = pr.sigma[keep, keep])
+        cvar = ConditionalValueatRisk()
+        rk = @test_logs((:warn, r"Assets \[2, 4\] carry"), expected_risk(cvar, w_full, prm))
+        @test isapprox(rk, expected_risk(cvar, w_keep, prmz))
+        rc = @test_logs((:warn, r"Assets \[2, 4\] carry"),
+                        risk_contribution(cvar, w_full, prm))
+        @test isapprox(rc[keep], risk_contribution(cvar, w_keep, prmz))
+        @test iszero(rc[k])
+        @test_throws ArgumentError risk_contribution(cvar, w_full, prm; strict = true)
+    end
+    @testset "Each verb gives one message, and the answer of the filtered scenarios" begin
+        cvar = ConditionalValueatRisk()
+        lret = LogarithmicReturn()
+        aret = ArithmeticReturn()
+        fees = Fees(; l = 0.001)
+        W = [w_full, w_out]
+        verbs = [(p; kw...) -> expected_risk(cvar, w_full, p, fees; kw...),
+                 (p; kw...) -> expected_risk(cvar, W, p; kw...),
+                 (p; kw...) -> expected_risk([cvar, Variance()], w_full, p; kw...),
+                 (p; kw...) -> expected_risk(cvar, repeat(w_full', T), p; kw...),
+                 (p; kw...) -> risk_contribution(cvar, w_full, p; kw...),
+                 (p; kw...) -> PO.risk_gradient(cvar, w_full, p; kw...),
+                 (p; kw...) -> expected_return(lret, w_full, p; kw...),
+                 (p; kw...) -> expected_return(aret, W, p; kw...),
+                 (p; kw...) -> expected_return(lret, W, p; kw...),
+                 (p; kw...) -> expected_ratio(cvar, lret, w_full, p; kw...),
+                 (p; kw...) -> [expected_risk_ret_ratio(cvar, lret, w_full, p; kw...)...],
+                 (p; kw...) -> expected_sric(cvar, lret, w_full, p; kw...),
+                 (p; kw...) -> [expected_risk_ret_sric(cvar, lret, w_full, p; kw...)...]]
+        for (i, f) in enumerate(verbs)
+            @testset "verb $(i)" begin
+                a = @test_logs (:warn, r"Assets \[2\] carry") f(prg)
+                b = @test_logs min_level=Logging.Warn f(prz)
+                @test isequal(a, b)
+                @test_throws ArgumentError f(prg; strict = true)
+            end
+        end
     end
 end
 

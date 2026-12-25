@@ -189,7 +189,7 @@ function csfp_scatter_input(pe, pr, rd)
     rr = pr.rr
     amr = view(rd.pnl.amsk, fit_rows(rd, pr), :)
     E = PO.leverage_one_residuals(pe.l1mask, rr.csr.h1, rr.csr.eps)
-    return PO.cross_sectional_standardised_residuals(E, rr.vs, amr; filled = false), amr
+    return PO.cross_sectional_standardised_residuals(E, rr.vs, amr, nothing), amr
 end
 
 # A matrix processing estimator of a caller, which is not a `MatrixProcessing`. The prior builds it
@@ -667,15 +667,50 @@ end
     end
     @testset "The scenarios carry the latest factor and idiosyncratic risk" begin
         amsk = view(rd.pnl.amsk, fit_rows(rd, pr), :)
-        S = PO.cross_sectional_standardised_residuals(rr.csr.eps, rr.vs, amsk)
+        S = PO.cross_sectional_standardised_residuals(rr.csr.eps, rr.vs, amsk,
+                                                      MeanResidualFill())
         @test isequal(pr.X, pr.fpr.X * transpose(rr.M) .+ S .* transpose(sqrt.(rr.esigma)))
+        # An asset that was not listed at an observation has no residual there. Its scenario
+        # takes the mean standardised residual of the other assets of the observation (#3116).
+        # The oracle leaves `NaN` there.
         am = view(amsk, :, i)
-        Xi = pr.X[:, i]
-        @test all(isfinite, Xi[am])
-        # An asset that was not listed at an observation carries NaN in that scenario. The
-        # oracle leaves the same NaN there, for the same reason: the
-        # observation has no idiosyncratic return to standardise.
-        @test all(isnan, Xi[.!am])
+        @test count(!, am) > 0
+        @test all(isfinite, view(pr.X, :, i))
+        Z = PO.cross_sectional_standardised_residuals(rr.csr.eps, rr.vs, amsk, nothing)
+        F = pr.fpr.X * transpose(rr.M)
+        @test all(CartesianIndices(am)) do k
+            am[k] && return true
+            t, j = k[1], i[k[2]]
+            z = mean(filter(isfinite, Z[t, :]))
+            return isapprox(pr.X[t, j], F[t, j] + z * sqrt(rr.esigma[j]); atol = 1e-14)
+        end
+        # An asset that the prior cannot price keeps its column of `NaN`.
+        @test all(isnan, view(pr.X, :, setdiff(axes(pr.X, 2), i)))
+    end
+    @testset "The residual fill rule moves the missing cells alone" begin
+        pe = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors())
+        @test pe.residual_fill === MeanResidualFill()
+        p0 = prior(CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(),
+                                             residual_fill = ZeroResidualFill()), rd)
+        amsk = view(rd.pnl.amsk, fit_rows(rd, pr), :)
+        gap = isnan.(PO.cross_sectional_standardised_residuals(rr.csr.eps, rr.vs, amsk,
+                                                               nothing))
+        @test isequal(p0.X[.!gap], pr.X[.!gap])
+        @test isequal(p0.mu, pr.mu) && isequal(p0.sigma, pr.sigma)
+        F = pr.fpr.X * transpose(rr.M)
+        g = view(gap, :, i)
+        @test count(g) > 0
+        @test isapprox(p0.X[:, i][g], F[:, i][g]; rtol = 1e-14)
+        @test !isapprox(p0.X[:, i][g], pr.X[:, i][g]; rtol = 1e-3)
+        # The correlation of the residuals reads no fill, so a threshold above zero gives the
+        # same covariance under both rules (#1384).
+        ta = prior(CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(),
+                                             t = 0.1), rd)
+        tb = prior(CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(),
+                                             t = 0.1, residual_fill = ZeroResidualFill()),
+                   rd)
+        @test !isequal(ta.sigma, pr.sigma)
+        @test isequal(ta.sigma, tb.sigma) && !isequal(ta.X, tb.X)
     end
 end
 
@@ -3179,17 +3214,23 @@ small random arrays, so each check reads one helper alone.
         z = [amsk[t, i] ? eps[t, i] / sqrt(vs[t, i]) : NaN for t in 1:nT, i in 1:nN]
         zbar = [sum(filter(isfinite, z[t, :]); init = 0.0) /
                 max(count(isfinite, z[t, :]), 1) for t in 1:nT]
-        S = [amsk[t, i] ? (isfinite(z[t, i]) ? z[t, i] : zbar[t]) : NaN
-             for t in 1:nT, i in 1:nN]
-        @test isequal(PO.cross_sectional_standardised_residuals(eps, vs, amsk), S)
-        @test all(iszero, S[6, amsk[6, :]])
+        # One rule covers an active pair and an inactive one (#3116).
+        S = [isfinite(z[t, i]) ? z[t, i] : zbar[t] for t in 1:nT, i in 1:nN]
+        rule = MeanResidualFill()
+        Sm = PO.cross_sectional_standardised_residuals(eps, vs, amsk, rule)
+        @test Sm ≈ S
+        @test any(!, amsk) && all(isfinite, Sm)
+        @test all(iszero, Sm[6, :])
         # With no fill, every cell that is not finite is `NaN`, the zero variance included,
         # and the correlation of the overlay reads that form (#1384).
         zn = [isfinite(x) ? x : NaN for x in z]
-        @test isequal(PO.cross_sectional_standardised_residuals(eps, vs, amsk;
-                                                                filled = false), zn)
+        @test isequal(PO.cross_sectional_standardised_residuals(eps, vs, amsk, nothing), zn)
         @test isnan(zn[4, 2])
-        @test [PO.cross_sectional_finite_mean(z, t) for t in 1:nT] ≈ zbar
+        @test [PO.residual_fill_value(rule, zn, t) for t in 1:nT] ≈ zbar
+        # The rule of zero moves the same cells, and no finite one.
+        S0 = PO.cross_sectional_standardised_residuals(eps, vs, amsk, ZeroResidualFill())
+        @test isequal(S0, [isfinite(x) ? x : 0.0 for x in z])
+        @test PO.residual_fill_value(ZeroResidualFill(), zn, 1) === 0.0
     end
     @testset "The degrees of freedom charge each asset the fraction the fit leaves" begin
         rng = StableRNG(828_103)
@@ -3224,6 +3265,17 @@ small random arrays, so each check reads one helper alone.
               [dot(L[i, :], Fs[6 + s, :]) + sqrt(ev[i]) * S[s, i] for s in 1:14, i in 1:nN]
         @test PO.cross_sectional_scenarios(Fs[1:10, :], L, S, ev) ≈
               [dot(L[i, :], Fs[s, :]) + sqrt(ev[i]) * S[4 + s, i] for s in 1:10, i in 1:nN]
+        # A factor prior leaves the gap of a factor that it cannot price. The gap adds nothing,
+        # so it reaches no asset, although `0 * NaN` is `NaN` (#3116).
+        Lz = copy(L)
+        Lz[1:4, 2] .= 0
+        Fg = copy(Fs)
+        Fg[8:9, 2] .= NaN
+        F0 = map(x -> isnan(x) ? 0.0 : x, Fg)
+        Xg = PO.cross_sectional_scenarios(Fg, Lz, S, ev)
+        @test all(isfinite, Xg)
+        @test Xg ≈ PO.cross_sectional_scenarios(F0, Lz, S, ev)
+        @test Xg[:, 1:4] ≈ PO.cross_sectional_scenarios(Fs, Lz, S, ev)[:, 1:4]
     end
     @testset "The split solves the weighted normal equations, and the intercept stays in ap" begin
         rng = StableRNG(828_105)

@@ -170,3 +170,13 @@ number in the `method` slot of the set algorithm is the radius, so
 library route that reaches the output of the mode, so the removal keeps every capability of the
 oracle. The row of the chi-squared radius in the table above reads that route in place of
 `ambient = true`.
+
+## Amendment (2026-12-25)
+
+([#3116](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/3116)). One more difference
+is in a default. The oracle leaves `NaN` in the scenarios of an investable asset at each observation
+at which the asset was not listed. `CrossSectionalFactorPrior` states the missing standardised
+residual there by the rule in its field `residual_fill`, so the scenario is finite. No route gives
+the gap back, because no consumer of a scenario can read one (ADR 0118, amendment of 2026-12-25). A
+parity test compares the scenarios on the active cells, and it checks the filled cells against
+their formula.

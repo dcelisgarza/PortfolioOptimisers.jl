@@ -190,6 +190,9 @@
     `CrossValidationEstimator` joined with its `# Interfaces` section on 2026-12-24 (issues #2984
     and #3013): the section names the two optional answers that a scheme of a caller gives to the
     calibration of a `TargetReturnForecast`.
+    `AbstractResidualFillRule` joined with its `# Interfaces` section on 2026-12-25 (issue
+    #3116, the maintainer's ruling): `MeanResidualFill` and `ZeroResidualFill` subtype it, and
+    the field `residual_fill` of a `CrossSectionalFactorPrior` holds one of them.
     They are held to their own list for the same reason — public is API too.
     =#
     #! format: off
@@ -343,6 +346,7 @@
         :AbstractRegressionTarget,
         :AbstractRelistingAlgorithm,
         :AbstractReportBlock,
+        :AbstractResidualFillRule,
         :AbstractRetryRule,
         :AbstractReturnForecastEstimator,
         :AbstractReturnsPreprocessingEstimator,

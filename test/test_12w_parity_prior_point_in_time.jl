@@ -113,10 +113,40 @@ end
         # comes from a cancellation, and the comparison is against the largest entry. Measured
         # maxscaled 6.3e-16 on this host and on CI, where maxrel cell by cell moves with the
         # host: 8.2e-13 here, 1.6e-12 on CI. The column of an asset that is not investable is
-        # `NaN` on both sides.
-        @test parity_compare(prs.X, load(c, "Scenarios"); rtol = 1e-14, scale = :array,
+        # `NaN` on both sides. The oracle also leaves `NaN` at an investable asset, in the rows
+        # at which it is not listed. Ours states the residual there (#3116), so the cells that
+        # the oracle leaves `NaN` compare against their formula.
+        ox = load(c, "Scenarios")
+        gap = isnan.(ox) .& .!isnan.(prs.X)
+        amr = fxs.amsk[(end - size(prs.X, 1) + 1):end, :]
+        il = findall(PO.investable_mask(prs))
+        @test findall(vec(any(gap; dims = 1))) ⊆ il
+        @test gap[:, il] == .!amr[:, il]
+        @test count(gap) > 0
+        @test parity_compare(ifelse.(gap, NaN, prs.X), ox; rtol = 1e-14, scale = :array,
                              name = "X").ok
+        eps = PO.leverage_one_residuals(MaskedLeverageOne(), rr.csr.h1, rr.csr.eps)
+        Z = PO.cross_sectional_standardised_residuals(eps, rr.vs, amr, nothing)
+        zbar = [mean(filter(isfinite, Z[t, :])) for t in axes(Z, 1)]
+        F = prs.fpr.X * transpose(rr.L)
+        G = F .+ zbar .* transpose(sqrt.(rr.esigma))
+        @test isapprox(prs.X[gap], G[gap]; rtol = 1e-12)
         @test isnothing(prs.w) && isnothing(prs.fpr.w)
+    end
+
+    @testset "The scenarios of the large panel are finite at the late assets (#3116)" begin
+        # Asset 2 lists late and asset 4 leaves and comes back. Both are investable.
+        rr = prl.rr
+        amr = fxl.amsk[(end - size(prl.X, 1) + 1):end, :]
+        il = findall(PO.investable_mask(prl))
+        @test [2, 4] ⊆ il
+        @test vec(count(!, amr[:, [2, 4]]; dims = 1)) == [61, 42]
+        @test all(isfinite, prl.X[:, il])
+        pz = prior(est(; residual_fill = ZeroResidualFill()), fxl.rd)
+        gap = .!amr[:, il]
+        @test isapprox(pz.X[:, il][gap], (prl.fpr.X * transpose(rr.L))[:, il][gap];
+                       rtol = 1e-12)
+        @test isequal(pz.mu, prl.mu) && isequal(pz.sigma, prl.sigma)
     end
 
     @testset "An asset in its warm-up: every entry the model determines" begin
@@ -173,7 +203,10 @@ end
         @test count(!iszero, pr.rr.esigma[rs, rs]) - length(rs) == 40
         eps = pr.rr.csr.eps
         amr = fxs.amsk[(end - size(eps, 1) + 1):end, :]
-        Sf = PO.cross_sectional_standardised_residuals(eps, pr.rr.vs, amr)
+        Sf = PO.cross_sectional_standardised_residuals(eps, pr.rr.vs, amr,
+                                                       MeanResidualFill())
+        # The scenarios used to leave `NaN` at an inactive cell, and the count reads that form.
+        Sf[.!amr] .= NaN
         Df = PO.cross_sectional_idiosyncratic_covariance(0.1, ci, nothing,
                                                          PortfolioOptimisers.DiagonalCompletion(),
                                                          FractionOf(0.5), Sf,
@@ -195,7 +228,7 @@ end
         pl = prior(est(; t = 0.1), fxl.rd)
         eps = pl.rr.csr.eps
         amr = fxl.amsk[(end - size(eps, 1) + 1):end, :]
-        Z = PO.cross_sectional_standardised_residuals(eps, pl.rr.vs, amr; filled = false)
+        Z = PO.cross_sectional_standardised_residuals(eps, pl.rr.vs, amr, nothing)
         B = PO.cross_sectional_idiosyncratic_covariance(0.1, ci, nothing,
                                                         PortfolioOptimisers.DiagonalCompletion(),
                                                         FractionOf(0.5), Z,

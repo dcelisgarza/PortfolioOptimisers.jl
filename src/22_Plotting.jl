@@ -655,7 +655,7 @@ Each point is one portfolio. Its coordinates are [`expected_risk`](@ref) of `x`,
 
 Each axis takes one measure or a **vector** of them, and a vector becomes the one number that the axis plots. The figure names no scalariser, so a **bare vector on an axis takes [`SumScalariser`](@ref)**, each element weighted by its own `settings.scale`. A scalariser reaches an axis only through the `sca` field of a wrapper, [`ExpectedReturnRiskRatio`](@ref), [`MeanReturnRiskRatio`](@ref) or [`NonOptimisationRiskRatio`](@ref), and each axis can name its own. Those wrappers are all ratios, so the figure cannot apply a [`MaximumScalariser`](@ref) to a **plain** vector of risks. Scalarise the vector with [`expected_risk`](@ref) and plot the numbers for that.
 
-The figure reduces the data once, before it binds and scores the measures, with the reduction that [`expected_risk`](@ref) does. A Prior Result is reduced to the Investable Mask, and the gaps of a [`ReturnsResult`](@ref) become zero through [`filter_held_gaps`](@ref). So one message names a held asset or a Held Gap for all the axes, and the result arity gives one for each result. A prediction arity is finite already, because the fold set the Held Gap to zero once in [`predict`](@ref).
+The figure reduces the data once, before it binds and scores the measures, with the reduction that [`expected_risk`](@ref) does. A Prior Result is reduced to the Investable Mask, and the gaps of its scenarios or of a [`ReturnsResult`](@ref) become zero through [`filter_held_gaps`](@ref). So one message names a held asset or a Held Gap for all the axes, and the result arity gives one for each result. A prediction arity is finite already, because the fold set the Held Gap to zero once in [`predict`](@ref).
 
 # Arguments
 
@@ -668,7 +668,7 @@ The figure reduces the data once, before it binds and scores the measures, with 
   - `c`: Measure of the colour, or a vector of them.
   - `slv`: Solver that [`factory`](@ref) binds to each measure.
   - `factory`: Bind each measure through [`factory`](@ref) before the figure scores it.
-  - `strict`: Whether a held non-investable asset of a prior, or a Held Gap of a returns result, raises an `ArgumentError`. With `false`, each gives a warning. A prediction does not read it.
+  - `strict`: Whether a held non-investable asset of a prior, or a Held Gap of a prior or of a returns result, raises an `ArgumentError`. With `false`, each gives a warning. A prediction does not read it.
   - `res_vec`: Optimisation results.
   - `pred`: A prediction, a walk-forward path or a population.
   - `plt`: A plot to draw into, or `nothing` for a new one.
@@ -1837,7 +1837,7 @@ function plot_cv_dashboard end
         strict::Bool = false,
         kwargs...
     ) -> Plot
-    plot_efficient_frontier(res_vec::AbstractVector{<:OptimisationResult}, rd::ReturnsResult; kwargs...) -> Plot
+    plot_efficient_frontier(res_vec::AbstractVector{<:OptimisationResult}, rd::ReturnsResult; strict, kwargs...) -> Plot
     plot_efficient_frontier(w::VecVecNum, pr::Pr_RR; x, y, c, slv, fees, min_risk, max_score, factory, strict, kwargs...) -> Plot
     plot_efficient_frontier(res::OptimisationResult, pr::Pr_RR; fees, strict, kwargs...) -> Plot
     plot_efficient_frontier(res::OptimisationResult, rd::ReturnsResult; fees, kwargs...) -> Plot
@@ -1846,7 +1846,7 @@ Plot a collection of portfolios as a line ordered by risk, coloured by a score, 
 
 Each point is [`expected_risk`](@ref) of `x` and `y` for one portfolio, and its colour is [`expected_risk`](@ref) of `c`. The default colour is the ratio of the arithmetic return to the risk of `x`. Under the default `Variance()` that is the return over the variance, not a Sharpe ratio. The line joins the points in ascending order of `x`. A blue star marks the portfolio of least `x`, and a red star the portfolio of largest `c`. When `factory` is `true`, [`factory`](@ref) binds each measure to the prior and to `slv` first. The package extension `PortfolioOptimisersPlotsExt` implements the methods, and it loads after `using StatsPlots`.
 
-A [`ReturnsResult`](@ref) in the second position is a tag and not data. Each result is scored against the prior it was fitted on, on its own investable universe, as [`plot_measures`](@ref) scores a vector of results. A prior in that position scores every portfolio against that one prior. The method that takes weights reads a [`ReturnsResult`](@ref) as data. The figure reduces the prior or the returns data once, before it binds and scores the measures, as [`plot_measures`](@ref) does, so one message names a held asset or a Held Gap for all the axes.
+A [`ReturnsResult`](@ref) in the second position is a tag and not data. Each result is scored against the prior it was fitted on, on its own investable universe, as [`plot_measures`](@ref) scores a vector of results. A prior in that position scores every portfolio against that one prior. The method that takes weights reads a [`ReturnsResult`](@ref) as data. The figure reduces the prior or the returns data once, before it binds and scores the measures, as [`plot_measures`](@ref) does, so one message names a held asset or a Held Gap for all the axes. With a tag, it reduces the prior of each result once.
 
 Each axis takes one measure or a **vector** of them, and a vector becomes the one number that the axis plots. As in [`plot_measures`](@ref) the figure names no scalariser, so a **bare vector on an axis takes [`SumScalariser`](@ref)**, each element weighted by its own `settings.scale`. A scalariser reaches an axis only through the `sca` field of a ratio wrapper, so the figure cannot apply a [`MaximumScalariser`](@ref) to a plain vector of risks. The order of the line and the two stars read the scalarised number, so a vector `x` orders the frontier by the aggregate and not by one measure. The axis label joins the element measures with `+`, whichever scalariser formed the number.
 
@@ -1867,7 +1867,7 @@ A measure of a portfolio can be `NaN` or infinite. A portfolio that failed to so
   - `min_risk`: Mark the portfolio of least `x` when `true`. A portfolio with an `x` or a `y` that is not finite takes no star.
   - `max_score`: Mark the portfolio of largest `c` when `true`. A portfolio with a `c`, an `x` or a `y` that is not finite takes no star.
   - `factory`: Bind each measure through [`factory`](@ref) before the figure scores it.
-  - `strict`: Whether a held non-investable asset of a prior, or a Held Gap of a returns result, raises an `ArgumentError`. With `false`, each gives a warning. The methods that take a tag do not read it.
+  - `strict`: Whether a held non-investable asset of a prior, or a Held Gap of a prior or of a returns result, raises an `ArgumentError`. With `false`, each gives a warning.
 
 # Validation
 

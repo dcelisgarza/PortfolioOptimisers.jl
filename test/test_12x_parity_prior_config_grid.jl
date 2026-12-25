@@ -84,6 +84,34 @@ function grid_check(pr, fix::AbstractString, c::AbstractString, rest)
     return nothing
 end
 
+# Compare the scenarios of one fit with their formula, cell by cell. The oracle outputs that this
+# file stores hold no scenarios. The factors and the variances of the formula are at parity above,
+# so the formula carries the parity to the scenarios. The factor return of row `t` is stated in the
+# basis of row `t - lag`, so the check reads the rows whose basis the block holds.
+function scenario_check(pr, amsk, nm::AbstractString)
+    PO = PortfolioOptimisers
+    rr = pr.rr
+    T = size(pr.X, 1)
+    rows = (rr.lag + 1):T
+    F = pr.fpr.X[rows, :]
+    if PO.has_family_rebasis(rr)
+        F = PO.reduce_factor_returns(PO.factor_basis_slice(rr.fcb, 1:(T - rr.lag)), F)
+    end
+    am = amsk[(end - T + 1):end, :]
+    eps = PO.leverage_one_residuals(MaskedLeverageOne(), rr.csr.h1, rr.csr.eps)
+    Z = [am[t, j] ? eps[t, j] / sqrt(rr.vs[t, j]) : NaN for t in rows, j in axes(eps, 2)]
+    # A missing residual takes the mean of the other assets of its observation (#3116).
+    S = [isfinite(Z[t, j]) ? Z[t, j] : mean(filter(isfinite, Z[t, :]))
+         for t in axes(Z, 1), j in axes(Z, 2)]
+    ex = F * transpose(rr.L) .+ S .* transpose(sqrt.(rr.vs[end, :]))
+    @test parity_compare(pr.X[rows, :], ex; scale = :array, name = "$(nm) X").ok
+    # Each asset that the prior prices has a finite scenario at every observation.
+    imsk = PO.investable_mask(pr)
+    i = isnothing(imsk) ? axes(pr.X, 2) : findall(imsk)
+    @test all(isfinite, view(pr.X, :, i))
+    return nothing
+end
+
 @testset "Parity: the prior away from its defaults (#1385)" begin
     @testset "$(fix)" for (fix, fx) in (("Small", parity_small_panel()),
                                         ("Large", parity_large_panel()))
@@ -101,6 +129,7 @@ end
             pr = prior(pe, rdc)
             fits[c] = pr
             grid_check(pr, fix, c, rest)
+            scenario_check(pr, rdc.pnl.amsk, "$(fix) $(c)")
             # The factor axis the prior declares before the fit is the axis it fits.
             ax = cross_sectional_factor_axis(pe, rdc)
             @test ax.nf == pr.rr.nf
@@ -117,7 +146,7 @@ end
             p0 = fits[b]
             @test isequal(pr.rr.M, p0.rr.M) && isequal(pr.fpr.sigma, p0.fpr.sigma)
             @test isequal(pr.fpr.X, p0.fpr.X) && isequal(pr.rr.vs, p0.rr.vs)
-            @test isequal(pr.sigma, p0.sigma)
+            @test isequal(pr.sigma, p0.sigma) && isequal(pr.X, p0.X)
         end
         @testset "The smallest eligible asset count" begin
             # The fewest eligible assets at an observation of the small panel is 10, so

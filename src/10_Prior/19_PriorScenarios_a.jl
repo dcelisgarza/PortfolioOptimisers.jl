@@ -1140,66 +1140,6 @@ function cross_sectional_scenario_weights(w::StatsBase.AbstractWeights)
     return cross_sectional_scenario_weights(StatsBase.aweights(collect(w)))
 end
 """
-$(DocStringExtensions.TYPEDSIGNATURES)
-
-Rebuild the asset return scenarios of a Cross-Sectional Factor Prior.
-
-The function maps the scenarios of the factor prior onto the assets through the latest loadings, rescales the standardised idiosyncratic returns by the latest idiosyncratic volatilities, and adds the two. So a scenario carries the factor risk and the idiosyncratic risk of the latest observation, whatever the risk of the observation it comes from. The two histories can differ in length, and the last rows of each pair up.
-
-# Mathematical definition
-
-```math
-\\begin{align}
-n &= \\min(S, T)\\,, \\\\
-\\hat{x}_{si} &= \\sum_{k=1}^{K} B_{Tik} \\, f_{S - n + s,\\,k} + \\sqrt{v_{Ti}} \\, \\tilde{z}_{T - n + s,\\,i}\\,, \\quad s = 1, \\ldots, n\\,.
-\\end{align}
-```
-
-Where:
-
-  - ``n``: Number of asset return scenarios.
-  - ``S``: Number of factor return scenarios.
-  - ``\\hat{x}_{si}``: Return of asset ``i`` in scenario ``s``.
-  - ``f_{sk}``: Return of factor ``k`` in factor return scenario ``s``.
-  - ``T``: Number of observations of the standardised idiosyncratic returns.
-  - $(math_dict[:B_T_cs])
-  - $(math_dict[:v_ti_idio])
-  - $(math_dict[:ztilde_ti_idio])
-  - $(math_dict[:K])
-
-A non-investable asset has a non-finite latest variance or a non-finite row of ``\\mathbf{B}_{T}``, so its column is `NaN` in every scenario. The contract of [`factor_exposure`](@ref) writes `NaN` at every inactive cell, so this also holds for an asset that is inactive at the latest observation.
-
-# Arguments
-
-  - `Fs`: Factor return scenarios on the reduced axis, `scenarios × factors`.
-  - `L`: The reduced loadings of the latest observation, `assets × factors`.
-  - `S`: The standardised idiosyncratic returns, `observations × assets`.
-  - `ev`: The latest idiosyncratic variances, one per asset.
-
-# Validation
-
-  - `L` matches `Fs` on the factor axis, and `S` and `ev` match `L` on the asset axis. Raises a `DimensionMismatch`.
-
-# Returns
-
-  - `Xs::Matrix{<:Real}`: The asset return scenarios, `scenarios × assets`.
-
-# Related
-
-  - [`cross_sectional_standardised_residuals`](@ref)
-  - [`CrossSectionalFactorPrior`](@ref)
-"""
-function cross_sectional_scenarios(Fs::MatNum, L::MatNum, S::MatNum, ev::VecNum)
-    @argcheck(size(L, 2) == size(Fs, 2),
-              DimensionMismatch("L ($(size(L, 2)) columns) must match Fs ($(size(Fs, 2)) columns)"))
-    @argcheck(size(S, 2) == size(L, 1) == length(ev),
-              DimensionMismatch("S ($(size(S, 2)) columns), L ($(size(L, 1)) rows) and ev ($(length(ev))) must agree on the asset axis"))
-    n = min(size(Fs, 1), size(S, 1))
-    Fn = view(Fs, (size(Fs, 1) - n + 1):size(Fs, 1), :)
-    Sn = view(S, (size(S, 1) - n + 1):size(S, 1), :)
-    return Fn * transpose(L) .+ Sn .* transpose(sqrt.(ev))
-end
-"""
     cross_sectional_moment_prior(pe::CrossSectionalFactorPrior, f_pr::FactorPriorMoments,
                                  csfm::CrossSectionalFactorModel, sp::SplitReturnForecast,
                                  L::MatNum,

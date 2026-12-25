@@ -22,8 +22,10 @@ function PortfolioOptimisers.plot_portfolio_dashboard(res::OptimisationResult, r
         ts = isnothing(rd.ts) ? ts : rd.ts
     end
     # One filter for the whole figure, and `nx` is on the axis of the view, so one message
-    # names the Held Gaps by the names of the caller.
-    X = filter_held_gaps(w, rd.X, strict; nx = string.(nx))
+    # names the Held Gaps by the names of the caller. The risk panel takes a filtered prior,
+    # so it names no gap again.
+    rd = filter_held_gaps(w, rd, strict; nx = string.(nx))
+    X = rd.X
     p1 = PortfolioOptimisers.plot_composition(w, nx; N = N)
     p2 = PortfolioOptimisers.plot_portfolio_cumulative_returns(w, X, fees; ts = ts,
                                                                compound = compound)
@@ -115,13 +117,23 @@ function PortfolioOptimisers.plot_efficient_frontier(res_vec::AbstractVector{<:O
                                                      fees::Option{<:Fees} = nothing,
                                                      min_risk::Bool = true,
                                                      max_score::Bool = true,
-                                                     factory::Bool = true, kwargs...)
+                                                     factory::Bool = true,
+                                                     strict::Bool = false, kwargs...)
     # Each result carries its own prior, on its own investable universe, so each point is
     # scored against the three the result carries, as `plot_measures` scores a vector of
-    # results. The returns result is the tag that asks for the results' own priors.
-    views = [result_investable_view(res, nothing, fees) for res in res_vec]
-    w = getindex.(views, 2)
-    pr = getindex.(views, 3)
+    # results. The returns result is the tag that asks for the results' own priors. One
+    # reduction for each result, so one message names a Held Gap for every axis.
+    views = map(res_vec) do res
+        imsk, wi, pri, fi = result_investable_view(res, nothing, fees)
+        # A result with no prior of its own leaves the refusal to the measure.
+        return if isnothing(pri)
+            (imsk, pri, wi, fi)
+        else
+            investable_reduction(pri, wi, fi, strict)
+        end
+    end
+    pr = getindex.(views, 2)
+    w = getindex.(views, 3)
     fs = getindex.(views, 4)
     n = length(res_vec)
     function per_result(m)

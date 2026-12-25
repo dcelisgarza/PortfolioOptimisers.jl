@@ -2003,6 +2003,18 @@ end
                    plot_efficient_frontier([res_gm, res_gm], prn_gm))
         @test_throws ArgumentError plot_efficient_frontier([res_gm, res_gm], prn_gm;
                                                            strict = true)
+        # A gap of the scenarios at a priced asset is filtered once for a plot, with one
+        # message, and it reads as a zero (#3116).
+        gapped_gm(v) = LowOrderPrior(; X = (Y = copy(X_gm); Y[1:10, 2] .= v; Y),
+                                     mu = pr_gm.mu, sigma = pr_gm.sigma)
+        prg_gm, prz_gm = gapped_gm(NaN), gapped_gm(0.0)
+        for f in (p -> plot_measures(wh_gm, p; axes_gm...),
+                  p -> plot_efficient_frontier([wh_gm, wh_gm], p),
+                  p -> plot_risk_contribution(r_gm, wh_gm, p; N = 3))
+            a_gm = @test_logs (:warn, r"Assets \[2\] carry") f(prg_gm)
+            @test isequal(ys_gm(a_gm), ys_gm(f(prz_gm)))
+        end
+        @test_throws ArgumentError plot_measures(wh_gm, prg_gm; axes_gm..., strict = true)
     end
 
     @testset "Every result arity pairs the result's two universes (#884)" begin
