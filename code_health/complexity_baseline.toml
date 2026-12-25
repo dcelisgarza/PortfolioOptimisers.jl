@@ -5,7 +5,7 @@
 julia = "1.13.5"
 code_complexity = "0.2.0"
 julia_syntax = "1.0.2"
-commit = "e842f1c8e5"
+commit = "9f32a47389"
 
 [file]
 "ext/PortfolioOptimisersCovarianceEstimationExt.jl" = { cyc = 7, cog = 6, arg = 5, macros = [] }
@@ -52,7 +52,7 @@ commit = "e842f1c8e5"
 "src/01_Base/12_NormError.jl" = { cyc = 2, cog = 2, arg = 4, macros = [] }
 "src/01_Base/13_KappaLog.jl" = { cyc = 1, cog = 0, arg = 2, macros = [] }
 "src/01_Base/14_PartialFit.jl" = { cyc = 4, cog = 5, arg = 6, macros = [] }
-"src/01_Base/15_Online_a.jl" = { cyc = 6, cog = 6, arg = 13, macros = [] }
+"src/01_Base/15_Online_a.jl" = { cyc = 6, cog = 6, arg = 14, macros = [] }
 "src/01_Base/15_Online_b.jl" = { cyc = 8, cog = 8, arg = 7, macros = [] }
 "src/01_Base/16_CoveragePolicy.jl" = { cyc = 9, cog = 15, arg = 5, macros = [] }
 "src/01_Base/17_ReturnsSource.jl" = { cyc = 3, cog = 2, arg = 4, macros = [] }
@@ -106,7 +106,7 @@ commit = "e842f1c8e5"
 "src/05_Moments/01_Base_Moments.jl" = { cyc = 20, cog = 27, arg = 9, macros = ["@define_pretty_show"] }
 "src/05_Moments/02_SimpleExpectedReturns.jl" = { cyc = 5, cog = 6, arg = 6, macros = ["@propagatable"] }
 "src/05_Moments/03_Covariance_a.jl" = { cyc = 9, cog = 18, arg = 9, macros = ["@propagatable"] }
-"src/05_Moments/03_Covariance_b.jl" = { cyc = 5, cog = 6, arg = 4, macros = [] }
+"src/05_Moments/03_Covariance_b.jl" = { cyc = 5, cog = 6, arg = 5, macros = [] }
 "src/05_Moments/04_SimpleVariance.jl" = { cyc = 5, cog = 6, arg = 9, macros = ["@propagatable"] }
 "src/05_Moments/05_Gerber/01_GerberCovariance.jl" = { cyc = 2, cog = 2, arg = 6, macros = ["@propagatable"] }
 "src/05_Moments/05_Gerber/02_SmythBrobyCovariance.jl" = { cyc = 13, cog = 10, arg = 10, macros = ["@propagatable"] }
@@ -115,7 +115,7 @@ commit = "e842f1c8e5"
 "src/05_Moments/06_DistanceCovariance.jl" = { cyc = 3, cog = 4, arg = 6, macros = ["@propagatable"] }
 "src/05_Moments/07_LowerTailDependenceCovariance.jl" = { cyc = 9, cog = 13, arg = 4, macros = ["@propagatable"] }
 "src/05_Moments/08_RankCovariance.jl" = { cyc = 6, cog = 11, arg = 5, macros = ["@propagatable"] }
-"src/05_Moments/09_Histogram.jl" = { cyc = 6, cog = 9, arg = 7, macros = [] }
+"src/05_Moments/09_Histogram.jl" = { cyc = 6, cog = 8, arg = 7, macros = [] }
 "src/05_Moments/10_MutualInfoCovariance.jl" = { cyc = 2, cog = 1, arg = 4, macros = ["@propagatable"] }
 "src/05_Moments/11_DenoiseCovariance.jl" = { cyc = 1, cog = 1, arg = 0, macros = [] }
 "src/05_Moments/12_DetoneCovariance.jl" = { cyc = 1, cog = 1, arg = 0, macros = [] }
@@ -209,7 +209,7 @@ commit = "e842f1c8e5"
 "src/05_Moments/38_ElasticNet/01_PenaltyStrength.jl" = { cyc = 2, cog = 1, arg = 3, macros = [] }
 "src/05_Moments/38_ElasticNet/02_ElasticNet.jl" = { cyc = 8, cog = 12, arg = 8, macros = [] }
 "src/05_Moments/38_ElasticNet/03_CoordinateDescent.jl" = { cyc = 10, cog = 10, arg = 10, macros = [] }
-"src/05_Moments/39_WeightedAvailableCase.jl" = { cyc = 3, cog = 4, arg = 9, macros = [] }
+"src/05_Moments/39_WeightedAvailableCase.jl" = { cyc = 9, cog = 11, arg = 9, macros = [] }
 "src/05_Moments/40_RobustCovariance/01_Base_RobustCovariance.jl" = { cyc = 5, cog = 5, arg = 7, macros = [] }
 "src/05_Moments/40_RobustCovariance/02_QnScale.jl" = { cyc = 5, cog = 7, arg = 5, macros = [] }
 "src/05_Moments/40_RobustCovariance/03_RobustShrinkage.jl" = { cyc = 3, cog = 4, arg = 4, macros = [] }
@@ -480,6 +480,7 @@ commit = "e842f1c8e5"
 "src/18_ExpectedReturns/02_BrinsonAttribution.jl" = { cyc = 2, cog = 1, arg = 7, macros = [] }
 "src/18_ExpectedReturns/03_PerformanceSummary.jl" = { cyc = 8, cog = 10, arg = 29, macros = [] }
 "src/18_ExpectedReturns/04_SharpeRatioInference.jl" = { cyc = 5, cog = 5, arg = 4, macros = [] }
+"src/18_ExpectedReturns/06_DoubleBootstrap.jl" = { cyc = 7, cog = 10, arg = 9, macros = [] }
 "src/19_FactorAttribution/01_FactorAttribution_a.jl" = { cyc = 3, cog = 6, arg = 13, macros = [] }
 "src/19_FactorAttribution/01_FactorAttribution_b.jl" = { cyc = 3, cog = 3, arg = 3, macros = [] }
 "src/19_FactorAttribution/02_FactorAttributionRealised.jl" = { cyc = 3, cog = 3, arg = 11, macros = [] }

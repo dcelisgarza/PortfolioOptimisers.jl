@@ -579,9 +579,9 @@ abstract type AbstractHolidayPairRule <: AbstractAlgorithm end
 """
 $(DocStringExtensions.TYPEDEF)
 
-Abstract supertype for the variances that normalise the cross product of a pair in an exponentially weighted covariance.
+Abstract supertype for the variances that normalise the cross product of a pair in a covariance with gaps.
 
-The cross product of a pair reads the observations that both assets share. The rule names the observations of the two variances that turn the product into a correlation. [`ExpWeightedCovariance`](@ref) and [`RegimeAdjustedExpWeightedCovariance`](@ref) hold the rule in their `pair_variance` field. No rule moves a variance of the report. This file declares the root with the other roots, because the estimators bind their field to it before the members load.
+The cross product of a pair reads the observations that both assets share. The rule names the observations of the two variances that turn the product into a correlation. [`ExpWeightedCovariance`](@ref), [`RegimeAdjustedExpWeightedCovariance`](@ref) and the [`CoveragePolicy`](@ref) of an available-case [`Covariance`](@ref) hold the rule in their `pair_variance` field. No rule moves a variance of the report. This file declares the root with the other roots, because the estimators bind their field to it before the members load.
 
 # Interfaces
 
@@ -593,6 +593,7 @@ A rule is a marker for dispatch, and it holds no data. A new rule needs a method
   - [`OwnRowVariance`](@ref)
   - [`shared_row_squares`](@ref)
   - [`shared_row_variance`](@ref)
+  - [`CoveragePolicy`](@ref)
 """
 abstract type AbstractPairVarianceRule <: AbstractAlgorithm end
 """

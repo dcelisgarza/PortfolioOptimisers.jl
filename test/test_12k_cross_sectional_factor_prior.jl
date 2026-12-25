@@ -788,15 +788,11 @@ Neither wrapper here reweights observations. The testset below covers the three 
         @test prior(StatedKeywordPrior(), rdt).mu == vec(mean(rd.X; dims = 1))
         # The online step of a Black-Litterman prior folds the prior that it holds.
         @test prior(partial_fit!(bl(inner), rdt)).mu ≈ prior(bl(inner), rdt).mu rtol = 1e-8
-        # A refit keeps no timestamp, and says so.
+        # A refit records the timestamps (#3063).
         @test PO.reads_timestamps(Online(inner))
-        err = try
-            prior(partial_fit!(PO.update_online_estimator(Online(inner)), rdt))
-        catch e
-            e
-        end
-        @test isa(err, PO.IsNothingError)
-        @test occursin("keep no timestamps", sprint(showerror, err))
+        o = prior(partial_fit!(PO.update_online_estimator(Online(inner)), rdt))
+        @test o.mu ≈ b.mu rtol = 1e-10
+        @test o.rr.rf.calib ≈ b.rr.rf.calib rtol = 1e-10
     end
 end
 
