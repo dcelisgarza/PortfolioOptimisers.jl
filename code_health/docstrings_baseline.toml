@@ -32,7 +32,7 @@ commit = "b0bd54d7d67"
 "src/01_Base/10_Assertions.jl" = { long_sentence = 5, so_opener = 2, section_order = 1, words = 2363 }
 "src/01_Base/13_KappaLog.jl" = { long_sentence = 1, words = 167 }
 "src/01_Base/14_PartialFit.jl" = { long_sentence = 4, so_opener = 9, rationale = 1, private_word = 1, words = 2791 }
-"src/01_Base/15_Online_a.jl" = { long_sentence = 50, long_paragraph = 8, modal = 8, so_opener = 13, private_word = 1, notjust = 1, words = 8169 }
+"src/01_Base/15_Online_a.jl" = { long_sentence = 50, long_paragraph = 8, modal = 8, so_opener = 13, private_word = 1, notjust = 1, words = 8379 }
 "src/01_Base/15_Online_b.jl" = { long_sentence = 59, long_paragraph = 10, modal = 15, so_opener = 20, rationale = 2, private_word = 5, notjust = 2, filler = 2, summary_long = 4, words = 10737 }
 "src/01_Base/16_CoveragePolicy.jl" = { long_sentence = 27, long_paragraph = 2, modal = 4, so_opener = 3, history = 1, filler = 2, bold_label = 2, words = 5811 }
 "src/01_Base/17_ReturnsSource.jl" = { long_sentence = 14, modal = 1, so_opener = 2, filler = 1, no_typedef = 1, words = 2609 }
@@ -81,7 +81,7 @@ commit = "b0bd54d7d67"
 "src/04_MatrixProcessing/03_Detone.jl" = { long_sentence = 10, long_paragraph = 1, so_opener = 4, summary_long = 1, words = 1103 }
 "src/04_MatrixProcessing/04_MatrixProcessing.jl" = { long_sentence = 15, long_paragraph = 1, so_opener = 7, rationale = 1, history = 1, private_word = 2, words = 4643 }
 "src/04_MatrixProcessing/05_MatrixSquareRoot.jl" = { long_sentence = 4, summary_long = 1, words = 809 }
-"src/05_Moments/01_Base_Moments.jl" = { long_sentence = 15, long_paragraph = 1, so_opener = 10, notjust = 1, bold_label = 1, unknown_section = 1, words = 7024 }
+"src/05_Moments/01_Base_Moments.jl" = { long_sentence = 15, long_paragraph = 1, so_opener = 10, notjust = 1, bold_label = 1, unknown_section = 1, words = 7173 }
 "src/05_Moments/02_SimpleExpectedReturns.jl" = { long_sentence = 4, rationale = 1, private_word = 2, notjust = 1, bold_label = 2, words = 2681 }
 "src/05_Moments/03_Covariance_a.jl" = { long_sentence = 9, long_paragraph = 1, so_opener = 1, private_word = 4, summary_long = 2, words = 5280 }
 "src/05_Moments/03_Covariance_b.jl" = { long_sentence = 3, notjust = 1, words = 3858 }
@@ -258,7 +258,7 @@ commit = "b0bd54d7d67"
 "src/10_Prior/10_Base_CrossSectionalFactorPrior.jl" = { long_sentence = 43, long_paragraph = 1, modal = 6, so_opener = 3, filler = 4, summary_link = 4, summary_long = 7, words = 7577 }
 "src/10_Prior/11_CrossSectionalFactorPrior_a.jl" = { long_sentence = 96, long_paragraph = 3, modal = 6, semicolon = 26, so_opener = 8, private_word = 9, filler = 2, summary_link = 4, summary_long = 2, field_prose_repeat = 13, words = 11587 }
 "src/10_Prior/11_CrossSectionalFactorPrior_b.jl" = { long_sentence = 22, semicolon = 3, so_opener = 3, private_word = 1, words = 2677 }
-"src/10_Prior/12_PriorPartialFit_a.jl" = { long_sentence = 39, long_paragraph = 3, modal = 5, so_opener = 13, rationale = 1, private_word = 33, words = 9090 }
+"src/10_Prior/12_PriorPartialFit_a.jl" = { long_sentence = 39, long_paragraph = 3, modal = 5, so_opener = 13, rationale = 1, private_word = 33, words = 9266 }
 "src/10_Prior/12_PriorPartialFit_b.jl" = { long_sentence = 26, modal = 1, so_opener = 5, rationale = 1, private_word = 3, words = 4194 }
 "src/10_Prior/13_PriorExpectedReturns.jl" = { long_sentence = 5, words = 784 }
 "src/10_Prior/14_LowDimensionEnsemblePrior.jl" = { long_sentence = 2, so_opener = 1, endash = 1, summary_long = 1, words = 1205 }
@@ -400,7 +400,7 @@ commit = "b0bd54d7d67"
 "src/17_Optimisation/07_FiniteAllocation/02_DiscreteFiniteAllocation.jl" = { long_sentence = 11, long_paragraph = 1, modal = 2, so_opener = 1, history = 1, summary_link = 1, section_order = 1, field_prose_repeat = 1, words = 2365 }
 "src/17_Optimisation/07_FiniteAllocation/03_GreedyFiniteAllocation.jl" = { long_sentence = 4, so_opener = 2, history = 1, summary_link = 1, field_prose_repeat = 1, words = 1639 }
 "src/17_Optimisation/08_RiskMeasureCompatibility.jl" = { long_sentence = 4, modal = 1, semicolon = 5, emdash = 8, words = 331 }
-"src/17_Optimisation/09_OnlineOptimisation_a.jl" = { long_sentence = 50, long_paragraph = 3, modal = 4, so_opener = 9, private_word = 8, words = 6828 }
+"src/17_Optimisation/09_OnlineOptimisation_a.jl" = { long_sentence = 50, long_paragraph = 3, modal = 4, so_opener = 9, private_word = 8, words = 7003 }
 "src/17_Optimisation/09_OnlineOptimisation_b.jl" = { long_sentence = 4, modal = 1, so_opener = 1, words = 1783 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/01_Base_OnlinePortfolioSelection_a.jl" = { long_sentence = 25, long_paragraph = 5, modal = 2, so_opener = 4, endash = 1, summary_link = 1, summary_long = 3, words = 5392 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/01_Base_OnlinePortfolioSelection_b.jl" = { long_sentence = 20, long_paragraph = 2, so_opener = 7, summary_long = 2, words = 3741 }

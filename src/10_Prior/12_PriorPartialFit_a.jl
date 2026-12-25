@@ -698,7 +698,7 @@ Each outer estimator of the library that embeds a prior passes the panel to it, 
 
 A moment estimator can hold a prior, as a [`PriorExpectedReturns`](@ref) does, so it answers for its fields with [`any_member`](@ref). A vector answers `true` when one of its members does. An [`EmpiricalPrior`](@ref) answers for `me` and `ce`. Any other value answers `false`.
 
-A [`BlockDiagonalCovariance`](@ref) that names a `group` reads the labels of its Known Groups from a Panel Field, so it answers `true`. Two more callers read the answer of a covariance estimator. The online step of a covariance, [`partial_fit!`](@ref) over a [`ReturnsResult`](@ref), gives the Panel Fields to the buffer of an estimator that answers `true`. A variance series cuts the masks of the panel alone at each row, because a cut of the fields costs more than the fit, and [`panel_series_row`](@ref) gives the whole panel of the row to an estimator that answers `true`.
+A [`BlockDiagonalCovariance`](@ref) that names a `group` reads the labels of its Known Groups from a Panel Field, so it answers `true`. Two more callers read the answer of a covariance estimator. The online step of a covariance, [`partial_fit!`](@ref) over a [`ReturnsResult`](@ref), gives the Panel Fields to the buffer of an estimator that answers `true`. A variance series cuts the masks of the panel alone at each row, because a cut of the fields costs more than the fit. For an estimator that answers `true`, [`panel_series_row`](@ref) cuts the whole panel.
 
 # Arguments
 

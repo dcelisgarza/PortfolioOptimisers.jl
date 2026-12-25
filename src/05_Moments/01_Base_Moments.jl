@@ -317,7 +317,9 @@ end
     buffer_refit(f, ce::AbstractCovarianceEstimator, state::SampleBufferState,
                  pnl::AssetPanel; kwargs...) -> MatNum
 
-Run the batch verb of a covariance estimator over the rows of its buffer, and over the Asset Panel of these rows when the buffer records Panel Fields.
+Run the batch verb of a covariance estimator over the rows of its buffer.
+
+When the buffer records Panel Fields, the verb reads the Asset Panel of these rows too.
 
 # Algorithm
 
