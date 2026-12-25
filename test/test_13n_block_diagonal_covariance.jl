@@ -1445,8 +1445,11 @@ end
         rows = isnothing(cap) ? (1:T) : ((T - cap + 1):T)
         @test cov(o) ≈ cov(est, X[rows, :], cut(rows))
         @test cor(o) ≈ cor(est, X[rows, :], cut(rows))
-        @test var(o) ≈ var(est, X[rows, :], cut(rows))
-        @test !iszero(cov(o)[1, 2])
+        @test vec(var(o)) ≈ vec(var(est, X[rows, :], cut(rows)))
+        # A cross-validated strength of a graphical lasso can remove the pair.
+        if !isa(est, GraphicalLassoCovariance)
+            @test !iszero(cov(o)[1, 2])
+        end
         # The keyword takes the place of the field.
         @test cov(o; groups = [0, 1, 1, 0]) ≈
               cov(est, X[rows, :], cut(rows); groups = [0, 1, 1, 0])
@@ -1508,4 +1511,42 @@ end
     fit = BDC.graphical_lasso(cv, X; groups = H)
     on = AssetPanel(; amsk = trues(T, 4), emsk = trues(T, 4))
     @test fit.sigma ≈ BDC.graphical_lasso(cv, X, on; groups = H).sigma
+end
+
+@testset "21. A wrapper turns each matrix keyword of a call with `dims = 2`" begin
+    rng = StableRNG(21)
+    # A square sample, so a matrix that is not turned gives an answer of the wrong one.
+    T = 40
+    X = bdc_returns(rng, T, repeat([1, 2]; inner = 20))
+    X = X[:, 1:T]
+    H = [iseven(j) ? 1 : 2 for t in 1:T, j in 1:T]
+    H[1:20, 3] .= 3
+    A = trues(T, T)
+    A[1:10, 5] .= false
+    ce = BlockDiagonalCovariance(; ce = Covariance(; cvg = CoveragePolicy()),
+                                 links = nothing, weak = nothing)
+    on = AssetPanel(; amsk = trues(T, T), emsk = trues(T, T))
+    iv = 0.1 .+ rand(rng, T, T)
+    turn(k) = map(v -> isa(v, AbstractMatrix) ? permutedims(v) : v, k)
+    for (est, kw) in
+        ((PortfolioOptimisersCovariance(; ce = ce), (; groups = H, active_mask = A)),
+         (GeodesicShrinkageCovariance(; ce = ce), (; groups = H, active_mask = A)),
+         (GraphicalLassoCovariance(; ce = ce), (; groups = H, active_mask = A)),
+         (ImpliedVolatility(; ce = ce, alg = ImpliedVolatilityPremium()),
+          (; groups = H, iv = iv, ivpa = 1.2)))
+        Z = haskey(kw, :iv) ? X : ifelse.(A, X, NaN)
+        for f in (cov, cor)
+            @test isapprox(f(est, permutedims(Z); dims = 2, turn(kw)...), f(est, Z; kw...);
+                           nans = true)
+        end
+        if !haskey(kw, :iv)
+            @test isapprox(BDC.variance_series(est, permutedims(Z), on; dims = 2,
+                                               turn(kw)...),
+                           permutedims(BDC.variance_series(est, Z, on; kw...)); nans = true)
+            for f in (cov, cor)
+                @test isapprox(f(est, permutedims(Z), on; dims = 2, turn(kw)...),
+                               f(est, Z, on; kw...); nans = true)
+            end
+        end
+    end
 end

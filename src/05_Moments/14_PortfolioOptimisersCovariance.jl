@@ -185,7 +185,8 @@ function Statistics.cov(ce::PortfolioOptimisersCovariance, X::MatNum; dims = 1,
     end
     # The fit and the count read one set of keywords, so a count that reads the data reads the
     # values of the fit (#1915).
-    kw = isnothing(amsk) ? (; kwargs...) : (; active_mask = amsk, kwargs...)
+    okw = oriented_keywords(dims; kwargs...)
+    kw = isnothing(amsk) ? okw : (; active_mask = amsk, okw...)
     sigma = Statistics.cov(library_covariance_estimator(ce.ce), X; kw...)
     if !ismutable(sigma)
         sigma = Matrix(sigma)
@@ -195,10 +196,10 @@ function Statistics.cov(ce::PortfolioOptimisersCovariance, X::MatNum; dims = 1,
         # A window of one row has no finite variance, so it has nothing to repair, and the
         # estimate stays `NaN`, as the block form and the fit from a state return it (#2551).
         if any(isfinite, LinearAlgebra.diag(sigma))
-            sample_matrix_processing!(ce.mp, sigma, X, T; kwargs...)
+            sample_matrix_processing!(ce.mp, sigma, X, T; okw...)
         end
     else
-        matrix_processing_block!(ce.mp, sigma, X, T; kwargs...)
+        matrix_processing_block!(ce.mp, sigma, X, T; okw...)
     end
     return sigma
 end
@@ -300,23 +301,25 @@ This method is the override of the composite for the reduce-and-expand root. The
 function Statistics.cov(ce::PortfolioOptimisersCovariance, X::MatNum,
                         pnl::Option{<:AssetPanel}; dims = 1, kwargs...)
     X = dims_oriented(dims, X)
-    sigma = Statistics.cov(library_covariance_estimator(ce.ce), X, pnl; dims = 1, kwargs...)
+    kw = oriented_keywords(dims; kwargs...)
+    sigma = Statistics.cov(library_covariance_estimator(ce.ce), X, pnl; dims = 1, kw...)
     if !ismutable(sigma)
         sigma = Matrix(sigma)
     end
-    matrix_processing_block!(ce.mp, sigma, X,
-                             processing_observation_count(ce, X; kwargs...); kwargs...)
+    matrix_processing_block!(ce.mp, sigma, X, processing_observation_count(ce, X; kw...);
+                             kw...)
     return sigma
 end
 function Statistics.cor(ce::PortfolioOptimisersCovariance, X::MatNum,
                         pnl::Option{<:AssetPanel}; dims = 1, kwargs...)
     X = dims_oriented(dims, X)
-    rho = Statistics.cor(library_covariance_estimator(ce.ce), X, pnl; dims = 1, kwargs...)
+    kw = oriented_keywords(dims; kwargs...)
+    rho = Statistics.cor(library_covariance_estimator(ce.ce), X, pnl; dims = 1, kw...)
     if !ismutable(rho)
         rho = Matrix(rho)
     end
-    matrix_processing_block!(ce.mp, rho, X, processing_observation_count(ce, X; kwargs...);
-                             kwargs...)
+    matrix_processing_block!(ce.mp, rho, X, processing_observation_count(ce, X; kw...);
+                             kw...)
     return rho
 end
 """
@@ -561,9 +564,9 @@ function variance_series(ce::PortfolioOptimisersCovariance, X::MatNum,
     if series_folds(ce)
         val = fold_variance_series(ce, X, panel_moment_masks(pnl)...; kwargs...)
     else
+        okw = oriented_keywords(dims; kwargs...)
         for t in axes(X, 1)
-            val[t, :] = panel_series_row(ce, nothing, 1:t, X, pnl; dims = 1, kwg...,
-                                         kwargs...)
+            val[t, :] = panel_series_row(ce, nothing, 1:t, X, pnl; dims = 1, kwg..., okw...)
         end
     end
     return isone(dims) ? val : permutedims(val)
@@ -617,13 +620,14 @@ function Statistics.cor(ce::PortfolioOptimisersCovariance, X::MatNum; dims = 1,
     if plain
         assert_finite_sample(X)
     end
-    kw = isnothing(amsk) ? (; kwargs...) : (; active_mask = amsk, kwargs...)
+    okw = oriented_keywords(dims; kwargs...)
+    kw = isnothing(amsk) ? okw : (; active_mask = amsk, okw...)
     rho = Statistics.cor(library_covariance_estimator(ce.ce), X; kw...)
     if !ismutable(rho)
         rho = Matrix(rho)
     end
     T = processing_observation_count(ce, X; kw...)
-    matrix_processing_block!(ce.mp, rho, X, T; kwargs...)
+    matrix_processing_block!(ce.mp, rho, X, T; okw...)
     return rho
 end
 """

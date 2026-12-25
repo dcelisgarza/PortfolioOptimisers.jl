@@ -828,4 +828,27 @@ function dims_oriented(dims::Integer, A::Option{<:AbstractMatrix},
     assert_dims(dims)
     return map(x -> dims_oriented(dims, x), (A, B, Cs...))
 end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Turn each matrix keyword of a call to `observations × assets`, as [`dims_oriented`](@ref) turns the returns.
+
+A wrapper that turns `X` and calls its inner estimator with `dims = 1` must turn the matrices that follow the orientation of `X` too, such as the masks, the implied volatilities and the codes of Known Groups. A matrix that is not turned raises a `DimensionMismatch`, and a square one gives a wrong answer.
+
+# Arguments
+
+  - $(arg_dict[:dims])
+  - `kwargs...`: The keywords of the call.
+
+# Returns
+
+  - `kw::NamedTuple`: The keywords, with each matrix oriented. Each other value is the value of the call.
+
+# Related
+
+  - [`dims_oriented`](@ref)
+"""
+function oriented_keywords(dims::Integer; kwargs...)
+    return map(v -> isa(v, AbstractMatrix) ? dims_oriented(dims, v) : v, values(kwargs))
+end
 public resolve_rng

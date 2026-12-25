@@ -991,15 +991,17 @@ true
 """
 function graphical_lasso(ce::GraphicalLassoCovariance, X::MatNum; dims::Int = 1, kwargs...)
     X = dims_oriented(dims, X)
-    sigma = Matrix(Statistics.cov(library_covariance_estimator(ce.ce), X; kwargs...))
-    return graphical_lasso_fit!(ce, sigma, GraphicalLassoSample(X, (), values(kwargs)))
+    kw = oriented_keywords(dims; kwargs...)
+    sigma = Matrix(Statistics.cov(library_covariance_estimator(ce.ce), X; kw...))
+    return graphical_lasso_fit!(ce, sigma, GraphicalLassoSample(X, (), kw))
 end
 function graphical_lasso(ce::GraphicalLassoCovariance, X::MatNum, pnl::Option{<:AssetPanel};
                          dims::Int = 1, kwargs...)
     X = dims_oriented(dims, X)
+    kw = oriented_keywords(dims; kwargs...)
     sigma = Matrix(Statistics.cov(library_covariance_estimator(ce.ce), X, pnl; dims = 1,
-                                  kwargs...))
-    return graphical_lasso_fit!(ce, sigma, GraphicalLassoSample(X, (pnl,), values(kwargs)))
+                                  kw...))
+    return graphical_lasso_fit!(ce, sigma, GraphicalLassoSample(X, (pnl,), kw))
 end
 function graphical_lasso(ce::GraphicalLassoCovariance_NoCache; kwargs...)
     assert_folds_strength(ce.strength)

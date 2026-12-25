@@ -858,7 +858,8 @@ Computes the covariance matrix with `ce.ce`, and shrinks it towards `ce.tgt` alo
 function Statistics.cov(ce::GeodesicShrinkageCovariance, X::MatNum; dims::Int = 1,
                         kwargs...)
     X = dims_oriented(dims, X)
-    sigma = Matrix(Statistics.cov(library_covariance_estimator(ce.ce), X; kwargs...))
+    sigma = Matrix(Statistics.cov(library_covariance_estimator(ce.ce), X;
+                                  oriented_keywords(dims; kwargs...)...))
     return geodesic_shrinkage!(ce, sigma)
 end
 function Statistics.cor(ce::GeodesicShrinkageCovariance, X::MatNum; dims::Int = 1,
@@ -911,7 +912,7 @@ function Statistics.cov(ce::GeodesicShrinkageCovariance, X::MatNum,
                         pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)
     X = dims_oriented(dims, X)
     sigma = Matrix(Statistics.cov(library_covariance_estimator(ce.ce), X, pnl; dims = 1,
-                                  kwargs...))
+                                  oriented_keywords(dims; kwargs...)...))
     return geodesic_shrinkage!(ce, sigma)
 end
 function Statistics.cor(ce::GeodesicShrinkageCovariance, X::MatNum,

@@ -820,7 +820,7 @@ function Statistics.cov(ce::ImpliedVolatility, X::MatNum; dims::Int = 1, mean = 
     assert_finite_sample(X)
     assert_nonempty_nonneg_finite_val(iv, :iv)
     sigma = Statistics.cor(library_covariance_estimator(ce.ce), X; dims = 1, mean = mean,
-                           iv = iv, kwargs...)
+                           iv = iv, oriented_keywords(dims; kwargs...)...)
     iv = iv / sqrt(ce.ppy)
     iv = predict_realised_vols(ce.alg, iv, X, ivpa)
     StatsBase.cor2cov!(sigma, iv)
@@ -884,7 +884,7 @@ function Statistics.cor(ce::ImpliedVolatility, X::MatNum; dims::Int = 1, mean = 
     assert_finite_sample(X)
     assert_nonempty_nonneg_finite_val(iv, :iv)
     rho = Statistics.cor(library_covariance_estimator(ce.ce), X; dims = 1, mean = mean,
-                         iv = iv, kwargs...)
+                         iv = iv, oriented_keywords(dims; kwargs...)...)
     # The prediction is discarded. It runs so that `cor` refuses what `cov` refuses.
     predict_realised_vols(ce.alg, iv / sqrt(ce.ppy), X, ivpa)
     return cov2cor_nan!(rho)
