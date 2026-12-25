@@ -154,7 +154,8 @@ end
     @test ps.ann_return ≈ 252 * 3e-4
     @test iszero(ps.ann_volatility)
     @test isnan(ps.sharpe) && isnan(ps.sharpe_stderr)
-    ps32 = performance_summary([isodd(t) ? 3.0f-4 : nextfloat(3.0f-4) for t in 1:250])
+    ps32 = performance_summary([isodd(t) ? 3.0f-4 : nextfloat(3.0f-4) for t in 1:250];
+                               ppy = 252.0f0)
     @test iszero(ps32.ann_volatility) && isnan(ps32.sharpe) && ps32.sharpe isa Float32
     # Cash whose returns come from its prices. The round-off has the size of the price ratio.
     for (T, g) in ((Float64, 1e-4), (Float64, 1e-6), (Float32, 1.0f-4))

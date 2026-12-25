@@ -269,8 +269,8 @@ The coefficient is not defined for ``T < 2``, nor for a series with a constant h
  1. Return `NaN` for every factor when `T < 2`.
  2. For each factor `k`, take the mean and the corrected sample standard deviation of each half with [`sample_mean_std`](@ref), giving `ma`, `sa`, `mb` and `sb`. A half that is constant to round-off has a deviation of exactly zero.
  3. When `sa` or `sb` is not positive, leave `ac[k]` at `NaN`.
- 4. Divide the sum of the products of the deviations by `T - 2`, giving the covariance `cab` of the `T - 1` pairs.
- 5. Divide `cab` by `sa * sb`, giving `ac[k]`.
+ 4. Accumulate the cross product `cab` and the two sums of squares `caa` and `cbb` of the deviations from `ma` and `mb`. The three sums run in one order, so their rounding errors agree and two halves of opposite sign give exactly `-1`.
+ 5. Divide `cab` by the square root of `caa * cbb`, giving `ac[k]`.
 
 # Arguments
 
@@ -299,8 +299,17 @@ function factor_summary_autocorrelation(f::MatNum)
         mb, sb = sample_mean_std(b, one(Tf))
         # A `NaN` deviation, of one pair or of an absent return, fails the test too.
         if sa > zero(sa) && sb > zero(sb)
-            cab = sum((x - ma) * (y - mb) for (x, y) in zip(a, b)) / (T - 2)
-            ac[k] = cab / (sa * sb)
+            cab = zero(Tf)
+            caa = zero(Tf)
+            cbb = zero(Tf)
+            for (x, y) in zip(a, b)
+                da = Tf(x) - ma
+                db = Tf(y) - mb
+                cab += da * db
+                caa += da * da
+                cbb += db * db
+            end
+            ac[k] = cab / sqrt(caa * cbb)
         end
     end
     return ac

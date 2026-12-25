@@ -2541,6 +2541,9 @@ using Statistics
         # A real spread keeps its coefficient.
         z = reshape([0.3 + 1e-6 * (-1)^t for t in 1:40], :, 1)
         @test PortfolioOptimisers.factor_summary_autocorrelation(z)[1] ≈ -1
+        # The three sums run in one order, so a long alternating series stays inside `[-1, 1]`.
+        z = reshape([isodd(t) ? 0.01 : -0.01 for t in 1:100_000], :, 1)
+        @test PortfolioOptimisers.factor_summary_autocorrelation(z)[1] == -1
         for N in 3:7, c in (0.1, 0.3, 1e8, 0.123456789)
             @test iszero(PortfolioOptimisers.factor_summary_exposure_variance(fill(c, 1, N,
                                                                                    1), 1,

@@ -846,7 +846,8 @@ Where:
 """
 function attribution_series_component(pnl::VecNum, retc::VecNum, total_vol::Number,
                                       sc::AnnualisationScale, mu_se)
-    _, vol = sample_mean_std(pnl)
+    # The component is a weighted sum of returns, so its round-off has the size of a price ratio.
+    _, vol = sample_mean_std(pnl, one(eltype(pnl)))
     cv = attribution_cov(pnl, retc)
     cv = iszero(vol) ? zero(cv) : cv
     return AttributionComponent(vol * sc.s2, cv / total_vol * sc.s2, cv / total_vol^2,

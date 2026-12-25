@@ -583,6 +583,12 @@ end
                                         PO.attribution_scale(12), nothing)
     @test iszero(c.vol) && iszero(c.vol_contrib) && iszero(c.pct_var) && isnan(c.corr)
     @test c.mu_contrib ≈ 12 * 3e-4
+    # A component of a portfolio that the factors span is a difference of returns: its entries are
+    # the round-off of those returns, and they correlate with nothing.
+    c = PO.attribution_series_component([isodd(t) ? 3e-17 : -1e-17 for t in 1:n],
+                                        ret .- mean(ret), std(ret),
+                                        PO.attribution_scale(12), nothing)
+    @test iszero(c.vol) && iszero(c.vol_contrib) && isnan(c.corr)
 end
 
 @testset "The remainder holds the intercept, the fee and the drift" begin

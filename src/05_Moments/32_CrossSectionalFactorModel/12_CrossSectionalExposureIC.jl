@@ -443,7 +443,7 @@ end
 
 Return the eight summary numbers of one factor's information coefficient series.
 
-The mean, the standard deviation and the hit rate read the observations at which the coefficient is finite, so an observation with no coefficient is in no denominator and the three agree on their sample. A series with no finite coefficient has no hit rate. The ratio has no answer where either of its two terms has none, and none where the standard deviation is zero. A series that is constant to round-off has a standard deviation of zero, by [`sample_mean_std`](@ref). The t-statistic, the p-value and the confidence interval of the mean come from the Mean Test `mt`, and they state whether the mean is far enough from zero to believe over the evidence there was.
+The mean, the standard deviation and the hit rate read the observations at which the coefficient is finite, so an observation with no coefficient is in no denominator and the three agree on their sample. A series with no finite coefficient has no hit rate. The ratio has no answer where either of its two terms has none, and none where the standard deviation is zero. A series that is constant to round-off has a standard deviation of zero, by [`is_round_off_spread`](@ref). The t-statistic, the p-value and the confidence interval of the mean come from the Mean Test `mt`, and they state whether the mean is far enough from zero to believe over the evidence there was.
 
 [`forecast_ic_summary`](@ref) calls this function too, so a coefficient of a factor exposure and a coefficient of a Return Forecast have the same summary.
 
@@ -479,7 +479,7 @@ The test reads the rows at their positions in `ic`. A row whose coefficient is `
   - [`forecast_ic_summary`](@ref)
   - [`forecast_ic_lags`](@ref)
   - [`mean_test`](@ref)
-  - [`sample_mean_std`](@ref)
+  - [`is_round_off_spread`](@ref)
 """
 function exposure_ic_factor_summary(ic::MatNum, k::Integer; lags::Integer = 0,
                                     window::Real = lags + 1,
@@ -488,14 +488,38 @@ function exposure_ic_factor_summary(ic::MatNum, k::Integer; lags::Integer = 0,
     w = resolve_mean_test_window(lags, window)
     Tm = real(eltype(ic))
     Ts = typeof(sqrt(one(Tm)))
-    x = Tm[v for v in view(ic, :, k) if isfinite(v)]
-    n = length(x)
-    m, sd = sample_mean_std(x)
+    P = size(ic, 1)
+    n = 0
+    s = zero(Tm)
+    h = 0
+    lo, hi = Tm(Inf), Tm(-Inf)
+    for t in 1:P
+        v = ic[t, k]
+        if isfinite(v)
+            n += 1
+            s += Tm(v)
+            h += v > 0
+            lo, hi = min(lo, Tm(v)), max(hi, Tm(v))
+        end
+    end
+    m = n > 0 ? s / n : Tm(NaN)
+    q = zero(Tm)
+    for t in 1:P
+        v = ic[t, k]
+        if isfinite(v)
+            d = Tm(v) - m
+            q += d * d
+        end
+    end
+    sd = n > 1 ? sqrt(q / (n - 1)) : Ts(NaN)
+    if is_round_off_spread(max(hi - m, m - lo), max(abs(lo), abs(hi)), n) && n > 1
+        sd = zero(sd)
+    end
     ir = isfinite(m) && isfinite(sd) && sd > zero(Ts) ? m / sd : Ts(NaN)
     res = mean_test(mt, view(ic, :, k), w, rng)
     return InformationCoefficientSummaryResult(m, sd, ir, res.t_stat, res.p_value,
                                                res.mean_ci_lower, res.mean_ci_upper,
-                                               n > 0 ? Tm(count(>(0), x)) / Tm(n) : Tm(NaN))
+                                               n > 0 ? Tm(h) / Tm(n) : Tm(NaN))
 end
 function exposure_ic_summary(ic::FactorDiagnosticResult; lags::Integer = 0,
                              window::Real = lags + 1,
