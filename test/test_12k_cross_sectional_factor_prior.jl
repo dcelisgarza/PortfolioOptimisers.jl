@@ -681,7 +681,10 @@ end
         @test all(CartesianIndices(am)) do k
             am[k] && return true
             t, j = k[1], i[k[2]]
-            z = mean(filter(isfinite, Z[t, :]))
+            # No asset has a standardised residual while each variance is in its warm-up,
+            # and the rule then gives zero.
+            zf = filter(isfinite, Z[t, :])
+            z = isempty(zf) ? 0.0 : mean(zf)
             return isapprox(pr.X[t, j], F[t, j] + z * sqrt(rr.esigma[j]); atol = 1e-14)
         end
         # An asset that the prior cannot price keeps its column of `NaN`.
