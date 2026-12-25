@@ -1,5 +1,5 @@
 ```@meta
-Description = "Online (c), public API of PortfolioOptimisers.jl: TimeDependent, NoDefault, PreviousWeightsFunction, TimeDependentCallable"
+Description = "Online (c), public API of PortfolioOptimisers.jl: TimeDependent, NoDefault, PreviousWeightsFunction, TimeDependentCallable."
 ```
 
 # Online (c)

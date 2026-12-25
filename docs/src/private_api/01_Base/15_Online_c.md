@@ -1,5 +1,5 @@
 ```@meta
-Description = "Online (c), private API of PortfolioOptimisers.jl: TD_Option, TD, fold_less_value, NestedScheduleHolder, schedule_reachable, …"
+Description = "Online (c), private API of PortfolioOptimisers.jl: TD_Option, TD, fold_less_value, NestedScheduleHolder, schedule_reachable, nested_schedule_fields, …"
 ```
 
 # Online (c): private API
