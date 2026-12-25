@@ -1526,6 +1526,8 @@ A missing entry is zero in the centred series, so it adds nothing to a sum of pr
 
 A series whose spread is round-off of its mean is constant: every entry of `d` is zero, so the long-run variance is not positive and the test answers `NaN`. The sum of a constant series over its count can miss its value, as `sum(fill(0.03, 100)) / 100` does, and two entries one unit in the last place apart, such as `0.3` and `0.1 + 0.2`, have a spread of the same size. The computed mean of ``n`` entries misses the exact mean by at most about ``n \\epsilon / 2`` times the largest absolute entry, the bound of a recursive sum, with ``\\epsilon`` the [`round_off_unit`](@ref) of the type of the mean. A largest absolute deviation of at most ``n \\epsilon`` times the largest absolute entry cannot be told apart from that error, and its t-statistic is of the order of ``1 / \\epsilon``. The factor ``n \\epsilon`` stops at one half, as [`is_round_off_spread`](@ref) states. An exact number type has ``\\epsilon = 0``, so only an exactly constant series is constant.
 
+From a factor of one half on, that bound can be smaller than the error of the mean of a constant series, because the sum in a short number type stops growing. The mean is then clamped to the least and the greatest finite entry, so the mean of a constant series is its value. The clamp changes nothing in exact arithmetic.
+
 # Arguments
 
   - `c`: The series.
@@ -1548,6 +1550,10 @@ function mean_test_centred(c::VecNum, span::AbstractMeanTestSpan)
     Tm = real(eltype(c))
     n, s, i1, i2 = finite_sum_bounds(c, Tm)
     m = n > 0 ? s / n : Tm(NaN)
+    if n * round_off_unit(Tm) >= one(Tm) / 2
+        lo, hi = extrema(Iterators.filter(isfinite, c))
+        m = clamp(m, lo, hi)
+    end
     P = iszero(n) ? 0 : i2 - i1 + 1
     d = Vector{typeof(m)}(undef, P)
     f = falses(P)

@@ -1419,6 +1419,17 @@ end
 
             @test all(isnan, mean_test_values(PO.mean_test(t, v, 1, PO.mean_test_rng(t))))
         end
+        # A long series of a short type stops the sum from growing, so the computed mean
+        # leaves the range of the entries. The clamp keeps a constant series constant.
+        v16 = fill(Float16(0.1), 6000)
+        v16[7] = NaN16
+        for t in (mt, OverlapMeanTest())
+            @test all(isnan, mean_test_values(PO.mean_test(t, v16, 1, PO.mean_test_rng(t))))
+        end
+        # The mean of a series inside its range keeps its bits where the clamp runs.
+        w16 = repeat(Float16[0.1, -0.05, 0.02], 200)
+        @test PO.mean_test_centred(w16, PO.FiniteEntrySpan())[1] ===
+              foldl(+, w16; init = zero(Float16)) / length(w16)
         # `sample_mean_std` reads the same rule, and an empty series and one entry keep `NaN`.
         for v in (u, u32, ub, fill(0.03, 100), fill(3 // 10, 40))
             m, s = PO.sample_mean_std(v)
