@@ -2716,7 +2716,7 @@ end
     # Asset 1 is alone in "A" from the first row, so its variance is zero. Assets 2 and 3
     # share "B" until row 60, and asset 3 moves to "C" at row 61, so asset 2 is alone from
     # there and its variance decays from a positive value. Each of the two has one row with no
-    # return, where the fit marks nothing and the variance of the row before stays.
+    # return, where the fit marks nothing and the recursion of the variance takes no step.
     PO = PortfolioOptimisers
     rng = StableRNG(3122)
     T, N, s = 100, 12, 61
@@ -2758,7 +2758,9 @@ end
     @test all(x -> iszero(x) || isnan(x), view(vs, :, 1))
     @test all(>(0), view(vs, lone2, 2))
     @test iszero(vs[89, 1])
-    @test vs[94, 2] == vs[93, 2]
+    # The default variance scales every asset by one regime multiplier, so the kept variance is
+    # positive and not equal to that of the row before.
+    @test isnan(csr.eps[94, 2]) && vs[94, 2] > 0
 
     metric = InverseIdiosyncraticVarianceMetric()
     u = PO.cs_diagnostic_weights(metric, csfm)

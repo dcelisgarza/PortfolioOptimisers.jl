@@ -320,7 +320,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Return whether the idiosyncratic variance of an asset last read a Leverage-One Pair.
 
-A variance recursion takes a step only where the residual is finite. An active asset with no return at an observation keeps the variance of its last residual, and the fit does not mark that observation. When the last residual was that of a Leverage-One Pair, the kept variance states nothing either. The mark of a variance is therefore the mark of the last residual that it read.
+A variance recursion takes a step only where the residual is finite. An active asset with no return at an observation keeps the variance of its last residual, and the fit does not mark that observation. When the last residual was that of a Leverage-One Pair, the kept variance states nothing either. A multiplier that scales every asset, such as that of [`RegimeAdjustedExpWeightedVariance`](@ref), can move the value and adds nothing about the asset. The mark of a variance is therefore the mark of the last residual that it read.
 
 The fit marks a pair with a finite residual only. A mark at a pair with no residual comes from [`leverage_one_variance_mask`](@ref), which writes it for a kept variance. The function reads that mark as the answer, so a block of some observations keeps a mark whose residual is before its first observation.
 
