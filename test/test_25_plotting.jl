@@ -13,6 +13,24 @@ function PortfolioOptimisers.get_observation_weights(::AnalyticPlotWeights,
                                                      kwargs...)
     return StatsBase.aweights(collect(StatsBase.eweights(length(X), 0.05)))
 end
+# A rule of the user that calls every series constant, so a figure that keeps its volatility did
+# not receive the rule.
+struct EveryPlottedConstant <: PortfolioOptimisers.AbstractConstantSeriesRule end
+function PortfolioOptimisers.is_round_off_spread(::EveryPlottedConstant, ::Number, ::Number,
+                                                 ::Number, ::Integer)
+    return true
+end
+# A Mean Test of the user that counts its calls, so a figure that leaves the count at zero did
+# not pass the test to its table.
+struct CountedPlotTest <: PortfolioOptimisers.AbstractMeanTestEstimator
+    calls::Base.RefValue{Int}
+end
+CountedPlotTest() = CountedPlotTest(Ref(0))
+function PortfolioOptimisers.mean_test(mt::CountedPlotTest, c::PortfolioOptimisers.VecNum,
+                                       window::Real, rng)
+    mt.calls[] += 1
+    return PortfolioOptimisers.mean_test(OverlapMeanTest(), c, window, rng)
+end
 @testset "Plotting" begin
     using Test, PortfolioOptimisers, StatsPlots, GraphRecipes, Clarabel, CSV, TimeSeries,
           TOML, LinearAlgebra, Random, Statistics, StatsBase
@@ -911,6 +929,12 @@ end
                                             for f in
                                                 fieldnames(PerformanceSummaryResult)[2:end])...)
         @test pext.performance_summary_entry_labels(unnamed) == ["Entry 1"]
+        # The rule of a constant series goes to the summary and not to the bars (#3071).
+        ps_flat = performance_summary(X * w; constant = EveryPlottedConstant())
+        @test iszero(ps_flat.ann_volatility)
+        y_flat = plot_performance_summary(X * w; constant = EveryPlottedConstant()).series_list[1][:y]
+        @test isequal(y_flat, plot_performance_summary(ps_flat).series_list[1][:y])
+        @test !isequal(y_flat, plot_performance_summary(X * w).series_list[1][:y])
         # One entry with an extra measure draws one bar more.
         p_one = plot_performance_summary(X * w; measures = [:mdd => MaximumDrawdown()])
         @test length(p_one[1][:xaxis][:ticks][2]) == 12
@@ -1211,6 +1235,14 @@ end
         p_fsv = plot_factor_model_summary(PortfolioOptimisers.port_opt_view(fs, 2:3))
         @test length(p_fsv.series_list) >= 2
         @test is_plot(plot_factor_model_summary(csfm_fs; ppy = 252, step = 3))
+        # The rule of a constant series goes to the summary (#3071).
+        fs_flat = factor_model_summary(csfm_fs; step = 3, constant = EveryPlottedConstant())
+        @test all(iszero, fs_flat.ann_volatility)
+        bars_fs(p) = [sr[:y] for sr in p.series_list]
+        b_flat = bars_fs(plot_factor_model_summary(csfm_fs; step = 3,
+                                                   constant = EveryPlottedConstant()))
+        @test isequal(b_flat, bars_fs(plot_factor_model_summary(fs_flat)))
+        @test !isequal(b_flat, bars_fs(plot_factor_model_summary(csfm_fs; step = 3)))
         @test is_plot(plot_factor_model_summary(pr_fs; ppy = 252, step = 3))
         @test is_plot(plot_factor_model_summary(csfm_fs; ppy = 252, step = 3,
                                                 nf = ["a", "b", "c"], weighting = nothing,
@@ -1507,6 +1539,25 @@ end
         @test all(isequal.(plot_forecast_portfolio_decay(fe_fp, rd_fp, csfm_fp; n = 3,
                                                          ppy = p2).series_list[1][:y],
                            t_dc2.rank_ann_return))
+        # The Mean Test and the rule of a constant series reach the table of each window
+        # figure (#3071). They fell into `kwargs...` too, and the chart took them in silence.
+        t_dcf = forecast_decay(fe_fp, eps_fp; n = 3, constant = EveryPlottedConstant())
+        @test !isequal(t_dcf.rank_sharpe, t_dc.rank_sharpe)
+        for (f, verb) in ((plot_forecast_ic_by_holding_period, forecast_holding_period),
+                          (plot_forecast_portfolio_by_holding_period, forecast_holding_period),
+                          (plot_forecast_ic_decay, forecast_decay),
+                          (plot_forecast_portfolio_decay, forecast_decay)),
+            args in ((fe_fp, eps_fp), (fe_fp, rd_fp, csfm_fp))
+
+            mt, mv = CountedPlotTest(), CountedPlotTest()
+            p_mt = f(args...; n = 3, mt = mt, constant = EveryPlottedConstant())
+            t_mt = verb(args...; n = 3, mt = mv, constant = EveryPlottedConstant())
+            @test mt.calls[] == mv.calls[] > 0
+            if length(p_mt.series_list) == 4
+                @test isequal(p_mt.series_list[2][:y], t_mt.rank_sharpe)
+                @test isequal(p_mt.series_list[4][:y], t_mt.zscore_sharpe)
+            end
+        end
         # The carrier-and-block arity builds the target history off the block, so it draws
         # the same table without the caller holding one.
         @test all(isequal.(plot_forecast_ic_decay(fe_fp, rd_fp, csfm_fp; n = 3).series_list[2][:y],
@@ -1583,6 +1634,33 @@ end
         @test unique([sr[:label] for sr in p_one.series_list]) == ["Forecast 1"]
         @test length(p_one[1][:xaxis][:ticks][2]) == 12
         @test is_plot(plot_forecast_evaluation_summary(fe_fp, csfm_fp))
+        # Every keyword of the summary goes to the summary, and none to the chart (#3071).
+        bars_fp(p) = [sr[:y] for sr in p.series_list]
+        fs_flat = forecast_evaluation_summary(fe_fp; constant = EveryPlottedConstant())
+        @test iszero(fs_flat.rank_ann_volatility)
+        for args in ((fe_fp,), ([fe_fp],), (fe_fp, csfm_fp), ([fe_fp], csfm_fp))
+            mt = CountedPlotTest()
+            b_flat = bars_fp(plot_forecast_evaluation_summary(args...; mt = mt,
+                                                              constant = EveryPlottedConstant()))
+            @test mt.calls[] == 2
+            @test isequal(b_flat,
+                          bars_fp(plot_forecast_evaluation_summary(forecast_evaluation_summary(args...;
+                                                                                               constant = EveryPlottedConstant()))))
+            @test !isequal(b_flat, bars_fp(plot_forecast_evaluation_summary(args...)))
+        end
+        # Evaluations on different dates raise, unless the caller aligns or lists them.
+        # One panel with a blank first row starts a date later.
+        late_fp = copy(alpha_fp)
+        late_fp[1, :] .= NaN
+        fe_late_fp = forecast_evaluation(late_fp, y_fp; ppy = 252)
+        @test_throws PortfolioOptimisers.ConflictingArgumentError plot_forecast_evaluation_summary([fe_fp,
+                                                                                                    fe_late_fp])
+        for kw in ((; align = true), (; paired = false))
+            fes = [fe_fp, fe_late_fp]
+            @test isequal(bars_fp(plot_forecast_evaluation_summary(fes; kw...)),
+                          bars_fp(plot_forecast_evaluation_summary(forecast_evaluation_summary(fes;
+                                                                                               kw...))))
+        end
         @test is_plot(plot_forecast_evaluation_summary([fe_fp]; quantiles = (0.2,)))
         @test is_plot(plot_forecast_evaluation_summary([fe_fp], csfm_fp;
                                                        weighting = RegressionWeightMetric(),

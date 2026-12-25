@@ -443,7 +443,7 @@ end
 
 Return the eight summary numbers of one factor's information coefficient series.
 
-The mean, the standard deviation and the hit rate read the observations at which the coefficient is finite, so an observation with no coefficient is in no denominator and the three agree on their sample. A series with no finite coefficient has no hit rate. The ratio has no answer where either of its two terms has none, and none where the standard deviation is zero. The t-statistic, the p-value and the confidence interval of the mean come from the Mean Test `mt`, and they state whether the mean is far enough from zero to believe over the evidence there was.
+The mean, the standard deviation and the hit rate read the observations at which the coefficient is finite, so an observation with no coefficient is in no denominator and the three agree on their sample. A series with no finite coefficient has no hit rate. The ratio has no answer where either of its two terms has none, and none where the standard deviation is zero. A series that is constant to round-off has a standard deviation of zero, by [`sample_mean_std`](@ref). The t-statistic, the p-value and the confidence interval of the mean come from the Mean Test `mt`, and they state whether the mean is far enough from zero to believe over the evidence there was.
 
 [`forecast_ic_summary`](@ref) calls this function too, so a coefficient of a factor exposure and a coefficient of a Return Forecast have the same summary.
 
@@ -479,41 +479,24 @@ The test reads the rows at their positions in `ic`. A row whose coefficient is `
   - [`forecast_ic_summary`](@ref)
   - [`forecast_ic_lags`](@ref)
   - [`mean_test`](@ref)
+  - [`sample_mean_std`](@ref)
 """
 function exposure_ic_factor_summary(ic::MatNum, k::Integer; lags::Integer = 0,
                                     window::Real = lags + 1,
                                     mt::AbstractMeanTestEstimator = WildBootstrapMeanTest(),
                                     rng = mean_test_rng(mt))::InformationCoefficientSummaryResult
     w = resolve_mean_test_window(lags, window)
-    P = size(ic, 1)
     Tm = real(eltype(ic))
     Ts = typeof(sqrt(one(Tm)))
-    n = 0
-    s = zero(Tm)
-    h = 0
-    for t in 1:P
-        v = ic[t, k]
-        if isfinite(v)
-            n += 1
-            s += Tm(v)
-            h += v > 0
-        end
-    end
-    m = n > 0 ? s / n : Tm(NaN)
-    q = zero(Tm)
-    for t in 1:P
-        v = ic[t, k]
-        if isfinite(v)
-            d = Tm(v) - m
-            q += d * d
-        end
-    end
-    sd = n > 1 ? sqrt(q / (n - 1)) : Ts(NaN)
+    # A lazy filter: the sums run over the finite rows in place, with no copy of the column.
+    x = Iterators.filter(isfinite, view(ic, :, k))
+    n = count(Returns(true), x)
+    m, sd = sample_mean_std(x, zero(Tm), n)
     ir = isfinite(m) && isfinite(sd) && sd > zero(Ts) ? m / sd : Ts(NaN)
     res = mean_test(mt, view(ic, :, k), w, rng)
     return InformationCoefficientSummaryResult(m, sd, ir, res.t_stat, res.p_value,
                                                res.mean_ci_lower, res.mean_ci_upper,
-                                               n > 0 ? Tm(h) / Tm(n) : Tm(NaN))
+                                               n > 0 ? Tm(count(>(0), x)) / Tm(n) : Tm(NaN))
 end
 function exposure_ic_summary(ic::FactorDiagnosticResult; lags::Integer = 0,
                              window::Real = lags + 1,
