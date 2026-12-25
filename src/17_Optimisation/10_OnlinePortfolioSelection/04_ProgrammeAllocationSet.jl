@@ -99,7 +99,7 @@ The constructor of [`ConstraintBlock`](@ref) checks each slot on its own: the va
 
   - `sc` and `so` are finite and `> 0`. A negative scale flips the rows or the sense of the objective, and a zero scale removes them.
 
-  - No slot of `cbe` holds a [`TimeDependent`](@ref). No fold loop resolves a schedule inside an Allocation Set, so the constructor refuses it with an `ArgumentError`. Schedule the whole set instead, `OnlinePortfolioSelection(; set = TimeDependent([…]))`.
+  - No slot of `cbe` holds a [`TimeDependent`](@ref). No fold loop resolves a schedule in a slot of the block of an Allocation Set, so the constructor refuses it with an `ArgumentError`. A schedule in a field of the prior `pe` resolves. For a slot of the block, schedule the whole set, `OnlinePortfolioSelection(; set = TimeDependent([…]))`.
 
   - If `gbgt` is given: `sbgt` is not a number, because the budget of one and a number in `sbgt` already fix the gross exposure. If `wb` is a [`WeightBounds`](@ref), one of its bounds admits a short weight. If `gbgt` has an upper end, it is at least one, because the gross exposure is at least the budget of one ([`assert_gross_budget_admissible`](@ref)). An `ArgumentError` is thrown otherwise.
 
@@ -260,7 +260,7 @@ ProgrammeAllocationSet
         # that reads the returns resolves at stage 2, on the rows of each step (#2059).
         tdfs = typed_time_dependent_fields(cbe)
         @argcheck(isempty(tdfs),
-                  ArgumentError("the slot `$(first(tdfs))` of a `ProgrammeAllocationSet` holds a `TimeDependent` schedule, and no fold loop resolves a schedule inside an Allocation Set: the online head resolves a schedule of the whole set. Schedule the set, `OnlinePortfolioSelection(; set = TimeDependent([...]))`, and give each entry a static slot."))
+                  ArgumentError("the slot `$(first(tdfs))` of a `ProgrammeAllocationSet` holds a `TimeDependent` schedule, and no fold loop resolves a schedule in a slot of the block of an Allocation Set: the online head resolves a schedule of the whole set. Schedule the set, `OnlinePortfolioSelection(; set = TimeDependent([...]))`, and give each entry a static slot."))
         if name_keyed(cbe)
             @argcheck(!isnothing(cbe.sets),
                       IsNothingError("sets cannot be nothing when estimator-type fields are provided"))

@@ -181,6 +181,7 @@ end
         # of equal values does, so both raise the same row cause.
         X = randn(StableRNG(12), 7, 6)
         Xp = X[1:6, :]
+        Xl = randn(StableRNG(12), 10, 6)
         cause = "the number of observations to be larger than p, got the number of observations = 6 and p = 6"
         dyn = SimpleExpectedReturns(; w = HullOnesWeights())
         sta = SimpleExpectedReturns(; w = StatsBase.Weights(ones(6)))
@@ -195,8 +196,9 @@ end
                 @test_throws cause cov(ce, Xp)
                 @test occursin(cause, POR.fit_rows_message(ce, Xp))
             end
-            # One more observation fits, with the dynamic weights.
-            @test isposdef(cov(MinimumCovarianceDeterminant(; me = a, ssc = nothing), X))
+            # A longer window fits, with the dynamic weights. The joint location of the Tyler
+            # fit needs more than one observation more (#2994).
+            @test isposdef(cov(MinimumCovarianceDeterminant(; me = a, ssc = nothing), Xl))
         end
     end
     @testset "The row limit of an MCD subset reads whether the centre is fixed" begin
@@ -365,6 +367,8 @@ end
         # limit reads them too: a weight of zero leaves 7 observations of 8 assets to Tyler.
         W = randn(StableRNG(4), 10, 8)
         wz = StatsBase.Weights([zeros(3); ones(7)])
+        # The joint location of the second needs one observation more, and the cause names the
+        # same count (#2994).
         tyler_cause = "observations of positive weight = 7 and p = 8"
         for ce in (Covariance(; w = wz, ce = TylerCovariance()),
                    Covariance(; me = RobustExpectedReturns(; ce = TylerCovariance()), w = wz))
