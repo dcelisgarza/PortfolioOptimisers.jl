@@ -321,11 +321,14 @@ function set_allocation_set_bounds!(model::JuMP.Model, wb::WeightBounds)::Nothin
 end
 """
     set_projection_objective!(model::JuMP.Model, proj::EuclideanProjection, q::AbstractVector)
-    set_projection_objective!(model::JuMP.Model, proj::EntropicProjection, q::AbstractVector)
+    set_projection_objective!(model::JuMP.Model, proj::EntropicProjection, q::AbstractVector,
+                              w::AbstractVector = get_w(model))
     set_projection_objective!(model::JuMP.Model, proj::GramProjection, q::AbstractVector)
     set_projection_objective!(model::JuMP.Model, proj::DiagonalProjection, q::AbstractVector)
-    set_projection_objective!(model::JuMP.Model, proj::TsallisProjection, q::AbstractVector)
-    set_projection_objective!(model::JuMP.Model, proj::LogBarrierProjection, q::AbstractVector)
+    set_projection_objective!(model::JuMP.Model, proj::TsallisProjection, q::AbstractVector,
+                              w::AbstractVector = get_w(model))
+    set_projection_objective!(model::JuMP.Model, proj::LogBarrierProjection,
+                              q::AbstractVector, w::AbstractVector = get_w(model))
 
 Sets the objective of the projection programme to the geometry's divergence from the raw step `q`, plus the Objective Penalty.
 
@@ -392,6 +395,7 @@ Where:
   - $(arg_dict[:model])
   - `proj`: The Projection Geometry.
   - `q`: The raw step.
+  - `w`: The weights that the divergence reads, one for each entry of `q`. The entropic, Tsallis and log-barrier methods take it, and its default is the `w` of the model. A programme of a [`JuMPWeightFinaliser`](@ref) with Weight Levels gives the assets of level zero, see [`solve_finaliser_programme!`](@ref).
 
 # Validation
 
@@ -415,14 +419,14 @@ function set_projection_objective!(model::JuMP.Model, ::EuclideanProjection,
     return nothing
 end
 function set_projection_objective!(model::JuMP.Model, ::EntropicProjection,
-                                   q::AbstractVector)::Nothing
+                                   q::AbstractVector,
+                                   w::AbstractVector = get_w(model))::Nothing
     @argcheck(all(x -> x >= zero(x), q),
               DomainError(q,
                           "the entropic projection is defined on non-negative raw steps alone: `log w` is undefined below zero"))
     @argcheck(sum(q) > zero(eltype(q)),
               DomainError(q,
                           "the entropic projection needs a positive entry to normalise: a raw step of zeros has no projection onto the simplex"))
-    w = get_w(model)
     sc = get_constraint_scale(model)
     so = get_objective_scale(model)
     pos = findall(x -> x > zero(x), q)
@@ -453,8 +457,9 @@ function set_projection_objective!(model::JuMP.Model, proj::GramProjection,
     return nothing
 end
 function set_projection_objective!(model::JuMP.Model, proj::TsallisProjection,
-                                   q::AbstractVector)::Nothing
-    pos, w, sc, so = barrier_objective_entries(model, q)
+                                   q::AbstractVector,
+                                   w::AbstractVector = get_w(model))::Nothing
+    pos, sc, so = barrier_objective_entries(model, q, w)
     a = proj.alpha
     P = length(pos)
     JuMP.@variable(model, t_proj[1:P])
@@ -469,8 +474,9 @@ function set_projection_objective!(model::JuMP.Model, proj::TsallisProjection,
     return nothing
 end
 function set_projection_objective!(model::JuMP.Model, ::LogBarrierProjection,
-                                   q::AbstractVector)::Nothing
-    pos, w, sc, so = barrier_objective_entries(model, q)
+                                   q::AbstractVector,
+                                   w::AbstractVector = get_w(model))::Nothing
+    pos, sc, so = barrier_objective_entries(model, q, w)
     JuMP.@variable(model, t_proj[1:length(pos)])
     # `t_i ≤ log w_i` is the exponential cone `1 · exp(t_i) ≤ w_i`.
     for (i, j) in enumerate(pos)
@@ -587,13 +593,13 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Prepares the entries that a barrier objective is written over.
 
-It refuses a raw step with a negative entry or with no positive entry. It fixes the weight of every zero entry of `q` at zero. It returns the positive indices, the model's `w` and the two scales.
+It refuses a raw step with a negative entry or with no positive entry. It fixes the weight of every zero entry of `q` at zero. It returns the positive indices and the two scales.
 
 # JuMP formulation
 
 ## Variables
 
-  - `w`: read from the model.
+  - `w`: read.
 
 ## Constraints
 
@@ -608,6 +614,7 @@ Where:
 
   - $(arg_dict[:model])
   - `q`: The raw step.
+  - `w`: The weights of the model that the objective reads, one for each entry of `q`.
 
 # Validation
 
@@ -616,7 +623,7 @@ Where:
 
 # Returns
 
-  - `(pos, w, sc, so)::Tuple`: The indices of the positive entries of `q`, the model's `w`, the constraint scale and the objective scale.
+  - `(pos, sc, so)::Tuple`: The indices of the positive entries of `q`, the constraint scale and the objective scale.
 
 # Related
 
@@ -624,20 +631,19 @@ Where:
   - [`TsallisProjection`](@ref)
   - [`LogBarrierProjection`](@ref)
 """
-function barrier_objective_entries(model::JuMP.Model, q::AbstractVector)
+function barrier_objective_entries(model::JuMP.Model, q::AbstractVector, w::AbstractVector)
     @argcheck(all(x -> x >= zero(x), q),
               DomainError(q,
                           "a barrier projection is defined on non-negative raw steps alone: the potential is undefined below zero"))
     @argcheck(sum(q) > zero(eltype(q)),
               DomainError(q,
                           "a barrier projection needs a positive entry: a raw step of zeros has no projection, because a zero stays zero under the potential"))
-    w = get_w(model)
     sc = get_constraint_scale(model)
     zs = findall(iszero, q)
     if !isempty(zs)
         JuMP.@constraint(model, sc * view(w, zs) == 0)
     end
-    return findall(x -> x > zero(x), q), w, sc, get_objective_scale(model)
+    return findall(x -> x > zero(x), q), sc, get_objective_scale(model)
 end
 """
     projection_solver(proj::AbstractProjectionGeometry, set::ProgrammeAllocationSet)

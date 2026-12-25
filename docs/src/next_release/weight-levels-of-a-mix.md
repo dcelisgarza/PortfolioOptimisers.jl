@@ -19,6 +19,8 @@ An asset of exactly zero risk takes the whole book of an inverse-risk optimiser,
 PortfolioOptimisers.schur_repair_flag(::MyAlgorithm, flag::Bool, ::Number) = flag
 ```
 
+**A slot of a [`JuMPWeightFinaliser`](@ref) can need a few solves.** The finaliser has one solve when the assets of zero risk can hold the book inside the slot. Otherwise it has up to two solves for each Weight Level that the book uses, and one more. State a [`SquaredL2Norm`](@ref) when the block also holds a penalty. Under a norm that is not squared, the last solve weighs the penalty against the deviation of the assets of zero risk alone.
+
 **A positional call of the constructor of seven results breaks.** It takes one argument more, and the old call raises a `MethodError`. The results are [`NaiveOptimisationResult`](@ref), [`HierarchicalResult`](@ref), [`SchurComplementHierarchicalRiskParityResult`](@ref), [`NestedClusteredResult`](@ref), [`StackingResult`](@ref), [`SubsetResamplingResult`](@ref) and [`BlendResult`](@ref). The new argument `wl` comes directly after `w`, and `nothing` is the value of a book with no levels. A call with keywords needs no change:
 
 ```julia

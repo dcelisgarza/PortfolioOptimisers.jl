@@ -691,7 +691,7 @@ A small risk ``e`` gives each asset a positive weight, and the finaliser has an 
  2. `wf` is an [`EntropicWeightFinaliser`](@ref): return the same vector. Under a negative lower bound the entropic projection is not defined, so return `w`.
  3. `wf` is a [`ThresholdWeightFinaliser`](@ref): return [`tail_level_weights`](@ref), which its rule reads as held weights. When its rule is `nothing` on the long side, the mass goes to cash and not to the other assets, so return `w`.
  4. `wf` is a [`JuMPWeightFinaliser`](@ref) whose objective does not divide by the weights, see [`divides_by_target`](@ref): return `w`.
- 5. `wf` is a [`JuMPWeightFinaliser`](@ref) with no slot, and a level above zero shares the budget: return the exact minimiser, [`active_level_weights`](@ref) for the levels of [`minimiser_levels`](@ref). The programme then has nothing to solve. With a slot, with an objective of your own, or when level zero holds the budget, return [`tail_level_weights`](@ref).
+ 5. `wf` is any other [`JuMPWeightFinaliser`](@ref). With an objective of your own, return [`tail_level_weights`](@ref). With no slot, return the exact minimiser where bounds alone have one: the book of [`active_level_book`](@ref) for the levels of [`minimiser_levels`](@ref). It is exact when a level above zero shares the budget, and at level zero under the entropic divergence and the L-infinity norm. The programme then has nothing to solve. Otherwise return `w`, and [`solve_finaliser_programme!`](@ref) finds the limit from the levels.
  6. `wf` is any other finaliser: return `w`. The answer of a finaliser that is continuous in the weights, such as [`EuclideanWeightFinaliser`](@ref), is then its limit.
 
 A finaliser of your own that scales the weights adds a method that calls [`active_level_weights`](@ref).
@@ -880,7 +880,7 @@ Where:
 The answer of the finaliser differs from its limit by a term of the order of ``\\delta``, so the finaliser picks the ratio:
 
   - [`ThresholdWeightFinaliser`](@ref) moves mass by ratios alone, so it takes the machine epsilon of the weights. With many levels it takes a larger ratio, so that the last level does not underflow. An asset that gets no mass keeps a weight of at most this order, and not an exact zero, when it has no threshold.
-  - [`JuMPWeightFinaliser`](@ref) gives the solver coefficients of up to the inverse of the smallest weight, and [`target_level_ratio`](@ref) picks the ratio that the solver can read.
+  - [`JuMPWeightFinaliser`](@ref) with an objective of your own gives the solver coefficients of up to the inverse of the smallest weight. [`target_level_ratio`](@ref) picks the ratio that the solver can read. The library's own objectives do not read these weights.
 
 # Arguments
 
@@ -1028,7 +1028,7 @@ end
 
 Finalises a book with [`WeightLevels`](@ref) from its start [`level_weights`](@ref).
 
-The method for a [`JuMPWeightFinaliser`](@ref) also gives the programme a scale for each target, see [`target_scale`](@ref).
+The method for a [`JuMPWeightFinaliser`](@ref) also gives the levels to its programme when [`minimiser_levels`](@ref) knows the objective. [`solve_finaliser_programme!`](@ref) reads them.
 
 # Arguments
 

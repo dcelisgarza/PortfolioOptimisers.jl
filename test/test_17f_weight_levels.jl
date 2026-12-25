@@ -283,7 +283,7 @@ end
             exact = herc(V7, three, c3, bounds(; ub = caps); wf = jf())
             res = herc(V7, three, c3, bounds(); wf = jf(; lcse = lcse), sets = sets)
             @test solved(exact) && solved(res)
-            @test res.w ≈ exact.w atol = 1e-3
+            @test res.w ≈ exact.w atol = 1e-4
             if isa(alg, EntropicProjection)
                 @test exact.w ≈ herc(V7, three, c3, bounds(; ub = caps)).w atol = 1e-8
             end
@@ -322,26 +322,20 @@ end
         @test PO.tail_level_weights(w, WL([1.0, -1, -1, -1], [0, 1, 1, 1]), d) == w
         @test eltype(PO.tail_level_weights(Float32.(w), WL(ones(Float32, 4), [0, 1, 1, 1]),
                                            d)) === Float32
-        # Each finaliser picks the ratio of the levels. The least target of a programme does not
-        # move with the number of levels, because a solver refuses a large coefficient. The
-        # entropic programme gives each level its own scale. The ratio of the threshold
-        # finaliser keeps the last level above an underflow.
+        # The ratio of the threshold finaliser keeps the last level above an underflow.
         flat(T, K) = (T[1; zeros(T, K)], WL(ones(T, K + 1), collect(0:K)))
-        # A slot leaves the programme to the solver.
-        lcse = LinearConstraintEstimator(; val = "a1 <= 0.2")
-        jf = JuMPWeightFinaliser(; slv = slv, lcse = lcse)
-        je = JuMPWeightFinaliser(; slv = slv, lcse = lcse, alg = EntropicProjection())
         tf = ThresholdWeightFinaliser(; lt = Threshold(; val = 0.1))
         least(wf, T, K) = minimum(PO.level_weights(wf, wb, flat(T, K)...))
-        for K in 1:3
-            @test least(jf, Float64, K) ≈ sqrt(eps()) rtol = 1e-2
-            @test least(je, Float64, K) ≈ sqrt(eps())^K rtol = 1e-6
-        end
-        @test least(jf, Float32, 1) ≈ eps(Float32) rtol = 1e-5
-        @test least(je, Float32, 8) >= floatmin(Float32)
         @test least(tf, Float64, 1) ≈ eps() rtol = 1e-6
         @test least(tf, Float64, 2) ≈ eps()^2 rtol = 1e-6
         @test least(tf, Float32, 8) >= floatmin(Float32)
+        # A slot leaves the limit book to the programme, which reads the levels.
+        lcse = LinearConstraintEstimator(; val = "a1 <= 0.2")
+        x, xl = flat(Float64, 3)
+        for alg in (ErrorWeightFinaliser(), EntropicProjection())
+            jf = JuMPWeightFinaliser(; slv = slv, lcse = lcse, alg = alg)
+            @test PO.level_weights(jf, wb, x, xl) === x
+        end
 
         # The levels of the minimiser of each objective.
         ml = WL([0.5, 2, 3, 2, 1], [0, 1, 1, 1, 2])
@@ -365,10 +359,6 @@ end
                                                                  dev = AbsoluteWeightDeviation()),
                                             ml))
         @test isnothing(PO.minimiser_levels(EuclideanProjection(), ml))
-        @test PO.target_scale(EntropicProjection(), [0.5, 0.25, 1e-8, 2e-8, 0],
-                              WL([2.0, 1, 1, 2, 0], [0, 0, 1, 1, 2])) ==
-              [0.5, 0.5, 2e-8, 2e-8, 1]
-        @test isnothing(PO.target_scale(rel(L2Norm()), [1.0, 0], WL([1.0, 1], [0, 1])))
 
         @test PO.branch_level(0.0, 0.0) == (0.5, 0)
         @test PO.branch_level(0.0, 2.0) == (1, 0)

@@ -110,20 +110,16 @@ on one of the other assets it did not reach the fallback: that asset took the wh
    entropic projection start from the exact limit of the book that keeps the ratios
    (`active_level_weights`). So does a `JuMPWeightFinaliser` whose objective divides by the input
    weights, when bounds alone hold it and a level above zero shares: its minimiser is the same book
-   for other coefficients (`minimiser_levels`), and no solver runs. `ThresholdWeightFinaliser`, and
-   such a programme with a slot, start from a very small weight in place of each zero
-   (`tail_level_weights`). The threshold rule reads ratios alone, so its levels are the machine
-   epsilon apart. A programme takes a larger ratio (`target_level_ratio`), because a solver refuses
-   a coefficient near `1 / eps`. The ratio keeps the smallest target near `1.5e-8` for each number
-   `K` of levels above zero, so it is `1.5e-8` for one level, `1.2e-4` for two and `2.5e-3` for
-   three. The answer misses the limit by a term of that order, and by more under a Tsallis or a
-   log-barrier divergence when two inverse risks are nearly equal. The entropic programme does not pay
-   it: it divides the targets of each level by the largest one of that level (`target_scale`), which
-   moves no minimiser, and its ratio stays `1.5e-8`. One scale for all levels does not do that: with
-   two levels above zero, Clarabel stopped or missed a weight by 0.2. A census of random books with
-   up to 20 assets solved each active level with one scale for each level, with an error of at most
-   `1e-4`. A finaliser that is continuous in the weights, such as `EuclideanWeightFinaliser`, keeps
-   its input, because its answer there is its limit.
+   for other coefficients (`minimiser_levels`), and no solver runs. `ThresholdWeightFinaliser` starts
+   from a very small weight in place of each zero (`tail_level_weights`). Its rule reads ratios
+   alone, so its levels are the machine epsilon apart. A finaliser that is continuous in the weights,
+   such as `EuclideanWeightFinaliser`, keeps its input, because its answer there is its limit.
+   A programme with a slot finds its limit with a sequence of solves (`solve_finaliser_programme!`).
+   The first solve holds each asset above level zero at its least weight. When it is feasible it has
+   the answer, so such a book has one solve. Otherwise one solve minimises the term of each level,
+   from the highest level in use to the first, and holds it. The last solve has the objective of the
+   finaliser. The entropic divergence needs one solve for all the levels above zero, whatever their
+   number. A stage that fails is a failure of the finaliser, so the fallback chain runs.
 3. **The loop gives the exact limit under a floor.** At a small positive risk the loop pins an asset
    at a floor under its share and never frees it, so it has no sharp limit there. The exact limit
    gives the asset its share.
@@ -131,6 +127,12 @@ on one of the other assets it did not reach the fallback: that asset took the wh
    the rule of #2867, by which two branches of zero risk split at one half. A cluster risk that
    combines a vector of measures is that number times the same combination of their scales.
 
+Refused: very small targets in one solve of a programme with a slot. A solver refuses a coefficient
+near `1 / eps`, so the ratio of two levels was `1.5e-8` for one level above zero, `1.2e-4` for two and
+`2.5e-3` for three, and the answer missed the limit by a term of that order. The entropic form needed
+one scale for each level, and it lost the ratio of two levels that a row ties. An objective of a user
+alone keeps these targets (`target_level_ratio`), because the library does not know its stages.
+Refused: a book of an earlier stage as the answer of a failed one, because it is not the limit.
 Refused: a second vector in the call of the finaliser, which breaks each method of a user and holds
 two levels only. A filled vector from the head, which gives the Euclidean finaliser a book that is
 not its limit. A very small weight for every finaliser, which leaves the loop with no sharp limit.
