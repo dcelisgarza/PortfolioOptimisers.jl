@@ -1388,7 +1388,7 @@ The [`TylerShrinkage`](@ref) method does these steps:
   - `w`: The observation weights, or `nothing`.
   - `wt`: The weight of each observation, see [`observation_weight_vector`](@ref). The `nothing` method reads it with a fixed centre alone.
   - `centre`: The fixed centre, or `nothing`.
-  - `off_hull`: Where the centre lies, see [`centre_off_hull`](@ref). The `nothing` method reads it with a fixed centre alone.
+  - `off_hull`: Where the centre lies, see [`centre_off_hull`](@ref). It is `nothing` when `centre` is. The `nothing` method reads it with a fixed centre alone.
   - `test`: The test of the subspaces, the field `share_test` of [`TylerCovariance`](@ref), or `nothing`.
   - `iters`: The largest number of iterations of a fit, the field of [`TylerCovariance`](@ref).
   - `kwargs...`: More keyword arguments for `ve`.
@@ -1406,7 +1406,7 @@ function tyler_fit(::Nothing, ve::Option{<:StatsBase.CovarianceEstimator}, X::Ma
                    w::Option{<:StatsBase.AbstractWeights}, wt::VecNum,
                    centre::Option{<:VecNum}, off_hull::Option{Bool},
                    test::Option{<:AbstractSubspaceShareTest}, iters::Integer; kwargs...)
-    if !isnothing(centre) && !isnothing(test)
+    if !(isnothing(centre) || isnothing(off_hull) || isnothing(test))
         assert_tyler_share(test, X, wt, centre, off_hull)
     end
     mu, V = tyler_fixed_point(X, w, centre, nothing, iters)

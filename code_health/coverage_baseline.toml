@@ -226,7 +226,7 @@ commit = "391be5e"
 "src/05_Moments/40_RobustCovariance/12_SCovariance.jl" = { lines = 92, misses = 0 }
 "src/05_Moments/40_RobustCovariance/13_MMCovariance.jl" = { lines = 44, misses = 0 }
 "src/05_Moments/40_RobustCovariance/14_TylerSubspaceShare.jl" = { lines = 197, misses = 0 }
-"src/05_Moments/40_RobustCovariance/15_TylerJointLocation.jl" = { lines = 180, misses = 0 }
+"src/05_Moments/40_RobustCovariance/15_TylerJointLocation.jl" = { lines = 182, misses = 0 }
 "src/05_Moments/41_FittedCentre.jl" = { lines = 15, misses = 0 }
 "src/05_Moments/42_ObservationLaw.jl" = { lines = 21, misses = 0 }
 "src/05_Moments/45_GraphicalLasso/01_GraphicalLassoSolver.jl" = { lines = 135, misses = 0 }
