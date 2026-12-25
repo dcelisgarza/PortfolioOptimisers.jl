@@ -3310,7 +3310,7 @@ Covariance(; cvg = CoveragePolicy(; pair_variance = OwnRowVariance()))
 - **A state and an estimator with different rules.** `cov(ce, state)` reads a state by the rule of `ce`. An estimator with `SharedRowVariance()` refuses a state that one with `OwnRowVariance()` made. `merge_states` refuses two states of different rules.
 - **A state that you saved** with an earlier release does not load, because the coverage counts have one more field.
 
-## From v0.74.1 to v0.74.2
+## From v0.74.1 to v0.75.0
 
 ### [`Lasso` follows its exact path](@id migration-next-least-angle-regression)
 
