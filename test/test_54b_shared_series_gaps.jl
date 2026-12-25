@@ -920,8 +920,8 @@ end
     # The cut leaves 3 rows of 3 assets, so the mean of the cokurtosis prices no asset. A
     # reader pairs the rows of the estimate with the data through the marks.
     me = ShrunkExpectedReturns(; alg = BodnarOkhrinParolya())
-    pe = HighOrderPriorEstimator(; pe = EmpiricalPrior(; x_src = ExcessSource()),
-                                 kte = Cokurtosis(; me = me), ske = nothing)
+    pe = HighOrderPriorEstimator(; pe = EmpiricalPrior(), kte = Cokurtosis(; me = me),
+                                 ske = nothing, x_src = ExcessSource())
     Bg = Bv0[1:4]
     Bg[2] = NaN
     rd = ReturnsResult(; nx = nx, X = X0[1:4, :], nb = ["BM"], B = Bg, ts = ts0[1:4])
