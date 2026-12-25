@@ -68,7 +68,7 @@ Abstract supertype of the rules for the idiosyncratic variance of a Leverage-One
 
 An asset that is alone in a level of a one-hot factor is a Leverage-One Pair. Its residual is zero by construction, so its idiosyncratic variance states nothing. The variance is zero for an asset that was always alone, and it decays for an asset that lost its last sibling. A rule of this family states the variance that the metric, the scaling and the radius of the set read in its place.
 
-[`orthogonality_weights`](@ref) shows when the variance matters. Every rule gives the same two sets when the latest loadings give the asset a direction of the factor span of its own. The rules differ when those loadings hold a sibling that the fit did not read. An example is an investable asset of the same industry outside the estimation universe.
+[`orthogonality_weights`](@ref) shows when the variance matters. Every rule gives the same two sets when the latest loadings give the asset a direction of the factor span of its own. The rules differ when those loadings hold another asset of the same level. An example is an investable asset of the same industry outside the estimation universe. Another example is an asset that enters the industry at the latest observation, because the last fit reads earlier exposures.
 
 # Interfaces
 
@@ -102,7 +102,7 @@ $(DocStringExtensions.TYPEDEF)
 
 State the idiosyncratic variance of a Leverage-One Pair as the mean variance of the other assets.
 
-This is the default rule of an [`OrthogonalUncertaintySet`](@ref). The asset then has the specific risk of an average asset. When the loadings hold a sibling that the fit did not read, the two share the penalty of the pair. The value is on the scale of the other variances, so the decomposition of the weighted loadings keeps its precision.
+This is the default rule of an [`OrthogonalUncertaintySet`](@ref). The asset then has the specific risk of an average asset. When the latest loadings hold another asset of the same level, the two share the penalty of the pair. The value is on the scale of the other variances, so the decomposition of the weighted loadings keeps its precision.
 
 # Examples
 
@@ -122,7 +122,7 @@ $(DocStringExtensions.TYPEDEF)
 
 State the idiosyncratic variance of a Leverage-One Pair as zero.
 
-The rule takes the exact fit as it stands, so the return of the asset is the return of its level. Under [`InverseIdiosyncraticVarianceMetric`](@ref) the asset has an infinite weight, and the set is the limit of the sets of a weight that grows. The covariance set gives the asset no penalty, and a sibling that the fit did not read pays the penalty of the pair alone.
+The rule takes the exact fit as it stands, so the return of the asset is the return of its level. Under [`InverseIdiosyncraticVarianceMetric`](@ref) the asset has an infinite weight, and the set is the limit of the sets of a weight that grows. The covariance set gives the asset no penalty. When the latest loadings hold another asset of the same level, that asset pays the penalty of the pair alone.
 
 # Examples
 
@@ -323,7 +323,7 @@ Where:
 
 The last line holds for an asset ``i`` with ``\\boldsymbol{e}_{i} \\in \\operatorname{col}(\\mathbf{B})``, as an asset that is alone in its level has. Its right side does not hold ``w_{i}``, so the weighted factor span is the same for each positive ``w_{i}``. The orthogonal projector onto the complement of the span has a row and a column of zeros at asset ``i``. The two sets read ``w_{i}`` and ``d_{i}`` only through that row and that column, so neither value changes a penalty or a radius.
 
-The weight can matter when the loadings of the latest observation give the asset a sibling that the fit did not read. An example is an asset of the same level outside the estimation universe. The [`AbstractLeverageOneVariance`](@ref) rule then states the variance that the fit does not state.
+The weight can matter when the loadings of the latest observation hold another asset of the same level. An example is an asset of that level outside the estimation universe. The [`AbstractLeverageOneVariance`](@ref) rule then states the variance that the fit does not state.
 
 # Algorithm
 
@@ -632,7 +632,7 @@ OrthogonalUncertaintySet
     """
     mtx_sqrt
     """
-    Rule that states the idiosyncratic variance of a Leverage-One Pair, such as the only member of an industry. It changes a set only when the loadings of the latest observation hold a sibling of the asset that the fit did not read.
+    Rule that states the idiosyncratic variance of a Leverage-One Pair, such as the only member of an industry. It changes a set only when the loadings of the latest observation hold another asset of the same level.
     """
     leverage_one_variance
     function OrthogonalUncertaintySet(q::Number, method::Num_UcSK,
@@ -750,14 +750,14 @@ Where:
   - ``\\mathbf{Z}``: Orthonormal basis of the null space of ``\\mathbf{B}_{\\mathcal{M}}``.
   - ``t``: Square root of the weight of the assets of ``\\mathcal{M}``.
 
-A vector ``\\mathbf{B}\\boldsymbol{x}`` with ``\\mathbf{B}_{\\mathcal{M}}\\boldsymbol{x} \\neq \\mathbf{0}`` turns to the first part as ``t`` grows. The vectors with ``\\boldsymbol{x} \\in \\operatorname{col}(\\mathbf{Z})`` do not hold ``t`` and give the second part. The two parts keep the rank of the weighted loadings.
+A vector ``\\mathbf{B}\\boldsymbol{x}`` with ``\\mathbf{B}_{\\mathcal{M}}\\boldsymbol{x} \\neq \\mathbf{0}`` turns to the first part as ``t`` grows. The vectors with ``\\boldsymbol{x} \\in \\operatorname{col}(\\mathbf{Z})`` do not hold ``t`` and give the second part. The two parts keep the rank of the loadings, because no positive weight changes that rank. The rank of ``\\mathbf{B}`` less the rank of ``\\mathbf{B}_{\\mathcal{M}}`` is therefore the number of columns of the second part. A rank test of the product cannot give that number, because the product can hold round-off alone. That round-off grows with the condition number of ``\\mathbf{B}_{\\mathcal{M}}``.
 
 # Algorithm
 
  1. On `nothing`, return the answer of [`leading_left_basis`](@ref) on `B`.
  2. When every entry of `w_sqrt` is finite, return the answer of [`leading_left_basis`](@ref) on `B` with its rows scaled by `w_sqrt`.
- 3. Take the full singular value decomposition of the rows of `B` with an infinite weight. Count its rank with [`factor_span_rank`](@ref). The leading left vectors give the first part, and the trailing right vectors give `Z`.
- 4. Scale the other rows of `B` by their entries of `w_sqrt`, and take [`leading_left_basis`](@ref) of the product with `Z`. The rank test reads the largest singular value before the product, because the product can hold round-off alone.
+ 3. Take the full singular value decomposition of the rows of `B` with an infinite weight. Count `r`, its rank, with [`factor_span_rank`](@ref) at the larger dimension of `B`. The leading left vectors give the first part, and the trailing right vectors give `Z`.
+ 4. Scale the other rows of `B` by their entries of `w_sqrt`, and take the singular value decomposition of the product with `Z`. The leading left vectors give the second part, and their number is the rank of `B` less `r`. The two ranks read one tolerance factor.
  5. Write the two parts in the rows of their assets.
 
 # Arguments
@@ -784,17 +784,22 @@ function weighted_factor_basis(B::MatNum, w_sqrt::VecNum)::MatNum
     end
     m = findall(isinf, w_sqrt)
     o = findall(isfinite, w_sqrt)
+    n = maximum(size(B))
     F = LinearAlgebra.svd(B[m, :]; full = true)
-    r = factor_span_rank(F.S, max(length(m), size(B, 2)))
-    Br = view(w_sqrt, o) .* view(B, o, :)
-    Qr = leading_left_basis(Br * view(F.V, :, (r + 1):size(B, 2)), LinearAlgebra.opnorm(Br))
+    r = factor_span_rank(F.S, n)
+    rB = factor_span_rank(LinearAlgebra.svdvals(B), n)
+    Z = view(F.V, :, (r + 1):size(B, 2))
+    Ur = LinearAlgebra.svd((view(w_sqrt, o) .* view(B, o, :)) * Z).U
+    # The two ranks come from two decompositions, so a singular value at the tolerance can count
+    # in one alone. The `min` then keeps the count inside the columns that exist.
+    Qr = Ur[:, 1:min(rB - r, end)]
     Q = zeros(promote_type(eltype(F.U), eltype(Qr)), size(B, 1), r + size(Qr, 2))
     Q[m, 1:r] = view(F.U, :, 1:r)
     Q[o, (r + 1):end] = Qr
     return Q
 end
 """
-    leading_left_basis(A::MatNum, s1::Option{<:Number} = nothing) -> MatNum
+    leading_left_basis(A::MatNum) -> MatNum
 
 Return an orthonormal basis of the numerical column space of a matrix.
 
@@ -806,7 +811,6 @@ Return an orthonormal basis of the numerical column space of a matrix.
 # Arguments
 
   - `A`: Matrix whose column space the function takes.
-  - `s1`: Singular value that the rank test reads as the scale, or `nothing` for the largest one of `A`.
 
 # Returns
 
@@ -817,24 +821,23 @@ Return an orthonormal basis of the numerical column space of a matrix.
   - [`factor_span_rank`](@ref)
   - [`weighted_factor_basis`](@ref)
 """
-function leading_left_basis(A::MatNum, s1::Option{<:Number} = nothing)::MatNum
+function leading_left_basis(A::MatNum)::MatNum
     F = LinearAlgebra.svd(A)
-    return F.U[:, 1:factor_span_rank(F.S, maximum(size(A)), s1)]
+    return F.U[:, 1:factor_span_rank(F.S, maximum(size(A)))]
 end
 """
-    factor_span_rank(s::VecNum, n::Integer, s1::Option{<:Number} = nothing) -> Integer
+    factor_span_rank(s::VecNum, n::Integer) -> Integer
 
 Return the numerical rank of a matrix from its singular values.
 
 # Algorithm
 
- 1. Count the singular values above `n * eps * s1`, where `s1` is `s[1]` when it is `nothing`. The tolerance reads the larger dimension, so it is wider than the default of `LinearAlgebra.rank`, which reads the smaller one.
+ 1. Count the singular values above `n * eps * s[1]`. The tolerance reads the larger dimension, so it is wider than the default of `LinearAlgebra.rank`, which reads the smaller one.
 
 # Arguments
 
   - `s`: Singular values, from large to small.
-  - `n`: The larger dimension of the matrix.
-  - `s1`: Scale of the rank test, or `nothing` for `s[1]`.
+  - `n`: The larger dimension of the matrix, or of the matrix whose rows it holds.
 
 # Returns
 
@@ -845,12 +848,12 @@ Return the numerical rank of a matrix from its singular values.
   - [`leading_left_basis`](@ref)
   - [`weighted_factor_basis`](@ref)
 """
-function factor_span_rank(s::VecNum, n::Integer, s1::Option{<:Number} = nothing)::Integer
+function factor_span_rank(s::VecNum, n::Integer)::Integer
     # The tolerance reads `s[1]` inside the predicate rather than above the count, so a
     # block with no factor column needs no branch of its own: `count` over an empty vector
     # never calls the predicate, and answers a rank of zero. The machine epsilon is read off
     # the singular values, which are floating point even when the loadings are integers.
-    return count(x -> x > n * eps(eltype(s)) * (isnothing(s1) ? s[1] : s1), s)
+    return count(x -> x > n * eps(eltype(s)) * s[1], s)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)

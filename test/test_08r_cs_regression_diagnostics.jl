@@ -2791,6 +2791,21 @@ end
                                          1:1)[1, 1]
     @test_throws DimensionMismatch PO.leverage_one_variance_mask(h1, csr.eps, vs[2:Tf, :],
                                                                  1:2)
+    # A block of the cut rows holds that mask, as an online step builds it. Each reader takes
+    # the mask of the variances again there, and the marks before the cut stay.
+    batch = PO.leverage_one_variances(csr, vs)
+    for a in (89, 90, 94, 95)
+        r = a:Tf
+        mask = PO.leverage_one_variance_mask(h1, csr.eps, vs, r)
+        cut = CrossSectionalRegression(; f = csr.f[r, :], eps = csr.eps[r, :], n = csr.n[r],
+                                       h1 = mask)
+        @test isequal(PO.leverage_one_variances(cut, vs[r, :]), batch[r, :])
+        @test PO.leverage_one_variance_mask(mask, cut.eps, vs[r, :], axes(mask, 1)) == mask
+    end
+    # A mark at a gap goes no further than the next residual.
+    @test [PO.last_residual_leverage_one(BitMatrix([1; 0; 0;;]), [NaN; 0.1; NaN;;], t, 1)
+           for t in 1:3] == [true, false, false]
+    @test !PO.last_residual_leverage_one(falses(2, 1), fill(NaN, 2, 1), 2, 1)
 
     # Each diagnostic leaves the asset out, as it does for a weight of zero.
     w0 = ifelse.(isfinite.(u), u, 0.0)

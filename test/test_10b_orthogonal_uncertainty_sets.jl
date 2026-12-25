@@ -1570,7 +1570,7 @@ struct ProbeMatrixProcessing1955 <: PortfolioOptimisers.AbstractMatrixProcessing
             end
         end
 
-        # The latest loadings can hold a sibling that the fit did not read, here asset 5. The
+        # The latest loadings can hold another asset of the level, here asset 5. The
         # projector then has a row of asset 3 that is not zero, so its variance matters.
         near(x, y; rtol = 1e-12) = all(((a, b),) -> isapprox(a, b; rtol = rtol), zip(x, y))
         Bs = copy(Bl)
@@ -1588,7 +1588,7 @@ struct ProbeMatrixProcessing1955 <: PortfolioOptimisers.AbstractMatrixProcessing
             @test maximum(abs, ref[1][3, :]) > 0
             @test near(both(um, lone(with3(0.0); M = Bs)), ref)
             @test near(both(um, lone(with3(1e-9); M = Bs)), ref)
-            # The two rules agree when there is no such sibling.
+            # The two rules agree when there is no such asset.
             if !isnothing(m)
                 @test near(both(uz, lone(with3(1e-9))), both(um, lone(with3(1e-9)));
                            rtol = 1e-10)
@@ -1633,7 +1633,7 @@ struct ProbeMatrixProcessing1955 <: PortfolioOptimisers.AbstractMatrixProcessing
             # The marked assets pay nothing in the covariance set.
             @test all(iszero, pen[collect(mk), :])
         end
-        # The sibling pays the penalty of the pair alone.
+        # The other asset of the level pays the penalty of the pair alone.
         uz = OrthogonalUncertaintySet(; leverage_one_variance = rules[2])
         LLz, penz, _, _ = both(uz, lone(with3(0.0); M = Bs))
         LLm, penm, _, _ = both(OrthogonalUncertaintySet(), lone(with3(0.0); M = Bs))
@@ -1653,6 +1653,21 @@ struct ProbeMatrixProcessing1955 <: PortfolioOptimisers.AbstractMatrixProcessing
         # product with the null space then holds round-off alone.
         @test size(PO.weighted_factor_basis([0.1 0.3; 0.2 0.6; 0.7 2.1], [Inf, 1, 1])) ==
               (3, 1)
+        # The basis keeps the rank of the loadings when a column is the sum of two others. The
+        # rows of the marked assets then hold the whole row space, and the round-off of its
+        # null space grows with the condition number of these rows.
+        for n in (8, 20), m in (3, n - 1), _ in 1:200
+            st = randn(rng, n, 2)
+            Bd = hcat(ones(n), st, st[:, 1] .+ st[:, 2])
+            wd = [i <= m ? Inf : 1 + rand(rng) for i in 1:n]
+            Qd = PO.weighted_factor_basis(Bd, wd)
+            @test size(Qd) == (n, 3)
+            @test isapprox(transpose(Qd) * Qd, I; atol = 1e-12)
+        end
+        # A universe of marked assets alone leaves the second part empty, and loadings with no
+        # column leave both parts empty.
+        @test size(PO.weighted_factor_basis([1.0 1; 1 2; 1 3], fill(Inf, 3))) == (3, 2)
+        @test size(PO.weighted_factor_basis(zeros(3, 0), [Inf, 1, 1])) == (3, 0)
 
         # A covariance keeps the correlation of the asset under the new variance, and an asset
         # with no variance has none.

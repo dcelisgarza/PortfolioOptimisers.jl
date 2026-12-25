@@ -992,7 +992,7 @@ A Return Forecast that computes its history one observation at a time, as [`fold
 
  1. Return `st` unchanged when the forecast does not fold. The fold calls this function after a fit, so `st` always holds a regression.
  2. Keep the carried rows and the fold state when `stepped` is `true`, and none otherwise. Take the fitted observations after the kept rows, and the last `forecast_target_gap(pe.rfe)` kept rows before them, or every kept row when there are fewer.
- 3. Build the block of those observations from the state, with [`cross_sectional_carry_append`](@ref). Its leverage-one mask is that of [`leverage_one_variance_mask`](@ref), which reads the whole history. Take the member of the Orthogonal Forecast Fit `pe.ofit` with [`orthogonal_forecast_member`](@ref).
+ 3. Build the block of those observations from the state, with [`cross_sectional_carry_append`](@ref). Its leverage-one mask is that of [`leverage_one_variance_mask`](@ref), which reads the whole history, so a variance keeps a mark whose residual is before those observations. Take the member of the Orthogonal Forecast Fit `pe.ofit` with [`orthogonal_forecast_member`](@ref).
  4. Compute the rows of those observations and the new fold state with [`return_forecast_step`](@ref), with the regression that [`orthogonal_forecast_regression`](@ref) gives, as the batch fit gives it to [`return_forecast`](@ref). Read them from a copy of the scores that the state carries at the rows of [`cross_sectional_forecast_rows`](@ref) and from the kept fold state. A member that trains on the rows before the block reads them too.
  5. Append the rows of the new observations to the kept rows, and keep the new fold state.
 

@@ -10,18 +10,18 @@ An asset that is alone in a level of a one-hot factor, such as the only member o
 
 **The new field `leverage_one_variance` states the variance that the set reads for such an asset.** The metric, an [`IdiosyncraticVarianceScaling`](@ref) and a [`ResidualInflation`](@ref) all read the value of the rule.
 
-| Rule | Variance of the asset | When an investable sibling is outside the estimation universe |
+| Rule | Variance of the asset | When the latest loadings hold another asset of the same level |
 | --- | --- | --- |
-| [`MeanLeverageOneVariance`](@ref), the default | the mean variance of the other assets | the asset and the sibling share the penalty of the pair |
-| [`ZeroLeverageOneVariance`](@ref) | zero, so its weight is infinite | the sibling pays the penalty alone |
+| [`MeanLeverageOneVariance`](@ref), the default | the mean variance of the other assets | the two assets share the penalty of the pair |
+| [`ZeroLeverageOneVariance`](@ref) | zero, so its weight is infinite | the other asset pays the penalty alone |
 
 ```julia
 OrthogonalUncertaintySet(; leverage_one_variance = ZeroLeverageOneVariance())
 ```
 
-The two rules give the same sets when no such sibling exists, because the asset then has a direction of the factor span of its own. To write a rule of your own, subtype [`AbstractLeverageOneVariance`](@ref) and add a method to [`leverage_one_variance_value`](@ref).
+The two rules give the same sets when the latest loadings hold no other asset of the same level, because the asset then has a direction of the factor span of its own. They can differ when another asset of the industry is outside the estimation universe. They can also differ when an asset enters the industry at the latest observation, because the last fit reads earlier exposures. To write a rule of your own, subtype [`AbstractLeverageOneVariance`](@ref) and add a method to [`leverage_one_variance_value`](@ref).
 
-The sets of an asset that lost its last sibling keep their values to round-off, although its variance is positive. They move only when the loadings of the latest observation hold a sibling that the fit did not read. The sets then read the mean variance, and not the variance that decayed.
+The sets of an asset that lost its last sibling keep their values to round-off, although its variance is positive. They move only when the loadings of the latest observation hold another asset of the same level. The sets then read the mean variance, and not the variance that decayed.
 
 **A positional call of the constructor takes a seventh argument.** The keyword form does not change.
 

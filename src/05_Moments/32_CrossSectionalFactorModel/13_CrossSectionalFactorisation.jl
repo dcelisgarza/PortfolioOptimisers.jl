@@ -322,14 +322,16 @@ Return whether the idiosyncratic variance of an asset last read a Leverage-One P
 
 A variance recursion takes a step only where the residual is finite. An active asset with no return at an observation keeps the variance of its last residual, and the fit does not mark that observation. When the last residual was that of a Leverage-One Pair, the kept variance states nothing either. The mark of a variance is therefore the mark of the last residual that it read.
 
+The fit marks a pair with a finite residual only. A mark at a pair with no residual comes from [`leverage_one_variance_mask`](@ref), which writes it for a kept variance. The function reads that mark as the answer, so a block of some observations keeps a mark whose residual is before its first observation.
+
 # Algorithm
 
- 1. Take `s`, the last observation up to `t` at which the residual of asset `i` is finite.
- 2. Return the mark of that observation, or `false` when no residual is finite.
+ 1. Take `s`, the last observation up to `t` at which asset `i` has a mark or a finite residual.
+ 2. Return the mark of that observation, or `false` when there is no such observation.
 
 # Arguments
 
-  - `h1`: The leverage-one mask of [`CrossSectionalRegression`](@ref), `observations × assets`.
+  - `h1`: The leverage-one mask of [`CrossSectionalRegression`](@ref), or the mask of [`leverage_one_variance_mask`](@ref), `observations × assets`.
   - `eps`: The residuals of the same fit, `observations × assets`.
   - `t`: The observation of the variance.
   - `i`: The asset.
@@ -346,8 +348,12 @@ A variance recursion takes a step only where the residual is finite. An active a
 """
 function last_residual_leverage_one(h1::AbstractMatrix{Bool}, eps::MatNum, t::Integer,
                                     i::Integer)::Bool
-    s = findprev(isfinite, view(eps, :, i), t)
-    return !isnothing(s) && h1[s, i]
+    for s in t:-1:1
+        if h1[s, i] || isfinite(eps[s, i])
+            return h1[s, i]
+        end
+    end
+    return false
 end
 """
     leverage_one_variance_mask(h1::Nothing, eps::MatNum, vs::MatNum, rows::AbstractUnitRange)
@@ -357,7 +363,7 @@ end
 
 Return the leverage-one mask of a range of observations, with a mark at every variance that states nothing.
 
-The mask of the fit marks a pair that the fit reproduces. An active asset with no return is not in the fit, and it keeps the variance of its last residual. When that residual was of a Leverage-One Pair, this mask marks the kept variance too. The last residual can be before `rows`, so the function takes the whole history. A reader that cuts the history to a range takes the mask first and cuts the histories after it.
+The mask of the fit marks a pair that the fit reproduces. An active asset with no return is not in the fit, and it keeps the variance of its last residual. When that residual was of a Leverage-One Pair, this mask marks the kept variance too. The last residual can be before `rows`, so the function takes the whole history. A reader that cuts the history to a range takes the mask first and cuts the histories after it. The mask of the cut histories is then the mask itself, so a second call changes nothing.
 
 # Algorithm
 
@@ -367,7 +373,7 @@ The mask of the fit marks a pair that the fit reproduces. An active asset with n
 
 # Arguments
 
-  - `h1`: The leverage-one mask of [`CrossSectionalRegression`](@ref), `observations × assets`, or `nothing`.
+  - `h1`: The leverage-one mask of [`CrossSectionalRegression`](@ref), or an earlier answer of this function, `observations × assets`, or `nothing`.
   - `eps`: The residuals of the same fit, `observations × assets`.
   - `vs`: The idiosyncratic variance history of the same fit, `observations × assets`.
   - `rows`: The observations that the mask covers.
