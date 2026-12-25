@@ -48,7 +48,8 @@ cov(TylerCovariance(), X)
 - `PenalisedShrinkage` follows the same rule. An intensity `rho` raises the limit by the factor `1 / (1 - rho)`. `TraceNormalisedShrinkage` with a positive intensity has no limit.
 - The limit is exact for a location on the line. With its location off the line, a window can have a fit above the limit, and the fit returns it.
 - The unit of an asset does not change which observations count as near the location.
-- The rule reads a window with an observation near the last location. It reads the last shape of iterations that did not converge too, so some windows that gave the warning of `iters` now raise. On the others, the fit can still give a volatility near zero, in most cases with that warning. One asset of two with no return on more than half of the days gives either result.
+- The rule reads a window with an observation near the last location. It reads the last shape of iterations that did not converge too, so some windows that gave the warning of `iters` now raise. With a small `iters`, this can also refuse a window that has a fit. The error names the field, and a larger `iters` finds the fit.
+- With no observation near the last location, the fit can still give a volatility near zero, in most cases with the warning of `iters`. One asset of two with no return on more than half of the days gives either result.
 
 Use `shr = TylerShrinkage()`, or remove the assets that do not trade.
 

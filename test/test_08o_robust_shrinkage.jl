@@ -3108,6 +3108,14 @@ end
             @test POR.unit_free_distances(Y, Y[1, :])[1] ≈
                   POR.unit_free_distances(X, X[1, :])[1]
         end
+        # Two rows that differ by less than the resolution are one run. A location at them stays,
+        # and one away from them goes to the first row.
+        X[2, 1] = 1e-6
+        for u in (1, 1e9), (mu, loc) in (([5e-7, 0], [5e-7, 0]), ([1e-2, 0], [0, 0]))
+            runs = POR.near_runs(in_unit(X, 2, u), mu, [0.0, 1, 9, 9, 9, 9], ones(6),
+                                 [true; true; falses(4)])
+            @test runs == [(loc, 1:6 .<= 2)]
+        end
         # An asset that never leaves the location has the size one.
         d2, s = POR.unit_free_distances([1.0 2; 1 4; 1 6], [1.0, 2])
         @test d2 == [0, 1, 4]
@@ -3117,6 +3125,15 @@ end
         for u in (1.0f0, 1.0f3)
             @test_throws SingularFitError cov(TylerCovariance(; iters = 5),
                                               in_unit(X, 2, u))
+        end
+        # The error names the field, because more iterations can find a fit.
+        cause = r"raise the field `iters` of `TylerCovariance`.*got 5"
+        @test_throws cause cov(TylerCovariance(; iters = 5), X)
+        # The iterations stall, and the shape collapses on the line. Only the metric of the last
+        # shape reads a row near the location there.
+        for (seed, u) in ((2, 1e4), (3, 1e4), (12, 1))
+            X = in_unit(one_moves(StableRNG(seed), Float64, 60, 5, 18), 2, u)
+            @test_throws SingularFitError cov(ce, X)
         end
         # About a fixed centre, two of the five rows read as at the centre.
         X = in_unit(Float32[0 1 0; 0 0.5 1; 1 0.2 -0.4; -0.7 1 0.6; 0.8 -0.5 1], 1, 1.0f4)
