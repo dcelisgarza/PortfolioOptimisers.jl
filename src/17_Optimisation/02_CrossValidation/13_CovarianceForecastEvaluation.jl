@@ -992,6 +992,7 @@ Resolve the test portfolios of a step over its active subset.
 # Validation
 
   - Every portfolio has `N` entries. A `DimensionMismatch` is thrown otherwise.
+  - Every entry of a portfolio is finite, also at an asset that is not active. An [`IsNonFiniteError`](@ref) that names the first bad entry is thrown otherwise. A `NaN` diagnostic at a scored step then means that the portfolio holds no active asset.
 
 # Returns
 
@@ -1008,6 +1009,7 @@ end
 function resolve_forecast_weights(w::VecNum, a::VecInt, ::MatNum, N::Integer)
     @argcheck(length(w) == N,
               DimensionMismatch("the test portfolio has $(length(w)) weights and the universe $(N) assets; a portfolio is given on the full universe and cut to the active subset per step."))
+    assert_all_finite(w, :w)
     wa = w[a]
     return [wa ./ sum(abs, wa)]
 end

@@ -190,7 +190,7 @@ Where:
   - ``\\nu'_t``: Degrees of freedom of the ratio of one asset at step ``t`` under a Gaussian null, ``h_t`` for the realised covariance and ``1`` for the horizon return.
   - $(math_dict[:z_band])
   - ``B``: Bias statistic of a test portfolio, the sample standard deviation of its standardised returns.
-  - ``b_t``: Standardised return of the test portfolio at step ``t``.
+  - ``b_t``: Standardised return of the test portfolio at step ``t``. ``B`` reads the steps at which the portfolio holds an active asset, and ``M`` counts those steps there.
   - ``\\bar{b}``: Mean of the standardised returns of the test portfolio.
   - ``e_q``: Exceedance rate at level ``q``, the share of steps whose Mahalanobis statistic exceeds the chi-squared quantile of that level.
   - ``\\chi^2_{\\nu}(q)``: Quantile at level ``q`` of the chi-squared distribution with ``\\nu`` degrees of freedom.
@@ -296,7 +296,7 @@ Arguments correspond to the struct's fields, in the order they are declared. [`c
     """
     diagonal_band_hi
     """
-    Bias statistic, the median over the test portfolios of the sample standard deviation of the standardised returns of each portfolio. One entry per evaluation. The target is one. It is `NaN` for an evaluation with one step, and for an evaluation with a `NaN` standardised return.
+    Bias statistic, the median over the test portfolios of the sample standard deviation of the standardised returns of each portfolio. One entry per evaluation. The target is one. Each portfolio reads the steps at which it holds an active asset, and the median reads the portfolios with at least two such steps. It is `NaN` when no portfolio has two, such as in an evaluation with one step.
     """
     bias_statistic
     """
@@ -324,7 +324,7 @@ Arguments correspond to the struct's fields, in the order they are declared. [`c
     """
     frobenius_mean
     """
-    Median over the test portfolios of the mean portfolio QLIKE loss of each portfolio. One entry per evaluation.
+    Median over the test portfolios of the mean portfolio QLIKE loss of each portfolio. One entry per evaluation. Each portfolio reads the steps at which it holds an active asset, and the median reads the portfolios with at least one such step. It is `NaN` when no portfolio has one.
     """
     portfolio_qlike_mean
     """
@@ -475,8 +475,8 @@ The mean of a ratio weights each step by `step_weighting`. The default, [`Degree
  2. Reduce the diagonal ratio of each step to its mean over the active assets.
  3. For each ratio, take the weighted mean, the median, and the fifth and ninety-fifth percentiles through [`summary_quantile`](@ref).
  4. Find the half-width of the Gaussian band of each mean at `alpha`, from the weights and the degrees of freedom, through [`covariance_ratio_band`](@ref).
- 5. Take the sample standard deviation of the standardised returns of each test portfolio. Take the median and the percentiles of these over the portfolios, through [`summary_quantile`](@ref).
- 6. Take the mean of each loss over the steps, and the median over the portfolios of the mean portfolio QLIKE.
+ 5. Take the sample standard deviation of the standardised returns of each test portfolio, through [`portfolio_step_statistic`](@ref). It reads the steps at which the portfolio holds an active asset. Take the median and the percentiles of these over the portfolios with at least two such steps, through [`summary_quantile`](@ref).
+ 6. Take the mean of each loss over the steps. Take the mean portfolio QLIKE of each test portfolio over its own steps, as in step 5. Take the median of these over the portfolios with at least one such step.
  7. For each level, find the share of the steps whose Mahalanobis statistic exceeds the chi-squared quantile of that level.
 
 # Arguments
@@ -496,7 +496,7 @@ The mean of a ratio weights each step by `step_weighting`. The default, [`Degree
 
 # Returns
 
-  - `summary::CovarianceForecastSummaryResult`: The columnar summary. The bias columns of an evaluation with one step are `NaN`, because a sample standard deviation needs two steps.
+  - `summary::CovarianceForecastSummaryResult`: The columnar summary. The bias columns of an evaluation with one step are `NaN`, because a sample standard deviation needs two steps. A test portfolio that holds no active asset at some steps loses those steps alone, and it changes no reading of another portfolio.
 
 # Related
 
@@ -570,7 +570,8 @@ function covariance_forecast_summary(cfers::AbstractVector{<:CovarianceForecastE
         hwd = covariance_ratio_band(z, som, sdof)
         dlo[i] = 1 - hwd
         dhi[i] = 1 + hwd
-        b = vec(Statistics.std(view(cfer.standardised_return, k, :); dims = 1))
+        b = portfolio_step_statistic(Statistics.std, cfer.n_valid, cfer.standardised_return,
+                                     2)
         bs[i] = Statistics.median(b)
         b5[i] = summary_quantile(b, 0.05)
         b25[i] = summary_quantile(b, 0.25)
@@ -578,8 +579,8 @@ function covariance_forecast_summary(cfers::AbstractVector{<:CovarianceForecastE
         b95[i] = summary_quantile(b, 0.95)
         ql[i] = Statistics.mean(view(cfer.qlike, k))
         fr[i] = Statistics.mean(view(cfer.frobenius, k))
-        pql[i] = Statistics.median(vec(Statistics.mean(view(cfer.portfolio_qlike, k, :);
-                                                       dims = 1)))
+        pql[i] = Statistics.median(portfolio_step_statistic(Statistics.mean, cfer.n_valid,
+                                                            cfer.portfolio_qlike, 1))
         for (j, q) in enumerate(levels)
             ex[i, j] = Statistics.mean(view(covariance_exceedance(cfer, q), k))
         end
@@ -627,7 +628,7 @@ end
 
 Return the `p` quantile of a column of the summary, or `NaN` when the column holds a `NaN`.
 
-`Statistics.quantile` throws on a `NaN`, and `Statistics.median` returns `NaN`. The summary reads a `NaN` as an undefined entry, so a percentile of a column that holds one is `NaN`, as the median of that column is. The bias statistic of a one-step evaluation is such a column, because the sample standard deviation of one step is `NaN`.
+`Statistics.quantile` throws on a `NaN`, and `Statistics.median` returns `NaN`. The summary reads a `NaN` as an undefined entry, so a percentile of a column that holds one is `NaN`, as the median of that column is. The bias statistic of a one-step evaluation is such a column, because the sample standard deviation of one step is `NaN`. A test portfolio with too few steps gives no entry of its own, because [`portfolio_readings`](@ref) removes it first.
 
 # Arguments
 
@@ -647,6 +648,93 @@ function summary_quantile(x::VecNum, p::Number)
     # and no type is chosen here.
     i = findfirst(isnan, x)
     return isnothing(i) ? Statistics.quantile(x, p) : x[i]
+end
+"""
+    portfolio_scored_steps(n_valid::VecInt, v::VecNum) -> BitVector
+
+Whether each step of a covariance forecast evaluation has a reading of one test portfolio.
+
+A test portfolio has no reading at an unscored step, nor at a scored step where it holds no active asset. Its diagnostic is `NaN` there. `NaN` has no other meaning, because [`resolve_forecast_weights`](@ref) refuses a portfolio with an entry that is not finite. Each portfolio has its own mask, so a gap of one portfolio removes no step of another. The mask keeps an infinite diagnostic, which is a defect of the forecast and not a missing reading. [`covariance_forecast_summary`](@ref), [`covariance_forecast_compare`](@ref), [`plot_covariance_calibration`](@ref) and [`plot_covariance_qlike`](@ref) read the mask.
+
+# Arguments
+
+  - `n_valid`: The number of active assets at each step.
+  - `v`: The standardised return or the QLIKE loss of the portfolio, one entry per step.
+
+# Returns
+
+  - `k::BitVector`: One entry per step, `true` where the portfolio has a reading.
+
+# Related
+
+  - [`portfolio_readings`](@ref)
+  - [`portfolio_step_statistic`](@ref)
+  - [`covariance_forecast_step`](@ref)
+"""
+function portfolio_scored_steps(n_valid::VecInt, v::VecNum)
+    return (n_valid .> 0) .& .!isnan.(v)
+end
+"""
+    portfolio_readings(x::VecNum, n::VecInt, least::Integer)
+
+Select the entries of the test portfolios that have enough steps for a statistic.
+
+A median or a percentile over the portfolios reads the selected entries. The selection reads the number of steps and not the value, so a `NaN` that comes from an infinite diagnostic stays in the result. When no portfolio has enough steps, the function returns all the entries, which are then `NaN`. The median is then `NaN` only where no portfolio has a reading, or where a diagnostic is a defect.
+
+# Arguments
+
+  - `x`: The statistic of each test portfolio.
+  - `n`: The number of steps with a reading of each test portfolio.
+  - `least`: The number of steps that the statistic needs, `2` for a sample standard deviation and `1` for a mean.
+
+# Returns
+
+  - `y::VecNum`: The selected entries.
+
+# Related
+
+  - [`portfolio_scored_steps`](@ref)
+  - [`portfolio_step_statistic`](@ref)
+  - [`summary_quantile`](@ref)
+"""
+function portfolio_readings(x::VecNum, n::VecInt, least::Integer)
+    enough = n .>= least
+    return x[any(enough) ? enough : .!enough]
+end
+"""
+    portfolio_step_statistic(f, n_valid::VecInt, V::MatNum, least::Integer)
+
+Take a statistic over the steps of each test portfolio, and select the portfolios that have a reading.
+
+# Algorithm
+
+ 1. For each column of `V`, find the steps `ks` that have a reading of the portfolio, through [`portfolio_scored_steps`](@ref).
+ 2. Take `f` of the column over those steps, giving `x`.
+ 3. Select the portfolios with at least `least` steps, through [`portfolio_readings`](@ref).
+
+# Arguments
+
+  - `f`: The statistic, called as `f(A; dims = 1)`, such as `Statistics.std` or `Statistics.mean`.
+  - `n_valid`: The number of active assets at each step.
+  - `V`: The diagnostic of each test portfolio, `steps × portfolios`.
+  - `least`: The number of steps that `f` needs.
+
+# Returns
+
+  - `y::VecNum`: The statistic of each selected portfolio.
+
+# Related
+
+  - [`covariance_forecast_summary`](@ref)
+  - [`portfolio_scored_steps`](@ref)
+  - [`portfolio_readings`](@ref)
+"""
+function portfolio_step_statistic(f, n_valid::VecInt, V::MatNum, least::Integer)
+    ks = [findall(portfolio_scored_steps(n_valid, v)) for v in eachcol(V)]
+    # The reduction over `dims = 1` of one column adds the entries in the order in which the
+    # reduction of the whole matrix adds them, so a portfolio with no gap keeps its bits.
+    x = [only(f(view(V, k, j:j); dims = 1)) for (j, k) in enumerate(ks)]
+    return portfolio_readings(x, length.(ks), least)
 end
 """
     covariance_forecast_names(names::Nothing, n::Integer)
@@ -808,7 +896,7 @@ Arguments correspond to the struct's fields, in the order they are declared. [`c
     """
     mean_ci_upper
     """
-    Number of steps compared, the steps that both evaluations scored.
+    Number of steps compared, the steps that both evaluations scored. The loss of a test portfolio reads fewer steps when the portfolio holds no active asset at some of them.
     """
     n_steps
 end
@@ -819,7 +907,7 @@ end
 
 Test whether two covariance forecasts differ in expected loss, one test per loss.
 
-The level of a loss on a proxy is not a calibration reading, so two mean losses side by side do not say which forecast is better. The comparison tests the difference of the losses instead. For each loss the per-step difference is a series, and the Mean Test `mt` compares its mean with zero through a long-run standard error. A step that either evaluation did not score has no loss. It is missing from the series, and the lag between two steps is their distance in the walk-forward, as [`loss_difference_test`](@ref) states.
+The level of a loss on a proxy is not a calibration reading, so two mean losses side by side do not say which forecast is better. The comparison tests the difference of the losses instead. For each loss the per-step difference is a series, and the Mean Test `mt` compares its mean with zero through a long-run standard error. A step that either evaluation did not score has no loss. It is missing from the series, and the lag between two steps is their distance in the walk-forward, as [`loss_difference_test`](@ref) states. A step at which a test portfolio holds no active asset on either side is missing from the series of that portfolio alone.
 
 # Mathematical definition
 
@@ -835,7 +923,7 @@ Where:
 
   - ``\\delta_t``: Difference of the losses of forecasts ``A`` and ``B`` at step ``t``.
   - ``L^{A}_t``, ``L^{B}_t``: Loss of forecast ``A`` and of forecast ``B`` at step ``t``.
-  - ``\\mathcal{T}``: The steps that both evaluations scored.
+  - ``\\mathcal{T}``: The steps that both evaluations scored. For the loss of a test portfolio, the steps at which the portfolio also holds an active asset in both.
   - $(math_dict[:M_steps]) Here it counts the steps in ``\\mathcal{T}``.
   - ``\\bar{\\delta}``: Mean loss difference over the walk-forward.
   - ``s_{\\delta}``: Long-run standard error of ``\\bar{\\delta}``, which the Mean Test `mt` defines.
@@ -850,7 +938,7 @@ Under equal expected loss, the law that `mt` reads is the null law of ``t_{\\del
 Two degenerate differences have a stated answer:
 
   - Two identical forecasts have ``\\bar{\\delta} = 0`` and no long-run variance, so their t-statistic, p-value and interval are `NaN`.
-  - A step that both evaluations scored and whose loss is not finite makes the mean difference of that loss not finite, and its test `NaN`.
+  - A step that both evaluations scored and whose loss is not finite makes the mean difference of that loss not finite, and its test `NaN`. A `NaN` loss of a test portfolio is a missing reading and not such a step. A portfolio with no step in ``\\mathcal{T}`` has a `NaN` mean difference.
 
 # Arguments
 
@@ -904,9 +992,15 @@ function covariance_forecast_compare(a::CovarianceForecastEvaluationResult,
     series = vcat([a.qlike .- b.qlike, a.frobenius .- b.frobenius],
                   [view(a.portfolio_qlike, :, j) .- view(b.portfolio_qlike, :, j)
                    for j in 1:P])
-    md = [Statistics.mean(view(s, k)) for s in series]
+    # A portfolio with no active asset at a step has no loss there, so each portfolio series
+    # has a mask of its own (#3138).
+    ks = vcat([k, k],
+              [portfolio_scored_steps(a.n_valid, view(a.portfolio_qlike, :, j)) .&
+               portfolio_scored_steps(b.n_valid, view(b.portfolio_qlike, :, j))
+               for j in 1:P])
+    md = [Statistics.mean(view(s, ki)) for (s, ki) in zip(series, ks)]
     rng = mean_test_rng(mt)
-    res = [loss_difference_test(mt, s, k, rng) for s in series]
+    res = [loss_difference_test(mt, s, ki, rng) for (s, ki) in zip(series, ks)]
     return CovarianceForecastComparisonResult(names, md, [r.t_stat for r in res],
                                               [r.p_value for r in res],
                                               [r.mean_ci_lower for r in res],
