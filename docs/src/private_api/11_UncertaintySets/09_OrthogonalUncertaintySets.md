@@ -1,5 +1,5 @@
 ```@meta
-Description = "Orthogonal Uncertainty Sets, private API of PortfolioOptimisers.jl: orthogonal_factor_span, orthogonal_mu_set, orthogonal_sigma_set, …"
+Description = "Orthogonal Uncertainty Sets, private API of PortfolioOptimisers.jl: orthogonal_factor_span, orthogonal_mu_set, orthogonal_sigma_set, leverage_one_assets, …"
 ```
 
 # Orthogonal Uncertainty Sets: private API
@@ -8,5 +8,10 @@ Description = "Orthogonal Uncertainty Sets, private API of PortfolioOptimisers.j
 orthogonal_factor_span
 orthogonal_mu_set
 orthogonal_sigma_set
-inverse_variance_weights
+leverage_one_assets
+leverage_one_variance_block
+replaced_idiosyncratic_covariance
+weighted_factor_basis
+leading_left_basis
+factor_span_rank
 ```

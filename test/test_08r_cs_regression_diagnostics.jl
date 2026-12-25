@@ -2782,6 +2782,15 @@ end
         plain = CrossSectionalRegression(; f = csr.f, eps = csr.eps, n = csr.n, h1 = h)
         @test PO.leverage_one_variances(plain, vs) === vs
     end
+    # The mask of a range of rows reads the marks before the range, and a cut of the residuals
+    # loses them.
+    @test isnothing(PO.leverage_one_variance_mask(nothing, csr.eps, vs, 1:2))
+    @test PO.leverage_one_variance_mask(h1, csr.eps, vs, 89:Tf)[:, 1:2] ==
+          .!keep[89:Tf, 1:2]
+    @test !PO.leverage_one_variance_mask(h1[89:Tf, :], csr.eps[89:Tf, :], vs[89:Tf, :],
+                                         1:1)[1, 1]
+    @test_throws DimensionMismatch PO.leverage_one_variance_mask(h1, csr.eps, vs[2:Tf, :],
+                                                                 1:2)
 
     # Each diagnostic leaves the asset out, as it does for a weight of zero.
     w0 = ifelse.(isfinite.(u), u, 0.0)

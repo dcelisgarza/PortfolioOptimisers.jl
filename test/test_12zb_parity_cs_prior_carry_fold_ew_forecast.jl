@@ -309,6 +309,14 @@ end
             @test isequal(isnan.(rf.hist), isnan.(rb.hist)) &&
                   relerr(rf.hist, rb.hist) < 1e-13
             @test relerr(x.pr.mu, b.mu) < 1e-13
+            # A set reads the mark of asset 1 off the stepped prior as off the batch prior.
+            for rule in (MeanLeverageOneVariance(), ZeroLeverageOneVariance())
+                ue = OrthogonalUncertaintySet(; leverage_one_variance = rule)
+                (mo, so), (mb, sb) = ucs(ue, x.pr), ucs(ue, b)
+                @test relerr(mo.L * transpose(mo.L), mb.L * transpose(mb.L)) < 1e-10
+                @test relerr(so.Q * transpose(so.Q), sb.Q * transpose(sb.Q)) < 1e-10
+                @test relerr(so.C, sb.C) < 1e-10
+            end
         end
     end
 end

@@ -1495,10 +1495,10 @@ struct ProbeMatrixProcessing1955 <: PortfolioOptimisers.AbstractMatrixProcessing
         marks = falses(T, N)
         marks[:, 3] .= true
         sg = Bl * transpose(Bl) .* 1e-2 + Diagonal([i == 3 ? 0.0 : d[i] for i in 1:N])
-        function lone(dv; h1 = marks, eps = e0)
+        function lone(dv; h1 = marks, eps = e0, M = Bl)
             csr = CrossSectionalRegression(; f = zeros(T, 4), eps = eps, n = fill(N, T),
                                            h1 = h1)
-            rr = CrossSectionalFactorModel(; M = Bl, b = zeros(N), esigma = dv, csr = csr)
+            rr = CrossSectionalFactorModel(; M = M, b = zeros(N), esigma = dv, csr = csr)
             fpr = LowOrderPrior(; X = zeros(T, 4), mu = zeros(4),
                                 sigma = Matrix(1e-2I, 4, 4))
             return LowOrderPrior(; X = zeros(T, N), mu = zeros(N), sigma = sg, rr = rr,
@@ -1507,22 +1507,24 @@ struct ProbeMatrixProcessing1955 <: PortfolioOptimisers.AbstractMatrixProcessing
         with3(v) = [i == 3 ? v : d[i] for i in 1:N]
         metric = InverseIdiosyncraticVarianceMetric()
         others = setdiff(1:N, 3)
-        w = orthogonality_weights(metric, lone(with3(0.0)).rr)
+        rules = (MeanLeverageOneVariance(), ZeroLeverageOneVariance())
+        stated(pr; rule = rules[1]) = PO.leverage_one_variance_block(rule, pr.rr)
+        weights(pr) = orthogonality_weights(metric, stated(pr))
+        w = weights(lone(with3(0.0)))
         @test w[others] == inv.(d[others])
         @test w[3] == inv(mean(d[others]))
         # The variance of the asset decays when it lost its last sibling, and the metric does
         # not read it either.
-        @test orthogonality_weights(metric, lone(with3(1e-9)).rr) == w
+        @test weights(lone(with3(1e-9))) == w
         # An active asset with no return keeps the variance and the mark of its last residual.
         gap = copy(e0)
         gap[T, 3] = NaN
         hgap = copy(marks)
         hgap[T, 3] = false
-        @test orthogonality_weights(metric, lone(with3(0.0); h1 = hgap, eps = gap).rr) == w
+        @test weights(lone(with3(0.0); h1 = hgap, eps = gap)) == w
         # No variance is stated at all, so the metric weighs every asset equally.
-        @test orthogonality_weights(metric,
-                                    lone(zeros(N); h1 = trues(T, N), eps = zeros(T, N)).rr) ==
-              ones(N)
+        none = lone(zeros(N); h1 = trues(T, N), eps = zeros(T, N))
+        @test weights(none) == ones(N)
         # The refusal stays for a zero that no mark explains.
         back = copy(marks)
         back[T, 3] = false
@@ -1531,11 +1533,18 @@ struct ProbeMatrixProcessing1955 <: PortfolioOptimisers.AbstractMatrixProcessing
         for pr in (lone(with3(0.0); h1 = nothing), lone(with3(0.0); h1 = falses(T, N)),
                    lone(with3(0.0); h1 = back), lone(with3(0.0); h1 = falses(T, N), eps = nores),
                    lone([i in (3, 5) ? 0.0 : d[i] for i in 1:N]))
-            @test_throws DomainError ucs(OrthogonalUncertaintySet(), pr)
+            for rule in rules
+                @test_throws DomainError ucs(OrthogonalUncertaintySet(;
+                                                                      leverage_one_variance = rule),
+                                             pr)
+            end
         end
         # A mask that marks no pair changes nothing.
-        @test orthogonality_weights(metric, lone(with3(2.0); h1 = falses(T, N)).rr) ==
-              inv.(with3(2.0))
+        plain = lone(with3(2.0); h1 = falses(T, N)).rr
+        @test all(rule -> PO.leverage_one_variance_block(rule, plain) === plain, rules)
+        @test orthogonality_weights(metric, plain) == inv.(with3(2.0))
+        bare = lone(nothing).rr
+        @test PO.leverage_one_variance_block(rules[1], bare) === bare
 
         # Neither set depends on the weight of the asset: a block with no mask and any
         # variance of the asset gives the sets of the marked block.
@@ -1561,6 +1570,107 @@ struct ProbeMatrixProcessing1955 <: PortfolioOptimisers.AbstractMatrixProcessing
             end
         end
 
+        # The latest loadings can hold a sibling that the fit did not read, here asset 5. The
+        # projector then has a row of asset 3 that is not zero, so its variance matters.
+        near(x, y; rtol = 1e-12) = all(((a, b),) -> isapprox(a, b; rtol = rtol), zip(x, y))
+        Bs = copy(Bl)
+        Bs[5, 4] = 1
+        vm = mean(d[others])
+        radii = (1.0, ResidualInflation(; dof = 100), VarianceFraction(; f = 0.2))
+        scalings = (nothing, IdiosyncraticVarianceScaling())
+        for scaling in scalings, kappa in radii, m in (metric, nothing)
+            um, uz = (OrthogonalUncertaintySet(; scaling = scaling, kappa = kappa,
+                                               metric = m, leverage_one_variance = rule)
+                      for rule in rules)
+            # The metric, the scaling and the radius all read the mean variance of the others,
+            # and not the variance that decayed.
+            ref = both(um, lone(with3(vm); h1 = nothing, M = Bs))
+            @test maximum(abs, ref[1][3, :]) > 0
+            @test near(both(um, lone(with3(0.0); M = Bs)), ref)
+            @test near(both(um, lone(with3(1e-9); M = Bs)), ref)
+            # The two rules agree when there is no such sibling.
+            if !isnothing(m)
+                @test near(both(uz, lone(with3(1e-9))), both(um, lone(with3(1e-9)));
+                           rtol = 1e-10)
+            else
+                @test near(both(uz, lone(with3(1e-9); M = Bs)),
+                           both(uz, lone(with3(0.0); h1 = nothing, M = Bs)))
+            end
+        end
+
+        # The zero rule is the limit of a weight that grows. The reference takes the weight `g`
+        # and the variance `1 / g` at the marked assets, in extended precision. Two marked
+        # assets with one row of loadings leave a direction between them outside the span.
+        function growing(ue, B, mk, g)
+            return setprecision(BigFloat, 1024) do
+                w = [i in mk ? big(g) : inv(big(d[i])) for i in 1:N]
+                proj(A) = I - A * ((transpose(A) * A) \ transpose(A))
+                P = proj(sqrt.(w) .* big.(B))
+                G = proj(w .* big.(B))
+                LL = isnothing(ue.scaling) ? G : G * Diagonal(inv.(w)) * G
+                C = inv.(sqrt.(w))
+                rho = 100 / quantile(Chisq(100), ue.q) - 1
+                return Float64.(LL), Float64.(C .* P .* transpose(C)),
+                       rho * opnorm(Float64.(P))^2
+            end
+        end
+        for mk in ((3,), (3, 5)), scaling in scalings
+            uz = OrthogonalUncertaintySet(; scaling = scaling,
+                                          kappa = ResidualInflation(; dof = 100),
+                                          leverage_one_variance = rules[2])
+            h = [i in mk for _ in 1:T, i in 1:N]
+            ez = ifelse.(h, 0.0, e0)
+            LL, pen, _, ks = both(uz,
+                                  lone([i in mk ? 0.0 : d[i] for i in 1:N]; h1 = h,
+                                       eps = ez, M = Bs))
+            errs = map((1e6, 1e10, 1e60)) do g
+                LLg, peng, ksg = growing(uz, Bs, mk, g)
+                return maximum(abs, LL - LLg) / maximum(abs, LLg),
+                       maximum(abs, pen - peng) / maximum(abs, peng), abs(ks / ksg - 1)
+            end
+            @test all(errs[2][1:2] .<= 1e-2 .* errs[1][1:2])
+            @test all(errs[3] .<= 1e-10)
+            # The marked assets pay nothing in the covariance set.
+            @test all(iszero, pen[collect(mk), :])
+        end
+        # The sibling pays the penalty of the pair alone.
+        uz = OrthogonalUncertaintySet(; leverage_one_variance = rules[2])
+        LLz, penz, _, _ = both(uz, lone(with3(0.0); M = Bs))
+        LLm, penm, _, _ = both(OrthogonalUncertaintySet(), lone(with3(0.0); M = Bs))
+        @test maximum(abs, LLz[3, :]) <= 1e-12 * maximum(abs, LLz)
+        @test penz[5, 5] > penm[5, 5] > 0 && penm[3, 3] > 0
+        @test LLz[5, 5] > LLm[5, 5] > 0 && LLm[3, 3] > 0
+        # Every variance is zero, so every weight is the same and the covariance set is free.
+        LLn, penn, _, _ = both(uz, none)
+        @test all(iszero, penn)
+        @test isapprox(LLn, both(OrthogonalUncertaintySet(; metric = nothing), none)[1];
+                       rtol = 1e-10)
+        # A marked asset with no loading adds no direction to the span.
+        Qz = PO.weighted_factor_basis([0.0 0; 1 0; 0 1; 1 1], [Inf, 1, 2, 3])
+        @test size(Qz) == (4, 2) && all(iszero, Qz[1, :])
+        @test isapprox(transpose(Qz) * Qz, I; atol = 1e-14)
+        # The loadings of the other assets can lie along the row of the marked asset, and the
+        # product with the null space then holds round-off alone.
+        @test size(PO.weighted_factor_basis([0.1 0.3; 0.2 0.6; 0.7 2.1], [Inf, 1, 1])) ==
+              (3, 1)
+
+        # A covariance keeps the correlation of the asset under the new variance, and an asset
+        # with no variance has none.
+        A = randn(rng, N, 2N)
+        S = A * transpose(A)
+        S = S ./ sqrt.(diag(S) .* transpose(diag(S)))
+        S[diagind(S)] .= 1
+        cv(v) = S .* sqrt.(v .* transpose(v))
+        D3 = PO.replaced_idiosyncratic_covariance(cv(with3(1e-9)), with3(vm))
+        @test isapprox(D3, cv(with3(vm)); rtol = 1e-12)
+        @test diag(D3) == with3(vm)
+        D0 = PO.replaced_idiosyncratic_covariance(cv(with3(0.0)), with3(vm))
+        @test D0[3, 3] == vm && all(iszero, D0[3, others])
+        @test isposdef(Symmetric(D0)) && isposdef(Symmetric(D3))
+        us = OrthogonalUncertaintySet(; scaling = IdiosyncraticVarianceScaling())
+        @test near(both(us, lone(cv(with3(1e-9)); M = Bs)),
+                   both(us, lone(cv(with3(vm)); h1 = nothing, M = Bs)); rtol = 1e-10)
+
         # The fit of a real prior. Asset 3 of the panel is alone in its industry.
         rd3 = PO.port_opt_view(parity_large_panel().rd, 1:180, :)
         pe3 = CrossSectionalFactorPrior(; lambda = 1,
@@ -1578,6 +1688,7 @@ struct ProbeMatrixProcessing1955 <: PortfolioOptimisers.AbstractMatrixProcessing
         Xg = Matrix(rd3.X)
         Xg[end, 3] = NaN
         rdg = ReturnsResult(; nx = rd3.nx, X = Xg, pnl = rd3.pnl)
+        uz = OrthogonalUncertaintySet(; leverage_one_variance = rules[2])
         for (rd, marked) in ((rd3, true), (rdg, false))
             pr = prior(pe3, rd)
             @test pr.rr.csr.h1[end, 3] == marked
@@ -1585,6 +1696,8 @@ struct ProbeMatrixProcessing1955 <: PortfolioOptimisers.AbstractMatrixProcessing
             @test iszero(PO.idiosyncratic_variances(pr.rr)[3])
             m, s = ucs(ue, pr)
             @test all(isfinite, m.L) && all(isfinite, s.Q) && all(isfinite, s.C)
+            @test all(((x, y),) -> isapprox(x, y; rtol = 1e-8),
+                      zip(both(uz, pr), both(ue, pr)))
             res = optimise(MeanRisk(; r = UncertaintySetVariance(; ucs = ue),
                                     opt = JuMPOptimiser(; pe = pr, slv = slv3,
                                                         ret = ArithmeticReturn(; ucs = ue))),

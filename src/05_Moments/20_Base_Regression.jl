@@ -295,7 +295,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Names the inverse of the idiosyncratic variances as the cross-sectional weight source.
 
-It is the default `metric` of [`OrthogonalUncertaintySet`](@ref). An asset whose returns the factors explain well has a small idiosyncratic variance, and so a large weight. `idiosyncratic_variances` reads the variances from the `esigma` field of the loadings block. `orthogonality_weights` refuses a variance that is not finite or not positive. The variance of a Leverage-One Pair of a cross-sectional fit states nothing about the asset. `orthogonality_weights` takes the mean variance of the other assets in its place, and `cs_diagnostic_weights` gives the asset no weight.
+It is the default `metric` of [`OrthogonalUncertaintySet`](@ref). An asset whose returns the factors explain well has a small idiosyncratic variance, and so a large weight. `idiosyncratic_variances` reads the variances from the `esigma` field of the loadings block. `orthogonality_weights` refuses a variance that is not finite or not positive. The variance of a Leverage-One Pair of a cross-sectional fit states nothing about the asset. An [`OrthogonalUncertaintySet`](@ref) takes the mean variance of the other assets in its place, and `cs_diagnostic_weights` gives the asset no weight.
 
 # Examples
 

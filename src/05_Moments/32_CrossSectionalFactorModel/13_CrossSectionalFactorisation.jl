@@ -340,14 +340,67 @@ A variance recursion takes a step only where the residual is finite. An active a
 
 # Related
 
-  - [`leverage_one_variances`](@ref)
-  - [`orthogonality_weights`](@ref)
+  - [`leverage_one_variance_mask`](@ref)
+  - [`leverage_one_assets`](@ref)
   - [`cross_sectional_leverage_one`](@ref)
 """
 function last_residual_leverage_one(h1::AbstractMatrix{Bool}, eps::MatNum, t::Integer,
                                     i::Integer)::Bool
     s = findprev(isfinite, view(eps, :, i), t)
     return !isnothing(s) && h1[s, i]
+end
+"""
+    leverage_one_variance_mask(h1::Nothing, eps::MatNum, vs::MatNum, rows::AbstractUnitRange)
+        -> Nothing
+    leverage_one_variance_mask(h1::AbstractMatrix{Bool}, eps::MatNum, vs::MatNum,
+                               rows::AbstractUnitRange) -> AbstractMatrix{Bool}
+
+Return the leverage-one mask of a range of observations, with a mark at every variance that states nothing.
+
+The mask of the fit marks a pair that the fit reproduces. An active asset with no return is not in the fit, and it keeps the variance of its last residual. When that residual was of a Leverage-One Pair, this mask marks the kept variance too. The last residual can be before `rows`, so the function takes the whole history. A reader that cuts the history to a range takes the mask first and cuts the histories after it.
+
+# Algorithm
+
+ 1. On a `nothing` mask, return `nothing`.
+ 2. Copy the mask at `rows`.
+ 3. At every pair of `rows` with a finite variance and no finite residual, write the mark that [`last_residual_leverage_one`](@ref) gives over the whole history.
+
+# Arguments
+
+  - `h1`: The leverage-one mask of [`CrossSectionalRegression`](@ref), `observations × assets`, or `nothing`.
+  - `eps`: The residuals of the same fit, `observations × assets`.
+  - `vs`: The idiosyncratic variance history of the same fit, `observations × assets`.
+  - `rows`: The observations that the mask covers.
+
+# Validation
+
+  - `size(h1) == size(eps) == size(vs)`. Raises a `DimensionMismatch`.
+
+# Returns
+
+  - `mask::Option{<:AbstractMatrix{Bool}}`: The mask, `length(rows) × assets`, or `nothing`.
+
+# Related
+
+  - [`last_residual_leverage_one`](@ref)
+  - [`leverage_one_variances`](@ref)
+  - [`cross_sectional_carry_forecast`](@ref)
+"""
+function leverage_one_variance_mask(::Nothing, ::MatNum, ::MatNum,
+                                    ::AbstractUnitRange)::Nothing
+    return nothing
+end
+function leverage_one_variance_mask(h1::AbstractMatrix{Bool}, eps::MatNum, vs::MatNum,
+                                    rows::AbstractUnitRange)::AbstractMatrix{Bool}
+    @argcheck(size(h1) == size(eps) == size(vs),
+              DimensionMismatch("h1 ($(size(h1, 1))×$(size(h1, 2))), eps ($(size(eps, 1))×$(size(eps, 2))) and vs ($(size(vs, 1))×$(size(vs, 2))) must have the same size"))
+    mask = h1[rows, :]
+    for i in axes(mask, 2), (s, t) in enumerate(rows)
+        if isfinite(vs[t, i]) && !isfinite(eps[t, i])
+            mask[s, i] = last_residual_leverage_one(h1, eps, t, i)
+        end
+    end
+    return mask
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -358,8 +411,9 @@ The residual of a Leverage-One Pair is zero by construction, so the variance tha
 
 # Algorithm
 
- 1. Write `NaN` at every pair that the mask marks with [`leverage_one_nan`](@ref), giving `B`. Return `vs` when the fit states no mask, or when the mask marks no pair.
- 2. Write `NaN` at every other finite variance that [`last_residual_leverage_one`](@ref) answers `true` for. Such a variance belongs to an active asset with no return, whose last residual was that of a Leverage-One Pair.
+ 1. Return `vs` when the fit states no mask.
+ 2. When the mask marks a pair, take the mask of the variances with [`leverage_one_variance_mask`](@ref) over every observation. Take the mask of the fit otherwise.
+ 3. Write `NaN` at every pair that the mask of step 2 marks with [`leverage_one_nan`](@ref), which returns `vs` when it marks none.
 
 # Arguments
 
@@ -377,23 +431,18 @@ The residual of a Leverage-One Pair is zero by construction, so the variance tha
 # Related
 
   - [`leverage_one_nan`](@ref)
-  - [`last_residual_leverage_one`](@ref)
+  - [`leverage_one_variance_mask`](@ref)
   - [`forecast_idiosyncratic_variances`](@ref)
   - [`idio_diagnostic_data`](@ref)
   - [`cs_diagnostic_weights`](@ref)
 """
 function leverage_one_variances(csr::Option{<:CrossSectionalRegression}, vs::MatNum)::MatNum
     h1 = isnothing(csr) ? nothing : csr.h1
-    B = leverage_one_nan(h1, vs)
-    if isnothing(h1) || B === vs
+    if isnothing(h1)
         return vs
     end
-    for idx in CartesianIndices(B)
-        if isfinite(B[idx]) && last_residual_leverage_one(h1, csr.eps, idx[1], idx[2])
-            B[idx] = NaN
-        end
-    end
-    return B
+    m = any(h1) ? leverage_one_variance_mask(h1, csr.eps, vs, axes(h1, 1)) : h1
+    return leverage_one_nan(m, vs)
 end
 """
     cross_sectional_least_squares(cre::CrossSectionalLinearRegression) -> Bool
