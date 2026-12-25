@@ -298,6 +298,14 @@ end
     @test isnan(b.t_stats[4])
     @test isapprox(b.t_stats[[1:3; 5:7]], a.t_stats; rtol = 1e-12)
     @test rate_matrix(a) == rate_matrix(b)
+    # The type of the risk-free rate does not change the round-off of the returns.
+    flat32 = [isodd(t) ? 3.0f-4 : nextfloat(3.0f-4) for t in 1:40]
+    R32 = hcat(Float32.(X), flat32)
+    for rf in (0, 0.0f0, 0.0, 1e-5)
+        db = DoubleBootstrap(; p0 = 0, n_perturb = 1, n_sim = 10, rng = StableRNG(1))
+        t = multiple_testing_hurdle(db, R32; rf = rf).t_stats
+        @test isnan(t[7]) && !any(isnan, t[1:6])
+    end
 
     # A trial with one return away from the others is tested. A resample that does not draw
     # this return holds values one unit in the last place apart, and it has no spread.

@@ -547,7 +547,7 @@ The closed forms are the `excess_ret`, `tracking_error` and `information_ratio` 
 
 # Returns
 
-  - `(excess_ret, tracking_error, information_ratio)`: Annualised mean and standard deviation of `ret - benchmark`, and their ratio. The ratio is `NaN` when the tracking error is not positive, that is when the tracking error is zero or `NaN`. An excess series that is constant to the round-off of its terms, under `constant`, has a tracking error of zero.
+  - `(excess_ret, tracking_error, information_ratio)`: Annualised mean and standard deviation of `ret - benchmark`, and their ratio. The ratio is `NaN` when the tracking error is not positive, that is when the tracking error is zero or `NaN`. An excess series that is constant to the round-off of its terms, under `constant`, has a tracking error of zero. When the two series have different number types, the round-off is that of the shorter one.
 
 # Related
 
@@ -567,11 +567,13 @@ function excess_statistics(ret::VecNum, benchmark::VecNum, ann::Number, ::Number
               DimensionMismatch("`length(benchmark) == length(ret)` must hold.\nlength(benchmark) => $(length(benchmark))\nlength(ret) => $(length(ret))"))
     e = ret .- benchmark
     # The difference has the round-off of its two returns, and each one is a price ratio less
-    # one, so the sizes of the two ratios add up.
-    me, se = sample_mean_std(e,
-                             2 * one(eltype(e)) +
-                             maximum(abs, ret) +
-                             maximum(abs, benchmark); constant = constant)
+    # one, so the sizes of the two ratios add up. The series in the shorter number type keeps
+    # its round-off in the wider type of `e`, so the size grows by the ratio of the two units.
+    mr, mb = maximum(abs, ret), maximum(abs, benchmark)
+    c = 2 * one(mr + mb) + mr + mb
+    u = round_off_unit(typeof(c))
+    v = max(round_off_unit(typeof(mr)), round_off_unit(typeof(mb)))
+    me, se = sample_mean_std(e, v > u ? c * (v / u) : c; constant = constant)
     excess_ret = me * ann
     tracking_error = se * sqrt(ann)
     information_ratio = if tracking_error > zero(tracking_error)

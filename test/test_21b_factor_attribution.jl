@@ -567,17 +567,24 @@ end
     n = length(al.rows)
     i = findfirst(!iszero, w)
     k = 2
-    al.f[:, k] .= ulp(n)
-    al.B[i, :, :] .= 0
-    al.eps[:, i] .= ulp(n)
     ret = fa_net_returns(w, pr, rd)[al.rows]
-    fa = PO.realised_attribution(w, ret, al, blk.fam, true, false, 1,
-                                 PO.attribution_weight_moments(w, 1, n),
-                                 PO.EntrywiseUnknown())
-    @test iszero(fa.fbd.vol[k]) && isnan(fa.fbd.corr[k])
-    @test count(isnan, fa.fbd.corr) == 1
-    @test iszero(fa.abd.vol[i]) && isnan(fa.abd.corr[i])
-    @test fa.abd.mu[i] ≈ 3e-4
+    # Cash from its prices has the round-off of a price ratio, which the bound of a coefficient
+    # does not cover.
+    p = 100 .* 1.0003 .^ (0:n)
+    cash = p[2:end] ./ p[1:(end - 1)] .- 1
+    @test PO.sample_mean_std(cash)[2] > 0
+    al.B[i, :, :] .= 0
+    for flat in (ulp(n), cash)
+        al.f[:, k] .= flat
+        al.eps[:, i] .= flat
+        fa = PO.realised_attribution(w, ret, al, blk.fam, true, false, 1,
+                                     PO.attribution_weight_moments(w, 1, n),
+                                     PO.EntrywiseUnknown())
+        @test iszero(fa.fbd.vol[k]) && isnan(fa.fbd.corr[k])
+        @test count(isnan, fa.fbd.corr) == 1
+        @test iszero(fa.abd.vol[i]) && isnan(fa.abd.corr[i])
+        @test fa.abd.mu[i] ≈ 3e-4
+    end
     # A component with no volatility has no covariance and no correlation either.
     c = PO.attribution_series_component(ulp(n), ret .- mean(ret), std(ret),
                                         PO.attribution_scale(12), nothing)

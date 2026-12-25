@@ -13,6 +13,13 @@ function PortfolioOptimisers.get_observation_weights(::AnalyticPlotWeights,
                                                      kwargs...)
     return StatsBase.aweights(collect(StatsBase.eweights(length(X), 0.05)))
 end
+# A rule of the user that calls every series constant, so a figure that keeps its volatility did
+# not receive the rule.
+struct EveryPlottedConstant <: PortfolioOptimisers.AbstractConstantSeriesRule end
+function PortfolioOptimisers.is_round_off_spread(::EveryPlottedConstant, ::Number, ::Number,
+                                                 ::Number, ::Integer)
+    return true
+end
 @testset "Plotting" begin
     using Test, PortfolioOptimisers, StatsPlots, GraphRecipes, Clarabel, CSV, TimeSeries,
           TOML, LinearAlgebra, Random, Statistics, StatsBase
@@ -911,10 +918,13 @@ end
                                             for f in
                                                 fieldnames(PerformanceSummaryResult)[2:end])...)
         @test pext.performance_summary_entry_labels(unnamed) == ["Entry 1"]
-        # One entry with an extra measure draws one bar more.
         # The rule of a constant series goes to the summary and not to the bars (#3071).
-        @test isequal(plot_performance_summary(X * w; constant = EntryCountRoundOff()).series_list[1][:y],
-                      plot_performance_summary(X * w).series_list[1][:y])
+        ps_flat = performance_summary(X * w; constant = EveryPlottedConstant())
+        @test iszero(ps_flat.ann_volatility)
+        y_flat = plot_performance_summary(X * w; constant = EveryPlottedConstant()).series_list[1][:y]
+        @test isequal(y_flat, plot_performance_summary(ps_flat).series_list[1][:y])
+        @test !isequal(y_flat, plot_performance_summary(X * w).series_list[1][:y])
+        # One entry with an extra measure draws one bar more.
         p_one = plot_performance_summary(X * w; measures = [:mdd => MaximumDrawdown()])
         @test length(p_one[1][:xaxis][:ticks][2]) == 12
     end
@@ -1214,8 +1224,14 @@ end
         p_fsv = plot_factor_model_summary(PortfolioOptimisers.port_opt_view(fs, 2:3))
         @test length(p_fsv.series_list) >= 2
         @test is_plot(plot_factor_model_summary(csfm_fs; ppy = 252, step = 3))
-        @test is_plot(plot_factor_model_summary(csfm_fs; step = 3,
-                                                constant = EntryCountRoundOff()))
+        # The rule of a constant series goes to the summary (#3071).
+        fs_flat = factor_model_summary(csfm_fs; step = 3, constant = EveryPlottedConstant())
+        @test all(iszero, fs_flat.ann_volatility)
+        bars_fs(p) = [sr[:y] for sr in p.series_list]
+        b_flat = bars_fs(plot_factor_model_summary(csfm_fs; step = 3,
+                                                   constant = EveryPlottedConstant()))
+        @test isequal(b_flat, bars_fs(plot_factor_model_summary(fs_flat)))
+        @test !isequal(b_flat, bars_fs(plot_factor_model_summary(csfm_fs; step = 3)))
         @test is_plot(plot_factor_model_summary(pr_fs; ppy = 252, step = 3))
         @test is_plot(plot_factor_model_summary(csfm_fs; ppy = 252, step = 3,
                                                 nf = ["a", "b", "c"], weighting = nothing,

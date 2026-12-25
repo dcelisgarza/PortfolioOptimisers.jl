@@ -182,6 +182,19 @@ end
     @test pe.excess_ret ≈ 252e-6
     @test iszero(pe.tracking_error)
     @test isnan(pe.information_ratio)
+    # The difference of two series of different number types has the round-off of the shorter
+    # type. The type of the figures is the wider one.
+    cash(T, g) = (p = T.(100 .* (1 + big(g)) .^ (0:252)); p[2:end] ./ p[1:(end - 1)] .- 1)
+    for (T, S) in ((Float32, Float64), (Float64, Float32)),
+        r in (PriceRatioRoundOff(), EntryCountRoundOff())
+
+        px = performance_summary(cash(T, 1e-4); benchmark = cash(S, 1e-4), constant = r)
+        @test iszero(px.tracking_error) && isnan(px.information_ratio)
+        @test px.tracking_error isa Float64
+        py = performance_summary(cash(T, 1e-4); benchmark = S.(1e-2 .* sin.(1:252)),
+                                 constant = r)
+        @test py.tracking_error > 0 && isfinite(py.information_ratio)
+    end
     # A small spread that the data hold keeps its number.
     q = 1e-4 .+ 1e-9 .* sin.(1:250)
     pq = performance_summary(q; benchmark = zeros(250))

@@ -1435,6 +1435,10 @@ end
         # A difference has the round-off of its terms, whose size the second argument gives.
         @test iszero(PO.sample_mean_std(0.3 .+ repeat([0.0, 1e-13], 20), 1e3)[2])
         @test !PO.is_round_off_spread(NaN, 1.0, 10)
+        # A centred series in a wider type has the round-off of the type of the mean.
+        m32 = PO.sample_mean(u32)
+        @test all(iszero,
+                  PO.zero_round_off_spread!(Float64.(u32 .- m32), trues(40), m32, 40))
         a = 0.3 .+ repeat([0.0, 1e-13], 20)
         for t in (mt, OverlapMeanTest())
             @test isfinite(PO.mean_test(t, a, 1, PO.mean_test_rng(t)).t_stat)
@@ -4778,6 +4782,15 @@ end
         sm = PO.forecast_series_summary(repeat([0.3, 0.1 + 0.2], 20), 12)
         @test sm.ann_mean ≈ 3.6
         @test iszero(sm.ann_vol) && isnan(sm.ann_ir)
+        # A spread of cash whose returns come from prices has the round-off of a price ratio,
+        # which the bound of a coefficient does not cover.
+        for T in (Float64, Float32)
+            p = T.(100 .* (1 + big(1e-4)) .^ (0:252))
+            cs = p[2:end] ./ p[1:(end - 1)] .- 1
+            @test PO.sample_mean_std(cs)[2] > 0
+            sm = PO.forecast_series_summary(cs, 252)
+            @test iszero(sm.ann_vol) && isnan(sm.ann_ir)
+        end
         # The rule of a constant series is the caller's.
         sr = [0.01, 0.02, -0.01, 0.03]
         @test PO.forecast_series_summary(sr, 12).ann_ir ≈ sqrt(12) * mean(sr) / std(sr)

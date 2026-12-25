@@ -661,8 +661,9 @@ function ForecastQuantileSpreadResult(; spread::MatNum, ann_mean::VecNum, ann_vo
     return ForecastQuantileSpreadResult(spread, ann_mean, ann_vol, ann_ir, hit_rate)
 end
 """
-    forecast_quantile_spread(fe::ForecastEvaluationResult;
-                             quantiles = (0.1,)) -> ForecastQuantileSpreadResult
+    forecast_quantile_spread(fe::ForecastEvaluationResult; quantiles = (0.1,),
+                             constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
+        -> ForecastQuantileSpreadResult
 
 Score the top-minus-bottom spread of a Return Forecast, one column per quantile.
 

@@ -1567,9 +1567,9 @@ Set every entry of a centred series to zero when its spread is round-off of its 
 
 # Arguments
 
-  - `d`: The centred series, with a zero at each missing observation. It is changed in place.
+  - `d`: The centred series, with a zero at each missing observation. It is changed in place. Its type can be wider than the type of the series.
   - `f`: Whether each entry of `d` is a finite observation.
-  - `m`: The mean.
+  - `m`: The mean, in the type of the series. The bound takes the [`round_off_unit`](@ref) of this type.
   - `n`: The number of finite entries.
 
 # Returns
@@ -1588,7 +1588,8 @@ function zero_round_off_spread!(d::VecNum, f::AbstractVector{Bool}, m::Number, n
         dmax = max(dmax, abs(d[i]))
         cmax = f[i] ? max(cmax, abs(d[i] + m)) : cmax
     end
-    if is_round_off_spread(dmax, cmax, n)
+    # `d` can hold the entries of the series in a wider type. Their round-off is that of `m`.
+    if is_round_off_spread(oftype(m, dmax), cmax, n)
         fill!(d, zero(m))
     end
     return d
@@ -1731,7 +1732,7 @@ Where:
 
 !!! warning
 
-    In `Float32` the bound reaches ordinary series. It is an absolute return of about 3e-5 for 252 entries, 3e-4 for 2500 and 1.2e-2 for 98000. The rule thus calls ten years of daily returns of a treasury bill fund constant, and a year of one-minute returns of an index. In `Float64` the three bounds are 6e-14, 6e-13 and 2e-11. Give the returns as `Float64` with this rule.
+    In `Float32` the bound reaches ordinary series. It is an absolute return of about 3e-5 for 252 entries, 3e-4 for 2500 and 1.2e-2 for 98000. The rule thus calls ten years of daily returns of a treasury bill fund constant, and a year of one-minute returns of an index. In `Float64` the three bounds are 6e-14, 6e-13 and 2e-11. Compute the returns in `Float64` from the prices with this rule. A conversion of `Float32` returns to `Float64` keeps the round-off of `Float32`, and the rule then misses a cash account.
 
 A leveraged book over few entries can still have a spread above the bound. The bound is one unit of round-off for each entry. The position of 11 and of -10 has a spread of up to 14 units at 3 entries, and of 18 at 12 entries.
 
@@ -1791,7 +1792,7 @@ Where:
   - ``a``: Largest absolute entry.
   - ``c``: Size of the numbers that the round-off of the series comes from. It is the largest absolute entry in the first line. In the last two it is the size of the terms whose difference is an entry.
 
-A bound comes from the data and from their number type. A `NaN` deviation gives `false`.
+A bound comes from the data and from their number type. A `NaN` deviation gives `false`. The bound reads the type of the series alone. Returns that were computed in `Float32` and converted to `Float64` keep the round-off of `Float32`, and no rule of the library sees it. The same is true of the product of `Float32` returns with `Float64` weights.
 
 # Arguments
 
@@ -1846,6 +1847,7 @@ A difference has the round-off of its terms. A return is a ratio of two prices l
 
   - `x`: The series, a vector or a lazy filter of one, such as its finite entries.
   - `c`: The size of the terms that a difference takes away from. It is one for a series of returns. For the difference of two series of returns it is the size of the two price ratios together. That is two plus the largest absolute return of each series. It defaults to zero, for a series that is no difference, such as a coefficient.
+    When the terms come from a shorter number type than the entries of `x`, the caller multiplies the size by the ratio of the two [`round_off_unit`](@ref) values, as [`performance_summary`](@ref) does for a benchmark of another type.
   - `n`: The number of entries. A lazy filter has no length, so its caller counts them.
   - $(arg_dict[:constant_series])
 
