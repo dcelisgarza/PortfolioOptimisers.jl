@@ -463,6 +463,11 @@ function census_cases(rd::ReturnsResult)
                 ((:mean,), "mean",
                  r -> mean(SimpleExpectedReturns(; cvg = cvg), r.X, r.pnl)),
                 ((:cov,), "cov", r -> cov(Covariance(; cvg = cvg), r.X, r.pnl)),
+                ((:graphical_lasso,), "graphical_lasso",
+                 r -> (fit = graphical_lasso(GraphicalLassoCovariance(;
+                                                                      ce = Covariance(;
+                                                                                      cvg = cvg)),
+                                             r.X, r.pnl); (fit.sigma, fit.theta))),
                 ((:cor,), "cor", r -> cor(Covariance(; cvg = cvg), r.X, r.pnl)),
                 # The Known Groups of a Panel Field: an inactive cell gives no label.
                 ((:cov, :known_groups, :covariance_blocks),

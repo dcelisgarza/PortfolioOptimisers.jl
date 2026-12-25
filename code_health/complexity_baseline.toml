@@ -5,7 +5,7 @@
 julia = "1.13.5"
 code_complexity = "0.2.0"
 julia_syntax = "1.0.2"
-commit = "8b9e0b2e62"
+commit = "c38519cda7"
 
 [file]
 "ext/PortfolioOptimisersCovarianceEstimationExt.jl" = { cyc = 7, cog = 6, arg = 5, macros = [] }
@@ -209,6 +209,7 @@ commit = "8b9e0b2e62"
 "src/05_Moments/38_ElasticNet/01_PenaltyStrength.jl" = { cyc = 2, cog = 1, arg = 3, macros = [] }
 "src/05_Moments/38_ElasticNet/02_ElasticNet.jl" = { cyc = 8, cog = 12, arg = 8, macros = [] }
 "src/05_Moments/38_ElasticNet/03_CoordinateDescent.jl" = { cyc = 10, cog = 10, arg = 10, macros = [] }
+"src/05_Moments/38_ElasticNet/06_CrossValidatedStrength.jl" = { cyc = 2, cog = 2, arg = 3, macros = [] }
 "src/05_Moments/39_WeightedAvailableCase.jl" = { cyc = 9, cog = 11, arg = 9, macros = [] }
 "src/05_Moments/40_RobustCovariance/01_Base_RobustCovariance.jl" = { cyc = 5, cog = 5, arg = 7, macros = [] }
 "src/05_Moments/40_RobustCovariance/02_QnScale.jl" = { cyc = 5, cog = 7, arg = 5, macros = [] }
@@ -227,6 +228,9 @@ commit = "8b9e0b2e62"
 "src/05_Moments/41_FittedCentre.jl" = { cyc = 3, cog = 4, arg = 3, macros = [] }
 "src/05_Moments/42_ObservationLaw.jl" = { cyc = 2, cog = 3, arg = 5, macros = [] }
 "src/05_Moments/43_WarmupVariance.jl" = { cyc = 2, cog = 2, arg = 6, macros = [] }
+"src/05_Moments/45_GraphicalLasso/01_GraphicalLassoSolver.jl" = { cyc = 7, cog = 9, arg = 8, macros = [] }
+"src/05_Moments/45_GraphicalLasso/02_GraphicalLassoCovariance.jl" = { cyc = 5, cog = 5, arg = 9, macros = ["@propagatable"] }
+"src/05_Moments/45_GraphicalLasso/03_GraphicalLassoCrossValidation.jl" = { cyc = 7, cog = 7, arg = 5, macros = [] }
 "src/06_Distance/01_Base_Distance.jl" = { cyc = 2, cog = 1, arg = 2, macros = [] }
 "src/06_Distance/02_Distance.jl" = { cyc = 2, cog = 2, arg = 5, macros = [] }
 "src/06_Distance/03_DistanceDistance.jl" = { cyc = 2, cog = 1, arg = 5, macros = [] }

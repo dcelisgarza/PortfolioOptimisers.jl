@@ -734,6 +734,25 @@ end
     gs = GeodesicShrinkageCovariance(; ce = c)
     V = BDC.variance_series(gs, X, pnl)
     @test all(isnan, V[1:10, :]) && V[T, :] ≈ vec(var(gs, X, pnl))
+    # A graphical lasso with a penalty of the diagonal fits each row, and each row reads its own
+    # groups. The second asset leaves the plain estimator at its gap, and its code leaves too.
+    lasso(c) = GraphicalLassoCovariance(; ce = c, penalty = FullMatrixPenalty())
+    V = BDC.variance_series(lasso(c), X, pnl)
+    @test all(isnan, V[1:10, :]) && V[T, :] ≈ vec(var(lasso(c), X, pnl))
+    c = BlockDiagonalCovariance(; ce = Covariance(), weak = nothing)
+    g = BlockDiagonalCovariance(; ce = Covariance(), group = "issuer", weak = nothing)
+    for (ce, kw) in ((lasso(c), (; groups = [1, 1, 2, 2])),
+                     (lasso(c), (; groups = repeat([1 1 2 2], T))), (lasso(g), (;)),
+                     (lasso(GeodesicShrinkageCovariance(; ce = g)), (;)))
+        V = BDC.variance_series(ce, X, pnl; kw...)
+        for t in (30, T)
+            k = map(v -> isa(v, AbstractMatrix) ? v[1:t, :] : v, kw)
+            @test isapprox(V[t, :],
+                           vec(var(ce, X[1:t, :], BDC.windowed_panel(pnl, 1:t); k...));
+                           nans = true)
+        end
+        @test isnan(V[T, 2]) && all(isfinite, V[T, [1, 3, 4]])
+    end
 end
 
 @testset "12. The location of a forecast, and a window inside" begin
@@ -1153,6 +1172,7 @@ end
                   c -> CorrelationCovariance(; ce = c), c -> GeneralCovariance(; ce = c),
                   c -> ImpliedVolatility(; ce = c, ppy = 252),
                   c -> GeodesicShrinkageCovariance(; ce = c),
+                  c -> GraphicalLassoCovariance(; ce = c),
                   c -> BlockDiagonalCovariance(; ce = c),
                   c -> PortfolioOptimisersCovariance(; ce = WindowedCovariance(; ce = c)))
             @test BDC.restarts_history(w(ce)) === flag

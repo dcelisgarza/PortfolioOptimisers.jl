@@ -1450,8 +1450,8 @@ end
     covers_an_asset(est::Union{WindowedVariance, WindowedCovariance}, X::MatNum,
                     pnl::Option{<:AssetPanel}; dims::Int = 1, iv::Option{<:MatNum} = nothing,
                     kwargs...) -> Bool
-    covers_an_asset(est::PortfolioOptimisersCovariance, X::MatNum, pnl::Option{<:AssetPanel};
-                    kwargs...) -> Bool
+    covers_an_asset(est::Union{PortfolioOptimisersCovariance, GraphicalLassoCovariance},
+                    X::MatNum, pnl::Option{<:AssetPanel}; kwargs...) -> Bool
 
 Answer whether the panel method of `Statistics.var` of `est` can fit the window `X`, where a plain estimator refuses a window that covers no asset.
 
@@ -1460,7 +1460,7 @@ The method of [`panel_series_row`](@ref) for a wrapper reads the answer, so a va
   - A mask-aware estimator, by [`reads_active_mask`](@ref), reads the window itself, so the answer is `true`.
   - A plain estimator reads the window as [`coverage_keyword_reduction`](@ref) does. The answer is `true` when [`coverage_keyword_flags`](@ref) flags an asset.
   - A [`WindowedVariance`](@ref) or a [`WindowedCovariance`](@ref) cuts `X`, `pnl`, `iv` and the masks to its window, as its panel method of `var` does, and asks its inner estimator.
-  - A [`PortfolioOptimisersCovariance`](@ref) gives the window to its inner estimator without change, so it asks it.
+  - A [`PortfolioOptimisersCovariance`](@ref) or a [`GraphicalLassoCovariance`](@ref) gives the window to its inner estimator without change, so it asks it.
 
 # Arguments
 

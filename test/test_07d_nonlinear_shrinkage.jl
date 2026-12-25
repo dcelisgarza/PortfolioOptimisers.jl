@@ -365,7 +365,7 @@ end
         @test ticket2983_seen(gc, X) == PO.effective_observation_count(gc, X)
         for wrap in
             (CorrelationCovariance(; ce = ew), GeodesicShrinkageCovariance(; ce = ew),
-             PortfolioOptimisersCovariance(; ce = ew),
+             GraphicalLassoCovariance(; ce = ew), PortfolioOptimisersCovariance(; ce = ew),
              ImpliedVolatility(; ce = ew, ppy = 252))
             @test PO.observation_law(wrap, X) ≈ 0.9 .^ (0:79)
         end
@@ -376,7 +376,7 @@ end
         # A fold gives the law of the batch fit: by its decay, through a wrapper, over the rows
         # of a buffer, and as a count.
         for ce in (ew, GeodesicShrinkageCovariance(; ce = ew),
-                   PortfolioOptimisersCovariance(; ce = ew),
+                   GraphicalLassoCovariance(; ce = ew), PortfolioOptimisersCovariance(; ce = ew),
                    WindowedCovariance(; ce = ew, window = 50, rule = SeedWindow()),
                    PO.update_online_estimator(Online(WindowedCovariance(; ce = ew, window = 50))),
                    RegimeAdjustedExpWeightedCovariance(; decay = 0.9, cor_decay = 0.95),
