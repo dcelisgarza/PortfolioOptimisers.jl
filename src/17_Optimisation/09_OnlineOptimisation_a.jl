@@ -1276,11 +1276,12 @@ function resolve_step_schedules(f,
                                            InverseVolatility, NestedClustered,
                                            BaseStackingOptimisationEstimator,
                                            BaseSubsetResamplingOptimisationEstimator})
-    if !isa(opt.pe, TimeDependent)
-        return opt, ()
+    pe, entries = resolve_schedule_value(resolve_step_schedules, f, opt.pe)
+    return if isempty(entries)
+        (opt, ())
+    else
+        (rebuild_step_estimator(f, opt, (; pe = pe)), entries)
     end
-    pe = f(opt.pe)
-    return rebuild_step_estimator(f, opt, (; pe = pe)), (pe,)
 end
 function resolve_step_schedules(f, opt::PreviousWeights)
     # An entry `nothing` turns the fallback off at a fold, so the value of the schedule takes no

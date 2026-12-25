@@ -183,7 +183,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Estimator that the online arm of the fold loop threads under a Step Schedule.
 
-[`thread_online_folds!`](@ref) threads it when a [`TimeDependent`](@ref) schedule sits in a slot that carries a partial-fit state. Three kinds of slot carry the state of an online walk-forward. The first is the `pe` of the optimiser that steps, and the second is the place of an optimiser itself. The third is a field that the step of an [`OnlinePortfolioSelection`](@ref) reads at every row, at any depth below its `set` or its rule. A schedule in such a slot is a **Step Schedule**. The step of a fold needs the entry of the fold in the slot, and the next fold needs the schedule again. This carrier holds the two apart. `est` is the configuration with its schedules. `step` is the same estimator with the entries of the last fold in place of the Step Schedules, and it carries the state.
+[`thread_online_folds!`](@ref) threads it when a [`TimeDependent`](@ref) schedule sits in a slot that carries a partial-fit state. Three kinds of slot carry the state of an online walk-forward. The first is the `pe` of the optimiser that steps, and the second is the place of an optimiser itself. The third is a field that the step of an [`OnlinePortfolioSelection`](@ref) reads at every row, at any depth below its `set` or its rule. A schedule in such a slot is a **Step Schedule**. The step of a fold needs the entry of the fold in the slot, and the next fold needs the schedule again. This estimator holds the two apart. `est` is the configuration with its schedules. `step` is the same estimator with the entries of the last fold in place of the Step Schedules, and it carries the state.
 
 [`swap_step_schedules`](@ref) decides at each fold whether `step` goes on. It compares the entries of the fold with `entries` by `===`, which is the only test of sameness. Two priors that hold no array are the same when their types and their fields are the same. A function that builds such a prior again at each fold thus gives the same entry.
 
@@ -284,8 +284,9 @@ function resolve_step_schedules(f, td::TD_OptE_Opt)
 end
 """
     resolve_schedule_value(walk, f, td::TimeDependent) -> (est, entries)
+    resolve_schedule_value(walk, f, x) -> (x, ())
 
-Replaces one Step Schedule with its value under `f`, and goes on in that value with `walk`.
+Replaces one Step Schedule with its value under `f`, and goes on in that value with `walk`. A value `x` that is not a schedule comes back with no entry.
 
 A value can hold schedules of its own, and they resolve at the same fold. The value of `td` is the first of `entries`, and the entries that `walk` finds in it follow. A value that is itself a schedule ends the walk.
 
@@ -294,6 +295,7 @@ A value can hold schedules of its own, and they resolve at the same fold. The va
   - `walk`: The walk of the slot of `td`, called as `walk(f, value)`. A slot that holds a whole estimator passes [`resolve_step_schedules`](@ref), and a field that the step reads passes [`resolve_slot_schedules`](@ref). The members of a [`Blend`](@ref) pass [`resolve_member_schedules`](@ref).
   - `f`: The function that gives the value of one schedule.
   - `td`: The schedule.
+  - `x`: A value that is not a schedule.
 
 # Related
 
@@ -306,6 +308,9 @@ function resolve_schedule_value(walk::W, f, td::TimeDependent) where {W}
     end
     est, entries = walk(f, val)
     return est, (val, entries...)
+end
+function resolve_schedule_value(::Any, ::Any, x)
+    return x, ()
 end
 """
     threaded_schedule(td::TimeDependent)
@@ -477,7 +482,7 @@ A swap also starts the fold memory of [`carry_fold_state`](@ref) cold.
  2. When `entries === est.entries`, return `est` and `last_end` unchanged.
  3. Refuse a `step` that is not configuration alone with [`assert_online_entry`](@ref), and a head whose fee has no source with [`assert_online_fee_source`](@ref). The entries of a function schedule meet these checks here for the first time.
  4. Resolve the [`Online`](@ref) wrappers of `step`, those of its entries among them, with [`update_online_estimator`](@ref).
- 5. Return the carrier around the cold `step`, and the row before the first training row. The step of the fold then folds every row up to the end of the training window.
+ 5. Return the [`ScheduledOnlineEstimator`](@ref) around the cold `step`, and the row before the first training row. The step of the fold then folds every row up to the end of the training window.
 
 # Arguments
 
