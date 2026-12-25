@@ -188,6 +188,17 @@ PortfolioOptimisers.schur_repair_flag(::StatedSchur2985, flag::Bool, ::Number) =
         end
         @test PO.blend_member_levels(TargetWeights(), fold).k == [1, 1, 0, 1, 1, 1, 1, 1]
         @test isnothing(PO.blend_member_levels(RealisedWeights(), fold))
+        # The result of a pipeline that ends in an allocation. The target weights hold the
+        # levels of the optimisation, and the realised weights hold none, so the cut weight
+        # goes to the other assets in equal shares.
+        tgt = optimise(iv(), rd)
+        alc = optimise(GreedyAllocation(),
+                       FiniteAllocationInput(; w = tgt.w, prices = fill(10.0, N),
+                                             cash = 1e4))
+        rwr = PO.RealisedWeightsResult(; opt = tgt, alc = alc)
+        @test blend([rwr]).w ≈ row atol = atol
+        even = set(fill(0.8 / 7, N), 3 => 0.2)
+        @test blend([rwr]; mws = RealisedWeights()).w ≈ even atol = atol
         # Names in another order, and an asset that the call does not hold.
         lv = WL([0.5, 0.25, 0.7, 0.1], [0, 1, 1, 2])
         pl = PO.placed_weight_levels(lv, ["d", "z", "b", "a"], ["a", "b", "c", "d"],
