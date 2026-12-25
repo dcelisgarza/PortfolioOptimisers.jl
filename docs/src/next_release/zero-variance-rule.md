@@ -15,6 +15,8 @@ A constant asset, such as cash at a constant return, has a variance of exactly z
 
 A universe with no constant asset keeps its numbers.
 
+**The means of `BayesStein` and `BodnarOkhrinParolya` do not depend on the number of constant assets.** Both read the number of assets, and counted every constant asset. A further constant asset with the same mean then made the shrinkage of the other assets stronger. Now all the constant assets count as one. With 10 assets that move, 60 observations and 10 halted assets, the median weight of `BayesStein` on the target is 0.50, where it was 0.63. The number of observations that `BodnarOkhrinParolya` needs uses the same count, so a shorter window gives an estimate. A universe with one constant asset, or with none, keeps its numbers.
+
 **A constant factor has a loading of zero in `DimensionReductionRegression`.** Before, its loading was rounding noise divided by `eps()`, which could be as large as a true loading. The fitted returns were the same, because the factor does not move. The intercept can change with the loading. A pinned choice, `PinnedChoice`, stores a row of zeros for the factor.
 
 **Correction: the weights of `SchurComplementHierarchicalRiskParity` are not a limit.** The section [An asset of zero risk gets a weight](@ref migration-next-zero-risk-split) says that the weights take the limit of the rule. That is not correct for this optimiser at a `gamma` above zero. As the variance of an asset goes to zero, the limit depends on the path of its correlations, so there is no single limit. The rule is the generalised Schur complement, `A - gamma * B * pinv(C) * B'`. At every split, a constant asset adds nothing to the other half. The weights do not change in this release, only the statement does.

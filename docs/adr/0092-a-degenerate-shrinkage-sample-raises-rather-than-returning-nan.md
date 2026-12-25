@@ -271,7 +271,7 @@ is not zero, `q` grows without a bound, and the estimate is the sample mean.
 ## Amendment (2026-12-25, a zero variance is a generalised inverse)
 
 [#3123](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/3123) corrects the reason of the
-amendment of 2026-12-22. No result changes.
+amendment of 2026-12-22. That correction changes no result.
 
 That amendment calls the values at a zero variance limits. A limit exists in two cases alone, on every
 path of the correlations of the constant asset. One constant asset takes all of the weight of the
@@ -284,3 +284,12 @@ sample of five assets. Two constant assets share the target by the ratio of thei
 go to zero. The covariance matrix does not state a path, so the rule is the generalised inverse. The
 form reads the block of the other assets, and the constant assets share the weight equally, which are
 the minimum variance weights of the smallest norm.
+
+[#3133](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/3133) sets the number of assets
+`N` of `BayesStein` and `BodnarOkhrinParolya` at a zero variance. The sources define `N` for a matrix
+with an inverse. All the constant assets now count as one. One constant asset fixes the target, which
+uses one degree of freedom, and a second one with the same mean fixes nothing more. The two other
+options were to count every asset, which made the shrinkage stronger with each halted asset, and to
+count the other assets alone, which moves the results of a universe with one cash asset.
+`JamesStein` reads the trace and the largest eigenvalue, to which a zero variance adds nothing, so the
+rule does not apply to it.

@@ -953,6 +953,7 @@ The form has these properties.
   - The quadratic form is non-negative when ``\\hat{\\mathbf{\\Sigma}}`` is positive definite, so ``\\alpha`` then lies in ``(0, 1]``. Of the three algorithms, only this one gives a convex weight without a clamp. It returns the target exactly when the quadratic form is zero.
   - At an exactly zero covariance matrix, the quadratic form grows without a bound, unless the target is equal to the sample mean. Then ``\\alpha`` has the limit zero, and the method returns the sample mean without the solve. A constant series gives such a matrix.
   - A constant asset beside other assets has a zero variance, and [`precision_quadratic_form`](@ref) gives the quadratic form in the generalised inverse. When the sample mean of such an asset is not equal to the target, ``\\alpha`` has the limit zero, and the method returns the sample mean. When the two are equal, as with one constant asset under [`VolatilityWeighted`](@ref), the quadratic form reads the other assets alone.
+  - [jorion1986](@cite) defines ``N`` for a covariance matrix with an inverse. This method extends it to a matrix with a zero variance, where all the constant assets count as one. [`shrinkage_asset_count`](@ref) states the reason.
   - When a covariance estimator returns an indefinite matrix, ``\\alpha`` can lie outside ``(0, 1]``. The member in `intensity` then sets the interval, as for [`JamesStein`](@ref). Under the default [`UnitIntervalIntensity`](@ref), the blend stays on the segment.
   - The quadratic form uses the inverse of the covariance matrix that `me.ce` returns. Equation 18 of [jorion1986](@cite) puts the bias-corrected matrix ``\\bar{\\mathbf{\\Sigma}} = \\frac{T-1}{T-N-2} \\mathbf{S}`` in the quadratic form. ``\\mathbf{S}`` is the sample covariance matrix that divides by ``T - 1``.
   - Equation 3.44 of [cajas2025](@cite) writes the factor ``\\frac{T-1}{T-N-1}`` instead. This method uses ``\\hat{\\mathbf{\\Sigma}}`` and applies neither factor. Both factors are more than one. Each of them makes ``\\alpha`` larger when it multiplies the matrix.
@@ -963,7 +964,7 @@ Equation 17 of [jorion1986](@cite) is this intensity. Equation 14 of that work g
 
  1. Compute the sample expected returns `mu` with `me.me`.
  2. Compute the covariance matrix `sigma` with `me.ce`. When `mu` or `sigma` holds a non-finite entry, return `NaN` at every asset, as the James-Stein form does. When `sigma` is zero, return `mu`, as the James-Stein form does.
- 3. Read `T` and `N` off `size(X)`. Swap them when `dims` is `2`.
+ 3. Read `T` off `size(X)`, and count `N` with [`shrinkage_asset_count`](@ref). Swap the two dimensions when `dims` is `2`.
  4. Solve `sigma \\ LinearAlgebra.I` as `isigma`, or take `nothing` when `sigma` has a zero variance. Pass it to [`target_mean`](@ref), so that the [`VolatilityWeighted`](@ref) branch does not solve a second time.
  5. Compute the shrinkage target `b`. Transpose it into a row when `dims` is `1`.
  6. Flatten `mu - b` with `vec`, and take its quadratic form with [`precision_quadratic_form`](@ref). Compute the intensity `alpha` from the form, `N` and `T`.
@@ -976,6 +977,7 @@ Equation 17 of [jorion1986](@cite) is this intensity. Equation 14 of that work g
   - [`mean(me::ShrunkExpectedReturns, X::MatNum; dims::Int = 1, kwargs...)`](@ref): the arguments and the return value that the three overloads share.
   - [`ShrunkExpectedReturns`](@ref)
   - [`target_mean`](@ref)
+  - [`shrinkage_asset_count`](@ref)
 
 # References
 
@@ -1000,10 +1002,12 @@ function Statistics.mean(me::ShrunkExpectedReturns{<:Any, <:Any, <:BayesStein}, 
     # The count reads the keywords of the fit, with the mask turned as `X` is (#1915).
     Xo, amsk = dims_oriented(dims, X, get(kwargs, :active_mask, nothing))
     kw = isnothing(amsk) ? values(kwargs) : merge(values(kwargs), (; active_mask = amsk))
-    T, N = effective_observation_count(me.me, Xo; kw...), size(Xo, 2)
-    flag = isone(dims)
     # A zero variance, as of cash, has no inverse, and the form reads none (#2869).
     p = positive_variance_mask(sigma)
+    # The constant assets count as one (#3133).
+    T, N = effective_observation_count(me.me, Xo; kw...),
+           shrinkage_asset_count(p, size(Xo, 2))
+    flag = isone(dims)
     isigma = isnothing(p) ? sigma \ LinearAlgebra.I : nothing
     b = target_mean(me.alg.tgt, mu, sigma, isigma; T = T)
     if flag
@@ -1086,6 +1090,8 @@ No source states this case. The estimate is not continuous there. The coefficien
 
 A constant asset beside other assets has a zero variance, and [`precision_quadratic_form`](@ref) gives ``q`` in the generalised inverse. The residual of one constant asset is zero, and ``q`` reads the other assets alone. With two constants that are not equal, ``q`` is infinite, and the method returns the sample mean. The same holds at a target of zero for a constant that is not zero.
 
+[bodnar2019](@cite) defines ``N`` for a covariance matrix with an inverse. This method extends it to a matrix with a zero variance, where all the constant assets count as one. [`shrinkage_asset_count`](@ref) states the reason.
+
 The coefficient ``\\alpha`` is Equation 6 of [bodnar2019](@cite). The coefficient ``\\beta`` is Equation 7, which divides by the quadratic form ``v`` of the target. Equation 3.45 of [cajas2025](@cite) divides by ``u`` instead. That quotient does not minimise the quadratic loss from which [bodnar2019](@cite) derives both coefficients, so this method follows [bodnar2019](@cite).
 
 This method differs from Section 3 of [bodnar2019](@cite) in three ways.
@@ -1098,7 +1104,7 @@ This method differs from Section 3 of [bodnar2019](@cite) in three ways.
 
  1. Compute the sample expected returns `mu` with `me.me`.
  2. Compute the covariance matrix `sigma` with `me.ce`.
- 3. Read `T` and `N` off `size(X)`. Swap them when `dims` is `2`. After the check of `T > N`, a non-finite entry of `mu` or of `sigma` gives `NaN` at every asset.
+ 3. Read `T` off `size(X)`, and count `N` with [`shrinkage_asset_count`](@ref). Swap the two dimensions when `dims` is `2`. After the check of `T > N`, a non-finite entry of `mu` or of `sigma` gives `NaN` at every asset.
  4. Solve `sigma \\ LinearAlgebra.I` as `isigma`, or take `nothing` when `sigma` has a zero variance. Pass it to [`target_mean`](@ref), so that the [`VolatilityWeighted`](@ref) branch does not solve a second time.
  5. Compute the value `b` that the shrinkage target holds at every asset.
  6. Take the projection `p` of the sample mean onto the line of the target. It is the value of the [`VolatilityWeighted`](@ref) target when `b` is not zero, and zero when `b` is zero.
@@ -1107,7 +1113,7 @@ This method differs from Section 3 of [bodnar2019](@cite) in three ways.
 
 # Validation
 
-  - `T > N`. This is the condition that [bodnar2019](@cite) publishes for the estimator. The term ``N/(T-N)`` is undefined at ``T = N`` and negative below it.
+  - `T > N`. This is the condition that [bodnar2019](@cite) publishes for the estimator. The term ``N/(T-N)`` is undefined at ``T = N`` and negative below it. All the constant assets count as one in `N`.
   - `!iszero(q)`. Both coefficients divide by the Cauchy-Schwarz gap `u * v - w^2`, which is `q * v`. The residual `r` is exactly zero when every asset has the same sample mean, as at ``N = 1``, or when the sample mean is zero. The coefficient of the sample mean then has no lower bound, and the estimate grows without a bound near such a sample. The check reads the computed means, so means that only round apart do not raise. Raises a `DomainError`.
 
 # Related
@@ -1116,6 +1122,7 @@ This method differs from Section 3 of [bodnar2019](@cite) in three ways.
   - [`mean(me::ShrunkExpectedReturns, X::MatNum; dims::Int = 1, kwargs...)`](@ref): the arguments and the return value that the three overloads share.
   - [`ShrunkExpectedReturns`](@ref)
   - [`target_mean`](@ref)
+  - [`shrinkage_asset_count`](@ref)
 
 # References
 
@@ -1130,7 +1137,11 @@ function Statistics.mean(me::ShrunkExpectedReturns{<:Any, <:Any, <:BodnarOkhrinP
     # The count reads the keywords of the fit, with the mask turned as `X` is (#1915).
     Xo, amsk = dims_oriented(dims, X, get(kwargs, :active_mask, nothing))
     kw = isnothing(amsk) ? values(kwargs) : merge(values(kwargs), (; active_mask = amsk))
-    T, N = effective_observation_count(me.me, Xo; kw...), size(Xo, 2)
+    # A zero variance, as of cash, has no inverse, and the form reads none (#2869).
+    msk = positive_variance_mask(sigma)
+    # The constant assets count as one (#3133).
+    T, N = effective_observation_count(me.me, Xo; kw...),
+           shrinkage_asset_count(msk, size(Xo, 2))
     msg = bop_rows_message(T, N)
     if !isnothing(msg)
         throw(DomainError((T, N), msg))
@@ -1139,8 +1150,6 @@ function Statistics.mean(me::ShrunkExpectedReturns{<:Any, <:Any, <:BodnarOkhrinP
     if !all(isfinite, sigma) || !all(isfinite, mu)
         return fill(convert(promote_type(eltype(mu), eltype(sigma)), NaN), size(mu))
     end
-    # A zero variance, as of cash, has no inverse, and the form reads none (#2869).
-    msk = positive_variance_mask(sigma)
     isigma = isnothing(msk) ? sigma \ LinearAlgebra.I : nothing
     vm = vec(mu)
     b = first(target_mean(me.alg.tgt, vm, sigma, isigma; T = T))
@@ -1212,6 +1221,34 @@ function precision_quadratic_form(x::VecNum, sigma::MatNum, ::Nothing, p::BitVec
     q = LinearAlgebra.dot(xp, sigma[p, p] \ xp)
     return all(iszero, view(x, .!p)) ? q : oftype(q, Inf)
 end
+"""
+    shrinkage_asset_count(p::Option{BitVector}, N::Integer) -> Int
+
+Return the number of assets that the intensity of [`BayesStein`](@ref) and the coefficients of [`BodnarOkhrinParolya`](@ref) read as `N`.
+
+The sources define `N` for a covariance matrix with an inverse. A constant asset has a zero variance, and [`precision_quadratic_form`](@ref) reads the block of the other assets. One constant asset fixes the target of [`VolatilityWeighted`](@ref) at its mean, which uses one degree of freedom. A second constant asset with the same mean fixes nothing more. All the constant assets therefore count as one, and a further one does not move the means of the other assets.
+
+When the constant assets have different means, the quadratic form is infinite. Both algorithms then return the sample mean, whatever the count is.
+
+# Arguments
+
+  - `p`: The mask of the positive variances from [`positive_variance_mask`](@ref), or `nothing` when no variance is zero.
+  - `N`: The number of assets.
+
+# Returns
+
+  - `n::Int`: `N` when `p` is `nothing`. Otherwise, the number of positive variances plus one.
+
+# Related
+
+  - [`BayesStein`](@ref)
+  - [`BodnarOkhrinParolya`](@ref)
+  - [`positive_variance_mask`](@ref)
+  - [`precision_quadratic_form`](@ref)
+"""
+function shrinkage_asset_count(p::Option{BitVector}, N::Integer)
+    return isnothing(p) ? N : count(p) + 1
+end
 # The estimator shrinks the mean of `me.me` over the rows of `X`, so the mean is worth the
 # count of that estimator.
 function effective_observation_count(me::ShrunkExpectedReturns, X::MatNum; kwargs...)
@@ -1227,7 +1264,7 @@ The coefficients contain ``N/(T-N)``, which is undefined at ``T = N`` and negati
 # Arguments
 
   - `T`: The effective number of observations.
-  - `N`: The number of assets.
+  - `N`: The number of assets, where all the constant assets count as one, see [`shrinkage_asset_count`](@ref).
 
 # Returns
 
@@ -1251,7 +1288,16 @@ function fit_rows_message(me::ShrunkExpectedReturns{<:Any, <:Any, <:BodnarOkhrin
                           X::MatNum, pnl::Option{<:AssetPanel} = nothing;
                           active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing)
     T = effective_observation_count(me.me, X)
-    return leaf_rows_message(p -> bop_rows_message(T, p), me, X, pnl, active_mask)
+    return leaf_rows_message(me, X, pnl, active_mask) do p
+        # The constant assets count as one (#3133). Only a window that is too short for all
+        # its assets pays for their count.
+        if T <= p
+            cvg = coverage_flags(X, coverage_mask_source(pnl, active_mask, 1))
+            z = count(i -> cvg[i] && !isnothing(constant_row(view(X, :, i))), axes(X, 2))
+            p -= max(z - 1, 0)
+        end
+        return bop_rows_message(T, p)
+    end
 end
 
 export GrandMean, VolatilityWeighted, MeanSquaredError, UnitIntervalIntensity,

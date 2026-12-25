@@ -11,6 +11,7 @@ AbstractShrunkExpectedReturnsTarget
 target_mean
 PortfolioOptimisers.bop_rows_message
 PortfolioOptimisers.precision_quadratic_form
+PortfolioOptimisers.shrinkage_asset_count
 ```
 
 ## References

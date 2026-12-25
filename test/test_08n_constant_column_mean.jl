@@ -364,6 +364,40 @@ end
         @test_throws DomainError mean(ShrunkExpectedReturns(; alg = BodnarOkhrinParolya()),
                                       fill(c, T, 3))
     end
+    @testset "The constant assets count as one (#3133), $(nameof(typeof(alg)))" for alg in
+                                                                                    (BayesStein(;
+                                                                                                tgt = VolatilityWeighted()),
+                                                                                     BodnarOkhrinParolya())
+        est(k, rows = 1:T) = vec(mean(ShrunkExpectedReturns(; alg = alg),
+                                      hcat(X, fill(c, T, k))[rows, :]))
+        one_cash = est(1)
+        @test one_cash[1:N] != vec(mean(X; dims = 1))
+        for k in (2, 10)
+            @test isapprox(est(k)[1:N], one_cash[1:N]; rtol = 1e-12)
+            @test all(isapprox(one_cash[end]; rtol = 1e-12), est(k)[(N + 1):end])
+        end
+        # A window with fewer rows than assets, and with more rows than counted assets.
+        @test isapprox(est(10, 1:20)[1:N], est(1, 1:20)[1:N]; rtol = 1e-10)
+    end
+    @testset "The count of the constant assets" begin
+        @test CCM.shrinkage_asset_count(nothing, 4) == 4
+        @test CCM.shrinkage_asset_count(BitVector([1, 0, 1, 1]), 4) == 4
+        @test CCM.shrinkage_asset_count(BitVector([1, 0, 0, 0]), 4) == 2
+        me = ShrunkExpectedReturns(; alg = BodnarOkhrinParolya())
+        Xt = hcat(X, fill(c, T, 10))
+        # The limit of the prior is the limit of the mean.
+        @test isnothing(CCM.fit_rows_message(me, Xt[1:20, :]))
+        cause = "got T = $(N + 1), N = $(N + 1)"
+        @test endswith(CCM.fit_rows_message(me, Xt[1:(N + 1), :]), cause)
+        @test_throws cause mean(me, Xt[1:(N + 1), :])
+        # An asset that the mask leaves out is no constant of the fit.
+        amsk = trues(20, N + 10)
+        amsk[:, (N + 2):end] .= false
+        @test isnothing(CCM.fit_rows_message(me, Xt[1:20, :]; active_mask = amsk))
+        amsk[:, 1:4] .= false
+        @test endswith(CCM.fit_rows_message(me, Xt[1:9, :]; active_mask = amsk[1:9, :]),
+                       "got T = 9, N = 9")
+    end
     @testset "LoGo builds its graph on the other assets" begin
         ce = PortfolioOptimisersCovariance(; mp = MatrixProcessing(; alg = LoGo()))
         S = cov(ce, Xc)
