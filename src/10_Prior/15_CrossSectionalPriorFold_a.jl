@@ -375,38 +375,43 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Appends the observations of a step to the carried panel rows, and returns the rows that the exposures of the step read.
 
-The Descriptors of a batch fit read `iv` and `ivpa` off the returns data, so the rows carry them. A row of `iv` belongs to the observation of the same row, so it is appended with the returns. `ivpa` has no observation axis, so the first step pins it.
+The Descriptors of a batch fit read `iv` and `ivpa` off the returns data, so the rows carry them. A row of `iv` belongs to the observation of the same row, so it is appended with the returns. `ivpa` has no observation axis, so the first step pins it. A Return Forecast can read the timestamps, as [`forecast_timestamps`](@ref) answers, and the rows carry them for it alone.
 
 # Arguments
 
   - `win`: The carried rows, or `nothing` before the first step.
   - `rd`: The returns data of the step.
   - `xk`: The Exogenous Series of the step, `(; ne, E)` as [`exogenous_step_kwargs`](@ref) answers when the prior reads it, or an empty `NamedTuple`.
+  - `ts`: The timestamps of the step when the Return Forecast of the prior reads them, or `nothing`.
 
 # Validation
 
   - `win.iv` and `rd.iv` are both `nothing`, or neither is, as [`assert_buffer_presence_agreement`](@ref) checks. An `ArgumentError` is thrown otherwise.
+  - `win.ts` and `ts` are both `nothing`, or neither is, as [`assert_buffer_presence_agreement`](@ref) checks. An `ArgumentError` is thrown otherwise.
   - `rd.ivpa` equals `win.ivpa`, as [`assert_pinned_value`](@ref) checks. An `ArgumentError` is thrown otherwise.
 
 # Returns
 
-  - `rd::ReturnsResult`: The carried rows followed by the rows of the step, with the returns, the Asset Panel, `iv`, `ivpa` and the series of `xk` alone.
+  - `rd::ReturnsResult`: The carried rows followed by the rows of the step. They hold the returns, the Asset Panel, `iv`, `ivpa`, `ts` and the series of `xk` alone.
 
 # Related
 
   - [`cross_sectional_carry_fold`](@ref)
 """
-function cross_sectional_window_append(::Nothing, rd::ReturnsResult, xk::NamedTuple)
-    return ReturnsResult(; nx = rd.nx, X = rd.X, pnl = rd.pnl, iv = rd.iv, ivpa = rd.ivpa,
-                         xk...)
+function cross_sectional_window_append(::Nothing, rd::ReturnsResult, xk::NamedTuple,
+                                       ts::Option{<:AbstractVector})
+    return ReturnsResult(; nx = rd.nx, X = rd.X, pnl = rd.pnl, ts = ts, iv = rd.iv,
+                         ivpa = rd.ivpa, xk...)
 end
 function cross_sectional_window_append(win::ReturnsResult, rd::ReturnsResult,
-                                       xk::NamedTuple)
+                                       xk::NamedTuple, ts::Option{<:AbstractVector})
     assert_buffer_presence_agreement(win.iv, rd.iv, "implied volatilities")
+    assert_buffer_presence_agreement(win.ts, ts, "timestamps")
     assert_pinned_value(win.ivpa, rd.ivpa, :ivpa)
     return ReturnsResult(; nx = rd.nx, X = vcat(win.X, rd.X), pnl = vcat(win.pnl, rd.pnl),
                          ne = win.ne,
                          E = cross_sectional_fold_append(win.E, get(xk, :E, nothing)),
+                         ts = isnothing(ts) ? nothing : vcat(win.ts, ts),
                          iv = isnothing(win.iv) ? nothing : vcat(win.iv, rd.iv),
                          ivpa = win.ivpa)
 end
@@ -1299,7 +1304,7 @@ A batch fit drops an observation with a Shared Series gap at its entry, see [`sh
 # Algorithm
 
  1. Refuse returns data that no fold takes with [`assert_prior_fold_returns`](@ref). Give a step with no panel the mask-only panel of [`returns_with_universe`](@ref), as the ingestion layer emits no panel for a block with no gap and no Panel Field. Refuse a static panel. Take the Exogenous Series of the step with [`exogenous_step_kwargs`](@ref), which refuses a step with no series when the prior reads it.
- 2. Append the returns, both masks, the implied volatilities, the series and the marks `gaps` of every observation of the step to the buffer `buf`. Take the observations with no mark with [`shared_series_step`](@ref). When there is none, return the state with the new buffer.
+ 2. Append the returns, both masks, the implied volatilities, the series and the marks `gaps` of every observation of the step to the buffer `buf`. Append the timestamps too, when the Return Forecast reads them. The buffer checks the order of the timestamps of every observation, also of one with a mark. Take the observations with no mark with [`shared_series_step`](@ref). When there is none, return the state with the new buffer.
  3. Append the rows of those observations, their series and their implied volatilities to the carried panel rows with [`cross_sectional_window_append`](@ref).
  4. Compute the neutralised exposures, the observed factors and the derived series of the new observations with [`cross_sectional_fold_rows`](@ref), and append the rows after the warm-up to the histories with [`cross_sectional_fold_histories`](@ref), and their Descriptor scores with [`cross_sectional_carry_scores`](@ref). Keep the panel rows and their derived series that [`cross_sectional_carry_rows`](@ref) names.
  5. Before the first fit, fit every observation with [`cross_sectional_fold_refit`](@ref) once `lag + 2` observations follow the warm-up, as the batch fit needs.
@@ -1316,7 +1321,7 @@ A batch fit drops an observation with a Shared Series gap at its entry, see [`sh
 # Validation
 
   - The rules of [`assert_prior_fold_returns`](@ref).
-  - The rules of [`cross_sectional_window_append`](@ref): every step carries `iv` or none does, under the `ivpa` of the first step.
+  - The rules of [`cross_sectional_window_append`](@ref): every step carries `iv` or none does, under the `ivpa` of the first step. The same holds for the timestamps that the Return Forecast reads.
   - `rd.pnl` is `nothing` or a time-varying Asset Panel. An `ArgumentError` is thrown otherwise.
   - The rules of [`exogenous_step_kwargs`](@ref) and of the block method of [`partial_fit!`](@ref) for a [`SampleBufferState`](@ref): a prior that reads the Exogenous Series gets it at every step, under the names of the first step.
   - The rules of every verb the algorithm names.
@@ -1341,13 +1346,14 @@ function cross_sectional_carry_fold(pe::CrossSectionalFactorPrior,
               ArgumentError("a Cross-Sectional Factor Prior reads its Factor Exposures off a time-varying Asset Panel, and the step carries a static panel. Fold a ReturnsResult whose `pnl` is the one asset_panel returns."))
     buf = partial_fit!(st.buf, rd.X; active_mask = pnl.amsk, estimation_mask = pnl.emsk,
                        iv = rd.iv, ivpa = rd.ivpa, gaps = gaps,
+                       ts = forecast_timestamps(pe.rfe, rd.ts),
                        exogenous_step_kwargs(pe, rd)...)
     rd = shared_series_step(rd, gaps)
     if isnothing(rd)
         return cross_sectional_carry_with(st, (; buf = buf))
     end
     xk = exogenous_step_kwargs(pe, rd)
-    win = cross_sectional_window_append(st.win, rd, xk)
+    win = cross_sectional_window_append(st.win, rd, xk, forecast_timestamps(pe.rfe, rd.ts))
     rows = cross_sectional_fold_rows(pe, st, win, size(rd.X, 1),
                                      buffer_fit_count(st.buf) + size(rd.X, 1) -
                                      size(win.X, 1))

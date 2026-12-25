@@ -392,6 +392,11 @@
         cv = DateWalkForward(12, 3; period = Month(1), adjuster = x -> reverse(ldm(x)))
         @test_throws ArgumentError split(cv, rd)
         @test_throws ArgumentError n_splits(cv, rd)
+        # Timestamps out of order break the search for the rows of a date.
+        cv = DateWalkForward(12, 3; period = Month(1))
+        back = ReturnsResult(; nx = rd.nx, X = rd.X, ts = reverse(rd.ts))
+        @test_throws ArgumentError split(cv, back)
+        @test_throws ArgumentError n_splits(cv, back)
         cv = DateWalkForward(12, 3; period = Month(1), adjuster = ldm)
         (; train_idx, test_idx) = split(cv, rd)
         N = n_splits(cv, rd)
@@ -701,6 +706,13 @@
         cv = DateWalkForward(5, 1; period = Day(1))
         (; train_idx, test_idx) = split(cv, rdb)
         @test length(test_idx) == n_splits(cv, rdb) == 59
+        # The rows keep the integer type of the count of observations, with folds and with none.
+        rows = PortfolioOptimisers.date_walk_forward_rows(cv, rdb)
+        @test isa(rows, NTuple{3, Vector{Int}}) && all(==(59) ∘ length, rows)
+        rows = PortfolioOptimisers.date_walk_forward_rows(DateWalkForward(Year(1), 1;
+                                                                          period = Day(1)),
+                                                          rdb)
+        @test isa(rows, NTuple{3, Vector{Int}}) && all(isempty, rows)
         # Three dates always hold a weekday, so each training window keeps a row.
         for train_size in (3, 5, Day(4), Day(10)), test_size in (1, 3),
             previous in (false, true), reduce_test in (false, true),

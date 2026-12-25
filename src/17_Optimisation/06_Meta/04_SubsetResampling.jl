@@ -251,7 +251,7 @@ function PowerSubsetSize(; p::Real = 0.8,
     return PowerSubsetSize(p, rounding)
 end
 function (s::PowerSubsetSize)(rd::Union{Pr_RR, AbstractPricesResult})::Integer
-    return round(Int, size(rd.X, 2)^s.p, s.rounding)
+    return round_count(size(rd.X, 2)^s.p, s.rounding)
 end
 """
 $(DocStringExtensions.TYPEDEF)

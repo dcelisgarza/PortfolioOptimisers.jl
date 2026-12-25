@@ -609,11 +609,18 @@ To implement a new concrete type, subtype `AbstractReturnForecastEstimator` and 
 
   - `rf::AbstractReturnForecastResult`: The member's own Result.
 
+## `reads_timestamps` (optional)
+
+  - `reads_timestamps(rfe::MyReturnForecastEstimator) -> Bool`: Returns `true` when the member reads the timestamps `rd.ts`.
+
+A [`CrossSectionalFactorPrior`](@ref) then gives `rd` its timestamps, in the batch fit and in the online step. The fallback returns `false`, and the member receives `rd.ts = nothing`. A member that holds another Return Forecast Estimator returns the answer of that estimator.
+
 # Related
 
   - [`AbstractEstimator`](@ref)
   - [`AbstractReturnForecastResult`](@ref)
   - [`return_forecast`](@ref)
+  - [`reads_timestamps`](@ref)
   - [`CustomValueReturnForecast`](@ref)
   - [`FixedWeightedReturnForecast`](@ref)
   - [`DescriptorScores`](@ref)
@@ -852,7 +859,7 @@ function coverage_comoment_block(alg::AbstractMomentAlgorithm, cvg::CoveragePoli
     o = transpose(ones(Int, size(Xo, 2)))
     z = kron(o, Y) ⊙ kron(Y, o)
     zc = kron(o, Mi) ⊙ kron(Mi, o)
-    counts = CoverageCounts(vec(sum(Mi; dims = 1)), nothing, active, stale)
+    counts = CoverageCounts(vec(sum(Mi; dims = 1)), nothing, active, stale, nothing)
     return Xo, Y, Mi, z, zc, coverage_admission(cvg, counts, size(Xo, 1))
 end
 """

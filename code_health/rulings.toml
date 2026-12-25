@@ -384,7 +384,7 @@ rationale = "keyword-constructor-arity"
 
 # Two Partial Fit States check their values in their inner constructors by the same rule (#2197),
 # so that a fold, a rebuild and a lens write run the checks. Each constructor takes one argument
-# for each field: 13 for `SampleBufferState`, 14 for `ReturnsBufferState`.
+# for each field: 14 for `SampleBufferState`, 14 for `ReturnsBufferState`.
 [[exemption]]
 path = "src/01_Base/15_Online_a.jl"
 definition = "SampleBufferState"
@@ -862,18 +862,6 @@ metric = "cog"
 rationale = "a-definition-a-file-split-moved-unchanged"
 
 [[exemption]]
-path = "src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/05_EntropyPoolingMomentViews.jl"
-definition = "replace_coprior_views"
-metric = "cyc"
-rationale = "a-definition-a-file-split-moved-unchanged"
-
-[[exemption]]
-path = "src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/05_EntropyPoolingMomentViews.jl"
-definition = "replace_coprior_views"
-metric = "cog"
-rationale = "a-definition-a-file-split-moved-unchanged"
-
-[[exemption]]
 path = "src/02_Tools/05_Propagatable.jl"
 definition = "propagatable_parse_body"
 metric = "cog"
@@ -1344,8 +1332,9 @@ count = 2
 rationale = "a-form-its-package-recommends"
 
 # The pair formulations of #2353 register `Dx` and `cbdvariance_noc` as two JuMP containers
-# `[p = 1:P]`, at lines 50 and 133. Measured on 2026-11-26 with Julia 1.13.4: the four reports are
-# the only four of the file, two on each container line.
+# `[p = 1:P]`, one in `set_brownian_distance_pairs!` and one in `set_brownian_distance_mean!`.
+# Measured on 2026-11-26 with Julia 1.13.4: the four reports are the only four of the file, two on
+# each container line.
 [[dismissal]]
 file = "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/11_BrownianDistanceVarianceConstraints.jl"
 kind = "BuiltinErrorReport"
@@ -1427,18 +1416,6 @@ rationale = "a-form-its-package-recommends"
 #
 # ADR 0175. A row with `code` covers the one Finding whose printed code matches; a row without it
 # covers every Finding of the rule in the definition. Issue #1312 wrote the first rows.
-
-[[perf_dismissal]]
-file = "src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/02_EntropyPoolingMeanViews.jl"
-rule = "loop_allocation"
-definition = "replace_prior_views"
-rationale = "an-allocation-the-loop-keeps"
-
-[[perf_dismissal]]
-file = "src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/05_EntropyPoolingMomentViews.jl"
-rule = "loop_allocation"
-definition = "replace_coprior_views"
-rationale = "an-allocation-the-loop-keeps"
 
 [[perf_dismissal]]
 file = "src/09_ConstraintGeneration/09_CrossSectionalFactorAxis.jl"

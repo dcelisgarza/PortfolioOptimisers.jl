@@ -486,7 +486,8 @@ function merge_states(a::SimpleExpectedReturnsState, b::SimpleExpectedReturnsSta
     end
     return SimpleExpectedReturnsState(a.n + b.n, mu,
                                       CoverageCounts(nu, nothing, copy(cb.active),
-                                                     coverage_merge_stale(ca, cb, b.n)))
+                                                     coverage_merge_stale(ca, cb, b.n),
+                                                     nothing))
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)

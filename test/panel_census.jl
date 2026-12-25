@@ -196,7 +196,7 @@ const CENSUS_EXEMPT = Dict{Symbol, String}(
                                            :refit_step_kwargs => "passes the masks and the Panel Fields of a step to the refit",
                                            :step_active_kwargs => "passes the active mask of a step",
                                            :step_panel_fields => "passes or refuses the Panel Fields of a step",
-                                           :assert_carry_step_panel => "a check of the masks and the fields that a carry honours",
+                                           :carry_step_kwargs => "passes the estimation mask and the Panel Fields of a step to the carry",
                                            :ep_prior => "passes the panel to the prior it wraps",
                                            :mean_with_count => "passes the panel to the mean of an EmpiricalPrior, or to the prior of a PriorExpectedReturns",
                                            :read_member => "passes the panel of a buffer to the batch moment, whose cases are below",
@@ -457,6 +457,11 @@ function census_cases(rd::ReturnsResult)
                 ((:mean,), "mean",
                  r -> mean(SimpleExpectedReturns(; cvg = cvg), r.X, r.pnl)),
                 ((:cov,), "cov", r -> cov(Covariance(; cvg = cvg), r.X, r.pnl)),
+                ((:graphical_lasso,), "graphical_lasso",
+                 r -> (fit = graphical_lasso(GraphicalLassoCovariance(;
+                                                                      ce = Covariance(;
+                                                                                      cvg = cvg)),
+                                             r.X, r.pnl); (fit.sigma, fit.theta))),
                 ((:cor,), "cor", r -> cor(Covariance(; cvg = cvg), r.X, r.pnl)),
                 ((:var,), "var", r -> var(SimpleVariance(; cvg = cvg), r.X, r.pnl)),
                 ((:std,), "std", r -> std(SimpleVariance(; cvg = cvg), r.X, r.pnl)),

@@ -89,6 +89,12 @@ end
     @test PortfolioOptimisers.windowed_keywords(:, 1; estimation_mask = amsk).estimation_mask ===
           amsk
     @test isempty(PortfolioOptimisers.windowed_keywords(win, 1))
+    # The Exogenous Series and the timestamps have one entry for each observation as well.
+    E, ts = reshape(collect(1.0:(2 * size(X, 1))), :, 2), collect(1:size(X, 1))
+    kw = PortfolioOptimisers.windowed_keywords(win, 1; E = E, ts = ts, ne = ["a", "b"])
+    @test kw.E == E[win, :] && kw.ts == ts[win] && kw.ne == ["a", "b"]
+    @test PortfolioOptimisers.windowed_keywords(win, 2; ts = ts).ts == ts[win]
+    @test PortfolioOptimisers.windowed_keywords(:, 1; ts = ts).ts === ts
 end
 
 @testset "A windowed variance series rolls with the observation" begin

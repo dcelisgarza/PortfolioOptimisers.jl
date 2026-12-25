@@ -694,10 +694,10 @@ julia> ce.min_obs
         assert_unit_interval(regime_decay, :regime_decay)
         assert_regime_debias(regime_method, debias, :RegimeAdjustedExpWeightedVariance)
         if isnothing(min_obs)
-            min_obs = round(Int, max(1, decay_half_life(decay)), rounding)
+            min_obs = round_count(max(1, decay_half_life(decay)), rounding)
         end
         if isnothing(regime_min_obs)
-            regime_min_obs = round(Int, max(1, decay_half_life(decay) / 2), rounding)
+            regime_min_obs = round_count(max(1, decay_half_life(decay) / 2), rounding)
         end
         assert_nonempty_gt0_finite_val(min_obs, :min_obs)
         assert_nonempty_gt0_finite_val(regime_min_obs, :regime_min_obs)
@@ -1559,7 +1559,7 @@ function regime_adjusted_variance_pass!(f, ce::RegimeAdjustedExpWeightedVariance
         RegimeAdjustedVarianceState(zeros(Tf, N), zeros(Tf, N), fill(convert(Tf, NaN), N),
                                     fill(convert(Tf, NaN), N), zeros(Int, N), zeros(Int, N),
                                     trues(N), nothing, zero(Tf), regime_bias_state(ce, Tf),
-                                    hac_state(ce.hac_lags, Tf, N, N),
+                                    hac_state(ce.hac_lags, OwnRowVariance(), Tf, N, N),
                                     centring_lag_records(ce.centring, ce.hac_lags, nothing))
     else
         @argcheck(length(state.variance) == N,

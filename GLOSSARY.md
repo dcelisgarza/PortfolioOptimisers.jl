@@ -34,7 +34,7 @@ The combination of two Partial Fit States, fitted on disjoint blocks of observat
 
 **Sample Buffer**
 The observations that a member keeps verbatim in the Partial Fit State slot, non-finite entries included. A buffer has one of two roles. The two roles take two state types, because the type of the state is the route. A **refit** has no recursion at all. Its call with no data runs the batch verb over the rows of the buffer, so the cap of the buffer *is* a window. A **carry** folds its estimate exactly. It keeps the rows only because a consumer downstream reads them. For example, a Prior Result carries `X` for the scenario risk measures. So the cap of a carry bounds the carried rows alone, and the estimate stays fitted over every observation. The `Online` wrapper is the declaration that seeds a refit buffer. A carrying member seeds its own buffer. It has no choice, because its Result must carry the rows.
-A refit buffer records factor returns beside its rows when the fold carries them. The estimator tree of a member decides whether the member reads them: required, never read, or *take what is given*. The type of the estimator that holds the member does not decide it. ADR 0106, ADR 0136.
+A refit buffer records factor returns beside its rows when the fold carries them. The estimator tree of a member decides whether the member reads them: required, never read, or *take what is given*. The type of the estimator that holds the member does not decide it. A buffer of each role also records the Panel Fields, the Exogenous Series and the timestamps, when the estimator tree reads them. ADR 0106, ADR 0136, ADR 0200.
 A buffer that holds the returns also records the implied volatilities beside its rows, cell for cell. The first append pins the premium adjustment `ivpa`. So the volatility surface goes wherever the returns go, and the call with no data gives it to the batch verb. ADR 0137.
 When its member reads the panel, a refit buffer also records a time-varying Asset Panel beside its rows, both masks and every Panel Field. A time-varying Panel Field is sample, not fold context. So the buffer of the prior owns it once, and the Fold Context reads it back, as it reads the factor returns. The online step then carries an estimation mask to every prior whose route honours it. ADR 0136 amended, ADR 0193.
 The Exogenous Series follows the same rule. When a member of the tree of the prior reads one series, the state of the prior records every series and its names, on the refit and on the carry. The Fold Context reads them back. ADR 0193.
@@ -429,10 +429,12 @@ Computes an asset covariance matrix and its correlation matrix. The core wrapper
   A built block need not be positive definite where the assets have different histories. `PortfolioTarget(; indefinite)` names what its statistic does with such a block. `RefuseIndefiniteWarmUp()`, the default, refuses a block with a negative eigenvalue while the gate of `MahalanobisTarget` for the same assets is closed. `ClipIndefiniteBlock()` clips the eigenvalues of its correlation at zero. `ScoreIndefiniteBlock()` scores it as it is (#1736). `MahalanobisTarget(; indefinite)` names the same rule for its own statistic, with `ScoreIndefiniteBlock()` as the default, which passes the block to `tries` ridges of `safe_regime_cholesky`, each `step` times the one before. `RidgeCholeskySquareRoot(; step)` holds the same growth of its ridge (#2907). A measurement on a panel of holidays read the clip of the report as worse than the default (#2907).
   The bias factor of `MahalanobisTarget` comes from a level recursion over the directions of the estimate, and `MahalanobisTarget(; recursion)` names its rule. `MeanLevelRecursion()`, the default, takes the mean log-determinant of each level inside the exponential, which reads 0.2 % to 1.3 % low near the gate. `GaussianLevelRecursion()` also carries the covariance of the log-determinant. It is a second-order closure that reads within the noise of a Monte Carlo, at a cost of seconds for each count of assets (#1727).
 - **Centring** (of an exponentially weighted moment): the location from which each deviation is taken, a field of the four exponentially weighted moment estimators. `EstimatedCentring()`, the default, takes the normalised exponentially weighted mean of the returns before each return. It divides each squared deviation by its exact factor `1 + 1 / n_eff`, and each product of a pair by `1 + c_ij`. So the moment is unbiased from the second valid return, whatever the mean. `PreCentred()` takes the returns as deviations from zero. `ZeroStartCentring()` takes the location of a recursion from zero, not divided by its weight (ADR 0190). A centring names the law of its deviations with `centring_law`, and the bias tables of a regime statistic read the tables of that law. So `ZeroStartCentring()` reads the law of `PreCentred()`.
-- **Holiday Pair Rule** (`AbstractHolidayPairRule`, the field `holiday` of `ExpWeightedCovariance` and `RegimeAdjustedExpWeightedCovariance`): the repair of the state of an exponentially weighted covariance after a step on which an asset with a history has no return. The step holds every pair of that asset, so the state can fail to be positive semidefinite. `nothing`, the default, repairs nothing, and the read restores the report (ADR 0181). `ScaleHolidayPairs()` scales each pair of an asset that stepped and an asset that did not by the root of the decay where the state fails a Cholesky test. A congruence keeps the state positive semidefinite, and the read then shrinks the correlation of each scaled pair (#2916).
+- **Holiday Pair Rule** (`AbstractHolidayPairRule`, the field `holiday` of `ExpWeightedCovariance` and `RegimeAdjustedExpWeightedCovariance`): the repair of the state of an exponentially weighted covariance after a step on which an asset with a history has no return. The step holds every pair of that asset, so the state can fail to be positive semidefinite. `nothing`, the default, repairs nothing, and the read restores the report (ADR 0181). `ScaleHolidayPairs()` scales each pair of an asset that stepped and an asset that did not by the root of the decay where the state fails a Cholesky test. A congruence keeps the state positive semidefinite. The read then shrinks the correlation of each scaled pair under `OwnRowVariance()`. Under `SharedRowVariance()` it does not, and the shared rows before the holiday have less weight (#2916, #3005).
+- **Pair Variance Rule** (`AbstractPairVarianceRule`, the field `pair_variance` of `ExpWeightedCovariance`, `RegimeAdjustedExpWeightedCovariance` and `CoveragePolicy`): the rule that names the observations of the variances that normalise the cross product of a pair. The product holds the observations that both assets share, their **shared rows**. `SharedRowVariance()`, the default, reads the variances of the shared rows too, so a change of volatility outside them does not move the correlation. `OwnRowVariance()` reads all the observations of each asset, its **own rows**, and it holds one array less on a sample with gaps. The diagonal reads the own rows under both. The two rules agree on every bit where the assets have the same observations. The exception is a `DynamicAbstractWeights` that reads the values, because it gives a pair weights of its own (#3075). The **Coverage Policy** (§3.6) holds the rule for the available-case `Covariance` (ADR 0181, ADR 0117, #3005, #3035).
 - **ImpliedVolatility** (covariance): scales the covariance with implied volatility.
 - **DenoiseCovariance / DetoneCovariance / ProcessedCovariance**: build a PortfolioOptimisersCovariance with one step of matrix processing.
 - **GeodesicShrinkageCovariance**: wraps another covariance estimator and applies Geodesic Shrinkage (§3.5) to the matrix it computes.
+- **GraphicalLassoCovariance**: wraps another covariance estimator and gives the covariance matrix whose inverse is sparse, the Graphical Lasso (below).
 - **PortfolioOptimisersCovariance**: a composite estimator that bundles covariance estimation with post-processing. It is the one place where Matrix Processing runs on the output of a covariance estimator, and it takes any covariance estimator, also one that another package defines. A covariance estimator has no Matrix Processing of its own.
 - **WindowedCovariance** / **WindowedVariance**: the Windowed Estimators for covariance and variance.
 - **Robust Covariance Estimator** (`AbstractRobustCovarianceEstimator`): a covariance estimator that gives each observation a weight that falls with its distance from the centre of the data, so a few bad rows cannot control the estimate. `fit(ce, X)` returns a **Robust Covariance Result** (`RobustCovarianceResult`): the robust location `mu`, the covariance `sigma`, and the squared robust distance `d2`, the weight `w` and the outlier flag of each observation. `cov(ce, X)` returns its `sigma`, and `RobustExpectedReturns` reads its `mu`. A rank correlation is robust in another sense: it estimates a different matrix.
@@ -493,9 +495,31 @@ In code it subtypes `AbstractPenalisedRegressionTarget`, and `ElasticNet` is the
 **Penalty Strength**
 The weight of the penalty of a Penalised Regression Target. A rule chooses it: the middle of the regularisation path, or a value that the user gives. ADR 0223.
 In code the rule subtypes `AbstractPenaltyStrength`: `MiddleOfPath` reads the strength off the data, and `FixedStrength` takes it from the user.
+The Graphical Lasso reads the same rules. `CrossValidatedStrength` picks the strength by a cross validation over a `StrengthGrid`, and an `AbstractStrengthSelection` names the pick: `LowestError`, or `StandardErrorRule`, the largest strength within some standard errors of the lowest loss. ADR 0258.
+
+**Graphical Lasso**
+The estimate of a covariance matrix whose inverse, the Precision Matrix, minimises the Gaussian loss plus a penalty on the absolute values of its entries. A zero of the Precision Matrix states that two assets have no partial correlation given the others. ADR 0258.
+In code `GraphicalLassoCovariance` is the estimator, and `graphical_lasso` returns the covariance matrix, the Precision Matrix, the Penalty Strength and the Duality Gap.
+*Avoid*: sparse covariance, because the covariance matrix itself has zeros only between assets that no path of links joins.
+
+**Matrix Penalty**
+The rule that states which entries of the Precision Matrix a Graphical Lasso penalises. With the entries off the diagonal alone, the variances stay as they are. With the full matrix, each variance rises with the Penalty Strength. ADR 0258.
+In code it is the `penalty` field of `GraphicalLassoCovariance`: `OffDiagonalPenalty()`, the default, or `FullMatrixPenalty()`. A rule of the user subtypes `AbstractMatrixPenalty`.
+*Avoid*: shrinkage of the variances, because the penalty raises them.
+
+**Constant Asset**
+An asset whose variance is zero in a sample, such as a column of cash. A Matrix Penalty on the full matrix gives it the Penalty Strength as its variance on the scale of the covariances, or keeps the variance of zero. ADR 0258.
+In code the rule subtypes `AbstractConstantAssetRule`: `PenalisedConstantAsset()`, the default, or `UnpenalisedConstantAsset()`, in the `constant` field of `FullMatrixPenalty`.
+
+**Precision Matrix**
+The inverse of a covariance matrix. In code it is the field `theta` of a `GraphicalLassoResult`.
+
+**Penalty Scale**
+The size that divides each asset before a Graphical Lasso applies its penalty. On the standard deviations the penalty reads correlations, and with no scale it reads covariances. ADR 0258.
+In code it is the `scale` field of `GraphicalLassoCovariance`: `CorrelationScale()`, the default, or `nothing`. A rule of the user subtypes `AbstractPenaltyScale`.
 
 **Duality Gap**
-An upper bound on the distance between the objective of a Penalised Regression Target at the coefficients of a fit and its minimum. It reads the coefficients alone, so it holds for every algorithm. ADR 0223.
+An upper bound on the distance between the objective of a Penalised Regression Target or a Graphical Lasso at the answer of a fit and its minimum. It reads the answer alone, so it holds for every algorithm. ADR 0223, ADR 0258.
 In code the fit records it in `gap`, and warns when it is above the tolerance `gap_tol` of the target.
 *Avoid*: convergence tolerance, which names the rule that stops one algorithm.
 
@@ -643,7 +667,7 @@ The record of how a draw ran. It holds the route that the sampler took (exact, r
 *Avoid*: reading it as importance weights. A weighted draw states its weights in `w` of the Prior Result and their Kish count in `eoc`. The default importance route resamples, so both stay `nothing`.
 
 **Group Pair View**
-An entropy pooling correlation or covariance view whose two sides are groups and not single assets, `"(gA, gB) == 0.35"`. The two groups must have equal length. The view **spans** one asset pair per position. It emits one constraint row for each pair, and a `prior(gA, gB)` reference inside it resolves to the prior value of that pair. See ADR 0079.
+An entropy pooling correlation or covariance view whose two sides are groups and not single assets, `"(gA, gB) == 0.35"`. The two groups must have equal length. The view **spans** one asset pair per position. It emits one constraint row for each pair, and a `prior(gA, gB)` reference inside it resolves to the prior value of that pair. A function of the reference, such as `sqrt(prior(gA, gB))`, acts on each value. When an asset departed, every pair of groups of the view loses the positions that departed in any of them, so each row still reads its own reference. See ADR 0079 and ADR 0125.
 *Avoid*: reading it as a statement about one summary of the correlation block. The library defines no such aggregate.
 
 **Departed View**
@@ -707,7 +731,7 @@ The observations of a sample that a fit reads, after it drops each observation t
 *Avoid*: a per-asset benchmark, which holds one series for each asset and acts as `X`. Also avoid dropping the observation from a fit that does not read the series. That drop loses data that the fit had.
 
 **Coverage Policy**
-The opt-in that a moment estimator holds in its `cvg` field. It replaces the **Coverage Universe** (above) by available-case estimation. It is `nothing` by default, and dispatch reads that arm as the reduce-and-expand path, so an estimator that holds no policy costs nothing. With a policy set, the estimator fits every cell of a moment on the observations at which every asset of that cell is finite and active. Each cell has its own denominator. An asset reaches the answer where the `min_coverage` floor of the policy and its coverage algorithm admit it.
+The opt-in that a moment estimator holds in its `cvg` field. It replaces the **Coverage Universe** (above) by available-case estimation. It is `nothing` by default, and dispatch reads that arm as the reduce-and-expand path, so an estimator that holds no policy costs nothing. With a policy set, the estimator fits every cell of a moment on the observations at which every asset of that cell is finite and active. Each cell has its own denominator. An asset reaches the answer where the `min_coverage` floor of the policy and its coverage algorithm admit it. Its **Pair Variance Rule** names the variances that normalise a pair of a covariance. By default they read the observations of the pair.
 The algorithm is a dispatchable family, with one member for each rule for a delisted asset. One member keeps the history of the asset and drops it from the frame. One resets it, so that a relisting starts cold. One holds it for a stated staleness. The policy lets a plain estimator hold an asset that lists after the first row of the window. It reaches every order. The third and fourth orders run their spectral step on the admitted block alone, and they refuse an uncovered cell of the block by name. See ADR 0117.
 *Avoid*: reading it as a rolling window. It never forgets an observation. The only thing that it changes is which observations each cell had. Also avoid reading `min_coverage` as a count. It is a share of the folded observations. Also avoid reading it as an admission rule alone. It also states what a **Scenario Fill** (below) passes in silence, because a filled share is a coverage share read from the other end.
 
@@ -1505,7 +1529,7 @@ The rule in the field `fractional_count` of `LinearMoment`, an `AbstractFraction
 
 ### Other measures
 
-- **BrownianDistanceVariance (BDVar)**: distance-covariance-based dispersion. The measure is the bound of the distance variance in its closed form, twice the variance plus the square of the **mean distance**, the mean of `|r_i - r_j|` over all pairs of observations. The mean distance is an OWA of the returns with nondecreasing weights. `alg2` selects its rows: a **pair formulation** (`InequalityBrownianDistanceVariance`, `NormOneConeBrownianDistanceVariance`) holds one distance variable for each pair, at `T (T - 1) / 2` variables, and `ExactOrderedWeightsArray` or `SortingNetworkOrderedWeightsArray`, the default, states it as an OWA. `alg1` selects how the model states the two squares.
+- **BrownianDistanceVariance (BDVar)**: distance-covariance-based dispersion. The measure is the bound of the distance variance in its closed form, twice the variance plus the square of the **mean distance**, the mean of `|r_i - r_j|` over all pairs of observations. The mean distance is an OWA of the returns with nondecreasing weights. `alg2` selects its rows: a **pair formulation** (`InequalityBrownianDistanceVariance`, `NormOneConeBrownianDistanceVariance`) holds one distance variable for each pair, at `T (T - 1) / 2` variables, and `ExactOrderedWeightsArray` or `SortingNetworkOrderedWeightsArray`, the default, states it as an OWA. `alg1` selects how the model states the two squares. The field `w` holds the observation weights, and each pair then takes the product of its two normalised weights. The sorting network refuses weights that differ, so such weights need another `alg2`.
 - **WorstRealisation**: the worst single-period loss.
 - **NoRisk**: contributes no risk term, so an optimiser that takes a risk measure can state a problem that has no risk.
 - **Range**: the spread between the best and worst realisations.
@@ -1520,6 +1544,21 @@ The rule in the field `fractional_count` of `LinearMoment`, an `AbstractFraction
 - **ExpectedReturn**: the scalar expected return of a portfolio for given weights. It is not the per-asset mean vector in the Prior.
 - **MeanReturn**, **ThirdCentralMoment**: reporting statistics.
 - **ExpectedReturnRiskRatio** / **MeanReturnRiskRatio**: a configurable return-to-risk ratio. The choice of risk measure gives the Sharpe, Calmar and Sortino ratios.
+
+**Hurdle**
+The value that the t-statistic of a trial must exceed, when a search tests many trials on one sample. The test is one-sided, and its null is a mean of the risk-free rate. `multiple_testing_hurdle` finds it on a grid with a `DoubleBootstrap`, for a stated share `p0` of true trials and a member of `AbstractHurdleTarget`. The method measures the error rates under the belief `p0`, and it does not control them.
+*Avoid*: threshold and cutoff for this value. Also critical value, which belongs to the test of one series, `mean_test`.
+
+**Type I Rate**
+The expected share of the false trials among the trials that exceed the Hurdle, with zero for a sample that has none. It is a false discovery rate. With no true trial it is the probability that one trial or more exceeds the Hurdle.
+
+**Type II Rate**
+The expected share of the true trials among the trials that do not exceed the Hurdle, with zero for a sample that has none. It is a false omission rate.
+*Avoid*: one less the power, which divides the misses by the true trials.
+
+**Odds Ratio**
+The expected number of false discoveries for each miss at a Hurdle. A resample with no miss counts as zero, so the ratio can be small at a low Hurdle too. An `OddsRatioTarget` states the largest one that the caller accepts, the cost of a miss over the cost of a false discovery.
+*Avoid*: the ratio of two odds of a contingency table.
 
 **Probabilistic Sharpe Ratio**
 The probability that the true Sharpe ratio of a return series is greater than a benchmark Sharpe ratio, given the length of the series and the skewness and kurtosis of its returns. Every quantity is per period. `probabilistic_sharpe_ratio` computes it.

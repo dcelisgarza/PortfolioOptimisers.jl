@@ -184,6 +184,9 @@
     `AbstractConstantChoiceRule` joined with its `# Interfaces` section on 2026-12-23 (issue
     #2975, the maintainer's ruling): `PendingConstantChoice` and `EmptyConstantChoice` subtype
     it, and the field `constant` of a `PinnedChoice` holds one of them.
+    `CrossValidationEstimator` joined with its `# Interfaces` section on 2026-12-24 (issues #2984
+    and #3013): the section names the two optional answers that a scheme of a caller gives to the
+    calibration of a `TargetReturnForecast`.
     They are held to their own list for the same reason — public is API too.
     =#
     #! format: off
@@ -207,6 +210,7 @@
         :AbstractCompactRadiusAlgorithm,
         :AbstractConcentrationAlgorithm,
         :AbstractConfidenceUpdate,
+        :AbstractConstantAssetRule,
         :AbstractConstantChoiceRule,
         :AbstractConstantViewRule,
         :AbstractConstraintEstimator,
@@ -263,6 +267,8 @@
         :AbstractHighOrderPriorEstimator,
         :AbstractHighOrderPriorEstimator_Factor,
         :AbstractHolidayPairRule,
+        :AbstractHurdleTarget,
+        :AbstractPairVarianceRule,
         :AbstractIndefiniteBlockRule,
         :AbstractJointFitRule,
         :AbstractLearningRateSchedule,
@@ -275,6 +281,7 @@
         :AbstractLowOrderPriorEstimator_AssetFactor,
         :AbstractLowOrderPriorEstimator_Factor,
         :AbstractMinimumCovarianceDeterminantAlgorithm,
+        :AbstractMatrixPenalty,
         :AbstractMatrixProcessingAlgorithm,
         :AbstractMatrixProcessingEstimator,
         :AbstractMatrixSquareRootAlgorithm,
@@ -306,6 +313,7 @@
         :AbstractPatternMatchSelector,
         :AbstractPeel,
         :AbstractPenalisedRegressionTarget,
+        :AbstractPenaltyScale,
         :AbstractPenaltyStrength,
         :AbstractPhylogenyFeatureAlgorithm,
         :AbstractPipelineEstimator,
@@ -360,6 +368,7 @@
         :AbstractSparsePortfolioAlgorithm,
         :AbstractStepWeighting,
         :AbstractStrengthDivergence,
+        :AbstractStrengthSelection,
         :AbstractSubsetShrinkageIntensity,
         :AbstractSubspaceShareTest,
         :AbstractSystematicRepair,
@@ -392,6 +401,7 @@
         :BootstrapUncertaintySetEstimator,
         :CokurtosisEstimator,
         :CoskewnessEstimator,
+        :CrossValidationEstimator,
         :CrossValidationSearchScorer,
         :CustomExpectedReturnsValueAlgorithm,
         :CustomJuMPConstraint,
