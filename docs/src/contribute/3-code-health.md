@@ -110,10 +110,12 @@ The complexity check takes about 15 seconds, the Expansion Bound about 30 second
 ratchet about 5 seconds, so you can run any of the three as often as you like. **The JET check takes about 6 minutes 30 seconds and peaks at 2.6 GiB.**
 
 The coverage check takes about 10 seconds, and it needs an `lcov.info` that it cannot make itself.
-In CI the `coverage` job of `.github/workflows/ReusableTest.yml` downloads the one the test job of
-the same run wrote, so the gate runs wherever the suite runs, on a red suite too. A ratchet that
-trips annotates the run and turns the `Coverage ratchet` check red. The test check keeps the
-verdict of the suite alone. Locally, run the suite with coverage on and process it, or download the
+In CI the suite runs in parts, and the `coverage` job of `.github/workflows/ReusableTest.yml` joins
+the coverage that each part of the same run wrote. The gate runs wherever the suite runs, on a red
+suite too. A ratchet that trips annotates the run and turns the `Coverage ratchet` check red. The
+check is also red when a part gave no file, for example because it lost its runner. It then names
+the part and gives no verdict, and "Re-run failed jobs" repeats that part alone. The test check keeps
+the verdict of the suite alone. Locally, run the suite with coverage on and process it, or download the
 `lcov` artifact from any run of `Test.yml` and point `COVERAGE_LCOV` at it. ADR 0082.
 
 Before you push a change to a code line under `src/` or `ext/`, run its targeted test files with
