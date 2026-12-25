@@ -1,5 +1,5 @@
 using Test, PortfolioOptimisers, StableRNGs, LinearAlgebra, Statistics, Dates, TimeSeries,
-      Clarabel, StatsBase
+      Clarabel, StatsBase, Logging
 
 # Gaps in the benchmark, the implied volatilities and the factor returns, issue #1672, under
 # ADR 0117 amended for #1672. The online step drops the same observations, issue #1675.
@@ -686,12 +686,14 @@ end
     @test PO.matrix_processing_block!(MatrixProcessing(), sig, nothing, N) === sig
     # The read refuses a mean or a covariance with no finite entry when the folded rows
     # cover no asset, and passes one that prices an asset.
-    @test isnothing(PO.assert_carry_covers_an_asset([NaN, 1.0], [NaN 0; 0 1.0], falses(2)))
-    @test_throws PO.IsEmptyError PO.assert_carry_covers_an_asset([NaN, NaN], [1.0 0; 0 1],
-                                                                 falses(2))
-    # A member in its own warm-up gives `NaN` at every asset of a covered window, and the
-    # batch prior returns that estimate, so the read passes it on.
-    @test isnothing(PO.assert_carry_covers_an_asset([NaN, NaN], fill(NaN, 2, 2),
+    me, ce = SimpleExpectedReturns(), Covariance()
+    @test isnothing(PO.assert_carry_covers_an_asset(me, [NaN, 1.0], ce, [NaN 0; 0 1.0],
+                                                    falses(2)))
+    @test_throws PO.IsEmptyError PO.assert_carry_covers_an_asset(me, [NaN, NaN], ce,
+                                                                 [1.0 0; 0 1], falses(2))
+    # A member can give `NaN` at every asset of a covered window, and the batch prior returns
+    # that estimate, so the read passes it on.
+    @test isnothing(PO.assert_carry_covers_an_asset(me, [NaN, NaN], ce, fill(NaN, 2, 2),
                                                     BitVector([false, true])))
     # A read that raises any other error passes it on.
     @test_throws ArgumentError PO.read_folded_prior(EmpiricalPrior(), rda)
@@ -798,9 +800,120 @@ end
     @test PO.port_opt_view(b, [1, 3]).cmsk == [true, false]
     @test PO.port_opt_view(b, [false, true, true]).cmsk == [true, false]
     # The check reads the record alone, and only for an estimate with no finite entry.
-    @test_throws PO.IsEmptyError PO.assert_carry_covers_an_asset([1.0, NaN],
+    me, ce = SimpleExpectedReturns(), Covariance()
+    @test_throws PO.IsEmptyError PO.assert_carry_covers_an_asset(me, [1.0, NaN], ce,
                                                                  fill(NaN, 2, 2), falses(2))
-    @test isnothing(PO.assert_carry_covers_an_asset([1.0, NaN], [1.0 0; 0 NaN], falses(2)))
+    @test isnothing(PO.assert_carry_covers_an_asset(me, [1.0, NaN], ce, [1.0 0; 0 NaN],
+                                                    falses(2)))
+end
+
+@testset "A read refuses rows that cover no asset where the batch fit refuses them (#3074)" begin
+    # No asset is listed on one row, so the window covers no asset. A plain member refuses it.
+    # A mask-aware member starts again at each asset and gives `NaN` until its warm-up ends.
+    k = T - 3
+    am = trues(T, N)
+    am[k, :] .= false
+    Xh = copy(X0)
+    Xh[k, :] .= NaN
+    rdh = ReturnsResult(; nx = nx, X = Xh, ts = ts0,
+                        pnl = AssetPanel(; amsk = am, emsk = copy(am)))
+    rows(r) = PO.port_opt_view(rdh, r, :)
+    stream(pe, r) = PO.partial_fit!(PO.partial_fit!(pe, rows(1:20)), rows(21:last(r)))
+    quiet(f) = with_logger(f, NullLogger())
+    same(a, b) = isapprox(a, b; rtol = 1e-8, nans = true)
+    # The fold and the batch fit of `pe` over the rows `1:t` give one low order estimate.
+    function agrees(pe, t, priced)
+        b, f = quiet(() -> (prior(pe, rows(1:t)), prior(stream(pe, 1:t))))
+        return same(b.mu, f.mu) &&
+               same(b.sigma, f.sigma) &&
+               count(isfinite, b.mu) == (priced ? N : 0)
+    end
+    function refused(pe, t)
+        @test_throws PO.IsEmptyError quiet(() -> prior(pe, rows(1:t)))
+        pf = stream(pe, 1:t)
+        @test_throws PO.IsEmptyError quiet(() -> prior(pf))
+    end
+    ewm = ExpWeightedExpectedReturns(; min_obs = 1)
+    ewc = ExpWeightedCovariance(; min_obs = 2)
+    aware = EmpiricalPrior(; me = ewm, ce = ewc)
+    cvg = CoveragePolicy()
+    price = PriceLevelExpectedReturns(; alg = ExponentialMovingAverage())
+    @testset "$name" for (name, pe) in ("exponentially weighted" => aware,
+                                        "under a horizon" =>
+                                            EmpiricalPrior(; me = ewm, ce = ewc, horizon = 5),
+                                        "coverage policies" =>
+                                            EmpiricalPrior(; me = SimpleExpectedReturns(; cvg = cvg),
+                                                           ce = Covariance(; cvg = cvg)),
+                                        "a price level" => EmpiricalPrior(; me = price, ce = ewc),
+                                        "a window" => EmpiricalPrior(;
+                                                                     me = WindowedExpectedReturns(; me = ewm,
+                                                                                                  window = 30),
+                                                                     ce = WindowedCovariance(; ce = ewc, window = 30)),
+                                        "a composite covariance" => EmpiricalPrior(; me = ewm,
+                                                                                   ce = PortfolioOptimisersCovariance(; ce = ewc)),
+                                        "a prior that fits again" =>
+                                            EmpiricalPrior(; me = PriorExpectedReturns(; pe = aware),
+                                                           ce = ewc),
+                                        "a prior that folds" => EmpiricalPrior(;
+                                                                               me = PriorExpectedReturns(; pe = aware,
+                                                                                                         rule = FoldOnStep()),
+                                                                               ce = ewc))
+        @test agrees(pe, k - 1, true)
+        @test agrees(pe, k, false)
+    end
+    # The exponentially weighted estimate comes back after the row.
+    @test agrees(aware, T, true)
+    # One plain member is enough for the refusal, in the mean or in the covariance.
+    @testset "$name" for (name, pe) in ("a plain mean" => EmpiricalPrior(; ce = ewc),
+                                        "a plain covariance" => EmpiricalPrior(; me = ewm))
+        @test agrees(pe, k - 1, true)
+        refused(pe, k)
+        refused(pe, T)
+    end
+    # A plain co-moment refuses the rows also where the low order block prices each asset.
+    @testset "$name" for (name, kte, ske) in
+                         (("both co-moments", Cokurtosis(), Coskewness()),
+                          ("a cokurtosis", Cokurtosis(), nothing),
+                          ("a coskewness", nothing, Coskewness()))
+        hop = HighOrderPriorEstimator(; pe = aware, kte = kte, ske = ske)
+        @test agrees(hop, k - 1, true)
+        refused(hop, k)
+        refused(hop, T)
+    end
+    @testset "The members that refuse" begin
+        @test PO.refuses_empty_coverage(SimpleExpectedReturns())
+        @test PO.refuses_empty_coverage(Cokurtosis())
+        @test !PO.refuses_empty_coverage(nothing)
+        # The batch verb of a member that did not fold refuses the rows itself.
+        @test !PO.refuses_empty_coverage(Covariance(; alg = SemiMoment()))
+        @test !PO.reads_active_mask(Coskewness()) &&
+              PO.reads_active_mask(Coskewness(; cvg = cvg))
+        @test PO.reads_active_mask(WindowedExpectedReturns(; me = ewm)) &&
+              !PO.reads_active_mask(WindowedExpectedReturns())
+        @test PO.reads_active_mask(price) &&
+              !PO.reads_active_mask(PriceLevelExpectedReturns(; alg = MovingAverage()))
+    end
+end
+
+@testset "The read of a high order prior gives the `NaN` estimate of the batch fit (#3074)" begin
+    # A co-moment whose mean cannot fit the rows prices no asset. The batch fit gives the
+    # `NaN` estimate with its cause (#2604, #2646), and the read does the same.
+    wme = ShrunkExpectedReturns(;
+                                ce = RegimeAdjustedExpWeightedCovariance(;
+                                                                         centring = PreCentred()))
+    bop = ShrunkExpectedReturns(; alg = BodnarOkhrinParolya())
+    for (me, X, cause) in
+        ((wme, X0[1:10, :], r"no finite co-moment"), (bop, X0[1:3, :], r"prices no asset"))
+        pe = HighOrderPriorEstimator(; kte = Cokurtosis(; me = me),
+                                     ske = Coskewness(; me = me))
+        b = @test_logs (:warn, cause) match_mode = :any prior(pe, X)
+        pf = PO.partial_fit!(pe, X)
+        f = @test_logs (:warn, cause) match_mode = :any prior(pf)
+        for pr in (b, f)
+            @test PO.prices_no_asset(pr)
+            @test isnothing(pr.kt) && isnothing(pr.sk)
+        end
+    end
 end
 
 @testset "A covered window with no finite covariance gives the NaN estimate in batch and online (#2551)" begin

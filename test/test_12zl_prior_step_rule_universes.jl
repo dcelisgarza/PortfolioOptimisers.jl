@@ -85,13 +85,14 @@ include(joinpath(@__DIR__, "test06c_setup.jl"))
         return EmpiricalPrior(; me = me, horizon = horizon, k...)
     end
     # A read after a step leaves the next step unchanged. No universe takes more than four
-    # assets out, so the estimate covers eight at least.
-    function follows(pe, rd)
+    # assets out, so the estimate covers eight at least, or none where `priced` is false.
+    function follows(pe, rd; priced = (true, true, true, true))
         o = PO.update_online_estimator(pe)
-        return map(cuts) do r
+        return map(cuts, priced) do r, p
             o = partial_fit!(o, rows(rd, r))
             b = prior(pe, rows(rd, 1:last(r)))
-            return agrees(prior(o), b) && count(isfinite, b.mu) >= N - 4
+            n = count(isfinite, b.mu)
+            return agrees(prior(o), b) && (p ? n >= N - 4 : iszero(n))
         end
     end
     for (label, p, horizons, data) in (("plain", EmpiricalPrior(), (nothing, 5), masks),
@@ -112,12 +113,22 @@ include(joinpath(@__DIR__, "test06c_setup.jl"))
         unlisted = universe((A, _) -> (A[118, :] .= false; nothing))
         unquoted = universe((_, Y) -> (Y[118, :] .= NaN; nothing))
         aware = EmpiricalPrior(; me = ExpWeightedExpectedReturns(), ce = regime.ce)
+        young = EmpiricalPrior(; me = ExpWeightedExpectedReturns(; min_obs = 1),
+                               ce = ExpWeightedCovariance(; min_obs = 2))
         @testset "$name" for (name, c) in pairs((; unlisted, unquoted))
             rd = masks(c)
-            # A mask-aware moment holds its value over the row. The outer prior is mask-aware
-            # too, or it refuses the window.
-            for p in (decay, aware)
-                @test follows(outer(p, nothing; ce = p.ce), rd) == (true, true, true, true)
+            # A mask-aware moment holds its value over a row with no quote. It starts again
+            # at an asset that is not listed, so it gives `NaN` until its warm-up ends, which
+            # is after two rows for `young`. The outer prior is mask-aware too, or it refuses
+            # the window.
+            for (p, back) in ((decay, false), (aware, false), (young, true))
+                priced = if name === :unlisted
+                    (true, true, false, back)
+                else
+                    (true, true, true, true)
+                end
+                @test follows(outer(p, nothing; ce = p.ce), rd; priced = priced) ==
+                      (true, true, true, true)
             end
             # A plain moment needs an asset with a return at each row. The batch fit refuses a
             # window with the holiday, and the fold takes the step and refuses at the read.

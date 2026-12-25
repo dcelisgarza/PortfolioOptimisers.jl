@@ -392,6 +392,13 @@ records both. An `EmpiricalPrior` can hold, in `me`, a prior that reads the esti
   `Pipeline` for its own steps, a `Blend` for its members, and the scorer of a selector for its optimiser
   and its grid. A callable step gets the whole context, so it counts as a reader too. An optimiser that owns the rows gets the answer beside that of its own
   members.
+- **A carry read refuses only for a plain member.** The amendment of #2513 refused every mean and
+  covariance with no finite entry over rows that cover no asset. A mask-aware member takes the whole
+  window, and its batch fit refuses none (ADR 0117). On a day with no listed asset, an exponentially
+  weighted prior thus gave `NaN` in batch, and its read raised an `IsEmptyError`.
+  `refuses_empty_coverage` asks the member, through `reads_active_mask`, which now answers for the
+  expected returns and the co-moments too. The read of a `HighOrderPriorEstimator` refuses the same
+  rows for a plain co-moment, and gives the `NaN` estimate of its batch fit for each other cause.
 - **No other field reads the mask.** A clustering estimator and an uncertainty set get the returns with
   no panel, in batch and online.
 - **The head of an online portfolio selection refuses the mask.** Its buffer records the active mask

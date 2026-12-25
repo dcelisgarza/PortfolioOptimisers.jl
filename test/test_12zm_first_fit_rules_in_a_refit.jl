@@ -34,7 +34,11 @@ include(joinpath(@__DIR__, "parity_grid.jl"))
     @test dropped(prior(free, rows(rd, blocks[1]))) == "style1"
     @test dropped(prior(free, rd)) == "style2"
     sets = UniverseSets(; dict = Dict("nx" => rd.nx))
-    views = LinearConstraintEstimator(; val = "$(rd.nx[1]) == 0.001")
+    # The views and the factor returns read assets with a return at every row.
+    full = findall(i -> all(isfinite, view(rd.X, :, i)) && all(view(rd.pnl.amsk, :, i)),
+                   1:N)
+    @test length(full) >= 2
+    views = LinearConstraintEstimator(; val = "$(rd.nx[full[1]]) == 0.001")
     in_mean(p; kw...) = EmpiricalPrior(; me = PriorExpectedReturns(; pe = p), kw...)
 
     @testset "The walk of the pin" begin
@@ -136,7 +140,7 @@ include(joinpath(@__DIR__, "parity_grid.jl"))
         @test agrees(prior(e), prior(op(stated("style1")), rd); rtol = 1e-5)
     end
     @testset "The asset prior of an augmented Black-Litterman prior" begin
-        F = Matrix(rd.X[:, 1:2]) .+ 0.001 .* randn(StableRNG(3_073), T, 2)
+        F = rd.X[:, full[1:2]] .+ 0.001 .* randn(StableRNG(3_073), T, 2)
         rf = PO.rebuild_struct(rd, (; nf = ["f1", "f2"], F = F))
         both = UniverseSets(; dict = Dict("nx" => rf.nx, "nf" => rf.nf))
         fviews = LinearConstraintEstimator(; val = "f1 == 0.001")
@@ -153,7 +157,8 @@ end
 @testset "A refit refuses a seed window (#3072)" begin
     PO = PortfolioOptimisers
     X = 0.01 .* randn(StableRNG(30_721), 60, 4)
-    ew = ExpWeightedExpectedReturns(; decay = 0.95)
+    # The default warm-up of the mean is its half-life, 14 rows, and the window holds 10.
+    ew = ExpWeightedExpectedReturns(; decay = 0.95, min_obs = 5)
     mean_seed(; me = ew) = WindowedExpectedReturns(; me = me, window = 10,
                                                    rule = SeedWindow())
     message(f) =
@@ -196,6 +201,7 @@ end
                                                                                                      me = ew,
                                                                                                      window = 10))))
     e = partial_fit!(partial_fit!(roll, X[1:30, :]), X[31:60, :])
+    @test all(isfinite, prior(roll, X).mu)
     @test isapprox(prior(e).mu, prior(roll, X).mu; rtol = 1e-10)
     # The fold on each step keeps the window of the first fit.
     fold = EmpiricalPrior(; me = PriorExpectedReturns(; pe = seeded, rule = FoldOnStep()))

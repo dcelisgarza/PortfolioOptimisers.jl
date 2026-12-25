@@ -38,7 +38,7 @@ The equality holds for `mu`, `sigma`, `X` and `eoc`, with and without a horizon,
  1. Read the carry state with [`partial_fit_cache`](@ref), giving `state`.
  2. Resolve the fill limit against the coverage floor of the members with [`resolve_fill_limit`](@ref), as the batch method does, giving `fill_limit`.
  3. Drop the carried rows of a Shared Series gap with [`shared_series_buffer`](@ref), and read the rows that remain with [`sample_buffer`](@ref), giving `X`. Under the horizon method, take `log1p` of the rows, giving `Xl`.
- 4. Read `mu` and `sigma` through [`read_member`](@ref), which refits a member that did not fold over `X`, or over `Xl` under the horizon method. The mean comes from [`mean_with_count`](@ref), with the count `T_mu` that its fit states. A member that it refits also takes the panel of [`buffer_asset_panel`](@ref) and the keywords of [`sample_buffer_fit_kwargs`](@ref). These give the implied volatilities with `ivpa`, the Exogenous Series and the timestamps, when the buffer records them. The batch verb gives the same data to both members. A covariance that it refits is the [`library_covariance_estimator`](@ref) of `pe.ce`, as in the batch verb. An [`ImpliedVolatility`](@ref) has no fold, so it is such a member. Refuse a window that covers no asset with [`assert_carry_covers_an_asset`](@ref), as the batch prior refuses it. The check reads the coverage record of `state`.
+ 4. Read `mu` and `sigma` through [`read_member`](@ref), which refits a member that did not fold over `X`, or over `Xl` under the horizon method. The mean comes from [`mean_with_count`](@ref), with the count `T_mu` that its fit states. A member that it refits also takes the panel of [`buffer_asset_panel`](@ref) and the keywords of [`sample_buffer_fit_kwargs`](@ref). These give the implied volatilities with `ivpa`, the Exogenous Series and the timestamps, when the buffer records them. The batch verb gives the same data to both members. A covariance that it refits is the [`library_covariance_estimator`](@ref) of `pe.ce`, as in the batch verb. An [`ImpliedVolatility`](@ref) has no fold, so it is such a member. Refuse a window that covers no asset with [`assert_carry_covers_an_asset`](@ref), where the batch prior refuses it. The check reads the coverage record of `state`.
  5. Under the horizon method, convert `mu` and `sigma` with [`horizon_moments`](@ref).
  6. Cut the carried rows to `pe.max_scenarios` with [`scenario_window`](@ref), and copy them into a new matrix `Xs`, because the next fold writes into the storage of the buffer.
  7. Fill `Xs` with [`scenario_fill`](@ref), and build a [`LowOrderPrior`](@ref) whose `eoc` [`scenario_moment_counts`](@ref) reads from `T_mu` and the rows before the cut, the log-returns under a horizon.
@@ -56,7 +56,7 @@ The equality holds for `mu`, `sigma`, `X` and `eoc`, with and without a horizon,
   - `pe.cache` is not `nothing`. An `ArgumentError` is thrown otherwise.
   - Under `strict`, no investable column needs a fill. An `ArgumentError` is thrown otherwise.
   - The rules of [`shared_series_buffer`](@ref).
-  - The rows that the members folded cover an asset, see [`assert_carry_covers_an_asset`](@ref). An `IsEmptyError` is thrown otherwise, as the batch prior throws over the same rows.
+  - The rows that a plain member folded cover an asset, see [`assert_carry_covers_an_asset`](@ref). An `IsEmptyError` is thrown otherwise, as the batch prior throws over the same rows. A mask-aware member gives its estimate, which can be `NaN` at every asset.
 
 # Returns
 
@@ -110,7 +110,7 @@ function prior(pe::EmpiricalPrior{<:Any, <:Any, Nothing, <:Any, <:Any,
                                    x_src = pe.x_src)
         return shared_series_record(pr, state.buf)
     end
-    assert_carry_covers_an_asset(mu, sigma, state.cmsk)
+    assert_carry_covers_an_asset(pb.me, mu, pb.ce, sigma, state.cmsk)
     # Materialised, not viewed: the buffer's backing matrix is written and reallocated by the
     # next fold, and a Result holding a view of it would change under its holder.
     Xs = Matrix(scenario_window(pe.max_scenarios, X))
@@ -161,7 +161,7 @@ function prior(pe::EmpiricalPrior{<:Any, <:Any, <:Number, <:Any, <:Any,
                                    x_src = pe.x_src)
         return shared_series_record(pr, state.buf)
     end
-    assert_carry_covers_an_asset(mu, sigma, state.cmsk)
+    assert_carry_covers_an_asset(pb.me, mu, pb.ce, sigma, state.cmsk)
     mu, sigma = horizon_moments(mu, sigma, pe.horizon)
     Xs = Matrix(scenario_window(pe.max_scenarios, X))
     pr = LowOrderPrior(;
@@ -174,27 +174,59 @@ end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Refuses the moments that a carry read gives over a window that covers no asset, as the batch prior refuses that window.
+Answers whether the read of a folded member refuses rows that cover no asset, as its batch fit refuses them.
 
-A batch fit reduces each statistic to the Coverage Universe of its window, and [`coverage_sentinel`](@ref) refuses a window that covers no asset. A member that folds has no reduction. Its estimate is `NaN` at an asset outside the Coverage Universe of the rows that it folded. A window that covers no asset then gives a mean or a covariance with no finite entry.
+A plain member fits the Coverage Universe of its window, and [`coverage_sentinel`](@ref) refuses a window that covers no asset. A mask-aware member, by [`reads_active_mask`](@ref), reads the whole window. Its batch fit gives `NaN` at an asset that it cannot answer and refuses no window, so its read refuses none either. An example is a day on which no asset is listed. An exponentially weighted mean then starts again at each asset, and its estimate is `NaN` until its warm-up ends.
 
-An estimate with no finite entry does not show that the window covers no asset. A member in its own warm-up gives `NaN` at every asset of a covered window. The batch prior over those rows returns that estimate and raises nothing. The function then reads `cmsk`, the Coverage Universe of every row that the members folded, which the [`PriorCarryState`](@ref) records. It refuses only a window that covers no asset.
+A member that did not fold gives the answer `false`, because the read runs its batch verb, and that verb refuses the window itself.
+
+# Arguments
+
+  - `est`: A member of a prior, or `nothing`.
+
+# Returns
+
+  - `refuses::Bool`: `true` for a plain member that folded.
+
+# Related
+
+  - [`reads_active_mask`](@ref)
+  - [`supports_partial_fit`](@ref)
+  - [`assert_carry_covers_an_asset`](@ref)
+  - [`assert_comoments_cover_an_asset`](@ref)
+"""
+function refuses_empty_coverage(est)::Bool
+    return supports_partial_fit(est) && !reads_active_mask(est)
+end
+function refuses_empty_coverage(::Nothing)::Bool
+    return false
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Refuses the moments that a carry read gives over a window that covers no asset, where the batch prior refuses that window.
+
+A batch fit reduces each plain statistic to the Coverage Universe of its window, and [`coverage_sentinel`](@ref) refuses a window that covers no asset. A member that folds has no reduction. Its estimate is `NaN` at an asset outside the Coverage Universe of the rows that it folded. A window that covers no asset then gives a mean or a covariance with no finite entry. The batch fit of a mask-aware member refuses no window, so the function refuses the estimate of a plain member alone, see [`refuses_empty_coverage`](@ref).
+
+An estimate with no finite entry does not show that the window covers no asset. A plain covariance of one row gives `NaN` at every asset of a covered window. The batch prior over those rows returns that estimate and raises nothing. The function then reads `cmsk`, the Coverage Universe of every row that the members folded, which the [`PriorCarryState`](@ref) records. It refuses only a window that covers no asset.
 
 The record reads the rows as the members read them, the log-returns under a horizon included. The batch fit over the folded rows reads them in the same form.
 
 For such a window, this function raises the refusal of the batch fit. The call with no data then meets the error of the batch prior over the same rows. [`batch_from_state`](@ref) catches the refusal and gives the prior to the solve to refit. A solve over such a window then fails as a batch solve fails. A member that refits meets the refusal in its own verb.
 
-The check stops at the first finite entry of `mu` and of the diagonal of `sigma`. An estimate that covers an asset costs nothing. The function reads the record only for an estimate with no finite entry.
+For a plain member, the check stops at the first finite entry of `mu` or of the diagonal of `sigma`. An estimate that covers an asset costs nothing. The function reads the record only for an estimate with no finite entry.
 
 # Arguments
 
+  - `me`: The expected returns estimator of the prior.
   - `mu`: The expected returns of the read.
+  - `ce`: The covariance estimator of the prior.
   - `sigma`: The covariance of the read.
   - `cmsk`: The Coverage Universe of every row that the members folded, see [`fold_coverage`](@ref).
 
 # Validation
 
-  - When `mu` or the diagonal of `sigma` holds no finite entry, `cmsk` holds a `true`. [`coverage_sentinel`](@ref) throws its `IsEmptyError` otherwise.
+  - When the estimate of a plain member, `mu` or the diagonal of `sigma`, holds no finite entry, `cmsk` holds a `true`. [`coverage_sentinel`](@ref) throws its `IsEmptyError` otherwise.
 
 # Returns
 
@@ -203,13 +235,16 @@ The check stops at the first finite entry of `mu` and of the diagonal of `sigma`
 # Related
 
   - [`prior`](@ref)
+  - [`refuses_empty_coverage`](@ref)
   - [`coverage_sentinel`](@ref)
   - [`fold_coverage`](@ref)
   - [`PriorCarryState`](@ref)
   - [`batch_from_state`](@ref)
 """
-function assert_carry_covers_an_asset(mu::VecNum, sigma::MatNum, cmsk::BitVector)::Nothing
-    if !any(isfinite, mu) || !any(i -> isfinite(sigma[i, i]), axes(sigma, 1))
+function assert_carry_covers_an_asset(me, mu::VecNum, ce, sigma::MatNum,
+                                      cmsk::BitVector)::Nothing
+    if (refuses_empty_coverage(me) && !any(isfinite, mu)) ||
+       (refuses_empty_coverage(ce) && !any(i -> isfinite(sigma[i, i]), axes(sigma, 1)))
         coverage_sentinel(cmsk)
     end
     return nothing

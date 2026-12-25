@@ -462,7 +462,9 @@ function panel_series_row(est::Union{WindowedVariance, WindowedCovariance,
         coverage_nan_frame(similar(Xt, size(Xt, 3 - dims)))
     end
 end
-function reads_active_mask(est::Union{WindowedVariance, WindowedCovariance})
+function reads_active_mask(est::Union{WindowedVariance, WindowedCovariance,
+                                      WindowedExpectedReturns, WindowedCoskewness,
+                                      WindowedCokurtosis})
     return reads_active_mask(getfield(est, 1))
 end
 function fold_mask_keywords(est::Union{WindowedVariance, WindowedCovariance}, amsk, emsk)

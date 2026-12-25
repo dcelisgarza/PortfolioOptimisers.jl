@@ -436,6 +436,11 @@ end
 function supports_partial_fit(me::PriorExpectedReturns)
     return folds_on_step(me.rule) || supports_partial_fit(me.pe)
 end
+# The adapter gives the whole window to its prior, whose own fit or read refuses it (see
+# [`reads_active_mask`](@ref)).
+function reads_active_mask(::PriorExpectedReturns)
+    return true
+end
 """
     fold_step_member(est, rd::Option{<:ReturnsResult}, gaps::Option{<:AbstractVector{Bool}},
                      rows::NamedTuple, X::VecNum_MatNum; kwargs...)

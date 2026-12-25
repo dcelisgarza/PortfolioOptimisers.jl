@@ -1143,6 +1143,42 @@ function comoment_no_asset_message(sk::Option{<:MatNum}, kt::Option{<:MatNum}, N
     return "the co-moments give no finite co-moment at any asset or factor. The mean estimator `me` of a co-moment gives no finite value over the window, as a `ShrunkExpectedReturns` over a covariance that is not finite does, such as the covariance of one row or of a window in the warm-up of an exponentially weighted estimator."
 end
 """
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Refuses co-moments that a read out of the fold gives over rows that cover no asset, where the batch fit refuses those rows.
+
+The prior calls the function only for co-moments that price no asset, see [`comoment_no_asset_message`](@ref), so a read that prices an asset pays nothing. The batch fit of a plain co-moment fits the Coverage Universe of the rows and refuses rows that cover no asset. A state has no such reduction and gives `NaN`. The function then reads the Coverage Universe with [`coverage_mask`](@ref), which raises the refusal. A mask-aware co-moment refuses no rows, and a co-moment that the read fitted again refused them itself, see [`refuses_empty_coverage`](@ref).
+
+# Arguments
+
+  - `kte`: The cokurtosis estimator, or `nothing`.
+  - `ske`: The coskewness estimator, or `nothing`.
+  - `X`: The rows that the co-moments read, `observations × assets`.
+  - $(arg_dict[:pnl_prior])
+
+# Validation
+
+  - When `kte` or `ske` is a plain co-moment that folded, the rows cover an asset. An `IsEmptyError` is thrown otherwise.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`HighOrderPriorEstimator`](@ref)
+  - [`refuses_empty_coverage`](@ref)
+  - [`assert_carry_covers_an_asset`](@ref)
+  - [`coverage_mask`](@ref)
+"""
+function assert_comoments_cover_an_asset(kte, ske, X::MatNum,
+                                         pnl::Option{<:AssetPanel})::Nothing
+    if refuses_empty_coverage(kte) || refuses_empty_coverage(ske)
+        coverage_mask(X, pnl)
+    end
+    return nothing
+end
+"""
     read_comoment(f, est, w::Nothing, X::MatNum, pnl::Option{<:AssetPanel}; kwargs...)
     read_comoment(f, est, w::ObsWeights, X::MatNum, pnl::Option{<:AssetPanel}; kwargs...)
 
@@ -1476,10 +1512,13 @@ The equality holds for the embedded result and for every co-moment, both the co-
  1. Read the embedded result `pr` out of `pe.pe` with [`prior`](@ref).
  2. Read the rows that the embedded prior folded, with [`prior_returns_buffer`](@ref). Drop the rows of a Shared Series gap with [`shared_series_buffer`](@ref), as the embedded prior and the members that fold drop them. A member that refits drops the fixed observation weights of the same rows, through [`buffer_refit_member`](@ref). Read the rows that remain with [`sample_buffer`](@ref), and call them `X`.
  3. Rebuild the Asset Panel of the rows from the same buffer with [`buffer_asset_panel`](@ref), and call it `pnl`. The batch method gives `rd.pnl` to both co-moments in the same way.
- 4. Read `kt` out of `pe.kte` with [`read_comoment`](@ref) under `pr.w`. It refits the member over `X` and `pnl` when the member did not fold, and under `pr.w` when `pr.w` is not `nothing`.
- 5. Read `sk` and `V` out of `pe.ske` with [`read_comoment`](@ref), in the same way.
- 6. Build the result with [`assemble_high_order_prior`](@ref).
- 7. Record in the result the returns source that `pe` states, with [`stamp_returns_source`](@ref), and return it.
+ 4. Cut `X` and `pnl` to the rows that `pr.w` weighs, with [`scenario_rows`](@ref).
+ 5. When a co-moment needs more rows than `X` holds, by [`high_order_rows_message`](@ref), go to step 9 with that cause.
+ 6. Read `kt` out of `pe.kte` with [`read_comoment`](@ref) under `pr.w`. It refits the member over `X` and `pnl` when the member did not fold, and under `pr.w` when `pr.w` is not `nothing`. Read `sk` and `V` out of `pe.ske` in the same way. When a refit raises a [`SingularFitError`](@ref), go to step 9 with its message.
+ 7. When the co-moments price no asset, by [`comoment_no_asset_message`](@ref), refuse rows that cover no asset with [`assert_comoments_cover_an_asset`](@ref). Go to step 9 with the cause when the rows cover an asset or no co-moment refuses them.
+ 8. Build the result with [`assemble_high_order_prior`](@ref), and go to step 10.
+ 9. Take the `NaN` estimate of [`high_order_no_asset_prior`](@ref), which warns with the cause, as the batch method does.
+10. Record in the result the returns source that `pe` states, with [`stamp_returns_source`](@ref), and return it.
 
 # Arguments
 
@@ -1491,6 +1530,7 @@ The equality holds for the embedded result and for every co-moment, both the co-
   - Each condition that `prior(pe.pe)` with no data checks.
   - Each condition that [`prior_returns_buffer`](@ref) refuses.
   - Each condition that [`scenario_rows`](@ref) refuses.
+  - The rules of [`assert_comoments_cover_an_asset`](@ref), when the co-moments price no asset.
 
 # Returns
 
@@ -1515,12 +1555,30 @@ function prior(pe::HighOrderPriorEstimator; kwargs...)
     # (#1960).
     kte = buffer_refit_member(pe.kte, state)
     ske = buffer_refit_member(pe.ske, state)
-    X = sample_buffer(buf)
-    pnl = buffer_asset_panel(buf)
-    kt = read_comoment(cokurtosis, kte, pr.w, X, pnl; kwargs...)
-    sk, V = read_comoment(coskewness, ske, pr.w, X, pnl; kwargs...)
-    eoc = high_order_moment_counts(ske, kte, pr.w, scenario_rows(pr.w, X, pnl)[1],
-                                   size(pr.X, 1); kwargs...)
+    X, pnl = scenario_rows(pr.w, sample_buffer(buf), buffer_asset_panel(buf))
+    # Each cause of the `NaN` estimate of the batch fit gives it here too (#2604, #2646, #2647).
+    msg = high_order_rows_message(kte, ske, X, pnl; kwargs...)
+    if !isnothing(msg)
+        return stamp_returns_source(high_order_no_asset_prior("HighOrderPriorEstimator",
+                                                              msg, @log_id(), pr), pe)
+    end
+    kt, (sk, V) = try
+        read_comoment(cokurtosis, kte, pr.w, X, pnl; kwargs...),
+        read_comoment(coskewness, ske, pr.w, X, pnl; kwargs...)
+    catch err
+        if !(isa(err, SingularFitError))
+            rethrow()
+        end
+        return stamp_returns_source(high_order_no_asset_prior("HighOrderPriorEstimator",
+                                                              err.msg, @log_id(), pr), pe)
+    end
+    msg = comoment_no_asset_message(sk, kt, size(X, 2))
+    if !isnothing(msg)
+        assert_comoments_cover_an_asset(kte, ske, X, pnl)
+        return stamp_returns_source(high_order_no_asset_prior("HighOrderPriorEstimator",
+                                                              msg, @log_id(), pr), pe)
+    end
+    eoc = high_order_moment_counts(ske, kte, pr.w, X, size(pr.X, 1); kwargs...)
     return stamp_returns_source(assemble_high_order_prior(pe, pr, kt, sk, V, eoc), pe)
 end
 
