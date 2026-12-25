@@ -1011,7 +1011,7 @@ The root is the budget multiplier `mu` at which `Σ_i clip(phi(b_i + mu), lb_i, 
  2. When the floors sum to one, return `lb`.
  3. Collect the finite entries of `b` in `finite`, and refuse an empty `finite`.
  4. Write the clipped budget `f(mu)`. An asset whose base `b_i + mu` is at or below zero takes `ub_i`, and every other asset takes `clamp(phi(b_i + mu), lb_i, ub_i)`.
- 5. Set the lower end `lo = -maximum(finite)`, at which every finite entry is at its cap. Refuse `f(lo) < 1`.
+ 5. Set the lower end `lo = -maximum(finite)`, at which every finite entry is at its cap. Refuse an `f(lo)` below one by more than the rounding of its sum, [`budget_rounding`](@ref).
  6. Find the upper end `hi` with [`barrier_upper_bracket`](@ref).
  7. Bisect `[lo, hi]` for `mu` with [`bounded_root`](@ref).
  8. Return the clipped allocation at `mu`.
@@ -1024,7 +1024,7 @@ The root is the budget multiplier `mu` at which `Σ_i clip(phi(b_i + mu), lb_i, 
 
 # Validation
 
-  - `Σ lb ≤ 1 ≤ Σ ub`. An `ArgumentError` is thrown otherwise.
+  - `Σ lb ≤ 1 ≤ Σ ub` up to rounding. An `ArgumentError` is thrown otherwise.
   - At least one raw entry is positive. A `DomainError` is thrown otherwise.
   - The caps of the positive entries and the floors of the zero entries reach the budget. A `DomainError` is thrown otherwise, because a zero entry stays at its floor under a barrier.
 
@@ -1052,7 +1052,8 @@ function barrier_projection(b::AbstractVector, phi, wb::WeightBounds)
     clipped = (m, l, u) -> m > zero(m) ? clamp(phi(m), l, u) : u
     f = mu -> sum(i -> clipped(b[i] + mu, lb[i], ub[i]), eachindex(b, lb, ub))
     lo = -maximum(finite)
-    @argcheck(f(lo) >= one(lo),
+    c = f(lo)
+    @argcheck(c >= one(c) - budget_rounding(typeof(c), length(b)),
               DomainError(b,
                           "the zeros of the raw step stay zero under a barrier potential, and the caps of the remaining assets do not reach the budget"))
     mu = bounded_root(f, lo, barrier_upper_bracket(f, lo))

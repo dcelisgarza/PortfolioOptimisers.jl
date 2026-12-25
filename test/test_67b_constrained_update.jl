@@ -3052,6 +3052,56 @@ end
     @test Wx == Wr
 end
 
+@testset "Bounds that sum to one up to rounding hold their one allocation (#3140)" begin
+    po = PortfolioOptimisers
+    bset(lb, ub) = BoundedAllocationSet(; wb = WeightBounds(; lb = lb, ub = ub))
+    # Ten caps of 0.1 sum to a number just below one, and nine floors of `1 / 9` to a number
+    # just above it.
+    caps, floors = fill(0.1, 10), fill(1 / 9, 9)
+    @test sum(caps) < 1 < sum(floors)
+    @test po.feasible_bounds(WeightBounds(; lb = zeros(10), ub = caps))
+    @test po.feasible_bounds(WeightBounds(; lb = floors, ub = ones(9)))
+    @test po.feasible_bounds(WeightBounds(; lb = nothing, ub = Float32.(fill(1 / 41, 41))))
+    @test po.feasible_bounds(WeightBounds(; lb = fill(1 // 3, 3), ub = fill(1 // 3, 3)))
+    # A gap above rounding is still refused, and an exact type allows none.
+    @test !po.feasible_bounds(WeightBounds(; lb = zeros(10), ub = caps .- 1e-12))
+    @test !po.feasible_bounds(WeightBounds(; lb = floors .+ 1e-12, ub = ones(9)))
+    @test !po.feasible_bounds(WeightBounds(; lb = nothing,
+                                           ub = [1 // 2, 1 // 2 - 1 // 10^17]))
+    projs = (EuclideanProjection(), EntropicProjection(), LogBarrierProjection(),
+             TsallisProjection(; alpha = 0.5))
+    for proj in projs
+        q = collect(1.0:10.0) ./ 55
+        @test po.project(proj, bset(zeros(10), caps), q, q) ≈ caps rtol = 1e-14
+        q = collect(1.0:9.0) ./ 45
+        @test po.project(proj, bset(floors, ones(9)), q, q) ≈ floors rtol = 1e-14
+    end
+    # A zero entry stays at its floor under these geometries, so the six caps of `1 / 6` of the
+    # other entries must reach the budget.
+    six = fill(1 / 6, 7)
+    @test sum(six[1:6]) < 1 < sum(six)
+    q = [0.5, 0.1, 0.1, 0.1, 0.1, 0.1, 0.0]
+    for proj in projs[2:4]
+        wn = po.project(proj, bset(zeros(7), six), q, q)
+        @test wn ≈ [six[1:6]; 0] rtol = 1e-14
+        @test iszero(wn[7])
+        @test_throws DomainError po.project(proj, bset(zeros(7), six .- [1e-12; zeros(6)]),
+                                            q, q)
+    end
+    # The head takes the bounds as an investor states them.
+    rb = ReturnsResult(; nx = ["A$i" for i in 1:10],
+                       X = 0.01 .* randn(StableRNG(3140), 20, 10),
+                       ts = Date(2020, 1, 1) .+ Day.(0:19))
+    r = optimise(OnlinePortfolioSelection(; alg = ExponentiatedGradient(),
+                                          set = BoundedAllocationSet(;
+                                                                     wb = WeightBounds(;
+                                                                                       lb = 0.0,
+                                                                                       ub = 0.1))),
+                 rb)
+    @test isa(r.retcode, OptimisationSuccess)
+    @test r.w ≈ caps rtol = 1e-14
+end
+
 @testset "A bound with no lower side is feasible, not an error (#2682)" begin
     po = PortfolioOptimisers
     slv = Solver(; name = :clarabel, solver = Clarabel.Optimizer,

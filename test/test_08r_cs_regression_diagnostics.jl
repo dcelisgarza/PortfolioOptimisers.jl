@@ -1569,6 +1569,42 @@ end
                                 min_coverage = 0.4, outlier = nothing, scoring = nothing)
         @test factor_exposure(xeq, rdn)[1, 1] ≈ a[1, 1]
     end
+    @testset "The rounding of the weights refuses no cell (#3140)" begin
+        # Each Descriptor `k` holds the value `k`, and `gap` names one that is missing at
+        # the first cell.
+        function composite(wv, mc; K = length(wv), gap = 0)
+            fields = map(1:K) do k
+                v = fill(Float64(k), 2, 2)
+                k == gap && (v[1, 1] = NaN)
+                return "d$k" => v
+            end
+            xe = CompositeExposure(;
+                                   descriptors = [Passthrough(; field = "d$k") for k in 1:K],
+                                   weights = wv, min_coverage = mc, outlier = nothing,
+                                   scoring = nothing)
+            return factor_exposure(xe, exposure_hand_panel(fields; bw = ones(2, 2)))
+        end
+        # Six weights of `1 / 6` sum to a number just below one.
+        @test composite(nothing, 1.0; K = 6) ≈ fill(3.5, 2, 2)
+        @test composite(nothing, 1; K = 6) ≈ fill(3.5, 2, 2)
+        # The weights that survive, 0.1 and 0.7, sum to a number just below 0.8.
+        L = composite([0.1, 0.2, 0.7], 0.8; gap = 2)
+        @test L[1, 1] ≈ 2.75
+        @test L[2, 1] ≈ 2.6
+        @test composite([1 // 10, 2 // 10, 7 // 10], 0.8; gap = 2)[1, 1] ≈ 2.75
+        # Weights written to nine decimals sum to one within the tolerance of the
+        # constructor, and the threshold is on the share of their sum.
+        @test composite(fill(0.333333333, 3), 1.0) ≈ fill(2.0, 2, 2)
+        # Weights of a lower precision carry the rounding of their own type.
+        @test composite(fill(Float32(1 / 6), 6), 1.0) ≈ fill(3.5, 2, 2)
+        for K in 2:40
+            @test all(isfinite, composite(nothing, (K - 1) / K; K = K, gap = 1))
+            @test isnan(composite(nothing, 1.0; K = K, gap = 1)[1, 1])
+        end
+        # A small weight that is missing is not rounding.
+        L = composite([1e-6, 1 - 1e-6], 1.0; gap = 1)
+        @test isnan(L[1, 1]) && L[2, 1] ≈ 2 - 1e-6
+    end
     @testset "A cell no Descriptor reaches is NaN, whatever the threshold" begin
         an = copy(a)
         bn = copy(b)

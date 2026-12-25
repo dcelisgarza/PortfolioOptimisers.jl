@@ -553,6 +553,12 @@ end
         # Where the loop reaches the bounds, the entropic projection is its exact limit.
         wbr = WeightBounds(; lb = 0.0, ub = 0.5)
         @test opt(EntropicWeightFinaliser(), wbr, [0.9, 0.09, 0.01]) ≈ [0.5, 0.45, 0.05]
+        # Six caps of `1 / 6` reach the budget up to rounding, so the projection is defined and
+        # the zero weight stays zero (#3140).
+        w6 = opt(EntropicWeightFinaliser(), WeightBounds(; lb = 0.0, ub = 1 / 6),
+                 [0.5, 0.1, 0.1, 0.1, 0.1, 0.1, 0.0])
+        @test w6 ≈ [fill(1 / 6, 6); 0]
+        @test iszero(w6[7])
         @test opt(EntropicWeightFinaliser(), wb, copy(w0)) ≈
               opt(IterativeWeightFinaliser(), wb, copy(w0))
         wq = [0.35, 0.3, 0.2, 0.1, 0.05]

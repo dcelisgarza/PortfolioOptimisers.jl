@@ -503,7 +503,9 @@ end
     feasible_bounds(set::BoundedAllocationSet)
     feasible_bounds(set::AbstractAllocationSet)
 
-Checks whether an allocation on the budget lies between the resolved bounds, `sum(wb.lb) <= 1 <= sum(wb.ub)`.
+Checks whether an allocation on the budget lies between the resolved bounds, `sum(wb.lb) <= 1 <= sum(wb.ub)` up to rounding.
+
+Each side allows the rounding of its own sum, [`budget_rounding`](@ref). Ten caps of `0.1` sum to a number just below one, and nine floors of `1 / 9` sum to a number just above it. Each pair of bounds holds one allocation, the caps or the floors, and a projection returns it.
 
 A side that is `nothing` states no bound, and its sum is `-Inf` for the lower side and `Inf` for the upper side. A [`ProgrammeAllocationSet`](@ref) keeps such a side as the caller gave it.
 
@@ -513,9 +515,13 @@ A [`BoundedAllocationSet`](@ref) answers for its own bounds. Any other set answe
 
   - [`project`](@ref)
   - [`assert_feasible_bounds`](@ref)
+  - [`budget_rounding`](@ref)
 """
 function feasible_bounds(wb::WeightBounds)::Bool
-    return sum(something(wb.lb, -Inf)) <= 1 <= sum(something(wb.ub, Inf))
+    lb, ub = something(wb.lb, -Inf), something(wb.ub, Inf)
+    return sum(lb) - budget_rounding(eltype(lb), length(lb)) <=
+           1 <=
+           sum(ub) + budget_rounding(eltype(ub), length(ub))
 end
 function feasible_bounds(set::BoundedAllocationSet)::Bool
     return feasible_bounds(set.wb)
@@ -530,7 +536,7 @@ Refuses a resolved bound that no allocation on the budget satisfies.
 
 # Validation
 
-  - `sum(wb.lb) <= 1 <= sum(wb.ub)`, through [`feasible_bounds`](@ref). An `ArgumentError` is thrown otherwise.
+  - `sum(wb.lb) <= 1 <= sum(wb.ub)` up to rounding, through [`feasible_bounds`](@ref). An `ArgumentError` is thrown otherwise.
 
 # Related
 
@@ -790,7 +796,7 @@ Under [`EntropicProjection`](@ref):
  1. Refuse a non-finite `q`, a `q` with a negative entry, and a `q` that sums to zero.
  2. When the bounds are the simplex bounds, return `q ./ sum(q)`.
  3. Refuse a negative lower bound, and bounds that no allocation on the budget satisfies, with [`assert_feasible_bounds`](@ref).
- 4. Refuse a `q` that cannot reach the budget, because its zeros stay at their floors and its positive entries stop at their caps.
+ 4. Refuse a `q` that cannot reach the budget, because its zeros stay at their floors and its positive entries stop at their caps. The test allows the rounding of the sum, [`budget_rounding`](@ref).
  5. Find the scale `t` at which `sum(clamp.(t .* q, lb, ub))` is one, with [`breakpoint_root`](@ref) over the kinks `lb ./ q` and `ub ./ q`. The search runs in `-t`, in which the budget does not increase.
  6. Return `clamp.(t .* q, lb, ub)`.
 
@@ -804,8 +810,8 @@ Under [`EntropicProjection`](@ref):
 # Validation
 
   - `all(isfinite, q)`. A `DomainError` is thrown otherwise.
-  - `sum(lb) <= 1 <= sum(ub)` over the resolved bounds, off the simplex bounds. An `ArgumentError` is thrown otherwise.
-  - Under [`EntropicProjection`](@ref): `all(>=(0), q)`, `sum(q) > 0`, `all(>=(0), lb)` and `sum(ifelse.(q .> 0, ub, lb)) >= 1`. A `DomainError` is thrown otherwise.
+  - `sum(lb) <= 1 <= sum(ub)` up to rounding over the resolved bounds, off the simplex bounds. An `ArgumentError` is thrown otherwise.
+  - Under [`EntropicProjection`](@ref): `all(>=(0), q)`, `sum(q) > 0`, `all(>=(0), lb)` and `sum(ifelse.(q .> 0, ub, lb)) >= 1` up to rounding. A `DomainError` is thrown otherwise.
 
 # Returns
 
@@ -849,8 +855,8 @@ function project(::EntropicProjection, set::BoundedAllocationSet, q::AbstractVec
     assert_feasible_bounds(wb)
     # A zero entry sits at its floor at every scale, so the positive entries must reach the
     # budget at their caps.
-    @argcheck(sum(i -> ifelse(q[i] > zero(s), wb.ub[i], wb.lb[i]),
-                  eachindex(q, wb.lb, wb.ub)) >= one(s),
+    c = sum(i -> ifelse(q[i] > zero(s), wb.ub[i], wb.lb[i]), eachindex(q, wb.lb, wb.ub))
+    @argcheck(c >= one(c) - budget_rounding(typeof(c), length(q)),
               DomainError(q,
                           "the zeros of the raw step stay at their floors under the entropic projection, and the caps of the remaining assets do not reach the budget"))
     # `Σ clip(t q, lb, ub)` is piecewise linear and non-decreasing in the scale `t`, with its
@@ -992,7 +998,7 @@ The bound ``(N + 1) \\varepsilon`` is [`budget_rounding`](@ref). The root of suc
 # Validation
 
   - `all(isfinite, q)`. A `DomainError` is thrown otherwise.
-  - `Σ lb ≤ 1 ≤ Σ ub` over the resolved bounds. An `ArgumentError` is thrown otherwise.
+  - `Σ lb ≤ 1 ≤ Σ ub` up to rounding over the resolved bounds. An `ArgumentError` is thrown otherwise.
   - `all(>= 0, h)`. A `DomainError` is thrown otherwise.
 
 # Returns
@@ -1344,6 +1350,8 @@ Where:
 The bound is deterministic, to first order in ``u``. The Price-Adjusted Allocation `w .* x ./ ⟨w, x⟩` sums to one in exact arithmetic whatever `Σ w` is. Each of its entries carries a relative error of at most ``(n + 2) u``: one rounding in the product, one in the quotient, and ``n`` in the dot product. The pairwise `sum` adds at most ``\\lceil \\log_2 n \\rceil u``. The total, ``(n + 2 + \\lceil \\log_2 n \\rceil) u``, is at most ``2 (n + 1) u = b(T, n)`` for every ``n \\geq 1``.
 
 The probabilistic bound ``\\sqrt{n} \\varepsilon`` holds at one step with high probability, but not at every step of a long recursion. One miss leaves a residue that later steps compound. An integer or `Rational` type takes zero, because its sums carry no rounding. An AD dual takes the bound of its value type, through its own `eps`.
+
+A comparison of a sum of weights or bounds with a limit reads the same bound. Each entry then carries one rounding of its own, which is less than the entries of an allocation carry.
 
 # Related
 

@@ -161,7 +161,7 @@ Keywords correspond to the struct's fields. All arguments are validated for type
 ## Validation
 
   - `pes` must be a non-empty vector of prior estimators.
-  - If `w` is not `nothing`, `!isempty(w)`, `length(w) == length(pes)`, `all(x -> 0 <= x <= 1, w)`, and `sum(w) <= 1`.
+  - If `w` is not `nothing`, `!isempty(w)`, `length(w) == length(pes)`, `all(x -> 0 <= x <= 1, w)`, and `sum(w) <= 1` up to the rounding of the sum, [`budget_rounding`](@ref).
   - The last is an inequality on purpose. When `sum(w) < 1`, [`prior`](@ref) gives the remaining weight to a uniform prior over the observations. That prior is one more opinion. It takes a column of `pw`, and the pool penalises and pools it with the other opinions.
   - If `p` is not `nothing`, `p > 0` and `isfinite(p)`. The bound is strict, so `p = 0` raises an error. Set `p = nothing` for no penalty.
   - `x_src` is `nothing`, `DataSource()` or `ExcessSource()`, see [`assert_returns_source`](@ref).
@@ -322,7 +322,7 @@ This prior has no exact incremental recursion, so it takes the online step by **
                       DimensionMismatch("length(w) ($(length(w))) must match length(pes) ($(length(pes)))"))
             @argcheck(all(x -> zero(x) <= x <= one(x), w),
                       DomainError(w, "every entry of w must be in [0, 1]"))
-            @argcheck(sum(w) <= one(eltype(w)),
+            @argcheck(sum(w) <= one(eltype(w)) + budget_rounding(eltype(w), length(w)),
                       DomainError(sum(w),
                                   "`OpinionPoolingPrior.w` sums to $(sum(w)), and the weights of the pooled priors leave the remainder to the uniform prior, so they sum to at most one. State weights with `sum(w) <= 1`."))
         end

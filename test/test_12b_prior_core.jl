@@ -1690,6 +1690,12 @@ end
     @test_throws DimensionMismatch OpinionPoolingPrior(; pes = [ep, ep], w = [1.0])
     @test_throws DomainError OpinionPoolingPrior(; pes = [ep, ep], w = [-0.1, 0.5])
     @test_throws DomainError OpinionPoolingPrior(; pes = [ep, ep], w = [0.7, 0.7])
+    # Weights that sum to one on paper sum to a number just above it (#3140).
+    wr = [0.05, 0.55, 0.3, 0.1]
+    @test sum(wr) > 1
+    @test OpinionPoolingPrior(; pes = fill(ep, 4), w = wr).w == wr
+    @test_throws DomainError OpinionPoolingPrior(; pes = fill(ep, 4),
+                                                 w = wr .+ [0, 0, 0, 1e-12])
     # The sum guard is an inequality: weights summing to less than one are legal, and the
     # remainder becomes a uniform-prior opinion in `prior`.
     @test isa(OpinionPoolingPrior(; pes = [ep, ep], w = [0.3, 0.3]), OpinionPoolingPrior)
