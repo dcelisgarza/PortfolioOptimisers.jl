@@ -350,6 +350,9 @@ expanding walk-forward, and on small markets the weights by hand.
         end
         experts = [BuyAndHold(), ExponentiatedGradient()]
         @test po.resolve_slot_schedules(identity, experts) === (experts, ())
+        # A `Pipeline` with no owner of the rows has no step that can hold a Step Schedule.
+        pp = Pipeline(; steps = [PricesToReturns()])
+        @test po.resolve_step_schedules(identity, pp) === (pp, ())
     end
 
     @testset "A resume and an asset view of a scheduled set (#2992)" begin
@@ -360,6 +363,9 @@ expanding walk-forward, and on small markets the weights by hand.
         for est in (sched, Blend(; members = [sched])), m in (40, 50)
             old = cross_val_predict(est, rows(rd, 1:m), online_cv)
             @test isa(old.opt, po.ScheduledOnlineEstimator)
+            # A `Resume` reads the trait off the estimator that its Result carries. The call
+            # is dynamic, so the compiler does not fold the constant answer.
+            @test Base.invokelatest(po.is_time_dependent, Resume(old))
             new = cross_val_predict(Resume(old), rd, online_cv)
             @test maxdiff(vcat(old, new), one) < 1e-12
         end
