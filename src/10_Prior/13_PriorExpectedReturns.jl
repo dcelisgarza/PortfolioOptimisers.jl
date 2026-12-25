@@ -57,6 +57,7 @@ The rule has these limits.
   - The inner prior must fold with no [`Online`](@ref) wrapper, see [`folds_unwrapped`](@ref). The constructor of [`PriorExpectedReturns`](@ref) refuses any other prior.
   - The estimator must be the `me` of an [`EmpiricalPrior`](@ref) directly. A window, a shrinkage or a covariance around it fits it again, so the first step refuses the rule there.
   - The state of a [`CrossSectionalFactorPrior`](@ref) has no merge and no view of the assets. An outer prior over it thus refuses a view of the assets after its first step.
+  - A row that the inner prior refuses raises at the step. A [`CrossSectionalFactorPrior`](@ref) refuses a row with fewer than `minra` eligible assets, such as a holiday of every asset. Under [`RefitOnRead`](@ref) the step takes that row, and the call with no data raises.
 
 A [`PinnedChoice`](@ref) or a [`SeedWindow`](@ref) in the inner prior keeps its first value, because the inner prior holds its own state.
 

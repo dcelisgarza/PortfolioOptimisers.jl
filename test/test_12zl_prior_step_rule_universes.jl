@@ -105,6 +105,28 @@ include(joinpath(@__DIR__, "test06c_setup.jl"))
             @test follows(outer(p, horizon), data(c)) == (true, true, true, true)
         end
     end
+    # No asset is active on one row, which is also the only row of its step. Each prior gives
+    # under each rule what its batch fit gives.
+    @testset "A holiday of every asset on one row" begin
+        closed = universe((A, _) -> (A[118, :] .= false; nothing))
+        for (p, data) in
+            ((EmpiricalPrior(), masks), (decay, masks), (regime, masks), (semi, masks),
+             (HighOrderPriorEstimator(), masks))
+            @test follows(outer(p, nothing), data(closed)) == (true, true, true, true)
+        end
+        # A cross-sectional factor prior refuses a row with too few eligible assets. The fold
+        # refuses it at the step, and the refit takes the step and refuses it at the read.
+        rd = fields(closed)
+        refused = "fewer than"
+        @test_throws refused prior(outer(csfp, nothing), rows(rd, 1:118))
+        o = partial_fit!(PO.update_online_estimator(outer(csfp, nothing)), rows(rd, 1:117))
+        @test_throws refused partial_fit!(o, rows(rd, 118:118))
+        me = PriorExpectedReturns(; pe = csfp)
+        o = PO.update_online_estimator(EmpiricalPrior(; me = me))
+        o = partial_fit!(o, rows(rd, 1:117))
+        o = partial_fit!(o, rows(rd, 118:118))
+        @test_throws refused prior(o)
+    end
     @testset "A marked row and a delisting in one step" begin
         B = 0.5 .* m .+ 0.001 .* randn(StableRNG(3_065), T)
         B[[40, 101, 118]] .= NaN

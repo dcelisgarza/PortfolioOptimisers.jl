@@ -76,6 +76,15 @@ using PortfolioOptimisers, Clarabel, LinearAlgebra, StableRNGs, Statistics, Test
         @test reads((Covariance(), regime)) && !reads((Covariance(), 1.0, :a, nothing))
         @test reads((; ce = regime)) && !reads((; ce = Covariance()))
         @test reads(Dict("ce" => [Covariance(), regime])) && !reads(Dict("a" => [1.0]))
+        # Asset sets and a solver hold data, so the question does not walk their names. A
+        # reader inside one of them shows that no walk takes place.
+        @test !reads(UniverseSets(; dict = Dict("nx" => nx, "x" => regime)))
+        @test !reads(Solver(; solver = Clarabel.Optimizer, settings = Dict("x" => regime)))
+        generic = which(reads, Tuple{Vector{Any}})
+        for data in (Dict("A1" => 1.0), ["A1" => 1.0], ["A1", "A2"], [:a], [:(A1 >= 0)])
+            @test !reads(data)
+            @test which(reads, Tuple{typeof(data)}) != generic
+        end
         # A Pipeline answers for each step at each depth, and a callable step can read any
         # field.
         last_step = InverseVolatility()
@@ -203,7 +212,8 @@ using PortfolioOptimisers, Clarabel, LinearAlgebra, StableRNGs, Statistics, Test
         weights(o) = optimise(o).w
         batch(opt, rd = narrow) = optimise(opt, rd).w
         # The panel that a member reads has the mask of the stream, and the weights are those
-        # of the batch call. A second panel with equal masks gives other weights.
+        # of the batch call. A mask moves the scale of a regime-adjusted covariance, so it does
+        # not move an inverse volatility. The heads below this loop check the weights.
         for opt in (MeanRisk(; opt = bad, fb = ivr),
                     HierarchicalRiskParity(; opt = HierarchicalOptimiser(), fb = ivr),
                     InverseVolatility(; fb = ivr), EqualWeighted(; fb = ivr),
@@ -233,10 +243,11 @@ using PortfolioOptimisers, Clarabel, LinearAlgebra, StableRNGs, Statistics, Test
             @test isapprox(fold_weights(opt, online_cv), b; rtol = 1e-6)
             @test !isapprox(fold_weights(opt, batch_cv, equal), b; rtol = 1e-5)
         end
-        opt = NestedClustered(; opti = TimeDependent(ctx -> ivr; default = ivr),
+        opt = NestedClustered(; opti = TimeDependent(ctx -> utility; default = utility),
                               opto = InverseVolatility())
-        @test isapprox(fold_weights(opt, online_cv), fold_weights(opt, batch_cv);
-                       rtol = 1e-8)
+        b = fold_weights(opt, batch_cv)
+        @test isapprox(fold_weights(opt, online_cv), b; rtol = 1e-6)
+        @test !isapprox(fold_weights(opt, batch_cv, equal), b; rtol = 1e-5)
         # The rule goes on the prior at the first step, and no other member pays for a mask.
         o = folded(fails)
         @test o.opt.pe.mask_record === RecordEstimationMask()

@@ -4,10 +4,22 @@ Description = "Two estimators have one more field for the online step of a prior
 
 # [The online step of a prior](@id migration-next-online-step-of-a-prior)
 
-Two estimators have a new field. Every call of their keyword constructors stays as it is, and each default keeps the numbers of the release before. Two results can move, and one case raises a new error, as the paragraphs below state.
+Two estimators have a new field. This breaks their positional constructors, as below. Every call of their keyword constructors stays as it is, and each default keeps the numbers of the release before. Two results can move, and one case raises a new error, as the paragraphs below state.
+
+```julia
+# Before, 1 positional argument
+PriorExpectedReturns(pe)
+# Now
+PriorExpectedReturns(; pe = pe)
+
+# Before, 7 positional arguments
+EmpiricalPrior(ce, me, horizon, fill_limit, max_scenarios, cache, x_src)
+# Now, 8 positional arguments
+EmpiricalPrior(ce, me, horizon, fill_limit, max_scenarios, cache, x_src, nothing)
+```
 
 - **[`EmpiricalPrior`](@ref)** has a field `mask_record` after `x_src`, so its positional constructor takes one more argument, and the type has one more type parameter at the end. `partial_fit!` now takes an [`AssetPanel`](@ref) whose estimation mask differs from its active mask. Before, it raised an `ArgumentError`. [`RecordEstimationMask`](@ref) stores the estimation mask at each step.
-- **[`PriorExpectedReturns`](@ref)** has a field `rule` after `pe`. `PriorExpectedReturns(pe)` becomes `PriorExpectedReturns(; pe)`. The default, [`RefitOnRead`](@ref), is the behaviour of the release before. [`FoldOnStep`](@ref) updates the inner prior at each step.
+- **[`PriorExpectedReturns`](@ref)** has a field `rule` after `pe`. The default, [`RefitOnRead`](@ref), is the behaviour of the release before. [`FoldOnStep`](@ref) updates the inner prior at each step.
 
 **A head with no prior records the estimation mask.** The online step of [`EqualWeighted`](@ref), [`RandomWeighted`](@ref), [`BestConstantRebalancedPortfolio`](@ref) or a [`Blend`](@ref) can hold a fallback whose prior reads the estimation mask. So can a step of a [`Pipeline`](@ref) that such a head ends. Before, the call with no data gave that prior the active mask in place of the estimation mask, with no message. It now gives the weights of the batch call, so the weights can move when the two masks differ. No setting gives the old weights back.
 

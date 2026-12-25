@@ -316,6 +316,10 @@ end
     reads_estimation_mask(p::Pair) -> Bool
     reads_estimation_mask(ests::Union{Tuple, NamedTuple, AbstractDict}) -> Bool
     reads_estimation_mask(td::TimeDependent) -> Bool
+    reads_estimation_mask(data::Union{UniverseSets, Solver, DictStrNum,
+                                      AbstractVector{<:PairStrNum},
+                                      AbstractVector{<:Union{AbstractString, Symbol,
+                                                             Expr}}}) -> false
     reads_estimation_mask(ps::PipelineStep) -> Bool
     reads_estimation_mask(p::Pipeline) -> Bool
     reads_estimation_mask(est::Union{AbstractEstimator, AbstractAlgorithm,
@@ -335,7 +339,9 @@ A [`TimeDependent`](@ref) schedule with a vector answers for each entry and for 
 
 A [`Pipeline`](@ref) answers for each of its steps, at each depth. A callable [`PipelineStep`](@ref) answers `true`, because it gets the whole [`PipelineContext`](@ref), and no code can find out which field it reads.
 
-Every other estimator answers for its fields with [`any_member`](@ref). A vector, a tuple, a named tuple or a dictionary answers for its values, and a Pair for its value. The grid `p` of a [`WeightMassScorer`](@ref) can be such a dictionary. The answer can be `true` for a member that no fit gives the mask, such as an estimator inside the mean of a co-moment. A record then costs its bytes and changes no result. An estimator of your own that reads the estimation mask must define a method that answers `true`.
+Every other estimator answers for its fields with [`any_member`](@ref). A vector, a tuple, a named tuple or a dictionary answers for its values, and a Pair for its value. The grid `p` of a [`WeightMassScorer`](@ref) can be such a dictionary. The answer can be `true` for a member that no fit gives the mask, such as an estimator inside the mean of a co-moment. A record then costs its bytes and changes no result.
+
+A [`UniverseSets`](@ref), a [`Solver`](@ref), a map from names to numbers and a vector of names or expressions hold data, and no estimator. The answer is `false` with no walk, so the cost of a step does not grow with the number of names in them. An estimator of your own that reads the estimation mask must define a method that answers `true`.
 
 # Algorithm
 
@@ -343,11 +349,12 @@ The method that Julia selects is the algorithm.
 
  1. Any value that is not an estimator or an algorithm: `false`.
  2. A vector of numbers: `false`. Any other vector, a tuple, a named tuple or a dictionary: `true` when one of its values answers `true`. A Pair: the answer of its value.
- 3. A regime-adjusted estimator, a [`CrossSectionalFactorPrior`](@ref) or a Descriptor that reads the market return: `true`.
- 4. A schedule: `true` when its `val` is not a vector. Otherwise `true` when an entry of `val` or its `default` answers `true`.
- 5. A [`PipelineStep`](@ref): `true` when it holds a function. Otherwise the answer of the estimator that it holds.
- 6. A [`Pipeline`](@ref): `true` when one of its steps answers `true`.
- 7. Any other estimator or algorithm: `true` when one of its fields answers `true`.
+ 3. A [`UniverseSets`](@ref), a [`Solver`](@ref), a map from names to numbers, or a vector of names or expressions: `false`.
+ 4. A regime-adjusted estimator, a [`CrossSectionalFactorPrior`](@ref) or a Descriptor that reads the market return: `true`.
+ 5. A schedule: `true` when its `val` is not a vector. Otherwise `true` when an entry of `val` or its `default` answers `true`.
+ 6. A [`PipelineStep`](@ref): `true` when it holds a function. Otherwise the answer of the estimator that it holds.
+ 7. A [`Pipeline`](@ref): `true` when one of its steps answers `true`.
+ 8. Any other estimator or algorithm: `true` when one of its fields answers `true`.
 
 # Arguments
 
@@ -355,6 +362,7 @@ The method that Julia selects is the algorithm.
   - `ests`: A vector, a tuple, a named tuple or a dictionary of estimators.
   - `w`: A vector of numbers.
   - `p`: A Pair that holds an estimator, such as a member of a factor list, or a Pipeline.
+  - `data`: A field of an estimator that holds data, such as asset sets, a solver or a map of bounds.
   - `ps`: A step of a Pipeline.
   - `td`: A schedule in a field of an estimator.
 
@@ -376,6 +384,11 @@ function reads_estimation_mask(ests::AbstractVector)::Bool
     return any(reads_estimation_mask, ests)
 end
 function reads_estimation_mask(::VecNum)::Bool
+    return false
+end
+function reads_estimation_mask(::Union{UniverseSets, Solver, DictStrNum,
+                                       AbstractVector{<:PairStrNum},
+                                       AbstractVector{<:Union{AbstractString, Symbol, Expr}}})::Bool
     return false
 end
 function reads_estimation_mask(p::Pair)::Bool
