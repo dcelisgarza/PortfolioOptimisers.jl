@@ -8,7 +8,7 @@ jet = "0.13.7"
 filter = "AnyFrameModule"
 attribution = "deepest_repository_frame"
 load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
-commit = "81751bb132"
+commit = "b194155d22"
 
 [run.main]
 load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
@@ -215,7 +215,7 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/05_Moments/38_ElasticNet/01_PenaltyStrength.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/38_ElasticNet/02_ElasticNet.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/38_ElasticNet/03_CoordinateDescent.jl" = { raw = 0, reviewed = 0 }
-"src/05_Moments/39_WeightedAvailableCase.jl" = { raw = 0, reviewed = 0 }
+"src/05_Moments/39_WeightedAvailableCase.jl" = { raw = 1, reviewed = 1 }
 "src/05_Moments/40_RobustCovariance/01_Base_RobustCovariance.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/40_RobustCovariance/02_QnScale.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/40_RobustCovariance/03_RobustShrinkage.jl" = { raw = 0, reviewed = 0 }
