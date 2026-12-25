@@ -302,7 +302,9 @@ sample that repeats those rows had such a fit. The weighted sample raised a `Dom
 7. **The iterate must have settled.** `shape_converged` reads a step relative to the norm of the shape. It
    accepts a shape whose smallest eigenvalue still goes to zero, and a location that still leaves an
    observation by a share of its distance. `settled_iterate` goes on until both steps are small in the
-   metric of the shape. Only a fit with an observation near its location pays for these reads.
+   metric of the shape. Only a fit with an observation near its location pays for these reads. When `iters`
+   ends first, a location that reached an observation moves about it, and the window has no fit. Any other
+   location gives the last iterate with the warning, as it does far from an observation.
 8. **Half of the weight at the location has no scale.** `scale_at_location` reads the scale as zero when
    that weight lies on `p` different observations or fewer, nearer to the location than the fit resolves, or
    when a rounding error of the data alone separates it from the location.

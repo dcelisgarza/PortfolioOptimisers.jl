@@ -11,6 +11,7 @@ PortfolioOptimisers.near_scale
 PortfolioOptimisers.vertex_run_fit
 PortfolioOptimisers.near_runs
 PortfolioOptimisers.settled_iterate
+PortfolioOptimisers.step_settled
 PortfolioOptimisers.off_every_run
 PortfolioOptimisers.run_fit
 PortfolioOptimisers.run_at_location

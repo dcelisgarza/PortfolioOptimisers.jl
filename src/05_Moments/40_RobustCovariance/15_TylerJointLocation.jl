@@ -130,7 +130,9 @@ end
 
 Returns the joint fit of [`TylerCovariance`](@ref) with observations near its last location, or `nothing` when no such fit exists.
 
-The function decides whether a near observation is the location, or is only near it. It first takes the iterate of [`settled_iterate`](@ref), which is the last one in most cases. When the iterations did not converge, equal observations count as one there, see [`joint_fit_suffices`](@ref), and the result keeps `done = false`, so the fit warns. When its location lies on none of the near observations, see [`off_every_run`](@ref), that iterate is the fit, with the near observations in it. In `Float32`, `tol` is a distance of 1.9 % of the median distance, so a long window of few assets often has such an observation. With one asset and an even number of equal weights, the median is such an iterate too. It is the midpoint of the two middle observations.
+The function decides whether a near observation is the location, or is only near it. It first takes the iterate of [`settled_iterate`](@ref), which is the last one in most cases. When the iterations did not converge, equal observations count as one there, see [`joint_fit_suffices`](@ref), and the result keeps `done = false`, so the fit warns. It warns too when that iterate has not settled in `iters` iterations.
+
+[`off_every_run`](@ref) answers whether the location of that iterate lies on none of the near observations. That iterate is then the fit, with the near observations in it. In `Float32`, `tol` is a distance of 1.9 % of the median distance, so a long window of few assets often has such an observation. With one asset and an even number of equal weights, the median is such an iterate too. It is the midpoint of the two middle observations.
 
 Otherwise, the location is an observation that the iterations approach. The function tries each run of [`near_runs`](@ref), the nearest first, and returns the first fit that exists. The location is then the observation to the bit. With half of the weight there or more, the scale of the covariance is zero, and [`tyler_scale`](@ref) raises. When no run gives a fit, the function tries the first location with every near observation left out.
 
@@ -150,7 +152,7 @@ Otherwise, the location is an observation that the iterations approach. The func
 
 # Returns
 
-  - `fit::Option{Tuple{VecNum, MatNum, Bool}}`: The settled iterate and `done`, the result of [`run_fit`](@ref), or `nothing`.
+  - `fit::Option{Tuple{VecNum, MatNum, Bool}}`: The iterate of [`settled_iterate`](@ref) and whether it converged and settled, the result of [`run_fit`](@ref), or `nothing`.
 
 # Related
 
@@ -167,14 +169,14 @@ function vertex_run_fit(X::MatNum, mu::VecNum, V::MatNum, d2::VecNum, wt::VecNum
     near = .!iszero.(wt) .& (d2 .<= tol)
     runs = near_runs(X, mu, d2, wt, near)
     if joint_fit_suffices(reg, X, wt, done)
-        settled = settled_iterate(X, mu, V, wt, reg, iters)
-        if !isnothing(settled)
-            mu, V, e2 = settled
+        found = settled_iterate(X, mu, V, wt, reg, iters)
+        if !isnothing(found)
+            mu, V, e2, settled = found
             tol = sqrt(eps(eltype(e2))) * near_scale(e2, wt, Statistics.median(e2))
             near = .!iszero.(wt) .& (e2 .<= tol)
             runs = near_runs(X, mu, e2, wt, near)
             if off_every_run(X, V, wt, runs)
-                return mu, V, done
+                return mu, V, done && settled
             end
         end
     end
@@ -235,14 +237,19 @@ end
 """
     settled_iterate(X::MatNum, mu::VecNum, V::MatNum, wt::VecNum,
                     reg::Option{<:ShapeShrinkage}, iters::Integer)
-        -> Option{Tuple{VecNum, MatNum, VecNum}}
+        -> Option{Tuple{VecNum, MatNum, VecNum, Bool}}
 
-Returns a converged iterate of a joint fit that has also settled near the observations, or `nothing`.
+Returns an iterate of a joint fit that has also settled near the observations, the last iterate, or `nothing`.
 
-The function goes on until two steps are small, each to `eps^(1/4)`.
+The function goes on until two steps are small, each to `eps^(1/4)`, see [`step_settled`](@ref).
 
  1. The step of the shape, in the metric of the shape. [`shape_converged`](@ref) reads that step relative to the norm of the shape. It does not see a small eigenvalue that still moves. Such an eigenvalue can go to zero. The iterate is then no fit, and in its metric the observations read as near the location. It can also be a fit of assets with very different scales in `Float32`, which stopped too early. On short windows with unequal weights, that step was 0.2 to 0.6 for a shape that collapses, and below `1e-6` for a fit in `Float64`. A shape that collapses becomes singular, and the function returns `nothing`.
  2. The step of the location, relative to its distance from the nearest observation. Near an observation, each step is a share of that distance. The iterations thus stop there also when the location still goes to the observation or away from it.
+
+After `iters` iterations with no such iterate, the function reads whether the location reached an observation, by the rule of [`away_from_centre`](@ref).
+
+  - When it did, the location is one that no iteration keeps. The step from the observation leaves it, because the others do not hold it in balance. The term of the observation then brings the location back. The function returns `nothing`.
+  - When it did not, the fit has only not settled yet. The function returns the last iterate with the flag `false`. In `Float32`, a small `iters` gives such an iterate on many long windows of two assets.
 
 # Arguments
 
@@ -255,16 +262,18 @@ The function goes on until two steps are small, each to `eps^(1/4)`.
 
 # Returns
 
-  - `fit::Option{Tuple{VecNum, MatNum, VecNum}}`: The location, the shape, and the squared distance of each observation in that shape. The location and the shape are `mu` and `V` when these have settled.
+  - `fit::Option{Tuple{VecNum, MatNum, VecNum, Bool}}`: The location, the shape, the squared distance of each observation in that shape, and whether the iterate has settled. The location and the shape are `mu` and `V` when these have settled.
 
 # Related
 
   - [`vertex_run_fit`](@ref)
+  - [`step_settled`](@ref)
   - [`off_every_run`](@ref)
   - [`tyler_steps`](@ref)
 """
 function settled_iterate(X::MatNum, mu::VecNum, V::MatNum, wt::VecNum,
                          reg::Option{<:ShapeShrinkage}, iters::Integer)
+    reached = false
     for _ in 1:iters
         C = scatter_cholesky(V, size(X, 1))
         if isnothing(C)
@@ -273,19 +282,50 @@ function settled_iterate(X::MatNum, mu::VecNum, V::MatNum, wt::VecNum,
         D = X .- transpose(mu)
         d2 = vec(sum(abs2, D / C.U; dims = 2))
         pos = away_from_centre(d2)
+        reached |= any(i -> !pos[i] && !iszero(wt[i]), eachindex(pos, wt))
         Vs = tyler_shape_step(D, d2, wt, pos)
         Vn = isnothing(reg) ? trace_normalise!(Vs) : shrink_shape!(reg.alg, Vs, reg.rho)
         mun = spatial_median_step(X, mu, C, d2, wt, pos)
-        near2 = minimum(i -> pos[i] && !iszero(wt[i]) ? d2[i] : oftype(d2[i], Inf),
-                        eachindex(d2, wt, pos))
-        # The tolerance `eps^(1/4)` of each step, squared for the location.
-        if LinearAlgebra.norm(C.L \ (Vn - V) / C.U) <= eps(eltype(d2))^(1 / 4) &&
-           only(squared_distances(transpose(mun), mu, C)) <= sqrt(eps(eltype(d2))) * near2
-            return mu, V, d2
+        if step_settled(mu, V, mun, Vn, C, d2, wt .* pos)
+            return mu, V, d2, true
         end
         mu, V = mun, Vn
     end
-    return nothing
+    C = scatter_cholesky(V, size(X, 1))
+    # A location that reached an observation and has not settled moves about it, and it is no fit.
+    return reached || isnothing(C) ? nothing : (mu, V, squared_distances(X, mu, C), false)
+end
+"""
+    step_settled(mu::VecNum, V::MatNum, mun::VecNum, Vn::MatNum, C::LinearAlgebra.Cholesky,
+                 d2::VecNum, wt::VecNum) -> Bool
+
+Answer whether a step of a joint fit is small in the metric of the shape and near the observations.
+
+The step of the shape is relative to the shape in each direction, and not to its norm. The step of the location is relative to the distance of the nearest observation. The tolerance of each is `eps^(1/4)`. [`settled_iterate`](@ref) states why a joint fit near an observation needs this test beside [`shape_converged`](@ref).
+
+# Arguments
+
+  - `mu`, `V`: The old location and shape.
+  - `mun`, `Vn`: The new location and shape.
+  - `C`: The Cholesky factorisation of `V`.
+  - `d2`: The squared distance of each observation from `mu` in the metric of `V`.
+  - `wt`: The weight of each observation, zero for one at the location.
+
+# Returns
+
+  - `flag::Bool`: `true` when both steps are small.
+
+# Related
+
+  - [`settled_iterate`](@ref)
+  - [`shape_converged`](@ref)
+"""
+function step_settled(mu::VecNum, V::MatNum, mun::VecNum, Vn::MatNum,
+                      C::LinearAlgebra.Cholesky, d2::VecNum, wt::VecNum)
+    near2 = minimum(i -> iszero(wt[i]) ? oftype(d2[i], Inf) : d2[i], eachindex(d2, wt))
+    # The tolerance `eps^(1/4)` of each step, squared for the location.
+    return LinearAlgebra.norm(C.L \ (Vn - V) / C.U) <= eps(eltype(d2))^(1 / 4) &&
+           only(squared_distances(transpose(mun), mu, C)) <= sqrt(eps(eltype(d2))) * near2
 end
 """
     off_every_run(X::MatNum, V::MatNum, wt::VecNum,

@@ -925,9 +925,24 @@ end
                                           POR.ShapeShrinkage(alg, 0.99), 1000)
             @test done && isapprox(mu, W33[2, :]; rtol = 1e-5)
         end
-        # A light second row is not held in balance at 0.99 either.
-        @test isnothing(POR.vertex_fit(W33, W33[2, :], I3, d33, [1.0, 0.05, 1.0], 1.0,
-                                       POR.ShapeShrinkage(pn, 0.99), 1000, true))
+        # A light second row is not held in balance at 0.99 either, so the location is not on
+        # it. The weights admit a location off the rows, and that fit exists. The iterations
+        # go on from the row to it, 0.83 away from the row, and reach the fit of `tyler_steps`.
+        w33 = [1.0, 0.05, 1.0]
+        for alg in (pn, tn)
+            reg = POR.ShapeShrinkage(alg, 0.99)
+            @test isnothing(POR.run_fit(W33, W33[2, :], w33, [false, true, false], reg,
+                                        1000))
+            mu, V, done = POR.vertex_fit(W33, W33[2, :], I3, d33, w33, 1.0, reg, 1000, true)
+            @test done && norm(mu - W33[2, :]) > 0.8
+            muf, Vf, donef = POR.tyler_steps(W33, aweights(w33), nothing, reg, 1000)
+            @test donef && isapprox(V, Vf; rtol = 1e-4) && norm(mu - muf) < 1e-2
+            # The two equations of the fit, with each row in both.
+            D = W33 .- transpose(muf)
+            U = D ./ sqrt.(sqdist(W33, muf, Vf))
+            S = POR.shrink_shape!(alg, 3 * U' * (w33 .* U) / sum(w33), 0.99)
+            @test isapprox(S, Vf; rtol = 1e-7) && norm(U' * w33) < 1e-7
+        end
         # The condition in the identity metric. From the first row of `Xo`, the other two make
         # an angle above 120 degrees, so they hold it in balance unless it is light. From the
         # first row of `Xa`, the unit directions to the others sum to a length of sqrt(3).
@@ -2770,13 +2785,16 @@ end
         @test POR.off_every_run(X, I2, wt, run)
         @test !POR.off_every_run(X, I2, [1.0, 2, 1, 0], run)
         @test !POR.off_every_run(X, zeros(2, 2), wt, run)
-        # A settled iterate is the same one, and one iteration does not settle the identity.
+        # A settled iterate is the same one, and one iteration does not settle the identity. The
+        # flag states which case it is, because the last iterate returns in both.
         Y = randn(StableRNG(1), 60, 2) * [1 0.9; 0 0.1]
         mu, V, _ = POR.tyler_steps(Y, nothing, nothing, nothing, 1000)
         settled = POR.settled_iterate(Y, mu, V, ones(60), nothing, 1)
-        @test settled[1] === mu && settled[2] === V
-        @test isnothing(POR.settled_iterate(Y, zeros(2), I2, ones(60), nothing, 1))
-        @test POR.settled_iterate(Y, zeros(2), I2, ones(60), nothing, 1000)[2] ≈ V rtol = 0.02
+        @test settled[1] === mu && settled[2] === V && settled[4]
+        started = POR.settled_iterate(Y, zeros(2), I2, ones(60), nothing, 1)
+        @test !started[4] && !isapprox(started[2], V; rtol = 0.02)
+        settled = POR.settled_iterate(Y, zeros(2), I2, ones(60), nothing, 1000)
+        @test settled[4] && isapprox(settled[2], V; rtol = 0.02)
         @test isnothing(POR.settled_iterate(Y, mu, zeros(2, 2), ones(60), nothing, 1000))
     end
     @testset "The joint location of one asset is the median (#3051)" begin
@@ -2974,14 +2992,29 @@ end
         end
     end
     @testset "A fit that did not converge warns near an observation (#3051)" begin
-        # Within five iterations of `Float32`, an observation lies near most locations of a long
-        # window. The fit then raised, and it only had not converged.
+        # Within five iterations of `Float32`, an observation lies near many locations of a
+        # long window. The fit then raised, and it only had not converged. On seed 38, with
+        # five iterations, the iterate had not settled after as many iterations again.
         for s in 1:40
             X = randn(StableRNG(s), Float32, 1000, 2)
-            S = with_logger(() -> cov(TylerCovariance(; iters = 5), X), NullLogger())
-            @test isposdef(S) &&
-                  isapprox(S, cov(TylerCovariance(), Float64.(X)); rtol = 0.03)
+            S64 = cov(TylerCovariance(), Float64.(X))
+            for (iters, rtol) in ((3, 0.05), (5, 0.03))
+                S = with_logger(() -> cov(TylerCovariance(; iters), X), NullLogger())
+                @test isposdef(S) && isapprox(S, S64; rtol)
+            end
         end
+        # The end of the settled iterate states which case it is. A location off the
+        # observations gives the last iterate and `false`. A location that reaches an
+        # observation, and that the others do not hold there, gives `nothing`.
+        X = randn(StableRNG(38), Float32, 1000, 2)
+        mu, V, done = POR.tyler_steps(X, nothing, nothing, nothing, 5)
+        @test !done && isposdef(V)
+        o = ones(Float32, 1000)
+        @test !last(POR.settled_iterate(X, mu, V, o, nothing, 1))
+        Y = target_coordinates(randn(StableRNG(2), 3, 3) ./ 100)
+        reg = POR.ShapeShrinkage(pn, 0.5)
+        @test isnothing(POR.settled_iterate(Y, Y[2, :], Matrix(1.0I, 3, 3), ones(3), reg,
+                                            1000))
         X = randn(StableRNG(1), Float32, 1000, 2)
         @test_logs (:warn,) match_mode = :any cov(TylerCovariance(; iters = 5), X)
     end

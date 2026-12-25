@@ -275,7 +275,7 @@
 "src/05_Moments/40_RobustCovariance/12_SCovariance.jl" = { map = 3, units = 25, swept = false }
 "src/05_Moments/40_RobustCovariance/13_MMCovariance.jl" = { map = 3, units = 8, swept = false }
 "src/05_Moments/40_RobustCovariance/14_TylerSubspaceShare.jl" = { map = 3, units = 13, swept = false }
-"src/05_Moments/40_RobustCovariance/15_TylerJointLocation.jl" = { map = 3, units = 15, swept = false }
+"src/05_Moments/40_RobustCovariance/15_TylerJointLocation.jl" = { map = 3, units = 16, swept = false }
 "src/05_Moments/41_FittedCentre.jl" = { map = 3, units = 2, swept = false }
 "src/05_Moments/42_ObservationLaw.jl" = { map = 3, units = 3, swept = false }
 "src/06_Distance/01_Base_Distance.jl" = { map = 2, units = 9, algorithm = 2, swept = true, bindings = ["AbstractDistanceAlgorithm", "AbstractDistanceEstimator", "CanonicalDistance", "CorrelationDistance", "LogDistance", "SimpleAbsoluteDistance", "SimpleDistance", "VariationOfInformationDistance", "reads_sample_values"] }
