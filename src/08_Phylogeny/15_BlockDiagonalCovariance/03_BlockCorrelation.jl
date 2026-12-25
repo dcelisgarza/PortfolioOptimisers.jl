@@ -429,7 +429,8 @@ Keep the entry of the covariance estimator for an unfitted pair, the default rul
 The rule keeps the correlation that the covariance estimator states, and the estimator decides which observations the variances of that correlation read:
 
   - An [`ExpWeightedCovariance`](@ref) and a [`RegimeAdjustedExpWeightedCovariance`](@ref) with [`SharedRowVariance`](@ref), their default, read the shared observations of the pair. The entry is then close to a refit. Under [`EstimatedCentring`](@ref), the default, it is not equal to one. The entry takes each deviation from a location that reads the whole history of its asset, and a refit from one over the shared observations. Under [`PreCentred`](@ref) no location is estimated, and the two are equal up to rounding, before the repair of the whole matrix. With one shared observation the entry is one in size, and its sign is the sign of one product.
-  - The same estimators with [`OwnRowVariance`](@ref), and a [`Covariance`](@ref) with a [`CoveragePolicy`](@ref), read the variances of the two whole histories. A change of volatility outside the shared observations then moves the entry.
+  - A [`Covariance`](@ref) with a [`CoveragePolicy`](@ref) under [`SharedRowVariance`](@ref), its default, reads the shared observations too. For a [`FullMoment`](@ref) it also takes the two means over them, so the entry is equal to a refit up to rounding. For a [`SemiMoment`](@ref) it takes each deviation from the mean of the whole history of its asset, so the entry is only close to one. With two shared observations the entry of a `FullMoment` is one in size, and with one there is none.
+  - The same estimators with [`OwnRowVariance`](@ref) read the variances of the two whole histories. A change of volatility outside the shared observations then moves the entry.
 
 A pair for which the estimator gives no finite entry takes zero.
 
@@ -693,7 +694,7 @@ A plain number in `min_obs` passes [`count_or_fraction`](@ref), and the field th
 
   - The constructors of [`CountOf`](@ref) and [`FractionOf`](@ref) check `min_obs`.
   - If `maxrows` is not `nothing`, `maxrows > 0`.
-  - If `maxrows` is not `nothing` and `min_obs` is a [`CountOf`](@ref), `maxrows >= min_obs.val`. A `DomainError` is thrown otherwise, because no block could have a joint fit.
+  - If `maxrows` is not `nothing` and `min_obs` is a [`CountOf`](@ref), `maxrows >= min_obs.val`. A `DomainError` is thrown otherwise, because no block then has a joint fit.
 
 A [`FractionOf`](@ref) in `min_obs` is a part of the rows of the sample, so its count is known at the fit alone. When it is more than `maxrows`, the constructor cannot refuse the two values, and no block of that sample has a joint fit. For a sample of `T` rows and the default rounding, take `min_obs` of at most `maxrows / T`.
 

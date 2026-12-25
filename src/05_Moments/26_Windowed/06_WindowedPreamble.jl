@@ -500,37 +500,6 @@ function wrapper_series_row(est, X::MatNum, pnl::Option{<:AssetPanel}; dims::Int
         coverage_nan_frame(similar(X, size(X, 3 - dims)))
     end
 end
-"""
-    reads_panel_fields(est) -> Bool
-    reads_panel_fields(est::Union{WindowedVariance, WindowedCovariance,
-                                  PortfolioOptimisersCovariance}) -> Bool
-
-Answer whether the covariance of `est` reads a Panel Field of the panel, and not its two masks alone.
-
-A variance series cuts the masks of the panel at each row, and the cut of the fields costs more than the fit, see [`windowed_mask_panel`](@ref). An estimator that answers `true` gets the whole panel at each row. The one estimator that does so is a [`BlockDiagonalCovariance`](@ref) that names a `group`. A wrapper answers for its inner estimator.
-
-# Arguments
-
-  - `est`: The estimator.
-
-# Returns
-
-  - `flag::Bool`: `true` when the estimator reads a Panel Field.
-
-# Related
-
-  - [`panel_series_row`](@ref)
-  - [`reads_active_mask`](@ref)
-"""
-function reads_panel_fields(::Any)
-    return false
-end
-function reads_panel_fields(est::WindowedVariance)
-    return reads_panel_fields(est.ve)
-end
-function reads_panel_fields(est::Union{WindowedCovariance, PortfolioOptimisersCovariance})
-    return reads_panel_fields(est.ce)
-end
 function reads_active_mask(est::Union{WindowedVariance, WindowedCovariance})
     return reads_active_mask(getfield(est, 1))
 end

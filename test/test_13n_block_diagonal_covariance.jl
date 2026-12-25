@@ -253,7 +253,9 @@ end
     for inner in
         (ExpWeightedCovariance(), ExpWeightedCovariance(; centring = PreCentred()),
          ExpWeightedCovariance(; centring = ZeroStartCentring()),
-         Covariance(; cvg = CoveragePolicy()), RegimeAdjustedExpWeightedCovariance())
+         Covariance(; cvg = CoveragePolicy()),
+         Covariance(; cvg = CoveragePolicy(; pair_variance = OwnRowVariance())),
+         RegimeAdjustedExpWeightedCovariance())
         S0 = cov(inner, X)
         R0 = S0 ./ sqrt.(diag(S0) .* diag(S0)')
         ce = BlockDiagonalCovariance(; ce = inner, pdm = nothing)
@@ -1238,7 +1240,7 @@ end
     # One inactive row near the end takes no shared row away but itself.
     p = field_panel(193:193, 0)
     smp = BDC.shared_row_sample(decay, X, p.amsk,
-                                BDC.known_groups("issuer", nothing, p, T, 2), (;))
+                                BDC.known_groups("issuer", nothing, p, p.amsk, T, 2), (;))
     @test BDC.shares_every_row(smp, 1, 2) && BDC.shared_rows!(falses(T), smp, 1, 2) == 199
 end
 
@@ -1311,4 +1313,143 @@ end
         c = block(rule, KeepInnerEntry(); ce = lone, min_obs = 1, weak = nothing)
         @test iszero(cov(c, X; groups = [1, 1])[1, 2])
     end
+end
+
+@testset "17. The kept entry reads the shared rows, or the two whole histories" begin
+    rng = StableRNG(17)
+    T = 200
+    X = bdc_returns(rng, T, [1, 1])
+    # Asset 1 is three times more volatile before asset 2 lists.
+    X[1:170, 1] .*= 3
+    X[1:170, 2] .= NaN
+    function entry(X, rule, alg = FullMoment())
+        inner = Covariance(; alg = alg, cvg = CoveragePolicy(; pair_variance = rule))
+        # 30 shared rows are fewer than `min_obs`, so the pair takes the rule `KeepInnerEntry()`.
+        ce = BlockDiagonalCovariance(; ce = inner, links = nothing, weak = nothing,
+                                     pdm = nothing, bcor = PairwiseRows(; min_obs = 31))
+        return cor(ce, X; groups = [1, 1])[1, 2]
+    end
+    fit = cor(X[171:T, :])[1, 2]
+    @test entry(X, SharedRowVariance()) ≈ fit
+    @test entry(X, OwnRowVariance()) < fit - 0.3
+    # A `SemiMoment` centres each asset on the mean of its own history, so its entry is not equal
+    # to a refit, and it still reads no variance from before the listing.
+    semi = Covariance(; alg = SemiMoment(), cvg = CoveragePolicy())
+    refit = bdc_refit(semi, X, 171:T, 1:2)[1, 2]
+    r = entry(X, SharedRowVariance(), SemiMoment())
+    @test !isapprox(r, refit; atol = 1e-8)
+    @test abs(r - refit) < abs(entry(X, OwnRowVariance(), SemiMoment()) - refit)
+    # Two shared rows give an entry of one in size.
+    X = bdc_returns(rng, T, [1, 2])
+    X[102:T, 1] .= NaN
+    X[1:99, 2] .= NaN
+    @test abs(entry(X, SharedRowVariance())) ≈ 1
+    @test abs(entry(X, OwnRowVariance())) < 0.9
+end
+
+@testset "18. The labels read the active mask of the fit" begin
+    rng = StableRNG(18)
+    T = 200
+    X = bdc_returns(rng, T, [1, 1])
+    X[1:110, 2] .= 0.01 * randn(rng, 110)       # one factor after row 110 alone
+    all_on, gap, shut = trues(T, 2), trues(T, 2), trues(T, 2)
+    gap[101:110, :] .= false
+    shut[T, :] .= false
+    f = CategoricalPanelField(; name = "issuer", levels = ["a"], codes = ones(Int, T, 2))
+    panel(on) = AssetPanel(; pf = [f], amsk = on, emsk = on)
+    for inner in (Covariance(; cvg = CoveragePolicy()), ExpWeightedCovariance())
+        ce = BlockDiagonalCovariance(; ce = inner, group = "issuer", links = nothing,
+                                     weak = nothing, pdm = nothing)
+        # The keyword opens the rows that the panel closes, so the pair has its 200 rows.
+        S = cov(ce, X, panel(gap); active_mask = all_on)
+        @test S ≈ cov(ce, X; groups = [1, 1])
+        @test !isapprox(cor(ce, X, panel(gap); active_mask = all_on)[1, 2],
+                        bdc_refit(inner, X, 111:T, 1:2)[1, 2]; atol = 1e-3)
+        @test cov(ce, collect(X'), panel(gap); dims = 2, active_mask = collect(all_on')) ≈ S
+        # The keyword closes rows that the panel leaves open.
+        @test cov(ce, X, panel(all_on); active_mask = gap) ≈ cov(ce, X, panel(gap))
+        # The keyword opens the last row, which is the one that states the groups.
+        @test covariance_blocks(ce, X, panel(shut); active_mask = all_on) == [1, 1]
+        @test_throws ArgumentError covariance_blocks(ce, X, panel(all_on);
+                                                     active_mask = shut)
+        for (on, kw, ans) in ((shut, all_on, true), (all_on, shut, false)),
+            (d, Z, K) in ((1, X, kw), (2, collect(X'), collect(kw')))
+
+            @test BDC.covers_an_asset(ce, Z, panel(on); dims = d, active_mask = K) == ans
+        end
+        # A row of a variance series asks for the groups under the same mask.
+        w = PortfolioOptimisersCovariance(; ce = ce)
+        V = BDC.variance_series(w, X, panel(shut); active_mask = all_on)
+        @test V[T, :] ≈ diag(cov(w, X, panel(shut); active_mask = all_on))
+    end
+    # A label that no observation supports is lost at an open cell, and not at a closed one.
+    f = CategoricalPanelField(; name = "issuer", levels = ["a"], codes = ones(Int, T, 2),
+                              omsk = repeat(Bool[1 0], T))
+    ce = BlockDiagonalCovariance(; group = "issuer", links = nothing, weak = nothing)
+    @test_logs (:warn, r"1 asset\(s\).*column\(s\) 2\.") cov(ce, X, panel(shut);
+                                                             active_mask = all_on)
+    shut[T, 1] = true
+    @test_logs cov(ce, X, panel(all_on); active_mask = shut)
+    # A mask of another size is refused before a label reads it.
+    @test_throws DimensionMismatch BDC.fit_active_mask(trues(T - 1, 2), panel(all_on),
+                                                       (T, 2), 1)
+    @test_throws DimensionMismatch BDC.covers_an_asset(ce, X, panel(all_on);
+                                                       active_mask = trues(T - 1, 2))
+    @test_throws DimensionMismatch BDC.known_groups("issuer", nothing, panel(all_on),
+                                                    trues(T - 1, 2), T - 1, 2)
+end
+
+@testset "19. `Online` over an estimator that names a group" begin
+    rng = StableRNG(19)
+    T = 120
+    X = bdc_returns(rng, T, [1, 1, 2, 2])
+    A = trues(T, 4)
+    A[1:20, 3] .= false
+    M = Matrix{Union{Missing, String}}(repeat(["b" "b" "a" "a"], T))
+    M[1:50, 2] .= "c"                           # asset 2 joins the group of asset 1 at row 51
+    pnl = asset_panel([CategoricalPanelInput(; name = "issuer", vals = M,
+                                             alg = ForwardPanelFill(; val = "none"))];
+                      amsk = A, emsk = A)
+    nx = ["A", "B", "C", "D"]
+    cut(rows) = BDC.windowed_panel(pnl, rows)
+    data(rows) = ReturnsResult(; nx = nx, X = X[rows, :], pnl = cut(rows))
+    ce = BlockDiagonalCovariance(; group = "issuer", links = nothing, weak = nothing)
+    fold(o, steps...) = foldl((o, rows) -> partial_fit!(o, data(rows)), steps; init = o)
+    for est in (ce, PortfolioOptimisersCovariance(; ce = ce)), cap in (nothing, 80)
+        o = BDC.update_online_estimator(Online(est; max_history = cap))
+        o = fold(o, 1:60, 61:100, 101:T)
+        rows = isnothing(cap) ? (1:T) : ((T - cap + 1):T)
+        @test cov(o) ≈ cov(est, X[rows, :], cut(rows))
+        @test cor(o) ≈ cor(est, X[rows, :], cut(rows))
+        @test !iszero(cov(o)[1, 2])
+        # The keyword takes the place of the field.
+        @test cov(o; groups = [0, 1, 1, 0]) ≈
+              cov(est, X[rows, :], cut(rows); groups = [0, 1, 1, 0])
+    end
+    # One observation is a panel of one row.
+    o = fold(BDC.update_online_estimator(Online(ce)), 1:(T - 1))
+    o = partial_fit!(o, X[T, :]; active_mask = A[T, :], estimation_mask = A[T, :],
+                     panel_fields = cut(T:T).pf)
+    @test cov(o) ≈ cov(ce, X, pnl)
+    # A prior over the estimator answers the batch fit too, from a buffer and from its carry.
+    want = prior(EmpiricalPrior(; ce = ce), data(1:T)).sigma
+    for pe in (BDC.update_online_estimator(Online(EmpiricalPrior(; ce = ce))),
+               EmpiricalPrior(; ce = ce))
+        @test prior(fold(pe, 1:60, 61:T)).sigma ≈ want
+    end
+    # The fold loop of an evaluation threads the fields, so its two schemes agree.
+    b = covariance_forecast_evaluation(ce, data(1:T),
+                                       IndexWalkForward(80, 10; expand_train = true))
+    s = covariance_forecast_evaluation(Online(ce), data(1:T),
+                                       OnlineIndexWalkForward(80, 10))
+    @test b.n_valid == s.n_valid && b.qlike ≈ s.qlike && b.frobenius ≈ s.frobenius
+    # An estimator that reads no field records none, and the step refuses the field.
+    @test_throws ArgumentError fold(BDC.update_online_estimator(Online(ExpWeightedCovariance())),
+                                    1:60)
+    # With no panel, the codes of the caller give the groups.
+    o = partial_fit!(BDC.update_online_estimator(Online(ce)), X)
+    @test cov(o; groups = [1, 1, 2, 2]) ≈ cov(ce, X; groups = [1, 1, 2, 2])
+    @test_throws ArgumentError cov(o)
+    @test BDC.reads_panel_fields(ce) && !BDC.reads_panel_fields(BlockDiagonalCovariance())
+    @test BDC.reads_panel_fields(GeodesicShrinkageCovariance(; ce = ce))
 end

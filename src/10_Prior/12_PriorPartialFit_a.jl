@@ -680,6 +680,7 @@ end
     reads_panel_fields(w::VecNum) -> false
     reads_panel_fields(est::Union{AbstractExpectedReturnsEstimator,
                                   AbstractCovarianceEstimator}) -> Bool
+    reads_panel_fields(ce::BlockDiagonalCovariance) -> Bool
     reads_panel_fields(pe::EmpiricalPrior) -> Bool
     reads_panel_fields(pe::CrossSectionalFactorPrior) -> true
     reads_panel_fields(pe::Online)
@@ -689,7 +690,7 @@ end
     reads_panel_fields(pe::AugmentedBlackLittermanPrior)
     reads_panel_fields(pe::OpinionPoolingPrior)
 
-Answers whether the fit of a prior reads the Panel Fields of its Asset Panel, from its estimator tree.
+Answers whether the fit of a prior or of a moment estimator reads the Panel Fields of its Asset Panel, from its estimator tree.
 
 Every prior receives the Asset Panel, but most read its masks alone. A [`CrossSectionalFactorPrior`](@ref) computes its factors from the Panel Fields at each row, so for it a time-varying Panel Field is sample. The online step reads this predicate. It gives the Panel Fields to the buffer of a prior whose tree reads them, and it refuses them for any other prior. The buffer then records them, and the call with no data rebuilds the panel.
 
@@ -697,16 +698,19 @@ Each outer estimator of the library that embeds a prior passes the panel to it, 
 
 A moment estimator can hold a prior, as a [`PriorExpectedReturns`](@ref) does, so it answers for its fields with [`any_member`](@ref). A vector answers `true` when one of its members does. An [`EmpiricalPrior`](@ref) answers for `me` and `ce`. Any other value answers `false`.
 
+A [`BlockDiagonalCovariance`](@ref) that names a `group` reads the labels of its Known Groups from a Panel Field, so it answers `true`. Two more callers read the answer of a covariance estimator. The online step of a covariance, [`partial_fit!`](@ref) over a [`ReturnsResult`](@ref), gives the Panel Fields to the buffer of an estimator that answers `true`. A variance series cuts the masks of the panel alone at each row, because a cut of the fields costs more than the fit, and [`panel_series_row`](@ref) gives the whole panel of the row to an estimator that answers `true`.
+
 # Arguments
 
   - `est`: A moment estimator of the tree, or one field of an estimator.
   - `ests`: A vector of estimators.
   - `w`: A vector of numbers.
+  - `ce`: The block estimator.
   - `pe`: The prior estimator, or the wrapper around one.
 
 # Returns
 
-  - `reads::Bool`: `true` when the tree holds a prior that reads the Panel Fields.
+  - `reads::Bool`: `true` when the tree holds a member that reads the Panel Fields.
 
 # Related
 

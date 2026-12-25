@@ -14,11 +14,11 @@ Issue #3006 adds `BlockDiagonalCovariance`, which keeps the correlations inside 
 Two assets of one issuer often have different histories. A covariance that divides the product of a
 pair by the variances of the two assets, where each variance reads the whole history of its own
 asset, compares two samples in the correlation of a late listing with an old one. `Covariance` with
-a `CoveragePolicy` does so. The two exponentially weighted estimators do so under
-`OwnRowVariance()`. Their default, `SharedRowVariance()` (#3005, ADR 0181), reads the variances of
-the shared rows, but under `EstimatedCentring()` it still takes each deviation from the location of
-a whole history. A wrapper takes any estimator, so it has a rule of its own for the correlation of
-a pair.
+a `CoveragePolicy` and the two exponentially weighted estimators do so under `OwnRowVariance()`.
+Their default, `SharedRowVariance()` (#3005 and #3035, ADR 0181), reads the variances of the shared
+rows. The exponentially weighted estimators still take each deviation from the location of a whole
+history under `EstimatedCentring()`, and so does `Covariance` for a `SemiMoment`. A wrapper takes
+any estimator, so it has a rule of its own for the correlation of a pair.
 
 ## Decision
 
@@ -91,7 +91,8 @@ a pair.
 7. **A label must come from the raw input.** An observed cell gives one, and so does a cell that a
    directional fill carried in one stretch of activity. The constant of a `ConstantPanelFill` and a
    Placeholder name no group. Each asset with a blank label would otherwise share one block. An
-   inactive cell gives no label.
+   inactive cell gives no label. The labels and the shared rows read one active mask: the keyword
+   `active_mask` when the call has it, and the mask of the panel otherwise.
 8. **The repair runs on the correlation of one block**, and the diagonal does not move. The default
    is `ClippedNearestCorrelation`.
 9. **The variance before the warm-up has its own verbs**, `warmup_variance` and
@@ -213,8 +214,12 @@ time doubles.
   default (#3005). Under `PreCentred()` a refit then repeats the entry, and only a pair of a Known Group
   whose label starts later still needs one. Under `EstimatedCentring()` the refit also takes the location
   over the shared rows, and the first table shows what that gains. The refit runs under both.
+- The entries of `Covariance` with a `CoveragePolicy` read the shared rows by default too (#3035). For a
+  `FullMoment` the two means also come from them, so a refit repeats the entry up to rounding, except for
+  a pair of a Known Group whose label starts later. The rule `min_obs` still decides which pair can link.
 - `KeepInnerEntry()` keeps what `ce` states. With one shared row, the default `ce` states a correlation of
   one in size, and a wrong sign in 10 % of the draws at a true correlation of 0.95.
   `StatedCorrelation(; rho)` is the rule for a caller who knows the relation of the group.
 - An online fit is not part of this decision. Until it exists, `Online` keeps a buffer of the rows
-  and refits.
+  and refits. An estimator that names a `group` reads a Panel Field, so its buffer keeps the Panel
+  Fields of each step too, and the refit reads the panel of the rows.
