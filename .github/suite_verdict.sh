@@ -15,15 +15,12 @@
 # 2. The API names each part, `Part <k>-of-<n> - <SUITE>`, for each k of 1 to n and no other. The
 #    number n is `parts` of `test/suite_times.toml`, and not a count of the names, so a matrix that
 #    lost a part does not pass. The test of the matrix runs inside a part, so it cannot find that.
-# 3. The last result of each part is `success`, or the API has no result yet for a part in its first
-#    attempt. No other word passes.
+# 3. The last result of each part is `success`. No other word passes, and no result does not pass.
 #
-# The second half of fact 3 is there because the result of a job can reach the API late: 87 s after
-# its end in run 51761780925. GitHub starts this job after the last part ended. When each part runs in
-# its first attempt, `RESULT` is `success` only when each of them passed. The log names such a part. In
-# a later attempt, a part with no result is red: GitHub does not document `RESULT` for a run of one of
-# two red parts again, and the part can hide its earlier `failure`. Under `allow_failure`, `RESULT`
-# hides a red part, but the verdict is no required check there.
+# The result of a job can reach the API late: 87 s after its end in run 51761780925. The script tries
+# for about four minutes, and a part with no result after that is red, also when `RESULT` is
+# `success`. A late result can hide an earlier `failure` of the part, because GitHub does not document
+# `RESULT` for a run of the failed jobs again.
 #
 # An API that does not answer is thus red, after some tries. "Re-run failed jobs" then runs this job
 # alone, because the parts are green.
@@ -41,7 +38,7 @@ SUMMARY="${GITHUB_STEP_SUMMARY:-/dev/null}"
 TIMES="${TIMES:-$(dirname "$0")/../test/suite_times.toml}"
 # The seconds before each new try. A run that was cancelled gets one try, because the next push waits
 # for its end.
-PAUSES="${PAUSES-5 10 20 40}"
+PAUSES="${PAUSES-5 10 20 40 60 120}"
 [ "$RESULT" != cancelled ] || PAUSES=""
 
 n="$(sed -nE 's/^parts = ([1-9][0-9]*)$/\1/p' "$TIMES")"
@@ -49,7 +46,7 @@ n="$(sed -nE 's/^parts = ([1-9][0-9]*)$/\1/p' "$TIMES")"
 want="$(for ((k = 1; k <= n; k++)); do echo "$k-of-$n"; done)"
 
 # One line for each part, `<part> <result> <url>`. No line when the API or `jq` fails. A job with no
-# conclusion reads `late` in its first attempt, and `no-result` in a later one.
+# conclusion reads `no-result`.
 read_parts() {
     local jobs
     jobs="$(gh api --paginate "repos/$GH_REPO/actions/runs/$RUN_ID/jobs?filter=all&per_page=100")" || return 0
@@ -58,8 +55,7 @@ read_parts() {
          | (.name | split(" / ") | last) as $name
          | select(($name | startswith("Part ")) and ($name | endswith(" - " + $suite)))
          | {part: ($name | split(" ")[1]), attempt: .run_attempt,
-            result: (.conclusion // (if .run_attempt == 1 then "late" else "no-result" end)),
-            url: .html_url}]
+            result: (.conclusion // "no-result"), url: .html_url}]
         | group_by(.part) | map(max_by(.attempt)) | sort_by(.part | split("-")[0] | tonumber)
         | .[] | "\(.part) \(.result) \(.url)"' <<< "$jobs" || true
 }
@@ -70,7 +66,7 @@ complete() {
     for part in $want; do
         grep -qE "^$part " <<< "$parts" || return 1
     done
-    ! grep -qE '^[^ ]+ (late|no-result) ' <<< "$parts"
+    ! grep -qE '^[^ ]+ no-result ' <<< "$parts"
 }
 
 parts="$(read_parts)"
@@ -100,10 +96,6 @@ for part in $want; do
 done
 while read -r part result url; do
     [ -n "$part" ] || continue
-    if [ "$result" = late ] && [ "$RESULT" = success ]; then
-        echo "The API gives no result for part $part yet. It passed by the result of the matrix."
-        result=success
-    fi
     echo "Part $part: $result  $url"
     echo "| [$part]($url) | $result |" >> "$SUMMARY"
     [ "$result" = success ] || red "Part $part of the suite: $result. $url"
