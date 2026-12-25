@@ -1,9 +1,9 @@
 """
 $(DocStringExtensions.TYPEDEF)
 
-Abstract supertype for the rules that set the regularisation strength of an elastic net.
+Abstract supertype for the rules that set the regularisation strength of an elastic net or a graphical lasso.
 
-The `strength` field of [`ElasticNet`](@ref) holds the rule. The strength scales the penalty against the weighted squared residuals. [`MiddleOfPath`](@ref) reads it off the data, as [lai2018ktpt](@citet) do. [`FixedStrength`](@ref) takes it from the caller.
+The `strength` field of [`ElasticNet`](@ref) or of [`GraphicalLassoCovariance`](@ref) holds the rule. The strength of an elastic net weighs the penalty against the sum of the weighted squared residuals. The strength of a graphical lasso weighs it against the Gaussian loss of one observation. [`MiddleOfPath`](@ref) reads it off the data, as [lai2018ktpt](@citet) do. [`FixedStrength`](@ref) takes it from the caller.
 
 # Interfaces
 
@@ -18,8 +18,8 @@ To add a strength rule, subtype `AbstractPenaltyStrength`, keep its parameters i
 ### Arguments
 
   - `s`: The new strength rule.
-  - `g`: The product of each penalised column with the residual of the start point, ``\\mathbf{P}_k^\\intercal \\mathbf{V} \\boldsymbol{r}_0`` for ``k \\in \\mathcal{K}``. It is empty when the design has no penalised column.
-  - `theta`: The share of the ``L_1`` penalty, the `theta` field of the target.
+  - `g`: The product of each penalised column with the residual of the start point, ``\\mathbf{P}_k^\\intercal \\mathbf{V} \\boldsymbol{r}_0`` for ``k \\in \\mathcal{K}``. It is empty when the design has no penalised column. A graphical lasso gives the entries of its matrix below the diagonal.
+  - `theta`: The share of the ``L_1`` penalty, the `theta` field of the target. A graphical lasso gives one.
 
 ### Returns
 
@@ -46,6 +46,8 @@ To add a strength rule, subtype `AbstractPenaltyStrength`, keep its parameters i
   - [`ElasticNet`](@ref)
   - [`MiddleOfPath`](@ref)
   - [`FixedStrength`](@ref)
+  - [`CrossValidatedStrength`](@ref)
+  - [`GraphicalLassoCovariance`](@ref)
   - [`penalty_strength`](@ref)
   - [`penalty_strength_gradient`](@ref)
   - [`StrengthDivergence`](@ref)
@@ -77,6 +79,8 @@ Where:
   - $(math_dict[:theta_enet])
   - $(math_dict[:gamma_enet])
   - ``\\rho``: Floor of the path as a fraction of ``\\gamma_{\\max}``, the `ratio` field.
+
+The formula is that of an elastic net. For a [`GraphicalLassoCovariance`](@ref), ``\\gamma_{\\max}`` is the largest absolute entry of its matrix off the diagonal.
 
 Every penalised coefficient is zero at and above ``\\gamma_{\\max}``. The path runs from ``\\gamma_{\\max}`` down to ``\\rho\\, \\gamma_{\\max}`` on a log scale, so its geometric middle is ``\\gamma_{\\max} \\sqrt{\\rho}``. A ridge alone, ``\\vartheta = 0``, has no ``\\gamma_{\\max}``, so the constructor of [`ElasticNet`](@ref) refuses `theta = 0` with this rule.
 
@@ -131,11 +135,13 @@ end
 """
 $(DocStringExtensions.TYPEDEF)
 
-Sets the regularisation strength of an elastic net to a value that the caller states.
+Sets the regularisation strength of an elastic net or a graphical lasso to a value that the caller states.
 
-`gamma` is the ``\\gamma`` of the objective of [`ElasticNet`](@ref). It weighs the penalty against the sum of the weighted squared residuals, and it does not divide that sum by the number of observations. A `gamma` that is fixed therefore penalises a fit over more observations less, in relation to its residuals. [friedman2010](@citet) divide the objective by twice the sum of the weights. Their strength ``\\lambda`` of Equation (1) is then ``\\gamma / T_{e}``, with ``T_{e}`` the sum of the scaled weights. An unweighted fit has ``T_{e} = T``, its number of observations.
+In a [`GraphicalLassoCovariance`](@ref), `gamma` is on the scale of the matrix that the penalty reads. That matrix is a mean over the observations, so a fixed `gamma` has the same weight in a sample of any size.
 
-With a variance estimator in the `ve` field of the target, `gamma` acts on the standardised columns. `theta = 0` with this rule is a ridge regression.
+In an [`ElasticNet`](@ref), `gamma` is the ``\\gamma`` of the objective. It weighs the penalty against the sum of the weighted squared residuals, and it does not divide that sum by the number of observations. A `gamma` that is fixed therefore penalises a fit over more observations less, in relation to its residuals. [friedman2010](@citet) divide the objective by twice the sum of the weights. Their strength ``\\lambda`` of Equation (1) is then ``\\gamma / T_{e}``, with ``T_{e}`` the sum of the scaled weights. An unweighted fit has ``T_{e} = T``, its number of observations.
+
+With a variance estimator in the `ve` field of an [`ElasticNet`](@ref), `gamma` acts on the standardised columns. `theta = 0` with this rule is a ridge regression.
 
 # Fields
 
