@@ -532,11 +532,12 @@ end
         @test iszero(rc[k])
         @test_throws ArgumentError risk_contribution(cvar, w_full, prm; strict = true)
         # A verb of a result views the prior at the mask of the result, where asset 4 is
-        # the third asset. The message keeps the position of the caller.
+        # the third asset. The message keeps the position of the caller. The constructor
+        # takes the weights of the investable assets, and expands them.
         res_on(w, m) = NaiveOptimisationResult(; pr = isnothing(m) ? pr : prk, wb = nothing,
                                                retcode = OptimisationSuccess(), w = w,
                                                imsk = m, fb = nothing)
-        res = res_on(w_full, imsk)
+        res = res_on(w_keep, imsk)
         Xv = copy(pr.X)
         Xv[1:10, 4] .= NaN
         prv = LowOrderPrior(; X = Xv, mu = pr.mu, sigma = pr.sigma)

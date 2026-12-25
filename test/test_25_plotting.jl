@@ -2021,9 +2021,8 @@ end
                                    mu = zeros(size(X, 2)), sigma = one(X'X))
         pr3_gm = gap3_gm(X_gm)
         rs3_gm = NaiveOptimisationResult(; pr = gap3_gm(X_gm[:, [1, 3]]), wb = nothing,
-                                         retcode = OptimisationSuccess(),
-                                         w = [0.6, 0.0, 0.4], imsk = BitVector([1, 0, 1]),
-                                         fb = nothing)
+                                         retcode = OptimisationSuccess(), w = [0.6, 0.4],
+                                         imsk = BitVector([1, 0, 1]), fb = nothing)
         for f in (() -> plot_measures([rs3_gm], pr3_gm; axes_gm...),
                   () -> plot_measures([rs3_gm]; axes_gm...),
                   () -> plot_efficient_frontier(rs3_gm, pr3_gm),

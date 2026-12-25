@@ -28,6 +28,9 @@ include(joinpath(@__DIR__, "parity_grid.jl"))
     nf = ["f1", "f2"]
     rd = ReturnsResult(; nx = rdg.nx, X = rdg.X, nf = nf, F = F, ne = rdg.ne, E = rdg.E,
                        pnl = rdg.pnl)
+    # The step of a prior that reads no Panel Field refuses a panel that holds one.
+    rdm = ReturnsResult(; nx = rdg.nx, X = rdg.X, nf = nf, F = F, ne = rdg.ne, E = rdg.E,
+                        pnl = AssetPanel(; amsk = rdg.pnl.amsk, emsk = rdg.pnl.emsk))
     sets = UniverseSets(; dict = Dict("nx" => rd.nx, "nf" => nf))
     av = LinearConstraintEstimator(; val = "a1 == 0.001")
     fv = LinearConstraintEstimator(; val = "f1 == 0.0005")
@@ -66,9 +69,8 @@ include(joinpath(@__DIR__, "parity_grid.jl"))
            "MeucciEntropyPoolingPrior over the cross-sectional prior" =>
                MeucciEntropyPoolingPrior(; pe = cs(), mu_views = av, sets = sets),
            "OpinionPoolingPrior over the cross-sectional prior" =>
-               OpinionPoolingPrior(; pe1 = cs(), pe2 = GRID_PE,
-                                   pes = [EntropyPoolingPrior(; pe = GRID_PE, mu_views = av,
-                                                              sets = sets)])]
+               OpinionPoolingPrior(; pe1 = cs(),
+                                   pes = [EntropyPoolingPrior(; mu_views = av, sets = sets)])]
     high = ["HighOrderPriorEstimator over the cross-sectional prior" =>
                 HighOrderPriorEstimator(; pe = cs()),
             "HighOrderFactorPriorEstimator" => HighOrderFactorPriorEstimator()]
@@ -77,12 +79,20 @@ include(joinpath(@__DIR__, "parity_grid.jl"))
         imsk = PO.investable_mask(pr)
         return isnothing(imsk) ? collect(axes(pr.X, 2)) : findall(imsk)
     end
-    rows(i) = PO.port_opt_view(rd, i, :)
-    stepped(pe) = foldl((p, i) -> partial_fit!(p, rows(i)), (1:120, 121:200, 201:T);
-                        init = pe)
-    # A prior that folds takes its own steps, and every other one steps through `Online`.
-    function online(pe)
-        return PO.supports_partial_fit(pe) ? pe : PO.update_online_estimator(PO.Online(pe))
+    function stepped(pe)
+        src = PO.reads_panel_fields(pe) ? rd : rdm
+        return foldl((p, i) -> partial_fit!(p, PO.port_opt_view(src, i, :)),
+                     (1:120, 121:200, 201:T); init = pe)
+    end
+    # The estimators that take the steps of a prior. A prior with a buffer steps through
+    # `Online`, and the cross-sectional prior also has a carry fold. A prior that embeds
+    # another one steps through it. The ensemble has no buffer, so it takes no step.
+    online(pe) = PO.update_online_estimator(PO.Online(pe))
+    routes(pe) = [online(pe)]
+    routes(pe::CrossSectionalFactorPrior) = [pe, online(pe)]
+    routes(::LowDimensionEnsemblePrior) = []
+    function routes(pe::Union{BlackLittermanPrior, HighOrderPriorEstimator})
+        return [PO.rebuild_struct(pe, (; pe = p)) for p in routes(pe.pe)]
     end
     fits = Dict{String, Any}()
     @testset "$(name)" for (name, pe) in [low; high]
@@ -91,11 +101,13 @@ include(joinpath(@__DIR__, "parity_grid.jl"))
         i = priced(pr)
         @test !isempty(i) && 1 in i
         @test all(isfinite, view(pr.X, :, i))
-        ps = quiet(() -> prior(stepped(online(pe))))
-        @test priced(ps) == i
-        @test all(isfinite, view(ps.X, :, i))
-        @test isapprox(ps.mu[i], pr.mu[i]; rtol = 1e-8)
-        @test isapprox(ps.X[:, i], pr.X[:, i]; rtol = 1e-8)
+        for route in routes(pe)
+            ps = quiet(() -> prior(stepped(route)))
+            @test priced(ps) == i
+            @test all(isfinite, view(ps.X, :, i))
+            @test isapprox(ps.mu[i], pr.mu[i]; rtol = 1e-8)
+            @test isapprox(ps.X[:, i], pr.X[:, i]; rtol = 1e-8)
+        end
         # A solve with a scenario measure, on every asset that the prior can price.
         res = quiet(() -> optimise(MeanRisk(; r = ConditionalValueatRisk(),
                                             opt = JuMPOptimiser(; pe = pr, slv = slv))))
@@ -115,21 +127,28 @@ include(joinpath(@__DIR__, "parity_grid.jl"))
         end
         @test count(isnan, rd.X[:, [2, 4]]) > 0
     end
-    # A view on asset 1, which has no gap, reads every scenario of every priced asset.
+    # A view on asset 1, which has no gap, reads every scenario of every priced asset. The
+    # ensemble reads no observation weights, so an entropy pooling prior refuses it.
     @testset "An asset view over $(name)" for (name, pe) in low
-        pr = quiet(() -> prior(EntropyPoolingPrior(; pe = pe, mu_views = av, sets = sets),
-                               rd))
-        @test isfinite(pr.mu[1])
-        @test isapprox(dot(pr.w, pr.X[:, 1]), 0.001; rtol = 1e-6)
-        @test all(isfinite, view(pr.X, :, priced(pr)))
+        view_on() = EntropyPoolingPrior(; pe = pe, mu_views = av, sets = sets)
+        if isa(pe, LowDimensionEnsemblePrior)
+            @test_throws ArgumentError view_on()
+        else
+            pr = quiet(() -> prior(view_on(), rd))
+            @test isfinite(pr.mu[1])
+            @test isapprox(dot(pr.w, pr.X[:, 1]), 0.001; rtol = 1e-6)
+            @test all(isfinite, view(pr.X, :, priced(pr)))
+        end
     end
     @testset "The two residual rules and the scenario measures" begin
         pr = fits["CrossSectionalFactorPrior"]
         pz = fits["CrossSectionalFactorPrior, zero residual"]
         @test isequal(pr.mu, pz.mu) && isequal(pr.sigma, pz.sigma)
-        gap = .!rd.pnl.amsk[(end - size(pr.X, 1) + 1):end, :]
-        @test isequal(pr.X[.!gap], pz.X[.!gap])
         i = priced(pr)
+        # The rule moves the assets with an absence alone: the late listing, the relisting,
+        # and the holiday.
+        moved = findall(j -> pr.X[:, j] != pz.X[:, j], i)
+        @test [2, 4] ⊆ i[moved] ⊆ [2, 4, 5]
         @test length(i) == 39
         w = zeros(N)
         w[i] .= inv(length(i))
@@ -155,8 +174,15 @@ include(joinpath(@__DIR__, "parity_grid.jl"))
                                opt = JuMPOptimiser(; pe = pr, slv = slv,
                                                    ret = LogarithmicReturn())))
         @test isa(lr.retcode, OptimisationSuccess)
+        # The budget programme stalls at the default step of the solver, so the later solvers
+        # take a shorter one.
+        slvs = [slv;
+                [Solver(; name = Symbol(:clarabel_3116_, k), solver = Clarabel.Optimizer,
+                        check_sol = (; allow_local = true, allow_almost = true),
+                        settings = Dict("verbose" => false, "max_step_fraction" => f))
+                 for (k, f) in enumerate((0.95, 0.9, 0.85, 0.8, 0.75, 0.65))]]
         rb = optimise(RiskBudgeting(; r = ConditionalValueatRisk(),
-                                    opt = JuMPOptimiser(; pe = pr, slv = slv)))
+                                    opt = JuMPOptimiser(; pe = pr, slv = slvs)))
         @test isa(rb.retcode, OptimisationSuccess)
         @test all(>(0), rb.w[i])
     end

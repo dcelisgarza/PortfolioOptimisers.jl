@@ -127,7 +127,12 @@ end
                              name = "X").ok
         eps = PO.leverage_one_residuals(MaskedLeverageOne(), rr.csr.h1, rr.csr.eps)
         Z = PO.cross_sectional_standardised_residuals(eps, rr.vs, amr, nothing)
-        zbar = [mean(filter(isfinite, Z[t, :])) for t in axes(Z, 1)]
+        # The variance of every asset is in its warm-up at the first rows, so no asset has a
+        # standardised residual there, and the rule gives zero.
+        zbar = map(eachrow(Z)) do z
+            zf = filter(isfinite, z)
+            return isempty(zf) ? 0.0 : mean(zf)
+        end
         F = prs.fpr.X * transpose(rr.L)
         G = F .+ zbar .* transpose(sqrt.(rr.esigma))
         @test isapprox(prs.X[gap], G[gap]; rtol = 1e-12)
