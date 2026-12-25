@@ -84,12 +84,14 @@ include(joinpath(@__DIR__, "test06c_setup.jl"))
         me = PriorExpectedReturns(; pe = p, rule = FoldOnStep())
         return EmpiricalPrior(; me = me, horizon = horizon, k...)
     end
-    # A read after a step leaves the next step unchanged.
+    # A read after a step leaves the next step unchanged. No universe takes more than four
+    # assets out, so the estimate covers eight at least.
     function follows(pe, rd)
         o = PO.update_online_estimator(pe)
         return map(cuts) do r
             o = partial_fit!(o, rows(rd, r))
-            return agrees(prior(o), prior(pe, rows(rd, 1:last(r))))
+            b = prior(pe, rows(rd, 1:last(r)))
+            return agrees(prior(o), b) && count(isfinite, b.mu) >= N - 4
         end
     end
     for (label, p, horizons, data) in (("plain", EmpiricalPrior(), (nothing, 5), masks),
