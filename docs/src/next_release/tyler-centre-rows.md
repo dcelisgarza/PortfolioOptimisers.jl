@@ -31,11 +31,27 @@ cov(TylerCovariance(; w), X)
 
 - When the location is an observation, `mu` equals that observation. The iterations left it a small distance away, up to 0.01 % of the median distance in `Float64` and 1.9 % in `Float32`. The location thus moves by less than that distance, and the covariance with it.
 - When the location is only near an observation, the fit keeps the observation. In `Float32`, `TylerCovariance()`, and one with a shrinkage such as `PenalisedShrinkage`, refused some long windows of two or three assets for this reason, such as 18 of 300 windows of 1,000 observations of two assets. It fits them now. On other windows it left the observation out, and the covariance moves toward the one of `Float64`, by up to 2 % on 100 observations of two assets.
-- A small `iters` raised a `SingularFitError` on some of these windows, because an observation was near the last location. When the location reached no observation, it now gives the last iterate with the warning of `iters`, as on other windows. A window on which one line or plane holds too many observations has no fit, and it still raises. One asset of two with no return on more than half of the days is such a window.
+- A small `iters` raised a `SingularFitError` on some of these windows, because an observation was near the last location. When the location reached no observation, it now gives the last iterate with the warning of `iters`, as on other windows.
+- Two heavy observations can be near each other and not be equal, such as two rows of weight 10 at `1e-6` of the median distance beside 19 others. When no location holds, the iterations go from one row to the other. The fit left both rows out with no message, and its covariance could be near zero. It now raises a `SingularFitError`. Give the two rows the same value to count them as one.
 - With one asset and no weights, the location is the median, as before.
 - With unequal weights, equal observations that are half of the window or more could stay in the fit when the location was on them. The covariance now is the one of a single observation with their total weight, or the fit raises.
 
-The scale of the covariance still counts every observation. With no shrinkage and no `ve`, it is the weighted median of all the squared distances, and an observation at the centre has the distance zero. The observations at the centre thus lower the covariance. With about half of the weight at the centre or more, the scale is zero, and the fit raises a `SingularFitError` that names this cause. It also raises when that weight lies on a few observations nearer to the location than the fit resolves, such as two heavy observations `1e-6` apart. It returned a covariance near zero there. Set `ve`, or use a shrinkage, for such a sample.
+**A window on which one line or plane holds too many days now raises.** With the joint location on it, a line can hold at most `1/p` of the observations of `p` assets, and a plane at most `2/p`. An example is a window of three assets on which one asset alone moves on 40 % of the days:
+
+```julia
+X = 0.01 .* randn(60, 3)
+X[1:24, 2:3] .= 0
+cov(TylerCovariance(), X)
+```
+
+- Most such windows have no fit. The fit left out the days near its location, and gave a covariance of the usual size with no message. That covariance solves no equation of the fit. It now raises a `SingularFitError`. In 1,152 windows of three to eight assets, with 0.9 to 1.4 times this limit on a line or a plane, 37 raised before and 325 raise now. A long run finds no fit on any of them.
+- `PenalisedShrinkage` follows the same rule. An intensity `rho` raises the limit by the factor `1 / (1 - rho)`. `TraceNormalisedShrinkage` with a positive intensity has no limit.
+- The limit is exact for a location on the line. With its location off the line, a window can have a fit above the limit, and the fit returns it.
+- The rule reads a window with an observation near the last location. On the others, the fit can still give a volatility near zero, in most cases with the warning of `iters`. One asset of two with no return on more than half of the days gives either result.
+
+Use `shr = TylerShrinkage()`, or remove the assets that do not trade.
+
+The scale of the covariance still counts every observation. With no shrinkage and no `ve`, it is the weighted median of all the squared distances, and an observation at the centre has the distance zero. The observations at the centre thus lower the covariance. With about half of the weight at the centre or more, the scale is zero, and the fit raises a `SingularFitError` that names this cause. It also raises when that weight lies on a few observations nearer to the location than the fit resolves, such as two heavy observations `1e-9` apart. It returned a covariance near zero there. Set `ve`, or use a shrinkage, for such a sample.
 
 **A default fit on a short window now raises.** This is the change that you are most likely to meet. `TylerCovariance()` has no shrinkage and the joint location, `me = nothing`. On a window of `p + 1` or `p + 2` observations of `p` assets, it returned a covariance that depended on the start of its iterations. Another start gave a covariance 30 % to 40 % away in a typical case.
 

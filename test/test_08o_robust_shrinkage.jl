@@ -2782,9 +2782,8 @@ end
         I2 = Matrix(1.0I, 2, 2)
         run = [(zeros(2), BitVector([0, 1, 0, 0]))]
         @test POR.direction_sum_length(X, [1.0, 0, 1, 0], nothing) ≈ sqrt(2)
-        @test POR.off_every_run(X, I2, wt, run)
-        @test !POR.off_every_run(X, I2, [1.0, 2, 1, 0], run)
-        @test !POR.off_every_run(X, zeros(2, 2), wt, run)
+        @test POR.off_every_run(X, cholesky(I2), wt, run)
+        @test !POR.off_every_run(X, cholesky(I2), [1.0, 2, 1, 0], run)
         # A settled iterate is the same one, and one iteration does not settle the identity. The
         # flag states which case it is, because the last iterate returns in both.
         Y = randn(StableRNG(1), 60, 2) * [1 0.9; 0 0.1]
@@ -2792,19 +2791,19 @@ end
         settle(mu, V, iters) = POR.settled_iterate(Y, mu, V, ones(60), nothing, iters,
                                                    false)
         settled = settle(mu, V, 1000)
-        @test settled[4] && isapprox(settled[2], V; rtol = 1e-6)
+        @test last(settled) && isapprox(settled[2], V; rtol = 1e-6)
         again = settle(settled[1], settled[2], 1)
-        @test again[1] === settled[1] && again[2] === settled[2] && again[4]
+        @test again[1] === settled[1] && again[2] === settled[2] && last(again)
         started = settle(zeros(2), I2, 1)
-        @test !started[4] && !isapprox(started[2], V; rtol = 0.02)
+        @test !last(started) && !isapprox(started[2], V; rtol = 0.02)
         settled = settle(zeros(2), I2, 1000)
-        @test settled[4] && isapprox(settled[2], V; rtol = 1e-6)
+        @test last(settled) && isapprox(settled[2], V; rtol = 1e-6)
         @test isnothing(settle(mu, zeros(2, 2), 1000))
         # A fixed location stays, and the shape is the one about it. The observation at it
         # leaves the fit.
         fixed = POR.settled_iterate([zeros(1, 2); Y], zeros(2), I2, ones(61), nothing, 1000,
                                     true)
-        @test fixed[1] == zeros(2) && fixed[4]
+        @test fixed[1] == zeros(2) && last(fixed)
         @test fixed[2] ≈ POR.tyler_steps(Y, nothing, zeros(2), nothing, 1000)[2] rtol = 1e-6
     end
     @testset "The joint location of one asset is the median (#3051)" begin
@@ -2835,15 +2834,19 @@ end
     end
     @testset "Half of the weight near the location gives no scale (#3051)" begin
         zero_scale = "the scale of the Tyler covariance is zero"
-        for seed in 1:3, gap in (1e-9, 1e-6)
+        for seed in 1:3
             r = StableRNG(seed)
             Y = randn(r, 19, 5) .+ 0.3
             x = 0.2 .* randn(r, 1, 5)
             # Two heavy observations, whose distance the fit does not resolve.
-            X = [x; x .+ gap; Y]
-            @test_throws zero_scale cov(TylerCovariance(;
-                                                        w = fweights([10; 10;
-                                                                      ones(Int, 19)])), X)
+            ce = TylerCovariance(; w = fweights([10; 10; ones(Int, 19)]))
+            @test_throws zero_scale cov(ce, [x; x .+ 1e-9; Y])
+            # The fit tells these two apart, and the location goes from one to the other. The
+            # shape with both left out is the fit of another sample.
+            @test_throws "the joint location converged on one observation" cov(ce,
+                                                                               [x
+                                                                                x .+ 1e-6
+                                                                                Y])
             # Twenty observations that a rounding error alone separates. Some of these windows
             # have no fit at all.
             X = [x .+ 1e-17 .* randn(r, 20, 5); Y]
@@ -3051,12 +3054,54 @@ end
         X = still(StableRNG(2), Float64, 30, 13)
         @test isposdef(cov(TylerCovariance(), X))
     end
+    # A window on which only the first asset moves on `m` days.
+    function one_moves(r, T, n, p, m)
+        days = randn(r, T, n, p) ./ 100
+        days[1:m, 2:end] .= 0
+        return days
+    end
+    @testset "A line with less than half of the observations collapses the shape (#3051)" begin
+        # The line holds more than its share `1/p`. The shape left out the observations of the
+        # line nearest to the location, until the line held its share. The fit then gave a
+        # volatility up to 1e5 for returns of 1 %, with no message.
+        ce = TylerCovariance()
+        for (p, m, seeds) in ((3, 24, (2, 9, 12, 20)), (5, 18, (6, 13, 15, 20))),
+            seed in seeds, T in (Float64, Float32)
+
+            X = one_moves(StableRNG(seed), T, 60, p, m)
+            @test_throws SingularFitError cov(ce, X)
+        end
+        # With this weight on the line a fit can still exist, and the location is off the line.
+        X = one_moves(StableRNG(18), Float64, 60, 3, 24)
+        @test cov(ce, Float32.(X)) ≈ cov(ce, X) rtol = 0.03
+        # Below the share, the fit exists.
+        @test isposdef(cov(ce, one_moves(StableRNG(2), Float64, 60, 3, 15)))
+    end
+    @testset "The shape leaves out the observations at the location alone (#3051)" begin
+        # The metric of the shape reads the second row as at the location, and its distance is
+        # 1 % of the median in the coordinates of the data.
+        X = [0.0 0; 0.01 0; 1 0; 0 1; 0 -1; 0.5 1]
+        d2(V) = POR.squared_distances(X, zeros(2), cholesky(V))
+        flat = [1.0 0; 0 1e-14]
+        @test POR.drops_away_row(X, zeros(2), d2(flat), ones(6))
+        @test !POR.drops_away_row(X, zeros(2), d2(flat), [1, 0, 1, 1, 1, 1])
+        @test !POR.drops_away_row(X, zeros(2), d2([1.0 0; 0 1]), ones(6))
+        # The shape about a run reads no observation of the run. The second row is near the
+        # first one, and its direction moved the shape by up to 9 %.
+        for seed in (17, 28, 38, 52)
+            X = randn(StableRNG(seed), 30, 2)
+            X[1:2, :] .= [0 0; 1e-5 0]
+            run = [true; true; falses(28)]
+            fit = POR.run_fit(X, zeros(2), ones(30), run, nothing, 1000)
+            @test fit[2] ≈ POR.tyler_steps(X[3:30, :], nothing, zeros(2), nothing, 1000)[2] rtol = 1e-6
+        end
+    end
     @testset "The part of a flat in the shape (#3051)" begin
         I2, o, z2 = Matrix(1.0I, 2, 2), ones(7), zeros(2)
-        function collapses(X, mu, V, wt, reg = nothing)
+        function collapses(X, mu, V, wt, reg = nothing; fixed = false)
             chol = POR.scatter_cholesky(V, size(X, 1))
             return POR.flat_collapses(reg, X, mu, chol, POR.squared_distances(X, mu, chol),
-                                      wt)
+                                      wt, fixed)
         end
         # Three of the six observations away from the location lie on the first axis. With the
         # location on it, that is the share 1/2 = 1/p, where the shape is not unique.
@@ -3080,6 +3125,13 @@ end
         I3 = Matrix(1.0I, 3, 3)
         @test collapses(Z, z(3), I3, ones(8))
         @test !collapses(Z[[1, 2, 3, 4, 7, 8], :], z(3), I3, ones(6))
+        # Four of seven lie on the first axis, and the location on it leaves its own row out.
+        # The location is then the first point of the line. The two nearest observations give
+        # another line, which holds little weight.
+        Y = [0.0 0; 0.3 0; 0 0.5; 2 0; 3 0; -4 0; 1 1; 0.5 -1]
+        away = [0.0; ones(7)]
+        @test collapses(Y, z2, I2, away; fixed = true)
+        @test !collapses(Y, z2, I2, away)
         # Equal observations and one asset have no flat.
         @test !collapses(ones(5, 2), z2, I2, ones(5))
         @test !collapses([0.0; 1; 2;;], [0.0], [1.0;;], ones(3))

@@ -11,6 +11,7 @@ PortfolioOptimisers.near_scale
 PortfolioOptimisers.vertex_run_fit
 PortfolioOptimisers.near_runs
 PortfolioOptimisers.settled_iterate
+PortfolioOptimisers.drops_away_row
 PortfolioOptimisers.metric_step
 PortfolioOptimisers.flat_collapses
 PortfolioOptimisers.flat_share_factor

@@ -5,7 +5,7 @@
 julia = "1.13.5"
 code_complexity = "0.2.0"
 julia_syntax = "1.0.2"
-commit = "74ac6ac1da"
+commit = "6fa0262c9b"
 
 [file]
 "ext/PortfolioOptimisersCovarianceEstimationExt.jl" = { cyc = 7, cog = 6, arg = 5, macros = [] }
@@ -227,7 +227,7 @@ commit = "74ac6ac1da"
 "src/05_Moments/40_RobustCovariance/12_SCovariance.jl" = { cyc = 6, cog = 7, arg = 10, macros = ["@propagatable"] }
 "src/05_Moments/40_RobustCovariance/13_MMCovariance.jl" = { cyc = 5, cog = 6, arg = 8, macros = ["@propagatable"] }
 "src/05_Moments/40_RobustCovariance/14_TylerSubspaceShare.jl" = { cyc = 9, cog = 12, arg = 7, macros = [] }
-"src/05_Moments/40_RobustCovariance/15_TylerJointLocation.jl" = { cyc = 10, cog = 14, arg = 9, macros = [] }
+"src/05_Moments/40_RobustCovariance/15_TylerJointLocation.jl" = { cyc = 10, cog = 15, arg = 9, macros = [] }
 "src/05_Moments/41_FittedCentre.jl" = { cyc = 3, cog = 4, arg = 3, macros = [] }
 "src/05_Moments/42_ObservationLaw.jl" = { cyc = 2, cog = 3, arg = 5, macros = [] }
 "src/05_Moments/45_GraphicalLasso/01_GraphicalLassoSolver.jl" = { cyc = 7, cog = 9, arg = 8, macros = [] }

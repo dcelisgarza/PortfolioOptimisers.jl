@@ -278,7 +278,7 @@
 "src/05_Moments/40_RobustCovariance/12_SCovariance.jl" = { map = 3, units = 25, swept = false }
 "src/05_Moments/40_RobustCovariance/13_MMCovariance.jl" = { map = 3, units = 8, swept = false }
 "src/05_Moments/40_RobustCovariance/14_TylerSubspaceShare.jl" = { map = 3, units = 13, swept = false }
-"src/05_Moments/40_RobustCovariance/15_TylerJointLocation.jl" = { map = 3, units = 18, swept = false }
+"src/05_Moments/40_RobustCovariance/15_TylerJointLocation.jl" = { map = 3, units = 19, swept = false }
 "src/05_Moments/41_FittedCentre.jl" = { map = 3, units = 2, swept = false }
 "src/05_Moments/42_ObservationLaw.jl" = { map = 3, units = 3, swept = false }
 "src/05_Moments/45_GraphicalLasso/01_GraphicalLassoSolver.jl" = { map = 3, units = 13, swept = false }

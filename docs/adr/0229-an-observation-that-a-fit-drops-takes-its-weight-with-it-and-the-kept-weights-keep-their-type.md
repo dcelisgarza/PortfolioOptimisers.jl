@@ -318,18 +318,36 @@ sample that repeats those rows had such a fit. The weighted sample raised a `Dom
    centre, equal weights and a penalised shape: the strict inequality suffices, and the weak one is
    necessary. The rest is a derivation of this ADR from the equation above, and no source states it. It
    covers the shape with no shrinkage, unequal weights, equality, and a location off the flat. With no
-   shrinkage, equality needs every other observation at a right angle to the flat, and the shape is then not
-   unique. The target of a penalised shape adds a positive term, so equality has no fit. With the location
-   off the flat, the sum is smaller than the weight, and a fit can exist above the share `k/p`. In a
-   measurement, 99 of 100 windows of 30 observations of two assets with 17 on a line had one. The weight alone
-   thus does not refuse a joint fit, and `flat_collapses` reads the sum. It reads the `p - 1` flats
+   shrinkage, equality needs every other observation at a right angle to the flat. With the location on the
+   flat, the shape is then not unique. With the location off it, the fit can be unique, and `flat_collapses`
+   refuses it. No full fit of a window was found that meets this case. The target of a penalised shape adds
+   a positive term, so equality has no fit. With the location off the flat, the sum is smaller than the
+   weight, and a fit can exist above the share `k/p`. In a measurement, 99 of 100 windows of 30 observations
+   of two assets with 17 on a line had one. The weight alone thus does not refuse a joint fit, and
+   `flat_collapses` reads the sum. It reads the `p - 1` flats
    through the nearest observations, where a shape that collapses goes. This is no search over subspaces, so
    the ruling of #2722 stands. The maintainer ruled on 2026-12-25 that the test runs by default when an
    observation is near the location, and not under `share_test` alone. An iterate far
-   from the fit can fail the condition, so `settled_iterate` reads it on an iterate with a small step and on the last one. `Float32` does not resolve a shape that is almost
-   singular, and it can settle on a window with no fit. In a measurement, 5 of 2,800 windows with about half
-   of the observations on one line did so. The maintainer ruled on 2026-12-25 that the docstring of
-   `settled_iterate` states this limit, and that the fit gives no warning, because a wider type cures it.
+   from the fit can fail the condition, so `settled_iterate` reads it on an iterate with a small step and on
+   the last one. `Float32` does not resolve a shape that is almost singular, and it can settle on a window
+   with no fit. In a measurement, 5 of 2,800 windows with about half of the observations on one line did so.
+   The maintainer ruled on 2026-12-25 that the docstring of `settled_iterate` states this limit, and that the
+   fit gives no warning, because a wider type cures it.
+10. **The shape leaves out only the observations at the location.** The equation of the fit reads the
+    direction of an observation at each distance above zero. An iteration leaves out an observation whose
+    distance in the metric of the shape is zero to rounding. A flat with more than its share `k/p` and less
+    than half of the observations collapses the shape, and the median distance is then the one of the other
+    observations. It grows with the condition number, so the nearest observations of the flat read as at the
+    location. They leave the fit until the flat holds its share, and the iterations stop there. That iterate
+    solves the equations of a smaller sample. On 60 observations of three assets with 24 on a line, it gave a
+    volatility of 47,000 for returns of 1 %. `drops_away_row` thus reads the observations that the shape leaves
+    out again, in the coordinates of the data and by the same rule, `away_from_centre`. One that is away from
+    the location there makes the iterate no fit. In a fit, `sum(w z z') = W/p I`, so the mean of `z' V z` is
+    `tr(V)/p`, and the two metrics give the same relative distance to a factor of about `p`. A larger
+    difference needs a condition number near `1/eps`. For the same reason the shape about an observation leaves
+    out no other observation near it. Two heavy observations near each other can hold no joint location: the
+    iterations go from one to the other without end, also in `BigFloat`. The fit raises there.
+
 In 1,080 normal windows with one heavy observation, the fit existed exactly when a fit about one of the
 observations met both equations, and it was that fit. On the same windows with repeated rows, the
 iterations also return a last iterate that did not converge, with the warning of `iters`. The weighted fit

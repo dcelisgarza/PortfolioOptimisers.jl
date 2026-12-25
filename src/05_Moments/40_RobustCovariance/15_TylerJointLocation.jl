@@ -134,7 +134,9 @@ The function decides whether a near observation is the location, or is only near
 
 [`off_every_run`](@ref) answers whether the location of that iterate lies on none of the near observations. That iterate is then the fit, with the near observations in it. In `Float32`, `tol` is a distance of 1.9 % of the median distance, so a long window of few assets often has such an observation. With one asset and an even number of equal weights, the median is such an iterate too. It is the midpoint of the two middle observations.
 
-Otherwise, the location is an observation that the iterations approach. The function tries each run of [`near_runs`](@ref), the nearest first, and returns the first fit that exists. The location is then the observation to the bit. With half of the weight there or more, the scale of the covariance is zero, and [`tyler_scale`](@ref) raises. When no run gives a fit, the function tries the first location with every near observation left out.
+Otherwise, the location is an observation that the iterations approach. The function tries each run of [`near_runs`](@ref), the nearest first, and returns the first fit that exists. The location is then the observation to the bit. With half of the weight there or more, the scale of the covariance is zero, and [`tyler_scale`](@ref) raises.
+
+When no run gives a fit, the function returns `nothing`. Two heavy observations can be near each other and not be one point. The iterations then go from one to the other, and no joint fit exists. The shape with both left out is the fit of another sample, as [`drops_away_row`](@ref) states.
 
 `d2` reads the metric of the last shape. That shape can be almost singular, and an observation far from the location then reads as near it. The fit about one of the near observations can thus exist when the fit about the nearest one does not.
 
@@ -166,16 +168,14 @@ Otherwise, the location is an observation that the iterations approach. The func
 function vertex_run_fit(X::MatNum, mu::VecNum, V::MatNum, d2::VecNum, wt::VecNum,
                         tol::Number, reg::Option{<:ShapeShrinkage}, iters::Integer,
                         done::Bool)
-    near = .!iszero.(wt) .& (d2 .<= tol)
-    runs = near_runs(X, mu, d2, wt, near)
+    runs = near_runs(X, mu, d2, wt, .!iszero.(wt) .& (d2 .<= tol))
     if joint_fit_suffices(reg, X, wt, done)
         found = settled_iterate(X, mu, V, wt, reg, iters, false)
         if !isnothing(found)
-            mu, V, e2, settled = found
+            mu, V, C, e2, settled = found
             tol = sqrt(eps(eltype(e2))) * near_scale(e2, wt, Statistics.median(e2))
-            near = .!iszero.(wt) .& (e2 .<= tol)
-            runs = near_runs(X, mu, e2, wt, near)
-            if off_every_run(X, V, wt, runs)
+            runs = near_runs(X, mu, e2, wt, .!iszero.(wt) .& (e2 .<= tol))
+            if off_every_run(X, C, wt, runs)
                 return mu, V, done && settled
             end
         end
@@ -187,8 +187,7 @@ function vertex_run_fit(X::MatNum, mu::VecNum, V::MatNum, d2::VecNum, wt::VecNum
             return fit
         end
     end
-    x, run = first(runs)
-    return run == near ? nothing : run_fit(X, x, wt, near, reg, iters)
+    return nothing
 end
 """
     near_runs(X::MatNum, mu::VecNum, d2::VecNum, wt::VecNum, near::AbstractVector{Bool})
@@ -237,7 +236,7 @@ end
 """
     settled_iterate(X::MatNum, mu::VecNum, V::MatNum, wt::VecNum,
                     reg::Option{<:ShapeShrinkage}, iters::Integer, fixed::Bool)
-        -> Option{Tuple{VecNum, MatNum, VecNum, Bool}}
+        -> Option{Tuple{VecNum, MatNum, LinearAlgebra.Cholesky, VecNum, Bool}}
 
 Returns an iterate that has also settled near the observations, the last iterate, or `nothing`.
 
@@ -246,6 +245,8 @@ The function goes on until the step of [`metric_step`](@ref) is at most `sqrt(ep
 The tolerance rests on a measurement. With `eps^(1/4)`, some windows in `Float32` stopped at a tenth of the condition number of the fit. Near an observation, each step of the location is a share of its distance from that observation. The iterations thus go on while the location goes to the observation or away from it.
 
 [`flat_collapses`](@ref) answers whether the observations on one flat, such as a line, take the shape to zero across it. An iterate whose shape a flat collapses has not settled, and it is no fit when `iters` ends. The function returns `nothing` there, and for a shape that is singular.
+
+A shape that goes to zero across a flat takes the observations of the flat to the location in its metric. The iterations then leave out the nearest ones, and the weight of the flat falls. They can stop there, with a small step and a part of the flat below its limit. That iterate is the fit of the sample without these observations. [`drops_away_row`](@ref) finds it, and the function returns `nothing`.
 
 After `iters` iterations with a larger step, the function reads whether the location reached an observation, by the rule of [`away_from_centre`](@ref).
 
@@ -266,7 +267,7 @@ After `iters` iterations with a larger step, the function reads whether the loca
 
 # Returns
 
-  - `fit::Option{Tuple{VecNum, MatNum, VecNum, Bool}}`: The location, the shape, the squared distance of each observation in that shape, and whether the iterate has settled. The location and the shape are `mu` and `V` when these have settled.
+  - `fit::Option{Tuple{VecNum, MatNum, LinearAlgebra.Cholesky, VecNum, Bool}}`: The location, the shape, its Cholesky factorisation, the squared distance of each observation in that shape, and whether the iterate has settled. The location and the shape are `mu` and `V` when these have settled.
 
 # Related
 
@@ -274,6 +275,7 @@ After `iters` iterations with a larger step, the function reads whether the loca
   - [`run_fit`](@ref)
   - [`metric_step`](@ref)
   - [`flat_collapses`](@ref)
+  - [`drops_away_row`](@ref)
   - [`off_every_run`](@ref)
   - [`tyler_steps`](@ref)
 """
@@ -287,8 +289,9 @@ function settled_iterate(X::MatNum, mu::VecNum, V::MatNum, wt::VecNum,
             return nothing
         end
         mun, Vn, d2, step, on = metric_step(X, mu, V, C, wt, reg, fixed)
-        if step <= tol && !flat_collapses(reg, X, mu, C, d2, wt)
-            return mu, V, d2, true
+        if step <= tol && !flat_collapses(reg, X, mu, C, d2, wt, fixed)
+            # The iterations can also stop at the fit of another sample.
+            return drops_away_row(X, mu, d2, wt) ? nothing : (mu, V, C, d2, true)
         end
         reached |= on
         mu, V = mun, Vn
@@ -299,7 +302,42 @@ function settled_iterate(X::MatNum, mu::VecNum, V::MatNum, wt::VecNum,
         return nothing
     end
     d2 = squared_distances(X, mu, C)
-    return flat_collapses(reg, X, mu, C, d2, wt) ? nothing : (mu, V, d2, false)
+    fit = !drops_away_row(X, mu, d2, wt) && !flat_collapses(reg, X, mu, C, d2, wt, fixed)
+    return fit ? (mu, V, C, d2, false) : nothing
+end
+"""
+    drops_away_row(X::MatNum, mu::VecNum, d2::VecNum, wt::VecNum) -> Bool
+
+Answer whether the metric of a shape leaves out an observation that is not at the location.
+
+An observation away from the location has a direction, and the equations of the fit read that direction at each distance. An iteration leaves out an observation whose squared distance in the metric of the shape is zero by the rule of [`away_from_centre`](@ref). The observation must then be at the location in the coordinates of the data too, by the same rule. Otherwise, the iterate solves the equations of the sample without that observation, and it is no fit of the sample.
+
+The two metrics agree on a sound shape, to a factor of about the number of assets. They differ when the shape is almost singular. An observation on a flat that the shape collapses is then near the location only because the other observations are far from it.
+
+# Arguments
+
+  - `X`: The data matrix of the iterations, `observations × assets`.
+  - `mu`: The location.
+  - `d2`: The squared distance of each observation from `mu` in the metric of the shape.
+  - `wt`: The weight of each observation, zero for one that the caller leaves out.
+
+# Returns
+
+  - `flag::Bool`: `true` when an observation of positive weight leaves the fit and is not at the location.
+
+# Related
+
+  - [`settled_iterate`](@ref)
+  - [`flat_collapses`](@ref)
+  - [`away_from_centre`](@ref)
+"""
+function drops_away_row(X::MatNum, mu::VecNum, d2::VecNum, wt::VecNum)
+    dropped = .!iszero.(wt) .& .!away_from_centre(d2)
+    if !any(dropped)
+        return false
+    end
+    pos = away_from_centre(vec(sum(abs2, X .- transpose(mu); dims = 2)))
+    return any(i -> dropped[i] && pos[i], eachindex(dropped, pos))
 end
 """
     metric_step(X::MatNum, mu::VecNum, V::MatNum, C::LinearAlgebra.Cholesky, wt::VecNum,
@@ -352,22 +390,22 @@ function metric_step(X::MatNum, mu::VecNum, V::MatNum, C::LinearAlgebra.Cholesky
 end
 """
     flat_collapses(reg::Option{<:ShapeShrinkage}, X::MatNum, mu::VecNum,
-                   C::LinearAlgebra.Cholesky, d2::VecNum, wt::VecNum) -> Bool
+                   C::LinearAlgebra.Cholesky, d2::VecNum, wt::VecNum, fixed::Bool) -> Bool
 
 Answer whether the observations on one flat take the shape of a Tyler fit to zero across that flat.
 
 Let `z` be the direction of an observation from the location in the metric of the shape, and `w` its weight. Let `W` be the weight of the observations away from the location. A fit solves `sum(w * z * z') = W / p * I`.
 
-For the `k` directions `L` along a flat, the sum of `w * norm(L' * z)^2` over every observation is thus `W * k / p`. The observations on the flat are a part of that sum, so their part cannot be larger. With no shrinkage, it is equal only when every other observation is at a right angle to the flat. The shape is then not unique.
+For the `k` directions `L` along a flat, the sum of `w * norm(L' * z)^2` over every observation is thus `W * k / p`. The observations on the flat are a part of that sum, so their part cannot be larger. With no shrinkage, it is equal only when every other observation is at a right angle to the flat. With the location on the flat, the shape is then not unique. With the location off it, the fit can be unique, and the function refuses it.
 
   - When the location lies on the flat, that part is the weight on the flat, in each metric. The test is then the bound on the share of a subspace that [`subspace_intensity_bound`](@ref) reads about a fixed centre. Theorem 3 of [ollila2014](@cite) proves it there, for equal weights and a penalised shape.
   - When the location lies off the flat, the part is smaller than that weight. A fit can then exist with a larger weight on the flat. The weight alone thus does not refuse a joint fit, and the function reads the part. This case follows from the equation above, and from no theorem of the reference.
 
 A penalised shape with the intensity `rho` has the limit `W * k / (p * (1 - rho))`, see [`flat_share_factor`](@ref). Its target adds a positive term along the flat, so the part of a fit stays below the limit, and it never equals it. A shape of fixed trace has none, because its target keeps each direction.
 
-The function reads the `p - 1` flats through the nearest observations. A shape that collapses goes to such a flat, because its observations stay near the location, and the others go away from it. This is no search over every subspace, for which [`TylerCovariance`](@ref) has `share_test`. It costs less than one iteration of the fit.
+The function reads the `p - 1` flats through the nearest observations. The first point of each flat is the nearest observation, or the location when `fixed` is `true`. The caller then leaves the observations at the location out of `wt`, and the location is on each flat. A shape that collapses goes to such a flat, because its observations stay near the location, and the others go away from it. This is no search over every subspace, for which [`TylerCovariance`](@ref) has `share_test`. It costs less than one iteration of the fit.
 
-Let `y` be the difference of an observation from the nearest one. The observation is on the flat when the squared part of `y` across it is at most `eps` times the squared length of `y`. This is the relative limit of [`away_from_centre`](@ref).
+Let `y` be the difference of an observation from the first point. The observation is on the flat when the squared part of `y` across it is at most `eps` times the squared length of `y`. This is the relative limit of [`away_from_centre`](@ref).
 
 An iterate far from the fit can fail the test when a fit exists. [`settled_iterate`](@ref) thus reads it on an iterate with a small step, and on its last one.
 
@@ -379,6 +417,7 @@ An iterate far from the fit can fail the test when a fit exists. [`settled_itera
   - `C`: The Cholesky factorisation of the shape.
   - `d2`: The squared distance of each observation from `mu` in the metric of the shape.
   - `wt`: The weight of each observation.
+  - `fixed`: Whether the location is the first point of each flat.
 
 # Returns
 
@@ -387,6 +426,7 @@ An iterate far from the fit can fail the test when a fit exists. [`settled_itera
 # Related
 
   - [`settled_iterate`](@ref)
+  - [`drops_away_row`](@ref)
   - [`flat_share_factor`](@ref)
   - [`largest_subspace_share`](@ref)
 
@@ -395,18 +435,24 @@ An iterate far from the fit can fail the test when a fit exists. [`settled_itera
   - $(ref_dict[:ollila2014]) Section V, Theorem 3.
 """
 function flat_collapses(reg::Option{<:ShapeShrinkage}, X::MatNum, mu::VecNum,
-                        C::LinearAlgebra.Cholesky, d2::VecNum, wt::VecNum)
+                        C::LinearAlgebra.Cholesky, d2::VecNum, wt::VecNum, fixed::Bool)
+    factor = flat_share_factor(reg)
+    if isinf(factor)
+        return false
+    end
     n, p = size(X)
     kept = .!iszero.(wt)
-    va = wt .* away_from_centre(d2)
+    pos = away_from_centre(d2)
+    va = wt .* pos
     # The limit allows the relative error `(n + p) * eps`, the one of `scatter_cholesky`.
-    lim = flat_share_factor(reg) * sum(va) * (1 - (n + p) * eps(eltype(d2)))
+    lim = factor * sum(va) * (1 - (n + p) * eps(eltype(d2)))
     Z = (X .- transpose(mu)) / C.U
     nearest(on) = argmin(i -> on[i] ? d2[i] : oftype(d2[i], Inf), eachindex(d2, on))
     # The part of each observation across the flat, and the squared length of its part along it.
-    Y = Z .- transpose(view(Z, nearest(kept), :))
+    Y = fixed ? copy(Z) : Z .- transpose(view(Z, nearest(kept), :))
     len2 = vec(sum(abs2, Y; dims = 2))
     along = zero(d2)
+    a = va ./ ifelse.(pos, d2, one(eltype(d2)))
     off = kept .& .!iszero.(len2)
     for k in 1:(p - 1)
         if !any(off)
@@ -416,8 +462,7 @@ function flat_collapses(reg::Option{<:ShapeShrinkage}, X::MatNum, mu::VecNum,
         Y .-= (Y * q) .* transpose(q)
         along .+= abs2.(Z * q)
         off .= kept .& (vec(sum(abs2, Y; dims = 2)) .> eps(eltype(Y)) .* len2)
-        part = sum(i -> off[i] || iszero(va[i]) ? zero(lim) : va[i] * along[i] / d2[i],
-                   eachindex(va))
+        part = sum(i -> !off[i] * a[i] * along[i], eachindex(a))
         if p * part >= k * lim
             return true
         end
@@ -456,10 +501,10 @@ function flat_share_factor(::TraceNormalisedShrinkage, rho::Number)
     return iszero(rho) ? one(rho) : oftype(rho, Inf)
 end
 """
-    off_every_run(X::MatNum, V::MatNum, wt::VecNum,
+    off_every_run(X::MatNum, C::LinearAlgebra.Cholesky, wt::VecNum,
                   runs::AbstractVector{<:Tuple{VecNum, AbstractVector{Bool}}}) -> Bool
 
-Answer whether the location of a joint fit of shape `V` lies on none of the observations near it.
+Answer whether the location of a joint fit lies on none of the observations near it.
 
 For a fixed shape, the location is the minimum of a convex function, the weighted sum of the distances. The minimum lies on a run of observations exactly when the others hold the run in balance. This is the condition of Vardi and Zhang in the metric of the shape. When no run is in balance there, the minimum lies off each of them, however near it is. The condition reads no distance to the location, so the function needs no limit on that distance.
 
@@ -470,7 +515,7 @@ A run whose others sum to its weight exactly is not the only minimum, and the lo
 # Arguments
 
   - `X`: The data matrix of the iterations, `observations × assets`.
-  - `V`: The shape of the iterate.
+  - `C`: The Cholesky factorisation of the shape of the iterate.
   - `wt`: The weight of each observation.
   - `runs`: The runs of observations near the location, see [`near_runs`](@ref).
 
@@ -484,13 +529,12 @@ A run whose others sum to its weight exactly is not the only minimum, and the lo
   - [`direction_sum_length`](@ref)
   - [`vardi_zhang_holds`](@ref)
 """
-function off_every_run(X::MatNum, V::MatNum, wt::VecNum,
+function off_every_run(X::MatNum, C::LinearAlgebra.Cholesky, wt::VecNum,
                        runs::AbstractVector{<:Tuple{VecNum, AbstractVector{Bool}}})
-    C = scatter_cholesky(V, size(X, 1))
-    return !isnothing(C) && all(runs) do (x, run)
-    r = direction_sum_length(X .- transpose(x), ifelse.(run, zero(eltype(wt)), wt), C)
-    return r >= sum(wt[run]) * (1 - sqrt(eps(typeof(r))))
-end
+    return all(runs) do (x, run)
+        r = direction_sum_length(X .- transpose(x), ifelse.(run, zero(eltype(wt)), wt), C)
+        return r >= sum(wt[run]) * (1 - sqrt(eps(typeof(r))))
+    end
 end
 """
     run_fit(X::MatNum, mu::VecNum, wt::VecNum, run::AbstractVector{Bool},
@@ -501,7 +545,7 @@ Returns the joint fit of [`TylerCovariance`](@ref) with the location on the obse
 
 The shape is the one about the location with these observations left out. [`tyler_shape_step`](@ref) leaves them out of the sums and of the total weight in the same way. The fit exists on three conditions.
 
- 1. The others fix a shape. With no shrinkage, [`joint_rows_suffice`](@ref) reads their number, and [`away_shape_exists`](@ref) their weights. [`settled_iterate`](@ref) goes on with the shape until its step is small in its own metric, which the next conditions read. A shape that a flat collapses does not exist, see [`flat_collapses`](@ref). With a shrinkage, the intensity meets the bound of [`tyler_intensity_bound`](@ref) over their weights, as about a fixed centre.
+ 1. The others fix a shape. With no shrinkage, [`joint_rows_suffice`](@ref) reads their number, and [`away_shape_exists`](@ref) their weights. [`settled_iterate`](@ref) goes on with the shape until its step is small in its own metric, which the next conditions read. It reads the weights with `run` left out, as the shape does. A shape that a flat collapses does not exist, see [`flat_collapses`](@ref). With a shrinkage, the intensity meets the bound of [`tyler_intensity_bound`](@ref) over their weights, as about a fixed centre.
  2. The observations of `run` lie at the location in the metric of that shape, see [`run_at_location`](@ref).
  3. The others hold the location in balance in that metric, see [`vardi_zhang_holds`](@ref).
 
@@ -534,19 +578,16 @@ function run_fit(X::MatNum, mu::VecNum, wt::VecNum, run::AbstractVector{Bool},
     # The location is on each flat of the test, so the test holds in every metric. It comes before
     # the next iterations, because a shape that collapses takes the flat to the location.
     C = isnothing(fit) ? nothing : scatter_cholesky(fit[2], size(X, 1))
-    if isnothing(C) || flat_collapses(reg, X, mu, C, squared_distances(X, mu, C), wt)
+    if isnothing(C) || flat_collapses(reg, X, mu, C, squared_distances(X, mu, C), wk, true)
         return nothing
     end
-    found = settled_iterate(X, mu, fit[2], wt, reg, iters, true)
+    found = settled_iterate(X, mu, fit[2], wk, reg, iters, true)
     if isnothing(found)
         return nothing
     end
-    _, V, _, settled = found
-    C = scatter_cholesky(V, size(X, 1))
+    _, V, C, _, settled = found
     D = X .- transpose(mu)
-    held = !isnothing(C) &&
-           run_at_location(D, run, C) &&
-           vardi_zhang_holds(D, wk, sum(wt[run]), C)
+    held = run_at_location(D, run, C) && vardi_zhang_holds(D, wk, sum(wt[run]), C)
     return held ? (mu, V, fit[3] && settled) : nothing
 end
 """
