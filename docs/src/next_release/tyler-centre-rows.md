@@ -4,7 +4,7 @@ Description = "A Tyler fit leaves an observation at the centre out of its bound 
 
 # [An observation at the centre of a Tyler fit](@id migration-next-tyler-centre-rows)
 
-An observation at the centre has no direction, so the shape of a `TylerCovariance` does not read it. A day with no return about a centre of zero is such an observation. Three readers of the same fit counted it. They now read the observations away from the centre alone. The fit with the joint location also refuses a window that does not fix one location and one shape. A fit about a fixed centre with no observation at the centre keeps every bit of its result. So does a joint fit over `p + 3` different observations of `p` assets or more, when no observation lies at its location.
+An observation at the centre has no direction, so the shape of a `TylerCovariance` does not read it. A day with no return about a centre of zero is such an observation. Three readers of the same fit counted it. They now read the observations away from the centre alone. The fit with the joint location also refuses a window that does not fix one location and one shape. A fit about a fixed centre with no observation at the centre keeps every bit of its result. So does a joint fit over `p + 3` different observations of `p` assets or more, when no observation lies at its location or near it.
 
 **This fit now has an answer.** The largest weight on an observation at the centre no longer refuses the fit:
 
@@ -30,7 +30,7 @@ cov(TylerCovariance(; w), X)
 **The joint location is on an observation, or it is off it.** The fit reads this from the balance of the other observations, and not from a distance alone.
 
 - When the location is an observation, `mu` equals that observation. The iterations left it a small distance away, up to 0.01 % of the median distance in `Float64` and 1.9 % in `Float32`. The location thus moves by less than that distance, and the covariance with it.
-- When the location is only near an observation, the fit keeps the observation. In `Float32`, `TylerCovariance()` refused some long windows of two or three assets for this reason, such as 18 of 300 windows of 1,000 observations of two assets. It fits them now. On other windows it left the observation out, and the covariance moves toward the one of `Float64`, by up to 2 % on 100 observations of two assets.
+- When the location is only near an observation, the fit keeps the observation. In `Float32`, `TylerCovariance()`, and one with a shrinkage such as `PenalisedShrinkage`, refused some long windows of two or three assets for this reason, such as 18 of 300 windows of 1,000 observations of two assets. It fits them now. On other windows it left the observation out, and the covariance moves toward the one of `Float64`, by up to 2 % on 100 observations of two assets.
 - With one asset and no weights, the location is the median, as before.
 - With unequal weights, equal observations that are half of the window or more could stay in the fit when the location was on them. The covariance now is the one of a single observation with their total weight, or the fit raises.
 

@@ -274,7 +274,7 @@ sample that repeats those rows had such a fit. The weighted sample raised a `Dom
 
 1. **Before the fit**, `least_intensity_bound` with `off_hull = nothing` refuses only weights that no
    location admits. It is the smallest bound over the sets of one observation or more that can lie at the
-   location. With equal weights it is the bound of #2632 to the bit, so a fit with no weights does not move.
+   location. With equal weights it is the bound of #2632 to the bit, so it refuses no other fit with no weights.
    `joint_intensity_bound` adds the dimensions that the observations span.
 2. **At the end of the iterations**, `joint_weights_suffice` refuses a location on no observation under the
    bound of #2632. The iterations can stop off the observations, and that iterate solves no equation of the

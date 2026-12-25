@@ -39,16 +39,14 @@ Equal observations have one direction from the location, so their weights count 
 
 # Returns
 
-  - `fit::Option{Tuple{VecNum, MatNum, Bool}}`: The location, the shape and whether the fit converged. `(mu, V, done)` when the location lies on no observation, one near it included. The fit of the shape with the observations at the location left out, when the condition of Vardi and Zhang holds in its metric. `nothing` for a failed fit. The condition then does not hold, or the other observations do not fix one shape, see [`run_fit`](@ref). The sample can also not fix one location, see [`joint_rows_suffice`](@ref) and [`joint_weights_suffice`](@ref).
+  - `fit::Option{Tuple{VecNum, MatNum, Bool}}`: The location, the shape and whether the fit converged. `(mu, V, done)` when the location lies on no observation, one near it included. The fit of the shape with the observations at the location left out, when the condition of Vardi and Zhang holds in its metric. `nothing` for a failed fit. The condition then does not hold, or the other observations do not fix one shape, see [`run_fit`](@ref). The sample can also not fix one location, see [`joint_fit_suffices`](@ref).
 
 # Related
 
   - [`tyler_steps`](@ref)
   - [`away_from_centre`](@ref)
   - [`vertex_run_fit`](@ref)
-  - [`joint_rows_suffice`](@ref)
-  - [`joint_weights_suffice`](@ref)
-  - [`run_weights`](@ref)
+  - [`joint_fit_suffices`](@ref)
 """
 @inline function vertex_fit(X::MatNum, mu::VecNum, V::MatNum, d2::VecNum, wt::VecNum,
                             m::Number, reg::Option{<:ShapeShrinkage}, iters::Integer,
@@ -57,19 +55,44 @@ Equal observations have one direction from the location, so their weights count 
     tol = sqrt(eps(eltype(d2))) * near_scale(d2, wt, m)
     # The common path allocates nothing: a location on no observation.
     if !any(i -> !iszero(wt[i]) && d2[i] <= tol, eachindex(d2, wt))
-        # The rows of a run share one direction, so the read at stalled iterations merges them.
-        return if joint_rows_suffice(reg, X, wt, 3) &&
-                  joint_weights_suffice(reg, wt, size(X, 2)) &&
-                  (done || joint_weights_suffice(reg, run_weights(X, wt), size(X, 2)))
-            mu, V, done
-        else
-            nothing
-        end
+        return joint_fit_suffices(reg, X, wt, done) ? (mu, V, done) : nothing
     end
     # Not inlined, because few fits take this path and its code would stand in every fit.
     fit = @noinline vertex_run_fit(X, mu, V, d2, wt, tol, reg, iters, done)
     # A new tuple, and not `fit`, whose box would cost every fit 32 bytes.
     return isnothing(fit) ? nothing : (fit[1], fit[2], fit[3])
+end
+"""
+    joint_fit_suffices(reg::Option{<:ShapeShrinkage}, X::MatNum, wt::VecNum, done::Bool) -> Bool
+
+Answer whether the observations fix one joint location and one shape, for a location on no observation.
+
+Equal observations have one direction from the location, so their weights count as one. An iterate that converged shows this by itself. The iterations of a sample with such observations stall, and the function then reads the weights that [`run_weights`](@ref) merges. It reads them only there, because the merge compares each pair of observations.
+
+# Arguments
+
+  - `reg`: The shrinkage of the shape, or `nothing`.
+  - `X`: The data matrix of the iterations, `observations × assets`.
+  - `wt`: The weight of each observation.
+  - `done`: Whether the iterations converged to the last iterate.
+
+# Returns
+
+  - `flag::Bool`: `true` when the observations and their weights suffice.
+
+# Related
+
+  - [`vertex_fit`](@ref)
+  - [`vertex_run_fit`](@ref)
+  - [`joint_rows_suffice`](@ref)
+  - [`joint_weights_suffice`](@ref)
+  - [`run_weights`](@ref)
+"""
+function joint_fit_suffices(reg::Option{<:ShapeShrinkage}, X::MatNum, wt::VecNum,
+                            done::Bool)
+    return joint_rows_suffice(reg, X, wt, 3) &&
+           joint_weights_suffice(reg, wt, size(X, 2)) &&
+           (done || joint_weights_suffice(reg, run_weights(X, wt), size(X, 2)))
 end
 """
     near_scale(d2::VecNum, wt::VecNum, m::Number) -> Number
@@ -107,7 +130,7 @@ end
 
 Returns the joint fit of [`TylerCovariance`](@ref) with observations near its last location, or `nothing` when no such fit exists.
 
-The function decides whether a near observation is the location, or is only near it. When the iterations converged, it first takes the iterate of [`settled_iterate`](@ref), which is the last one in most cases. When its location lies on none of the near observations, see [`off_every_run`](@ref), that iterate is the fit, with the near observations in it. In `Float32`, `tol` is a distance of 1.9 % of the median distance, so a long window of few assets often has such an observation. With one asset and an even number of equal weights, the median is such an iterate too. It is the midpoint of the two middle observations.
+The function decides whether a near observation is the location, or is only near it. It first takes the iterate of [`settled_iterate`](@ref), which is the last one in most cases. When the iterations did not converge, equal observations count as one there, see [`joint_fit_suffices`](@ref), and the result keeps `done = false`, so the fit warns. When its location lies on none of the near observations, see [`off_every_run`](@ref), that iterate is the fit, with the near observations in it. In `Float32`, `tol` is a distance of 1.9 % of the median distance, so a long window of few assets often has such an observation. With one asset and an even number of equal weights, the median is such an iterate too. It is the midpoint of the two middle observations.
 
 Otherwise, the location is an observation that the iterations approach. The function tries each run of [`near_runs`](@ref), the nearest first, and returns the first fit that exists. The location is then the observation to the bit. With half of the weight there or more, the scale of the covariance is zero, and [`tyler_scale`](@ref) raises. When no run gives a fit, the function tries the first location with every near observation left out.
 
@@ -127,7 +150,7 @@ Otherwise, the location is an observation that the iterations approach. The func
 
 # Returns
 
-  - `fit::Option{Tuple{VecNum, MatNum, Bool}}`: The settled iterate and `true`, the result of [`run_fit`](@ref), or `nothing`.
+  - `fit::Option{Tuple{VecNum, MatNum, Bool}}`: The settled iterate and `done`, the result of [`run_fit`](@ref), or `nothing`.
 
 # Related
 
@@ -135,6 +158,7 @@ Otherwise, the location is an observation that the iterations approach. The func
   - [`settled_iterate`](@ref)
   - [`off_every_run`](@ref)
   - [`near_runs`](@ref)
+  - [`joint_fit_suffices`](@ref)
   - [`run_fit`](@ref)
 """
 function vertex_run_fit(X::MatNum, mu::VecNum, V::MatNum, d2::VecNum, wt::VecNum,
@@ -142,9 +166,7 @@ function vertex_run_fit(X::MatNum, mu::VecNum, V::MatNum, d2::VecNum, wt::VecNum
                         done::Bool)
     near = .!iszero.(wt) .& (d2 .<= tol)
     runs = near_runs(X, mu, d2, wt, near)
-    if done &&
-       joint_rows_suffice(reg, X, wt, 3) &&
-       joint_weights_suffice(reg, wt, size(X, 2))
+    if joint_fit_suffices(reg, X, wt, done)
         settled = settled_iterate(X, mu, V, wt, reg, iters)
         if !isnothing(settled)
             mu, V, e2 = settled

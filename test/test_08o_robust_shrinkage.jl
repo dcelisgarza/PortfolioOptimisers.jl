@@ -2959,6 +2959,32 @@ end
             @test isposdef(cov(TylerCovariance(; w, ve = SimpleVariance()), X; mean = z(5)))
         end
     end
+    @testset "A gross outlier does not set the rounding error of the scale (#3051)" begin
+        # The size of the outlier once gave the rounding error of every observation.
+        for (T, big) in
+            ((Float32, 1.0f5), (Float32, 1.0f8), (Float64, 1e14), (Float64, 1e20)),
+            me in (nothing, MedianExpectedReturns())
+
+            X = T(0.01) .* randn(StableRNG(1), T, 250, 2)
+            ce = TylerCovariance(; me)
+            X[17, 1] = 1000
+            ref = cov(ce, X)
+            X[17, 1] = big
+            @test isapprox(cov(ce, X), ref; rtol = 1e-3)
+        end
+    end
+    @testset "A fit that did not converge warns near an observation (#3051)" begin
+        # Within five iterations of `Float32`, an observation lies near most locations of a long
+        # window. The fit then raised, and it only had not converged.
+        for s in 1:40
+            X = randn(StableRNG(s), Float32, 1000, 2)
+            S = with_logger(() -> cov(TylerCovariance(; iters = 5), X), NullLogger())
+            @test isposdef(S) &&
+                  isapprox(S, cov(TylerCovariance(), Float64.(X)); rtol = 0.03)
+        end
+        X = randn(StableRNG(1), Float32, 1000, 2)
+        @test_logs (:warn,) match_mode = :any cov(TylerCovariance(; iters = 5), X)
+    end
     @testset "The first refusal names both bounds" begin
         ce(r) = TylerCovariance(; w = pweights([10.0; ones(4)]),
                                 shr = TylerShrinkage(; alg = pn, intensity = r))

@@ -1097,7 +1097,7 @@ Answer whether the scale of [`tyler_scale`](@ref) is the distance of observation
 
 The median `md` of the squared distances is zero when half of the weight lies on the location to the bit. Two more cases give a value near zero that is no scale:
 
- 1. The nearer half of the weight differs from the location by a rounding error of the data alone.
+ 1. The nearer half of the weight differs from the location by a rounding error of the data alone. That error has the size of the entries of the nearer half, so an outlier of any size does not enter it.
  2. The nearer half of the weight lies on `p` different observations or fewer, and they are at the location by the rule of the fit. That rule reads a squared distance to `sqrt(eps)` times the median for the joint location, see [`vertex_fit`](@ref). It reads a squared distance to `eps` times the median for a fixed centre, see [`away_from_centre`](@ref). The median here is over the different observations, because a heavy one does not add a direction.
 
 With more than `p` different observations there, the data hold a cluster with a shape of its own, and `md` is its scale.
@@ -1128,8 +1128,10 @@ function scale_at_location(md::Number, d2::VecNum, X::MatNum, mu::VecNum,
         return iszero(md)
     end
     # The nearer half of the weight differs from the location by a rounding error of the data.
-    rnd = 2 * eps(eltype(X)) * maximum(abs, X)
-    if all(i -> d2[i] > md || all(j -> abs(X[i, j] - mu[j]) <= rnd, axes(X, 2)), axes(X, 1))
+    # An outlier is not in that half, so it does not set the size of the error.
+    half = d2 .<= md
+    rnd = 2 * eps(eltype(X)) * maximum(abs, view(X, half, :))
+    if all(i -> !half[i] || all(j -> abs(X[i, j] - mu[j]) <= rnd, axes(X, 2)), axes(X, 1))
         return true
     end
     e2 = d2[.!iszero.(run_weights(X, observation_weight_vector(X, w)))]

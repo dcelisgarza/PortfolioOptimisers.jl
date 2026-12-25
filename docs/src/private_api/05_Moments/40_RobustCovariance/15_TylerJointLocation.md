@@ -1,11 +1,12 @@
 ```@meta
-Description = "Tyler joint location, private API of PortfolioOptimisers.jl: vertex_fit, near_scale, vertex_run_fit, near_runs, settled_iterate, off_every_run, run_fit, …"
+Description = "Tyler joint location, private API of PortfolioOptimisers.jl: vertex_fit, joint_fit_suffices, near_scale, vertex_run_fit, near_runs, settled_iterate, …"
 ```
 
 # Tyler joint location: private API
 
 ```@docs
 PortfolioOptimisers.vertex_fit
+PortfolioOptimisers.joint_fit_suffices
 PortfolioOptimisers.near_scale
 PortfolioOptimisers.vertex_run_fit
 PortfolioOptimisers.near_runs
