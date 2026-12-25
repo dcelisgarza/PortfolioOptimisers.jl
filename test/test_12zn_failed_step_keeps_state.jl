@@ -84,9 +84,9 @@ Statistics.cov(c::OwnCovariance; kwargs...) = c.cache.S ./ c.cache.n
     moments(pe) = (pr = prior(pe); (pr.mu, pr.sigma, pr.X))
     weights(opt) = optimise(opt).w
     # `kept` took a warm block and four single rows, so its Spare State is filled.
-    function holds(est, read, step, bad, err; warm = 46, more = 3)
-        stream(k) = foldl((e, t) -> partial_fit!(e, step(t:t)), (warm + 1):k;
-                          init = partial_fit!(est, step(1:warm)))
+    function holds(est, read, step, bad, err; warm = 46, more = 3,
+                   fold = (e, r) -> partial_fit!(e, step(r)))
+        stream(k) = foldl((e, t) -> fold(e, t:t), (warm + 1):k; init = fold(est, 1:warm))
         same(a, b) = isequal(read(a), read(b))
         t = warm + more + 1
         kept = stream(t - 1)
@@ -96,10 +96,10 @@ Statistics.cov(c::OwnCovariance; kwargs...) = c.cache.S ./ c.cache.n
         # A second failure from the same estimator, over a Spare State that the first one wrote.
         @test_throws err bad(kept, t)
         @test isequal(read(kept), before)
-        again = partial_fit!(kept, step(t:t))
+        again = fold(kept, t:t)
         @test isequal(read(kept), before)
         @test same(again, stream(t))
-        @test same(partial_fit!(again, step((t + 1):(t + 1))), stream(t + 1))
+        @test same(fold(again, (t + 1):(t + 1)), stream(t + 1))
         return kept
     end
     permuted(est, t) = partial_fit!(est, renamed(t:t))
@@ -145,6 +145,61 @@ Statistics.cov(c::OwnCovariance; kwargs...) = c.cache.S ./ c.cache.n
             obs(r) = length(r) == 1 ? X[only(r), :] : X[r, :]
             holds(pe, moments, obs, (e, t) -> late(p -> partial_fit!(p, obs(t:t)))(e),
                   InterruptException)
+        end
+    end
+
+    @testset "The states that a gap makes" begin
+        # The squares over the shared observations start at the first observation that splits the
+        # assets. They lie in a `Ref`, and the lags of a HAC adjustment lie in buffers. `held`
+        # gives every number of a state, those behind a `Ref` and in a buffer too.
+        held(x::Union{AbstractArray{<:Number}, AbstractDict}) = x
+        held(x::AbstractArray) = map(held, x)
+        held(x::Base.RefValue) = held(x[])
+        held(x) = ntuple(i -> held(getfield(x, i)), nfields(x))
+        held(x::Union{Nothing, Number}) = x
+        squares(c) =
+            if c.cache isa PO.CovarianceState
+                c.cache.cvg.shared[]
+            else
+                c.cache.shared[]
+            end
+        function read(pe)
+            c = pe.ce.ce
+            return held(pe.me.cache), held(c.cache), mean(pe.me), cov(c)
+        end
+        # Step 50 throws. Each stream gives the holidays as (row, asset), and the active mask.
+        listed = trues(T, N)
+        unlisted = trues(T, N)
+        unlisted[1:15, 3] .= false
+        delisted = copy(unlisted)
+        delisted[50:T, 3] .= false
+        streams = ((; holidays = [(50, 2)], active = listed, split = false),
+                   (; holidays = [(20, 2), (48, 2), (50, 2)], active = unlisted,
+                    split = true),
+                   (; holidays = [(20, 2), (48, 2)], active = delisted, split = true))
+        ew = (; decay = 0.9, min_obs = 3)
+        ces = (Covariance(; cvg = CoveragePolicy(; alg = DecayCoverage())),
+               Covariance(; cvg = CoveragePolicy(; alg = ResetCoverage())),
+               ExpWeightedCovariance(; ew...),
+               ExpWeightedCovariance(; ew..., holiday = ScaleHolidayPairs()),
+               RegimeAdjustedExpWeightedCovariance(; ew..., hac_lags = 3,
+                                                   regime_method = nothing),
+               RegimeAdjustedExpWeightedCovariance(; ew..., hac_lags = 3, cor_decay = 0.95,
+                                                   holiday = ScaleHolidayPairs(),
+                                                   regime_method = nothing))
+        for ce in ces, (; holidays, active, split) in streams
+            G = ifelse.(active, X, NaN)
+            for (t, i) in holidays
+                G[t, i] = NaN
+            end
+            step(pe, r) = partial_fit!(pe, G[r, :]; active_mask = active[r, :])
+            pe = EmpiricalPrior(; me = SimpleExpectedReturns(; cvg = CoveragePolicy()),
+                                ce = LateCovariance(; ce = ce))
+            kept = holds(pe, read, nothing, (e, t) -> late(p -> step(p, t:t))(e),
+                         InterruptException; fold = step)
+            # In the first stream the step that throws is the one that makes the squares.
+            @test isnothing(squares(kept.ce.ce)) == !split
+            @test !isnothing(squares(step(kept, 50:50).ce.ce))
         end
     end
 
@@ -238,7 +293,10 @@ Statistics.cov(c::OwnCovariance; kwargs...) = c.cache.S ./ c.cache.n
 
     @testset "The Spare State" begin
         mat(r) = X[r, :]
-        steps(pe, r) = foldl((e, t) -> partial_fit!(e, mat(t:t)), r; init = pe)
+        # Each stream starts from a copy, because the second step of a stream writes over the
+        # arrays of the estimator that the stream started from.
+        steps(pe, r) = foldl((e, t) -> partial_fit!(e, mat(t:t)), r;
+                             init = PO.copy_states(pe))
         warm = partial_fit!(EmpiricalPrior(), mat(1:40))
         a, b = steps(warm, 41:44), steps(warm, 41:45)
         # The first steps do not change the type of the prior, so no step compiles again.
@@ -274,11 +332,12 @@ Statistics.cov(c::OwnCovariance; kwargs...) = c.cache.S ./ c.cache.n
             @test isequal(moments(partial_fit!(back, mat(47:47))),
                           moments(steps(warm, 41:47)))
         end
-        # A member that a caller put back from another prior shares no array with the record.
-        d = PO.rebuild_struct(c, (; ce = b.ce))
-        before = deepcopy(moments(b))
+        # A caller can put a member of the record back into the prior. The step then has the
+        # arrays of the member as the spare ones too, and it writes into new ones.
+        d = PO.rebuild_struct(c, (; ce = c.cache.spare[2]))
+        before = deepcopy(moments(d))
         partial_fit!(d, mat(47:47))
-        @test isequal(moments(b), before)
+        @test isequal(moments(d), before)
         # A prior that holds a prior keeps no chain of the earlier ones.
         inner = EmpiricalPrior(; me = PriorExpectedReturns(; rule = FoldOnStep()))
         p = foldl((e, t) -> partial_fit!(e, rows(t:t)), 41:45;
@@ -304,17 +363,52 @@ Statistics.cov(c::OwnCovariance; kwargs...) = c.cache.S ./ c.cache.n
     end
 
     @testset "A steady stream makes no new accumulator" begin
+        # An accumulator is one number for each pair of assets, so a step that makes a new one
+        # costs the bytes of that matrix at least. The other arrays of a step hold one number for
+        # each asset, or for each asset and lag. So the bound is the size of one accumulator.
         W = 0.01 .* randn(StableRNG(1), 90, 200)
-        step(pe, t) = partial_fit!(pe, view(W, t:t, :))
-        for ce in (PortfolioOptimisersCovariance(), Covariance(; cvg = CoveragePolicy()))
-            pe = foldl(step, 61:65;
-                       init = partial_fit!(EmpiricalPrior(; ce = ce), W[1:60, :]))
-            bytes = minimum(66:85) do t
-                r = @timed step(pe, t)
-                pe = r.value
+        accumulator = sizeof(eltype(W)) * size(W, 2)^2
+        # The gap splits the assets, so the state holds the squares over the shared observations.
+        G = copy(W)
+        G[50, 1:20] .= NaN
+        # The least bytes of a step, which holds no compilation and no growth of a buffer.
+        function least_bytes(step, est, rows)
+            return minimum(rows) do t
+                r = @timed step(est, t)
+                est = r.value
                 return r.bytes
             end
-            @test bytes < sizeof(Float64) * size(W, 2)^2 / 4
+        end
+        cvg = CoveragePolicy()
+        for (ce, Y) in ((PortfolioOptimisersCovariance(), W), (Covariance(; cvg = cvg), W),
+                        (Covariance(; cvg = cvg), G))
+            step(pe, t) = partial_fit!(pe, view(Y, t:t, :))
+            me = SimpleExpectedReturns(; cvg = cvg)
+            pe = foldl(step, 61:65;
+                       init = partial_fit!(EmpiricalPrior(; me = me, ce = ce), Y[1:60, :]))
+            @test least_bytes(step, pe, 66:85) < accumulator
+        end
+        # A fold of the exponentially weighted families makes matrices of its own. The Spare
+        # State takes the arrays of the state, so it adds no matrix to those of a fold in place.
+        # An asset lists late, one leaves the universe, and the gap is a holiday of the others.
+        active = trues(size(G))
+        active[1:30, 21] .= false
+        active[55:90, 22] .= false
+        ew = (; decay = 0.9, min_obs = 3)
+        hac = (; ew..., hac_lags = 3, regime_method = nothing)
+        for ce in (Covariance(; cvg = cvg), ExpWeightedCovariance(; ew...),
+                   RegimeAdjustedExpWeightedCovariance(; hac...),
+                   RegimeAdjustedExpWeightedCovariance(; hac..., cor_decay = 0.95,
+                                                       holiday = ScaleHolidayPairs()))
+            row(t) = (view(G, t, :), (; active_mask = view(active, t, :)))
+            in_place(c, t) = ((x, kw) = row(t); partial_fit!(c, x; kw...))
+            # The pair holds the estimator and the one before it, which gives its arrays.
+            spare((c, old), t) = ((x, kw) = row(t); (PO.fold_spare(c, old, x; kw...), c))
+            warm = partial_fit!(ce, G[1:60, :]; active_mask = active[1:60, :])
+            both = foldl(spare, 61:65; init = (warm, nothing))
+            alone = foldl(in_place, 61:65; init = PO.copy_states(warm))
+            extra = least_bytes(spare, both, 66:85) - least_bytes(in_place, alone, 66:85)
+            @test extra < accumulator
         end
     end
 end
