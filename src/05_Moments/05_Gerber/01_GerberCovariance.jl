@@ -411,9 +411,9 @@ For a positive band edge, the sign test changes nothing, because ``x_{t,\\,i} \\
 
 # Algorithm
 
- 1. Multiply the standard deviation vector by the threshold to get the band edge of each asset, `ts = sd * ce.t`.
- 2. Mark `U[t, i]` when `X[t, i] >= ts[i]` and `X[t, i]` is positive.
- 3. Mark `D[t, i]` when `X[t, i] <= -ts[i]` and `X[t, i]` is negative.
+ 1. Multiply the standard deviations by the threshold to get the band edge of each asset, `ts`. `ts` is a `1 × N` row, also for an estimator whose deviations are a vector, such as [`ExpWeightedVariance`](@ref). The comparisons then read one edge for each column of `X`.
+ 2. Mark `U[t, i]` when `X[t, i] >= ts[1, i]` and `X[t, i]` is positive.
+ 3. Mark `D[t, i]` when `X[t, i] <= -ts[1, i]` and `X[t, i]` is negative.
 
 # Arguments
 
@@ -434,13 +434,13 @@ function gerber_updown(ce::GerberCovariance, X::MatNum, sd::ArrNum)
     T, N = size(X)
     U = Matrix{Bool}(undef, T, N)
     D = Matrix{Bool}(undef, T, N)
-    ts = sd * ce.t
+    ts = reshape(sd, 1, :) * ce.t
     # The sign test is redundant for a positive band edge, because `X >= ts > 0` already
     # implies `X > 0`. It binds only when the edge is zero, where the two closed
     # comparisons would otherwise both hold on an exactly zero return. ADR 0090.
     zx = zero(eltype(X))
     U .= (X .>= ts) .& (X .> zx)
-    D .= (X .<= -ts) .& (X .< zx)
+    D .= (X .<= .-ts) .& (X .< zx)
     return U, D
 end
 """
