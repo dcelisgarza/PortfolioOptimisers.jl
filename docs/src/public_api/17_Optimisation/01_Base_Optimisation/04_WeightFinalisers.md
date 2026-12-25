@@ -10,6 +10,7 @@ RelativeWeightDeviation
 AbsoluteWeightDeviation
 LimitPenaltyPlacement
 LevelZeroPenaltyPlacement
+AbstractPenaltyPlacement
 WeightDeviation
 weight_deviation
 deviation_error_term

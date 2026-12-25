@@ -22,7 +22,6 @@ set_level_barrier!
 fix_least_weights!
 level_steps
 penalty_stage
-penalty_level
 penalty_step_term!
 level_power!
 hold_step!

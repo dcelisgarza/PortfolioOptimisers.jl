@@ -1,11 +1,10 @@
 ```@meta
-Description = "Weight finalisers, private API of PortfolioOptimisers.jl: AbstractPenaltyPlacement, set_norm_error_epigraph!, finalise_weight_bounds, weight_bounds_retcode, …"
+Description = "Weight finalisers, private API of PortfolioOptimisers.jl: set_norm_error_epigraph!, finalise_weight_bounds, weight_bounds_retcode, WeightLevels, WL_VecWL, …"
 ```
 
 # Weight finalisers: private API
 
 ```@docs
-AbstractPenaltyPlacement
 set_norm_error_epigraph!
 finalise_weight_bounds
 weight_bounds_retcode

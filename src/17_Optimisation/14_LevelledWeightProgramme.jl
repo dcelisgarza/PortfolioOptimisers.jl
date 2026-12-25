@@ -624,7 +624,8 @@ end
     penalty_level(pen::LimitPenaltyPlacement, alg::L2Norm, M::Number) -> Number
     penalty_level(pen::LimitPenaltyPlacement, alg::LpNorm, M::Number) -> Number
     penalty_level(pen::LimitPenaltyPlacement, alg::LInfNorm, M::Number) -> Number
-    penalty_level(pen::AbstractPenaltyPlacement, alg::NormError, M::Number) -> Number
+    penalty_level(pen::LimitPenaltyPlacement, alg::Union{L1Norm, SquaredL2Norm}, M::Number) -> Number
+    penalty_level(pen::LevelZeroPenaltyPlacement, alg::NormError, M::Number) -> Number
 
 Gives the level at which the Objective Penalty enters the sequence of solves, when `M` is the highest level that holds a weight.
 
@@ -674,7 +675,10 @@ end
 function penalty_level(::LimitPenaltyPlacement, ::LInfNorm, M::Number)
     return M
 end
-function penalty_level(::AbstractPenaltyPlacement, ::NormError, M::Number)
+function penalty_level(::LimitPenaltyPlacement, ::Union{L1Norm, SquaredL2Norm}, M::Number)
+    return zero(M)
+end
+function penalty_level(::LevelZeroPenaltyPlacement, ::NormError, M::Number)
     return zero(M)
 end
 """
@@ -1510,4 +1514,4 @@ function solve_finaliser_programme!(model::JuMP.Model, alg::WfF_ProjG, wi::VecNu
     return res, x
 end
 
-public divides_by_target
+public divides_by_target, penalty_level

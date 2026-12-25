@@ -212,7 +212,39 @@ A subtype is the field `pen` of an [`ErrorWeightFinaliser`](@ref). It has an eff
   - The block holds a penalty.
   - An asset of positive risk holds a weight, because a slot cuts the assets of zero risk or a bound forces it.
 
-In each other case the two members give the same programme. [`penalty_level`](@ref) reads the member.
+In each other case the two members give the same programme.
+
+# Interfaces
+
+To add a place, subtype `AbstractPenaltyPlacement` and implement the method below.
+
+## `penalty_level`
+
+  - `penalty_level(pen::MyPlacement, alg::NormError, M::Number) -> Number`: Gives the level at which the penalty enters the sequence of solves. The solves go from the highest level to level zero. The deviation of a level above the answer is minimised before the penalty. The deviation of an equal level shares its solve.
+
+### Arguments
+
+  - `pen`: The concrete subtype instance.
+  - `alg`: The norm of the [`ErrorWeightFinaliser`](@ref).
+  - `M`: The highest level that holds a weight, or infinity for a true zero.
+
+### Returns
+
+  - `x::Number`: The level of the penalty, from zero to `M`.
+
+### Examples
+
+```jldoctest
+julia> struct MyPlacement <: PortfolioOptimisers.AbstractPenaltyPlacement end
+
+julia> function PortfolioOptimisers.penalty_level(::MyPlacement, ::PortfolioOptimisers.NormError,
+                                                  M::Number)
+           return M / 4
+       end
+
+julia> PortfolioOptimisers.penalty_level(ErrorWeightFinaliser(; pen = MyPlacement()), 2.0)
+0.5
+```
 
 # Related
 
@@ -1772,6 +1804,6 @@ end
 export IterativeWeightFinaliser, RelativeWeightDeviation, AbsoluteWeightDeviation,
        ErrorWeightFinaliser, LimitPenaltyPlacement, LevelZeroPenaltyPlacement
 public JuMPWeightFinaliserFormulation, WeightFinaliser, opt_weight_bounds, WeightDeviation,
-       weight_deviation, deviation_error_term, level_weights, active_level_weights,
-       tail_level_weights, finaliser_moves_weights, moved_weight_levels,
-       bounded_weight_levels, weight_levels
+       AbstractPenaltyPlacement, weight_deviation, deviation_error_term, level_weights,
+       active_level_weights, tail_level_weights, finaliser_moves_weights,
+       moved_weight_levels, bounded_weight_levels, weight_levels
