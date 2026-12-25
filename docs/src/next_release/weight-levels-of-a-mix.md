@@ -19,9 +19,9 @@ An asset of exactly zero risk takes the whole book of an inverse-risk optimiser,
 PortfolioOptimisers.schur_repair_flag(::MyAlgorithm, flag::Bool, ::Number) = flag
 ```
 
-**A slot of a [`JuMPWeightFinaliser`](@ref) can need a few solves.** The finaliser has one solve when the assets of zero risk can hold the book inside the slot. Otherwise it has up to two solves for each Weight Level that the book uses, and one more.
+**A slot of a [`JuMPWeightFinaliser`](@ref) can need a few solves.** The finaliser has one solve when the assets of zero risk can hold the book inside the slot. Otherwise it has up to two solves for each Weight Level above zero, and one more. A penalty under a norm that is not squared can add one solve. A floor above zero on an asset of positive risk beside such a penalty needs more than one solve in each case.
 
-**A cardinality slot can miss the limit.** With an integer variable the sequence of solves is not always the limit when a slot cuts the assets of zero risk. The finaliser then logs a warning. The book respects the bounds and the slots, but another choice of the assets can be the limit. The docstring of [`solve_finaliser_programme!`](@ref PortfolioOptimisers.solve_finaliser_programme!) states the reason and the numbers. An entropic and a Tsallis divergence keep the exact limit. To state the choice, set an upper bound of zero on each asset that must hold nothing.
+**A cardinality slot can miss the limit.** With an integer variable the sequence of solves is not always the limit when a slot cuts the assets of zero risk. The finaliser then logs a warning. The book respects the bounds and the slots, but another choice of the assets can be the limit. The docstring of [`solve_finaliser_programme!`](@ref PortfolioOptimisers.solve_finaliser_programme!) states the reason and the numbers. An entropic and a Tsallis divergence keep the exact limit. To state the choice, set an upper bound of zero on each asset that must hold nothing. Do not state it as a row of a linear constraint, because the L1 norm then counts the asset as one that can hold a weight.
 
 **A penalty beside a slot has two forms.** They differ only when a slot cuts the assets of zero risk or a floor holds another asset, under a relative deviation and a norm that is not squared. The new field `pen` of [`ErrorWeightFinaliser`](@ref) picks the form:
 

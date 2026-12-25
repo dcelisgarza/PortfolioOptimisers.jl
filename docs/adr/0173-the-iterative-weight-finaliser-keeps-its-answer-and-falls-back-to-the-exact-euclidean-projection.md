@@ -116,10 +116,11 @@ on one of the other assets it did not reach the fallback: that asset took the wh
    such as `EuclideanWeightFinaliser`, keeps its input, because its answer there is its limit.
    A programme with a slot finds its limit with a sequence of solves (`solve_finaliser_programme!`).
    The first solve holds each asset above level zero at its least weight. When it is feasible it has
-   the answer, so such a book has one solve. Otherwise one solve minimises the term of each level,
-   from the highest level in use to the first, and holds it. The last solve has the objective of the
-   finaliser. The entropic divergence needs one solve for all the levels above zero, whatever their
-   number. A stage that fails is a failure of the finaliser, so the fallback chain runs.
+   the answer, so such a book has one solve, unless a floor puts a penalty before it. Otherwise one
+   solve minimises the term of each level, from the highest level in use to the first, and holds it.
+   The last solve has the objective of the finaliser. The entropic divergence needs one solve for
+   all the levels above zero, whatever their number. A stage that fails is a failure of the
+   finaliser, so the fallback chain runs.
    A penalty of the block belongs to level zero, except under a norm that is not squared. The small
    risk gives it a level of its own there, `K (p - 1) / p` (`penalty_level`), with a stage before
    level zero, as in the second stage of a `DiagonalProjection`. That is the exact limit, and its
@@ -141,15 +142,21 @@ on one of the other assets it did not reach the fallback: that asset took the wh
    `1.5e-4`. An integer variable can tie two books, and a custom term has no known curvature, so a
    row holds the penalty in these two cases.
    With an integer variable the sequence is not always the limit. An asset above level zero that a
-   binary excludes has a relative deviation of one, a holding of the size of its target has none, and
-   that holding takes weight from the other levels. Under the L1 norm and a cardinality slot that cuts
-   level zero, the sequence gave the limit in 75 of 287 random books. A count of the excluded assets in
-   the last stage gave 241 of 287. The maintainer ruled on 2026-12-25 that the last stage of the L1
-   norm holds this count, and that each norm logs a warning when a slot with an integer variable cuts
-   the assets of zero risk (`warn_integer_levels`). The exact choice needs the dual values of a
-   mixed-integer stage, and #3114 holds that work. The log-barrier divergence has no finite value
-   when a binary excludes an asset. The warning covers it and the finaliser does not fail, because a
-   bound of zero on the asset gives a book too, and the fallback of a failure reads no slot.
+   binary excludes has a relative deviation of one, a holding of the size of its target has none,
+   and that holding takes weight from the other levels. Under the L1 norm and a cardinality slot
+   that cuts level zero, the sequence gave the limit in 75 of 287 random books. A count of the
+   excluded assets in the last stage gave 241 of 287. The count holds an asset only when its upper
+   bound is above zero, and it reads the long binary. Without that rule an asset that can hold no
+   weight took a place of the slot from an asset of zero risk. A linear row that keeps an asset at
+   zero has the same effect, and the count does not see it. The maintainer ruled on 2026-12-25 that
+   the last stage of the L1 norm holds this count, and that each norm logs a warning when a slot
+   with an integer variable cuts the assets of zero risk (`warn_integer_levels`). The exact choice
+   needs the dual values of a mixed-integer stage, and #3114 holds that work. The log-barrier
+   divergence has no finite value when a binary excludes an asset. The finaliser does not fail
+   there, because a bound of zero on the asset gives a book too, and the fallback of a failure reads
+   no slot. The warning covers the case only when the slot cuts the assets of zero risk. When these
+   assets hold the budget, the finaliser gives their book and logs nothing, by the ruling of
+   2026-12-25.
 3. **The loop gives the exact limit under a floor.** At a small positive risk the loop pins an asset
    at a floor under its share and never frees it, so it has no sharp limit there. The exact limit
    gives the asset its share.

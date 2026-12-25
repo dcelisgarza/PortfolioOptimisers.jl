@@ -33,7 +33,7 @@ The L1 norm, the Tsallis divergence and the log-barrier divergence fill the asse
 
 Under the L-infinity norm the minimiser is not unique when a lower bound sets the norm, and the vector above is one of the minimisers.
 
-A programme with a slot has no closed form. [`solve_finaliser_programme!`](@ref) then finds the same limit with one solve for each level that it needs. An objective of your own has one solve. It reads targets that are small and not zero. Two neighbouring levels are apart by the ratio of [`target_level_ratio`](@ref), and the answer differs from the limit by a term of that order.
+A programme with a slot has no closed form. [`solve_finaliser_programme!`](@ref) then finds the same limit with a sequence of solves. An objective of your own has one solve. It reads targets that are small and not zero. Two neighbouring levels are apart by the ratio of [`target_level_ratio`](@ref), and the answer differs from the limit by a term of that order.
 
 # Arguments
 
@@ -486,19 +486,23 @@ function fix_least_weights!(model::JuMP.Model, a::VecInt, lo::VecNum)::Nothing
 end
 """
     set_level_barrier!(model::JuMP.Model, alg::ErrorWeightFinaliser, a::VecInt, wi::VecNum,
-                       wl::WeightLevels)
+                       wl::WeightLevels, hi::VecNum)
     set_level_barrier!(model::JuMP.Model, proj::EntropicProjection, a::VecInt, wi::VecNum,
-                       wl::WeightLevels)
+                       wl::WeightLevels, hi::VecNum)
     set_level_barrier!(model::JuMP.Model, proj::TsallisProjection, a::VecInt, wi::VecNum,
-                       wl::WeightLevels)
+                       wl::WeightLevels, hi::VecNum)
     set_level_barrier!(model::JuMP.Model, proj::LogBarrierProjection, a::VecInt, wi::VecNum,
-                       wl::WeightLevels)
+                       wl::WeightLevels, hi::VecNum)
 
 Adds the part of the objective that the assets `a` of the levels above zero have in the last stage, and returns it.
 
 [`solve_finaliser_programme!`](@ref) states the last stage. The linear term of each asset is held by then, and the curved term of its divergence stays. A norm has no such part, because the stages before hold the residuals of these assets.
 
-An [`L1Norm`](@ref) in a model with a held binary for each asset is the exception. An asset that its binary excludes has a relative deviation of one, and an asset that holds its very small target has none. The part is then the number of excluded assets. An asset whose coefficient is zero does not count, because no weight is its target.
+An [`L1Norm`](@ref) in a model with a held binary for each asset is the exception. An asset that its binary excludes has a relative deviation of one, and an asset that holds its very small target has none. The part is then the number of excluded assets.
+
+The count holds the assets that can have their targets. An asset whose coefficient is zero has no target above zero. An asset whose upper bound is not above zero has a deviation of one with each value of its binary. The count reads the long binary, because a short binary admits no weight above zero. An asset whose threshold is above its bound has a long binary of zero in each book, so it adds a constant.
+
+A linear row can also keep an asset at zero, and the count does not see it. Set the upper bound of such an asset to zero.
 
 # JuMP formulation
 
@@ -508,7 +512,7 @@ An [`L1Norm`](@ref) in a model with a held binary for each asset is the exceptio
 
 ## Expressions
 
-  - `level_excluded`: ``\\sum_{i \\in \\mathcal{A}} (1 - g_{i})``, for an [`L1Norm`](@ref) in a model whose [`mip_indicators`](@ref) hold a [`held_bin`](@ref).
+  - `level_excluded`: ``\\sum_{i \\in \\mathcal{A}} (1 - g_{i})``, for an [`L1Norm`](@ref) in a model whose [`mip_indicators`](@ref) are [`HeldIndicators`](@ref) or [`LongShortIndicators`](@ref).
 
 ## Constraints
 
@@ -519,8 +523,8 @@ Where:
   - ``w_{i}``: The weight of an asset of `a`.
   - ``\\hat{c}_{i} = c_{i} / (b\\, r^{k_{i}})``: The coefficient of asset ``i`` in units of its level. ``b`` divides the coefficients of level zero into the input weights, and ``r`` is the mean ratio of the largest coefficients of two neighbouring levels. The budget and the mean level are held, so ``b`` and ``r`` move no minimiser.
   - ``\\alpha``: The power of the Tsallis potential.
-  - ``g_{i}``: The held binary of asset ``i``.
-  - ``\\mathcal{A}``: The assets above level zero with a positive coefficient.
+  - ``g_{i}``: The long binary of asset ``i``, from [`long_bin`](@ref).
+  - ``\\mathcal{A}``: The assets above level zero with a positive coefficient and an upper bound above zero.
   - $(math_dict[:sc_scale])
 
 # Arguments
@@ -530,6 +534,7 @@ Where:
   - `a`: The assets of the levels above zero that no stage fixed.
   - `wi`: The limit book, before the bounds.
   - `wl`: The levels of `wi`.
+  - `hi`: The greatest weight of each asset of the book, from [`level_weight_bounds`](@ref).
 
 # Returns
 
@@ -542,17 +547,17 @@ Where:
   - [`solve_level_stages!`](@ref)
 """
 function set_level_barrier!(model::JuMP.Model, alg::ErrorWeightFinaliser, ::VecInt,
-                            wi::VecNum, wl::WeightLevels)
+                            wi::VecNum, wl::WeightLevels, hi::VecNum)
     ind = mip_indicators(model)
     if !isa(alg.alg, L1Norm) || !isa(ind, Union{HeldIndicators, LongShortIndicators})
         return zero(eltype(wi))
     end
-    above = findall((wl.k .> 0) .& (wl.c .> zero(eltype(wl.c))))
-    g = held_bin(ind)[above]
+    above = findall((wl.k .> 0) .& (wl.c .> zero(eltype(wl.c))) .& (hi .> zero(eltype(hi))))
+    g = long_bin(ind)[above]
     return JuMP.@expression(model, level_excluded, length(above) - sum(g; init = 0))
 end
 function set_level_barrier!(model::JuMP.Model, ::EntropicProjection, a::VecInt, wi::VecNum,
-                            wl::WeightLevels)
+                            wl::WeightLevels, ::VecNum)
     (; c, k) = wl
     K = maximum(k)
     first_level, last_level = view(c, iszero.(k)), view(c, k .== K)
@@ -567,7 +572,7 @@ function set_level_barrier!(model::JuMP.Model, ::EntropicProjection, a::VecInt, 
     return level_z
 end
 function set_level_barrier!(model::JuMP.Model, proj::TsallisProjection, a::VecInt, ::VecNum,
-                            ::WeightLevels)
+                            ::WeightLevels, ::VecNum)
     sc = get_constraint_scale(model)
     w = get_w(model)[a]
     P = length(a)
@@ -578,7 +583,7 @@ function set_level_barrier!(model::JuMP.Model, proj::TsallisProjection, a::VecIn
     return -sum(level_z) / (alpha * (1 - alpha))
 end
 function set_level_barrier!(model::JuMP.Model, ::LogBarrierProjection, a::VecInt, ::VecNum,
-                            ::WeightLevels)
+                            ::WeightLevels, ::VecNum)
     sc = get_constraint_scale(model)
     w = get_w(model)[a]
     P = length(a)
@@ -1120,7 +1125,10 @@ function release_penalty_stages!(model::JuMP.Model, alg::WfF_ProjG, stages::VecI
     n = count(j -> j < top && (j < x || isapprox(j, x)), stages)
     for j in view(stages, (m + 1):n)
         JuMP.unfix.(w[sets[j]])
-        set_level_term!(model, alg, j, sets[j], wl)
+        # A stage that a failed solve released before keeps its term in the model.
+        if !state_has(model, Symbol(""), :level_term_, j)
+            set_level_term!(model, alg, j, sets[j], wl)
+        end
     end
     if x > 0 && isa(alg.alg, LInfNorm)
         a = sets[top]
@@ -1214,7 +1222,7 @@ Where:
 
   - $(arg_dict[:model])
   - `alg`: The objective of the finaliser.
-  - `lo`: The least weight of each asset.
+  - `wb`: The weight bounds. Either bound can be `nothing`.
   - `st`: The stage of each asset, from [`level_stages`](@ref).
   - `wi`: The limit book, before the bounds.
   - `wl`: The levels of `wi`.
@@ -1225,24 +1233,25 @@ Where:
 
 # Returns
 
-  - `(name, trials)::Tuple`: `name` is the solver of the last stage, or `nothing` when a stage failed. `trials` is the record of the solvers that failed in the last solve.
+  - `(m, name, trials)::Tuple`: `m` is the position of the active stage, or zero when level zero holds the rest of the budget. `name` is the solver of the last stage, or `nothing` when a stage failed. `trials` is the record of the solvers that failed in the last solve.
 
 # Related
 
   - [`solve_finaliser_programme!`](@ref)
   - [`solve_with_any!`](@ref)
 """
-function solve_level_stages!(model::JuMP.Model, alg::WfF_ProjG, lo::VecNum, st::VecInt,
-                             wi::VecNum, wl::WeightLevels,
+function solve_level_stages!(model::JuMP.Model, alg::WfF_ProjG, wb::WeightBounds,
+                             st::VecInt, wi::VecNum, wl::WeightLevels,
                              cbr::Option{<:ResolvedConstraintBlock}, slv::Slv_VecSlv, name,
                              trials::AbstractDict)
+    lo, hi = level_weight_bounds(wb, wi, wl)
     stages = sort!(unique(filter(>(0), st)))
     sets = Dict(j => findall(==(j), st) for j in stages)
     m, name, trials = release_level_stages!(model, alg, stages, sets, wl, slv, name, trials)
     m, name, trials = settle_active_stage!(model, alg, stages, sets, lo, m, wl, slv, name,
                                            trials)
     if isnothing(name) || iszero(m) && iszero(held_stage(st, lo, 0))
-        return name, trials
+        return m, name, trials
     end
     # JuMP reads a solution only before the model changes.
     x = JuMP.value.(get_w(model))
@@ -1255,14 +1264,15 @@ function solve_level_stages!(model::JuMP.Model, alg::WfF_ProjG, lo::VecNum, st::
         end
         name, trials = solve_least_term!(model, f, slv)
         if isnothing(name) || pen && penalty_fixes_weights(model, cbr)
-            return name, trials
+            return m, name, trials
         end
         hold_step!(model, alg, j, pen, sets, lo)
     end
     free = findall((st .> 0) .& .!JuMP.is_fixed.(get_w(model)))
-    part = set_level_barrier!(model, alg, free, wi, wl)
+    part = set_level_barrier!(model, alg, free, wi, wl, hi)
     JuMP.@expression(model, level_obj, state_get(model, Symbol(""), :obj_expr) + part)
-    return solve_least_term!(model, level_obj, slv)
+    name, trials = solve_least_term!(model, level_obj, slv)
+    return m, name, trials
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -1336,7 +1346,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Logs a warning when the book `x` of a programme with an integer variable is not always the exact limit.
 
-[`solve_finaliser_programme!`](@ref) states the reason. The case needs an integer variable, a weight above the least one on an asset above level zero, and a norm or a log-barrier divergence. The function does nothing when the assets of zero risk hold the budget. It does nothing for an entropic or a Tsallis divergence, because an excluded asset adds no term to their limit.
+[`solve_finaliser_programme!`](@ref) states the reason. The case needs an integer variable, a weight above the least one on an asset above level zero, and a norm or a log-barrier divergence. Such a weight alone is not the case. A penalty beside a floor also gives one when the assets of zero risk can hold the budget. [`solve_finaliser_programme!`](@ref) calls the function only when a level above zero is the active one. The function does nothing for an entropic or a Tsallis divergence, because an excluded asset adds no term to their limit.
 
 # Arguments
 
@@ -1382,17 +1392,26 @@ A book with no [`WeightLevels`](@ref) has one solve. In a book with levels, each
 
 The sequence finds the limit of a convex programme. With an integer variable, such as those of a cardinality slot, it can miss the limit when a slot cuts the assets of zero risk. An asset above level zero that a binary excludes has a relative deviation of one. An asset that holds its very small target has none, and that small holding takes weight from the other assets. Neither effect is in the term of a stage, so the choice of the assets can differ.
 
-Under an [`L1Norm`](@ref) and a held binary for each asset, the last stage counts the excluded assets, which gives the first effect a term. The exact choice needs the dual values of a mixed-integer stage. When a level above zero holds a weight, [`warn_integer_levels`](@ref) logs a warning.
+Under an [`L1Norm`](@ref) and a held binary for each asset, the last stage counts the excluded assets that can hold a weight. The count gives the first effect a term, see [`set_level_barrier!`](@ref). The exact choice needs the dual values of a mixed-integer stage. When the assets of zero risk cannot hold the budget, [`warn_integer_levels`](@ref) logs a warning.
 
 A test on random books compared the sequence with the best choice of the assets at a small risk. The books had five or six assets and a cardinality slot. Under an [`L1Norm`](@ref) the sequence gave the limit in 241 of 287 books that a slot cuts, and in 75 without the count. Under an [`L2Norm`](@ref) it gave the limit in all 137 of these books with one level above zero, and in 88 of 122 with two.
 
-The sequence takes one solve when the assets of zero risk can hold the budget, and it logs no warning. That book was the limit in 126 of 127 books under an [`L1Norm`](@ref), and in all 37 under an [`L2Norm`](@ref). The other one is a choice that keeps more assets of a small risk, and leaves out an asset of zero risk.
+When the assets of zero risk can hold the budget, the sequence logs no warning. In the same test, that book was the limit in 126 of 127 books under an [`L1Norm`](@ref), and in all 37 under an [`L2Norm`](@ref). The other one is a choice that keeps more assets of a small risk, and leaves out an asset of zero risk.
 
 An entropic or a Tsallis divergence has the exact limit with an integer variable too, because an excluded asset adds no term to it. The best choice of the assets was the same in all 118 random books.
 
 A log-barrier divergence has no finite value when a binary excludes an asset, at each positive risk. The sequence can still give a book there, as it does when a bound of zero excludes the asset. That book is not a limit, and the same warning states it when a slot cuts the assets of zero risk.
 
 A held stage has a slack of `1.5e-8` for `Float64`. That is near the feasibility tolerance `1e-8` of an interior-point solver. The last stage of a log-barrier divergence can then fail. Clarabel failed in 4 of 60 random programmes of ten assets at its default tolerances, and in none at `1e-10`. State smaller tolerances in the `settings` of the solver when that stage fails.
+
+With ``K`` levels above zero and a solver that does not fail, the number of solves is:
+
+  - One when the assets of zero risk can hold the budget, except in the last case below.
+  - At most ``2 K + 1`` when they cannot, and three for an entropic divergence.
+  - At most one more than these ``2 K + 1`` for a penalty under a norm that is not squared.
+  - At most ``K + 2`` when these assets can hold the budget and a floor above zero stands beside such a penalty.
+
+A true zero counts as one level here. A stage that a solver fails on can be solved again, see [`settle_active_stage!`](@ref).
 
 # Mathematical definition
 
@@ -1417,7 +1436,7 @@ Where:
 
 The entropic divergence has terms of two orders alone, whatever the number of levels. Its first problem minimises the mean level ``\\sum_{i} k_{i} w_{i}``. Its last one minimises the relative entropy to the coefficients ``c_{i}``, so it keeps the ratio of two levels that a slot ties.
 
-Under an [`LInfNorm`](@ref) the largest deviation hides each lower level, so the programme at a small risk has many minimisers. The sequence gives the one with the least deviation on each lower level.
+Under an [`LInfNorm`](@ref) the largest deviation hides each lower level, so the programme at a small risk has many minimisers. The sequence gives the one with the least deviation on each lower level. A floor above zero is an exception, because it can set the norm of its level. The other assets of that level are then free under the norm, and the book is one of the minimisers. When one solve gives the answer, these assets stay at their least weights.
 
 When each asset above level zero can stay at its least weight, zero clipped to its bounds, that is the minimiser of each term. The answer then needs the last problem alone, unless a floor above zero puts a penalty before it.
 
@@ -1434,7 +1453,7 @@ With no levels, add the objective with [`set_clustering_weight_finaliser_alg!`](
  3. Otherwise solve the stages with [`solve_level_stages!`](@ref). A stage that fails is a failure of the programme, so the fallback chain of the head can run. The answer of an earlier stage is not the limit.
  4. After a failure, call [`warn_quadratic_hold`](@ref).
  5. Give each asset that is still fixed its least weight exactly, and not to the tolerance of the solver.
- 6. Call [`warn_integer_levels`](@ref).
+ 6. When a level above zero is the active one, call [`warn_integer_levels`](@ref).
 
 # Arguments
 
@@ -1472,9 +1491,10 @@ function solve_finaliser_programme!(model::JuMP.Model, alg::WfF_ProjG, wi::VecNu
     w = get_w(model)
     set_clustering_weight_finaliser_alg!(model, alg, wi[own], w[own])
     name, trials = solve_with_any!(model, slv)
+    m = 0
     if isnothing(name) || last(penalty_stage(model, alg, held_stage(st, lo, 0), wl)) > 0
-        name, trials = solve_level_stages!(model, alg, lo, st, wi, wl, cbr, slv, name,
-                                           trials)
+        m, name, trials = solve_level_stages!(model, alg, wb, st, wi, wl, cbr, slv, name,
+                                              trials)
     end
     res = JuMPResult(; trials = trials, success = !isnothing(name))
     if !res.success
@@ -1484,7 +1504,9 @@ function solve_finaliser_programme!(model::JuMP.Model, alg::WfF_ProjG, wi::VecNu
     x = JuMP.value.(w)
     held = JuMP.is_fixed.(w)
     x[held] .= lo[held]
-    warn_integer_levels(model, alg, st, lo, x)
+    if m > 0
+        warn_integer_levels(model, alg, st, lo, x)
+    end
     return res, x
 end
 

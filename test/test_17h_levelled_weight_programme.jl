@@ -229,6 +229,15 @@ end
                                lcse = cut))
         @test solved(rc)
         @test w ≈ [0.5, 0, 0.5, 0] atol = 1e-6
+        # Asset 4 can hold no weight above zero, so it takes no place of the slot: with a bound
+        # of zero, and with a threshold above its bound beside a short side.
+        for (lb, ub4, lt) in ((zeros(4), 0.0, nothing),
+                              (fill(-0.1, 4), 0.2, Threshold(; val = [0, 0, 0, 0.3])))
+            rc, w = fin(rel(L1Norm()), c, k, free(4; lb = lb, ub = [1, 1, 1, ub4]);
+                        slv = highs, card = 3, lcse = cut, lt = lt)
+            @test solved(rc)
+            @test w ≈ [0.47, 0.03, 0.5, 0] atol = 1e-6
+        end
         # No integer variable, and then assets of zero risk that hold the budget.
         rc, w = @test_logs(min_level = warn,
                            fin(rel(L1Norm()), c, k, free(4); slv = highs, lcse = cut))
@@ -238,6 +247,13 @@ end
                            fin(rel(L1Norm()), c, k, free(4); slv = highs, card = 3))
         @test solved(rc)
         @test w ≈ [0.97, 0.03, 0, 0] atol = 1e-6
+        # The penalty beside the floors frees asset 4, and the slot cuts nothing.
+        rc, w = @test_logs(min_level = warn,
+                           fin(rel(LInfNorm()), [0.7, 0.3, 1, 2], k,
+                               free(4; lb = [0, 0, 0.1, 0.1]); slv = highs, card = 4,
+                               linf = 0.5))
+        @test solved(rc)
+        @test w ≈ [0.35, 0.35, 0.1, 0.2] atol = 1e-5
         # Each other norm has the warning, and a divergence of an exact limit has none.
         rc, w = @test_logs((:warn, text), match_mode = :any,
                            fin(rel(LInfNorm()), c, k, free(4); slv = highs, card = 3,
@@ -533,6 +549,16 @@ end
             @test solved(rc)
             @test w ≈ [0.6, 0.4, 0, 0] atol = 1e-3
             @test all(iszero, w[3:4])
+        end
+        # The failure releases level one, and the floor on level two releases it again for the
+        # stage of the penalty. The model holds its term one time.
+        for (n, x) in ((L2Norm(), [18.9 / 43, 18.9 / 43, 0.9 / 43, 0.1]),
+                       (LpNorm(; p = 3), [0.3, 0.3, 0.3, 0.1]), (LInfNorm(), [0.3, 0.3, 0.3, 0.1]))
+            rc, w = fin(rel(n), c, [0, 0, 1, 2], free(4; lb = [0, 0, 0, 0.1]);
+                        slv = fails(clarabel, 1:1),
+                        l2 = L2Regularisation(; val = 0.5, alg = QuadraticRiskExpression()))
+            @test solved(rc)
+            @test w ≈ x atol = 1e-4
         end
         # A second failure on the same stage is a failure of the finaliser.
         rc, _ = fin(rel(L2Norm()), c, [0, 0, 1, 1], free(4); slv = fails(clarabel, (1, 3)),
