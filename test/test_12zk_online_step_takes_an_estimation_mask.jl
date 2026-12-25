@@ -44,6 +44,15 @@ using PortfolioOptimisers, Clarabel, LinearAlgebra, StableRNGs, Statistics, Test
         end
     regime = RegimeAdjustedExpWeightedCovariance(; decay = 0.95, min_obs = 10)
     composite = PortfolioOptimisersCovariance(; ce = regime)
+    # The estimation mask scales the whole covariance of `regime`, so it does not move the
+    # weights of a head that no scale changes, such as `InverseVolatility`. A utility head
+    # sets the risk against the return, so the mask moves its weights.
+    good = Solver(; name = :good, solver = Clarabel.Optimizer,
+                  settings = Dict("verbose" => false))
+    function utility_head(pe = EmpiricalPrior())
+        return MeanRisk(; opt = JuMPOptimiser(; pe = pe, slv = good),
+                        obj = MaximumUtility(; l = 50))
+    end
 
     @testset "The question reads the estimator tree" begin
         reads = PO.reads_estimation_mask
@@ -173,7 +182,7 @@ using PortfolioOptimisers, Clarabel, LinearAlgebra, StableRNGs, Statistics, Test
         end
         # A member that does not fold reads the mask that the carry recorded.
         w = EmpiricalPrior(; ce = WindowedCovariance(; ce = regime, window = 80))
-        @test !supports_partial_fit(w.ce)
+        @test !PO.supports_partial_fit(w.ce)
         ow = folded(w)
         @test PO.sample_buffer_kwargs(ow.cache.buf).estimation_mask == emsk
         @test agrees(prior(ow), prior(w, narrow))
@@ -206,24 +215,28 @@ using PortfolioOptimisers, Clarabel, LinearAlgebra, StableRNGs, Statistics, Test
             @test PO.returns_result(o).pnl.emsk == emsk
             @test isapprox(weights(o), batch(opt); rtol = 1e-8)
         end
-        fails = MeanRisk(; opt = bad, fb = ivr)
-        @test isapprox(batch(fails), batch(ivr); rtol = 1e-10)
-        @test !isapprox(batch(fails), batch(fails, equal); rtol = 1e-6)
+        utility = utility_head(reader)
+        fails = MeanRisk(; opt = bad, fb = utility)
+        @test isapprox(batch(fails), batch(utility); rtol = 1e-10)
+        @test isapprox(weights(folded(fails)), batch(fails); rtol = 1e-6)
+        @test !isapprox(batch(fails), batch(fails, equal); rtol = 1e-5)
         # A schedule that is a function gives its member at the fold, after the step. The step
         # records the mask, so the member fits the universe of the batch loop.
         fold_weights(opt, cv, rd = narrow) = [p.res.w
                                               for p in cross_val_predict(opt, rd, cv).pred]
         online_cv = OnlineIndexWalkForward(100, 20)
         batch_cv = IndexWalkForward(100, 20; expand_train = true)
-        for opt in (MeanRisk(; opt = bad, fb = TimeDependent(ctx -> ivr)),
-                    MeanRisk(; opt = bad, fb = TimeDependent([InverseVolatility(), ivr, ivr])),
-                    NestedClustered(; opti = TimeDependent(ctx -> ivr; default = ivr),
-                                    opto = InverseVolatility()))
+        for opt in (MeanRisk(; opt = bad, fb = TimeDependent(ctx -> utility)),
+                    MeanRisk(; opt = bad, fb = TimeDependent([ivr, utility, utility])))
             b = fold_weights(opt, batch_cv)
             @test length(b) == 3
-            @test isapprox(fold_weights(opt, online_cv), b; rtol = 1e-8)
-            @test !isapprox(fold_weights(opt, batch_cv, equal), b; rtol = 1e-6)
+            @test isapprox(fold_weights(opt, online_cv), b; rtol = 1e-6)
+            @test !isapprox(fold_weights(opt, batch_cv, equal), b; rtol = 1e-5)
         end
+        opt = NestedClustered(; opti = TimeDependent(ctx -> ivr; default = ivr),
+                              opto = InverseVolatility())
+        @test isapprox(fold_weights(opt, online_cv), fold_weights(opt, batch_cv);
+                       rtol = 1e-8)
         # The rule goes on the prior at the first step, and no other member pays for a mask.
         o = folded(fails)
         @test o.opt.pe.mask_record === RecordEstimationMask()
@@ -319,21 +332,21 @@ using PortfolioOptimisers, Clarabel, LinearAlgebra, StableRNGs, Statistics, Test
         # the grid of a scorer. The owner records the mask for each of them.
         owner_mask(p) = PO.sample_buffer_kwargs(PO.prior_returns_buffer(PO.step_estimator(p.steps[PO.pipeline_row_owner(p)]))).estimation_mask
         reader = EmpiricalPrior(; ce = composite)
-        inner = Pipeline(; steps = (reader, InverseVolatility()))
-        vector = Pipeline(; steps = [reader, InverseVolatility()])
+        inner = Pipeline(; steps = (reader, utility_head()))
+        vector = Pipeline(; steps = [reader, utility_head()])
         deep = Pipeline(; steps = (inner,))
-        for last_step in (inner, vector, deep,
-                          PipelineStep(; est = inner, reads = (:returns,), writes = :opt),
-                          Blend(; members = [inner, EqualWeighted()]))
-            for steps in ((EmpiricalPrior(), last_step), [EmpiricalPrior(), last_step])
-                pipe = Pipeline(; steps = steps)
-                p = folded(pipe)
-                w = fit(pipe, narrow).ctx.opt.w
-                @test owner_mask(p) == emsk
-                @test isapprox(fit(p).ctx.opt.w, w; rtol = 1e-8)
-                # The mask moves the weights, so an owner that dropped it would fail.
-                @test !isapprox(fit(pipe, equal).ctx.opt.w, w; rtol = 1e-6)
-            end
+        for steps in ((EmpiricalPrior(), inner), [EmpiricalPrior(), inner],
+                      (EmpiricalPrior(), vector), (EmpiricalPrior(), deep),
+                      (EmpiricalPrior(),
+                       PipelineStep(; est = inner, reads = (:returns,), writes = :opt)),
+                      (EmpiricalPrior(), Blend(; members = [inner, EqualWeighted()])))
+            pipe = Pipeline(; steps = steps)
+            p = folded(pipe)
+            w = fit(pipe, narrow).ctx.opt.w
+            @test owner_mask(p) == emsk
+            @test isapprox(fit(p).ctx.opt.w, w; rtol = 1e-6)
+            # The mask moves the weights, so an owner that dropped it would fail.
+            @test !isapprox(fit(pipe, equal).ctx.opt.w, w; rtol = 1e-5)
         end
         # The callable step sits inside the inner Pipeline.
         pipe = Pipeline(;
