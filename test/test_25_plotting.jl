@@ -20,6 +20,17 @@ function PortfolioOptimisers.is_round_off_spread(::EveryPlottedConstant, ::Numbe
                                                  ::Number, ::Integer)
     return true
 end
+# A Mean Test of the user that counts its calls, so a figure that leaves the count at zero did
+# not pass the test to its table.
+struct CountedPlotTest <: PortfolioOptimisers.AbstractMeanTestEstimator
+    calls::Base.RefValue{Int}
+end
+CountedPlotTest() = CountedPlotTest(Ref(0))
+function PortfolioOptimisers.mean_test(mt::CountedPlotTest, c::PortfolioOptimisers.VecNum,
+                                       window::Real, rng)
+    mt.calls[] += 1
+    return PortfolioOptimisers.mean_test(OverlapMeanTest(), c, window, rng)
+end
 @testset "Plotting" begin
     using Test, PortfolioOptimisers, StatsPlots, GraphRecipes, Clarabel, CSV, TimeSeries,
           TOML, LinearAlgebra, Random, Statistics, StatsBase
@@ -1528,6 +1539,25 @@ end
         @test all(isequal.(plot_forecast_portfolio_decay(fe_fp, rd_fp, csfm_fp; n = 3,
                                                          ppy = p2).series_list[1][:y],
                            t_dc2.rank_ann_return))
+        # The Mean Test and the rule of a constant series reach the table of each window
+        # figure (#3071). They fell into `kwargs...` too, and the chart took them in silence.
+        t_dcf = forecast_decay(fe_fp, eps_fp; n = 3, constant = EveryPlottedConstant())
+        @test !isequal(t_dcf.rank_sharpe, t_dc.rank_sharpe)
+        for (f, verb) in ((plot_forecast_ic_by_holding_period, forecast_holding_period),
+                          (plot_forecast_portfolio_by_holding_period, forecast_holding_period),
+                          (plot_forecast_ic_decay, forecast_decay),
+                          (plot_forecast_portfolio_decay, forecast_decay)),
+            args in ((fe_fp, eps_fp), (fe_fp, rd_fp, csfm_fp))
+
+            mt, mv = CountedPlotTest(), CountedPlotTest()
+            p_mt = f(args...; n = 3, mt = mt, constant = EveryPlottedConstant())
+            t_mt = verb(args...; n = 3, mt = mv, constant = EveryPlottedConstant())
+            @test mt.calls[] == mv.calls[] > 0
+            if length(p_mt.series_list) == 4
+                @test isequal(p_mt.series_list[2][:y], t_mt.rank_sharpe)
+                @test isequal(p_mt.series_list[4][:y], t_mt.zscore_sharpe)
+            end
+        end
         # The carrier-and-block arity builds the target history off the block, so it draws
         # the same table without the caller holding one.
         @test all(isequal.(plot_forecast_ic_decay(fe_fp, rd_fp, csfm_fp; n = 3).series_list[2][:y],
@@ -1604,6 +1634,29 @@ end
         @test unique([sr[:label] for sr in p_one.series_list]) == ["Forecast 1"]
         @test length(p_one[1][:xaxis][:ticks][2]) == 12
         @test is_plot(plot_forecast_evaluation_summary(fe_fp, csfm_fp))
+        # Every keyword of the summary goes to the summary, and none to the chart (#3071).
+        bars_fp(p) = [sr[:y] for sr in p.series_list]
+        fs_flat = forecast_evaluation_summary(fe_fp; constant = EveryPlottedConstant())
+        @test iszero(fs_flat.rank_ann_volatility)
+        for args in ((fe_fp,), ([fe_fp],), (fe_fp, csfm_fp), ([fe_fp], csfm_fp))
+            mt = CountedPlotTest()
+            b_flat = bars_fp(plot_forecast_evaluation_summary(args...; mt = mt,
+                                                              constant = EveryPlottedConstant()))
+            @test mt.calls[] == 2
+            @test isequal(b_flat,
+                          bars_fp(plot_forecast_evaluation_summary(forecast_evaluation_summary(args...;
+                                                                                               constant = EveryPlottedConstant()))))
+            @test !isequal(b_flat, bars_fp(plot_forecast_evaluation_summary(args...)))
+        end
+        # Evaluations on different dates raise, unless the caller aligns or lists them.
+        @test_throws PortfolioOptimisers.ConflictingArgumentError plot_forecast_evaluation_summary([fe_fp,
+                                                                                                    fe3_fp])
+        for kw in ((; align = true), (; paired = false))
+            @test isequal(bars_fp(plot_forecast_evaluation_summary([fe_fp, fe3_fp]; kw...)),
+                          bars_fp(plot_forecast_evaluation_summary(forecast_evaluation_summary([fe_fp,
+                                                                                                fe3_fp];
+                                                                                               kw...))))
+        end
         @test is_plot(plot_forecast_evaluation_summary([fe_fp]; quantiles = (0.2,)))
         @test is_plot(plot_forecast_evaluation_summary([fe_fp], csfm_fp;
                                                        weighting = RegressionWeightMetric(),

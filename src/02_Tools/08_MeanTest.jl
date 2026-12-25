@@ -1854,7 +1854,7 @@ A difference has the round-off of its terms. A return is a ratio of two prices l
 
   - `x`: The series, a vector or a lazy filter of one, such as its finite entries.
   - `c`: The size of the terms that a difference takes away from. It is one for a series of returns. For the difference of two series of returns it is the size of the two price ratios together. That is two plus the largest absolute return of each series. It defaults to zero, for a series that is no difference, such as a coefficient.
-    When the terms come from a shorter number type than the entries of `x`, the caller multiplies the size by the ratio of the two [`round_off_unit`](@ref) values, as [`performance_summary`](@ref) does for a benchmark of another type.
+    The terms can come from a shorter number type than the entries of `x`. The caller then multiplies the size by the ratio of the two [`round_off_unit`](@ref) values. [`performance_summary`](@ref) does so for a benchmark of another type.
   - `n`: The number of entries. A lazy filter has no length, so its caller counts them.
   - $(arg_dict[:constant_series])
 
