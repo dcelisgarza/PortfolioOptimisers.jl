@@ -19,7 +19,24 @@ An asset of exactly zero risk takes the whole book of an inverse-risk optimiser,
 PortfolioOptimisers.schur_repair_flag(::MyAlgorithm, flag::Bool, ::Number) = flag
 ```
 
-**A slot of a [`JuMPWeightFinaliser`](@ref) can need a few solves.** The finaliser has one solve when the assets of zero risk can hold the book inside the slot. Otherwise it has up to two solves for each Weight Level that the book uses, and one more. State a [`SquaredL2Norm`](@ref) when the block also holds a penalty. Under a norm that is not squared, the penalty comes before the deviation of the assets of zero risk when a slot cuts them, as in the limit of the programme. The deviation then decides only among the books of least penalty. That form can add a quadratic row, which a solver of linear programmes refuses.
+**A slot of a [`JuMPWeightFinaliser`](@ref) can need a few solves.** The finaliser has one solve when the assets of zero risk can hold the book inside the slot. Otherwise it has up to two solves for each Weight Level that the book uses, and one more.
+
+**A penalty beside a slot has two forms.** They differ only when a slot cuts the assets of zero risk, under a relative deviation and a norm that is not squared. The new field `pen` of [`ErrorWeightFinaliser`](@ref) picks the form:
+
+- [`LimitPenaltyPlacement`](@ref), the default, gives the exact limit of the programme. The penalty comes before the deviation of the assets of zero risk, so its size has no effect.
+- [`LevelZeroPenaltyPlacement`](@ref) adds the penalty to the deviation of these assets. The weights then move smoothly with the size of the penalty.
+
+Take a book that holds `[0.7, 0.3]` in two assets of zero risk. Two other assets have inverse risks in the ratio 1 to 2. A slot holds the first two assets at 0.4 together, and the block has an L2 penalty of 0.5. The default gives `[0.2, 0.2, 0.12, 0.48]`, and the second form gives `[0.19384, 0.20616, 0.12, 0.48]`:
+
+```julia
+JuMPWeightFinaliser(; slv = slv, l2 = L2Regularisation(; val = 0.5),
+                    alg = ErrorWeightFinaliser(; alg = L2Norm(),
+                                               pen = LevelZeroPenaltyPlacement()))
+```
+
+The default form adds a quadratic row when a custom objective term is quadratic, or when a quadratic L2 penalty stands beside a custom term or an integer variable. A solver that takes no such row then fails, and the warning names the second form.
+
+**A positional call of [`ErrorWeightFinaliser`](@ref) breaks.** It takes `pen` as a third argument, and the old call raises a `MethodError`. A call with keywords needs no change.
 
 **A positional call of the constructor of seven results breaks.** It takes one argument more, and the old call raises a `MethodError`. The results are [`NaiveOptimisationResult`](@ref), [`HierarchicalResult`](@ref), [`SchurComplementHierarchicalRiskParityResult`](@ref), [`NestedClusteredResult`](@ref), [`StackingResult`](@ref), [`SubsetResamplingResult`](@ref) and [`BlendResult`](@ref). The new argument `wl` comes directly after `w`, and `nothing` is the value of a book with no levels. A call with keywords needs no change:
 

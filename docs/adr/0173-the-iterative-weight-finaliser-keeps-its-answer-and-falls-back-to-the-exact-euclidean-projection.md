@@ -119,9 +119,18 @@ on one of the other assets it did not reach the fallback: that asset took the wh
    the answer, so such a book has one solve. Otherwise one solve minimises the term of each level,
    from the highest level in use to the first, and holds it. The last solve has the objective of the
    finaliser. The entropic divergence needs one solve for all the levels above zero, whatever their
-   number. A penalty of the block belongs to level zero, except under a norm that is not squared: the
-   small risk gives it a level of its own there, `K (p - 1) / p` (`penalty_level`), and it has a stage
-   before level zero, as in the second stage of a `DiagonalProjection`. A stage that fails is a failure of the finaliser, so the fallback chain runs.
+   number. A stage that fails is a failure of the finaliser, so the fallback chain runs.
+   A penalty of the block belongs to level zero, except under a norm that is not squared. The small
+   risk gives it a level of its own there, `K (p - 1) / p` (`penalty_level`), with a stage before
+   level zero, as in the second stage of a `DiagonalProjection`. That is the exact limit, and its
+   answer does not read the size of the penalty. The maintainer ruled on 2026-12-25 that it is the
+   default, and that the smooth form is a second type. The field `pen` of `ErrorWeightFinaliser`
+   holds the choice, `LimitPenaltyPlacement` or `LevelZeroPenaltyPlacement`, two real procedures and
+   so two types (ADR 0222). The field sits there because only a relative deviation reads it.
+   The stage of a strictly convex penalty, L2 or Lp, ends the sequence, because its book is unique.
+   No row holds that penalty, so no slack moves the weights: a row that held it moved them by
+   `1.5e-4`. An integer variable can tie two books, and a custom term has no known curvature, so a
+   row holds the penalty in these two cases.
 3. **The loop gives the exact limit under a floor.** At a small positive risk the loop pins an asset
    at a floor under its share and never frees it, so it has no sharp limit there. The exact limit
    gives the asset its share.
@@ -134,6 +143,8 @@ near `1 / eps`, so the ratio of two levels was `1.5e-8` for one level above zero
 `2.5e-3` for three, and the answer missed the limit by a term of that order. The entropic form needed
 one scale for each level, and it lost the ratio of two levels that a row ties. An objective of a user
 alone keeps these targets (`target_level_ratio`), because the library does not know its stages.
+Refused: the placement as a field of `JuMPWeightFinaliser`, where a Projection Geometry would carry
+a field with no effect.
 Refused: a book of an earlier stage as the answer of a failed one, because it is not the limit.
 Refused: a second vector in the call of the finaliser, which breaks each method of a user and holds
 two levels only. A filled vector from the head, which gives the Euclidean finaliser a book that is
