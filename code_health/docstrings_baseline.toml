@@ -284,13 +284,13 @@ commit = "b0bd54d7d67"
 "src/13_Fees.jl" = { long_sentence = 23, so_opener = 5, rationale = 1, history = 1, private_word = 11, summary_link = 1, words = 9647 }
 "src/14_NetReturnsDrawdowns.jl" = { long_sentence = 95, modal = 9, semicolon = 17, so_opener = 1, history = 1, private_word = 6, filler = 1, bold_label = 8, summary_long = 2, no_typedef = 1, unknown_section = 2, section_order = 2, words = 11091 }
 "src/15_Tracking.jl" = { long_sentence = 10, long_paragraph = 6, so_opener = 10, private_word = 1, words = 4827 }
-"src/16_RiskMeasures/01_Base_RiskMeasures.jl" = { long_sentence = 100, long_paragraph = 4, modal = 26, semicolon = 16, so_opener = 12, rationale = 2, history = 3, private_word = 23, bold_label = 6, summary_link = 2, summary_long = 6, words = 13846 }
+"src/16_RiskMeasures/01_Base_RiskMeasures.jl" = { long_sentence = 100, long_paragraph = 4, modal = 26, semicolon = 16, so_opener = 12, rationale = 2, history = 3, private_word = 23, bold_label = 6, summary_link = 2, summary_long = 6, words = 13817 }
 "src/16_RiskMeasures/02_Variance.jl" = { long_sentence = 40, long_paragraph = 2, modal = 3, so_opener = 6, filler = 1, summary_link = 3, summary_long = 1, unknown_section = 3, words = 5406 }
 "src/16_RiskMeasures/03_MomentRiskMeasures.jl" = { long_sentence = 17, long_paragraph = 2, so_opener = 4, summary_long = 1, unknown_section = 2, words = 3734 }
 "src/16_RiskMeasures/04_Kurtosis.jl" = { long_sentence = 6, unknown_section = 1, words = 943 }
 "src/16_RiskMeasures/05_NegativeSkewness.jl" = { long_sentence = 6, long_paragraph = 1, modal = 1, so_opener = 1, unknown_section = 1, words = 861 }
 "src/16_RiskMeasures/06_XatRisk/01_XatRisk.jl" = { long_sentence = 12, long_paragraph = 2, modal = 1, so_opener = 6, notjust = 1, summary_long = 1, unknown_section = 4, words = 5096 }
-"src/16_RiskMeasures/06_XatRisk/02_ConditionalXatRisk.jl" = { long_sentence = 13, rationale = 1, summary_long = 3, unknown_section = 7, words = 4694 }
+"src/16_RiskMeasures/06_XatRisk/02_ConditionalXatRisk.jl" = { long_sentence = 13, rationale = 1, summary_long = 3, unknown_section = 7, words = 5068 }
 "src/16_RiskMeasures/06_XatRisk/03_EntropicXatRisk.jl" = { long_sentence = 5, so_opener = 5, summary_long = 3, unknown_section = 4, words = 2252 }
 "src/16_RiskMeasures/06_XatRisk/04_RelativisticXatRisk.jl" = { long_sentence = 11, so_opener = 2, private_word = 1, summary_long = 3, unknown_section = 4, words = 3472 }
 "src/16_RiskMeasures/06_XatRisk/05_PowerNormXatRisk.jl" = { long_sentence = 1, long_paragraph = 1, so_opener = 2, summary_long = 3, unknown_section = 4, words = 2614 }
@@ -312,9 +312,9 @@ commit = "b0bd54d7d67"
 "src/16_RiskMeasures/21_MedianAbsoluteDeviationRisk.jl" = { long_sentence = 4, so_opener = 2, unknown_section = 1, words = 1169 }
 "src/16_RiskMeasures/22_NonOptimisationRiskMeasures.jl" = { long_sentence = 6, long_paragraph = 1, modal = 1, summary_long = 1, unknown_section = 2, words = 1811 }
 "src/16_RiskMeasures/23_AdjustRiskContributions.jl" = { long_sentence = 17, long_paragraph = 1, so_opener = 2, words = 3060 }
-"src/16_RiskMeasures/24_ExpectedRisk.jl" = { long_sentence = 47, long_paragraph = 3, modal = 4, so_opener = 9, rationale = 1, private_word = 9, unknown_section = 9, words = 7801 }
+"src/16_RiskMeasures/24_ExpectedRisk.jl" = { long_sentence = 47, long_paragraph = 3, modal = 4, so_opener = 9, rationale = 1, private_word = 9, unknown_section = 9, words = 7890 }
 "src/16_RiskMeasures/25_RiskMeasureTools.jl" = { long_sentence = 2, so_opener = 2, section_order = 1, words = 1290 }
-"src/16_RiskMeasures/26_WorstCaseDistribution.jl" = { long_sentence = 4, long_paragraph = 1, so_opener = 1, words = 2270 }
+"src/16_RiskMeasures/26_WorstCaseDistribution.jl" = { long_sentence = 4, long_paragraph = 1, so_opener = 1, words = 2924 }
 "src/17_Optimisation/01_Base_Optimisation/01_OptimisationTypes.jl" = { long_sentence = 11, so_opener = 5, words = 3105 }
 "src/17_Optimisation/01_Base_Optimisation/02_PipeRouting.jl" = { so_opener = 5, rationale = 1, words = 1049 }
 "src/17_Optimisation/01_Base_Optimisation/03_TimeDependent.jl" = { long_sentence = 13, long_paragraph = 1, so_opener = 18, section_order = 1, words = 5636 }
@@ -348,7 +348,7 @@ commit = "b0bd54d7d67"
 "src/17_Optimisation/05_JuMP/01_Base_JuMPOptimisation/02_JuMPModelAccessors.jl" = { long_sentence = 12, long_paragraph = 3, modal = 1, words = 2798 }
 "src/17_Optimisation/05_JuMP/01_Base_JuMPOptimisation/03_JuMPModelState.jl" = { long_sentence = 10, modal = 3, words = 1471 }
 "src/17_Optimisation/05_JuMP/01_Base_JuMPOptimisation/04_FrontierSweep.jl" = { long_sentence = 8, long_paragraph = 2, modal = 1, words = 1914 }
-"src/17_Optimisation/05_JuMP/01_Base_JuMPOptimisation/05_JuMPModelSetup.jl" = { long_sentence = 5, long_paragraph = 1, words = 2605 }
+"src/17_Optimisation/05_JuMP/01_Base_JuMPOptimisation/05_JuMPModelSetup.jl" = { long_sentence = 5, long_paragraph = 1, words = 4562 }
 "src/17_Optimisation/05_JuMP/02_JuMPConstraints/01_MIPIndicators.jl" = { long_sentence = 62, long_paragraph = 3, modal = 6, semicolon = 18, so_opener = 13, rationale = 1, history = 1, private_word = 2, emdash = 28, summary_long = 3, unknown_section = 4, section_order = 1, words = 7077 }
 "src/17_Optimisation/05_JuMP/02_JuMPConstraints/02_Returns_and_ObjectiveFunctions/01_ReturnEstimators.jl" = { long_sentence = 9, long_paragraph = 3, so_opener = 6, rationale = 1, private_word = 4, words = 3024 }
 "src/17_Optimisation/05_JuMP/02_JuMPConstraints/02_Returns_and_ObjectiveFunctions/02_ObjectiveFunctions.jl" = { long_sentence = 5, long_paragraph = 3, so_opener = 5, rationale = 1, words = 6077 }
@@ -381,7 +381,7 @@ commit = "b0bd54d7d67"
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/04_KurtosisConstraints.jl" = { long_sentence = 4, so_opener = 3, unknown_section = 3, words = 1681 }
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/05_NegativeSkewnessConstraints.jl" = { long_sentence = 1, words = 291 }
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/06_XatRisk/01_XatRiskConstraints.jl" = { long_sentence = 4, semicolon = 1, so_opener = 2, unknown_section = 6, words = 1572 }
-"src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/06_XatRisk/02_ConditionalXatRiskConstraints.jl" = { long_sentence = 1, semicolon = 2, unknown_section = 7, words = 2585 }
+"src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/06_XatRisk/02_ConditionalXatRiskConstraints.jl" = { long_sentence = 1, semicolon = 2, unknown_section = 7, words = 3596 }
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/06_XatRisk/03_EntropicXatRiskConstraints.jl" = { long_sentence = 2, semicolon = 1, unknown_section = 1, words = 322 }
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/06_XatRisk/04_RelativisticXatRiskConstraints.jl" = { so_opener = 1, unknown_section = 3, words = 1024 }
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/06_XatRisk/05_PowerNormXatRiskConstraints.jl" = { unknown_section = 1, words = 316 }
@@ -389,7 +389,7 @@ commit = "b0bd54d7d67"
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/11_BrownianDistanceVarianceConstraints.jl" = { long_sentence = 2, so_opener = 2, unknown_section = 6, words = 1736 }
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/13_NoRiskConstraints.jl" = { emdash = 1, words = 85 }
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/15_TurnoverRiskMeasureConstraints.jl" = { long_sentence = 1, unknown_section = 1, words = 232 }
-"src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/16_TrackingRiskMeasureConstraints.jl" = { long_sentence = 9, so_opener = 1, bold_label = 3, unknown_section = 3, words = 1589 }
+"src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/16_TrackingRiskMeasureConstraints.jl" = { long_sentence = 9, so_opener = 1, bold_label = 3, unknown_section = 3, words = 1694 }
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/17_VarianceSkewKurtosisConstraints.jl" = { long_sentence = 9, so_opener = 1, unknown_section = 1, words = 913 }
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/18_GenericValueatRiskRangeConstraints.jl" = { long_sentence = 2, unknown_section = 1, words = 405 }
 "src/17_Optimisation/06_Meta/01_Base_MetaOptimisation.jl" = { long_sentence = 39, semicolon = 2, so_opener = 8, rationale = 1, summary_long = 1, section_order = 1, words = 5697 }
@@ -415,7 +415,7 @@ commit = "b0bd54d7d67"
 "src/17_Optimisation/10_OnlinePortfolioSelection/09_AdaptiveOptimistic.jl" = { long_sentence = 18, long_paragraph = 1, modal = 1, so_opener = 3, summary_link = 1, summary_long = 1, words = 2828 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/10_MetaLearning.jl" = { long_sentence = 3, long_paragraph = 2, so_opener = 4, words = 1536 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/11_AllocationRiskCeiling.jl" = { long_sentence = 21, long_paragraph = 3, modal = 5, so_opener = 7, words = 4309 }
-"src/17_Optimisation/10_OnlinePortfolioSelection/12_AllocationSetProgramme.jl" = { long_sentence = 64, long_paragraph = 5, modal = 3, semicolon = 2, so_opener = 8, history = 1, endash = 1, words = 7525 }
+"src/17_Optimisation/10_OnlinePortfolioSelection/12_AllocationSetProgramme.jl" = { long_sentence = 63, long_paragraph = 5, modal = 3, semicolon = 2, so_opener = 8, history = 1, endash = 1, words = 8409 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/13_SparsePortfolioAlgorithms.jl" = { long_sentence = 4, summary_long = 1, words = 1279 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/14_InvestableStep.jl" = { long_sentence = 19, modal = 2, so_opener = 5, words = 3615 }
 "src/17_Optimisation/11_ProjectionWeightFinalisers.jl" = { long_sentence = 5, summary_long = 1, words = 7147 }
