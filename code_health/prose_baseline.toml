@@ -12,4 +12,4 @@ glossary_terms = 308
 
 [file]
 "docs/src/migration.md" = { comment = 2, words = 78910 }
-"docs/src/next_release/weight-levels-of-a-mix.md" = { glossary = 1, words = 781 }
+"docs/src/next_release/weight-levels-of-a-mix.md" = { glossary = 1, words = 819 }

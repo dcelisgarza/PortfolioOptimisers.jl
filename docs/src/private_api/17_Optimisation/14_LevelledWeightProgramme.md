@@ -30,6 +30,7 @@ penalty_fixes_weights
 strictly_convex_term
 holds_integers
 warn_quadratic_hold
+warn_integer_levels
 minimiser_levels
 powered_weight_levels
 target_level_ratio

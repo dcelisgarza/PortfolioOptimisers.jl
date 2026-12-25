@@ -217,6 +217,59 @@ end
         end
     end
 
+    @testset "A slot with an integer variable that cuts the assets of zero risk" begin
+        c, k = [0.97, 0.03, 1, 0.5], [0, 0, 1, 1]
+        cut = rows([1.0 1 0 0], [0.5])
+        text = r"not always the exact limit"
+        warn = Base.CoreLogging.Warn
+        # With asset 2 out, asset 4 can hold its very small target. A last stage that does not
+        # count the excluded assets gives [0.47, 0.03, 0.5, 0].
+        rc, w = @test_logs((:warn, text), match_mode = :any,
+                           fin(rel(L1Norm()), c, k, free(4); slv = highs, card = 3,
+                               lcse = cut))
+        @test solved(rc)
+        @test w ≈ [0.5, 0, 0.5, 0] atol = 1e-6
+        # No integer variable, and then assets of zero risk that hold the budget.
+        rc, w = @test_logs(min_level = warn,
+                           fin(rel(L1Norm()), c, k, free(4); slv = highs, lcse = cut))
+        @test solved(rc)
+        @test w ≈ [0.47, 0.03, 0.5, 0] atol = 1e-6
+        rc, w = @test_logs(min_level = warn,
+                           fin(rel(L1Norm()), c, k, free(4); slv = highs, card = 3))
+        @test solved(rc)
+        @test w ≈ [0.97, 0.03, 0, 0] atol = 1e-6
+        # Each other norm has the warning, and a divergence of an exact limit has none.
+        rc, w = @test_logs((:warn, text), match_mode = :any,
+                           fin(rel(LInfNorm()), c, k, free(4); slv = highs, card = 3,
+                               lcse = cut))
+        @test solved(rc)
+        for alg in algs[2:8]
+            model = JuMP.Model()
+            JuMP.@variable(model, z, Bin)
+            st, lo = [0, 0, 1, 1], zeros(4)
+            exact = isa(alg, Union{EntropicProjection, TsallisProjection})
+            logs = exact ? () : ((:warn, text),)
+            @test_logs(logs..., min_level = warn,
+                       PO.warn_integer_levels(model, alg, st, lo, [0.5, 0, 0.5, 0]))
+            @test_logs(min_level = warn,
+                       PO.warn_integer_levels(model, alg, st, lo, [0.97, 0.03, 0, 0]))
+            @test_logs(min_level = warn,
+                       PO.warn_integer_levels(JuMP.Model(), alg, st, lo, [0.5, 0, 0.5, 0]))
+        end
+        # A model with no integer variable has no count, so its last stage is the old one.
+        model = JuMP.Model()
+        PO.set_model_scales!(model, 1.0, 1.0)
+        model[:k] = JuMP.@expression(model, 1)
+        model[:w] = JuMP.@variable(model, [1:4])
+        wb = free(4; ub = [0.3, 0.2, 1, 1])
+        PO.set_finaliser_bounds!(model, wb, 1.0)
+        res, _ = PO.solve_finaliser_programme!(model, rel(L1Norm()), limit(c, k), wb,
+                                               WL(c, k), nothing, highs)
+        @test res.success
+        @test !haskey(model, :level_excluded)
+        @test JuMP.isequal_canonical(model[:level_obj], model[:obj_expr])
+    end
+
     @testset "A penalty of the block" begin
         l2 = L2Regularisation(; val = 0.5, alg = QuadraticRiskExpression())
         c, k = [0.7, 0.3, 1, 2], [0, 0, 1, 1]

@@ -143,9 +143,13 @@ on one of the other assets it did not reach the fallback: that asset took the wh
    With an integer variable the sequence is not always the limit. An asset above level zero that a
    binary excludes has a relative deviation of one, a holding of the size of its target has none, and
    that holding takes weight from the other levels. Under the L1 norm and a cardinality slot that cuts
-   level zero, the sequence gave the limit in 24 of 90 random books. A count of the excluded assets in
-   the last stage gave 74 of 90. The exact choice needs the dual values of a mixed-integer stage. The
-   docstring states the limit of the method.
+   level zero, the sequence gave the limit in 75 of 287 random books. A count of the excluded assets in
+   the last stage gave 241 of 287. The maintainer ruled on 2026-12-25 that the last stage of the L1
+   norm holds this count, and that each norm logs a warning when a slot with an integer variable cuts
+   the assets of zero risk (`warn_integer_levels`). The exact choice needs the dual values of a
+   mixed-integer stage, and #3114 holds that work. The log-barrier divergence has no finite value
+   when a binary excludes an asset. The warning covers it and the finaliser does not fail, because a
+   bound of zero on the asset gives a book too, and the fallback of a failure reads no slot.
 3. **The loop gives the exact limit under a floor.** At a small positive risk the loop pins an asset
    at a floor under its share and never frees it, so it has no sharp limit there. The exact limit
    gives the asset its share.

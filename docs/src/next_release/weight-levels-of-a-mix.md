@@ -21,7 +21,7 @@ PortfolioOptimisers.schur_repair_flag(::MyAlgorithm, flag::Bool, ::Number) = fla
 
 **A slot of a [`JuMPWeightFinaliser`](@ref) can need a few solves.** The finaliser has one solve when the assets of zero risk can hold the book inside the slot. Otherwise it has up to two solves for each Weight Level that the book uses, and one more.
 
-**A cardinality slot can miss the limit.** With an integer variable the sequence of solves is not always the limit when a slot cuts the assets of zero risk. The docstring of [`solve_finaliser_programme!`](@ref PortfolioOptimisers.solve_finaliser_programme!) states the reason and the numbers. A book that the assets of zero risk can hold keeps its limit.
+**A cardinality slot can miss the limit.** With an integer variable the sequence of solves is not always the limit when a slot cuts the assets of zero risk. The finaliser then logs a warning. The book respects the bounds and the slots, but another choice of the assets can be the limit. The docstring of [`solve_finaliser_programme!`](@ref PortfolioOptimisers.solve_finaliser_programme!) states the reason and the numbers. An entropic and a Tsallis divergence keep the exact limit. To state the choice, set an upper bound of zero on each asset that must hold nothing.
 
 **A penalty beside a slot has two forms.** They differ only when a slot cuts the assets of zero risk or a floor holds another asset, under a relative deviation and a norm that is not squared. The new field `pen` of [`ErrorWeightFinaliser`](@ref) picks the form:
 
