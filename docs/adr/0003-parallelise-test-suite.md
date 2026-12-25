@@ -231,9 +231,9 @@ facts asked for it (#3110):
   number of parts comes from `parts` in `test/suite_times.toml`, and not from the matrix, so a part
   that the matrix lost is red. The test of the matrix runs inside a part, so it cannot find a lost
   part of its own. An API that gives no answer after some tries is red too.
-  A part that the API names with no result yet passes on the result of the matrix, which GitHub
-  gives after the last part ended. The first run of the split needed it: the API had no result for a
-  part 87 seconds after its end.
+  A part in its first attempt that the API names with no result yet passes on the result of the
+  matrix, which GitHub gives after the last part ended. The first run of the split needed it: the API
+  had no result for a part 87 seconds after its end.
 - **A line a minute in the log of a part.** `test/suite_monitor.jl` writes the free memory, the load
   and the files that run. It helps a reader of the live log. GitHub can lose the log with the runner,
   and then the name of the part is what remains.

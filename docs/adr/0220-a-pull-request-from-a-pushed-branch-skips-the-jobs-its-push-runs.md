@@ -186,9 +186,10 @@ The suite runs in four jobs (ADR 0003, amendment of 2026-12-25). The required ch
   `success`, the API must name each part that `test/suite_times.toml` counts and no other, and the
   last result of each must be `success`. A part that failed, was cancelled, timed out, lost its
   runner or is missing is red. An API that gives no answer after some tries is red too, and a run of
-  the `verdict` job again cures it. A part that the API names with no result yet passes on the
-  `success` of the matrix: GitHub starts the job after the last part ended, and the API can give the
-  result of a part minutes later. The result of the matrix alone is not enough: it says nothing of a
+  the `verdict` job again cures it. A part in its first attempt that the API names with no
+  result yet passes on the `success` of the matrix: GitHub starts the job after the last part ended,
+  and the API gave the result of one part more than 87 seconds late. In a later attempt it is red, for
+  the reason below. The result of the matrix alone is not enough: it says nothing of a
   part that the matrix lost, and GitHub does not document what it reads when a session runs one of
   two red parts again.
 - **The parts are not required.** Their names change with the number of parts, and a required name that

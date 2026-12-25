@@ -1493,7 +1493,7 @@ end
             word === nothing && matrix == "success" && continue
             jobs = page((part(i, i == k ? word : "success") for i in 1:3)...)
             code, out, summary, _ = suite_verdict(matrix, jobs)
-            name = something(word, "no-result")
+            name = something(word, "late")
             @test code == 1 && occursin("::error::Part $k-of-3 of the suite: $name.", out)
             @test occursin("| [$k-of-3](https://x/1) | $name |", summary)
             @test count("| success |", summary) == 2
@@ -1515,6 +1515,15 @@ end
         @test code == 1 && count("::error::", out) == 1
         @test occursin("::error::Part 2-of-3 of the suite: failure.", out)
         @test suite_verdict("success", page(part(1, nothing), part(2, "success")))[1] == 1
+
+        # In a second attempt, a part with no result can hide its failure in the first one.
+        for first in ("failure", "success")
+            again = page(part(1, "success"), part(2, first), part(3, "success"),
+                         part(2, nothing; attempt = 2))
+            code, out, _ = suite_verdict("success", again)
+            @test code == 1 &&
+                  occursin("::error::Part 2-of-3 of the suite: no-result.", out)
+        end
 
         # A part that no job runs is named: the first, a middle and the last, and all but one.
         for k in 1:3
