@@ -20,8 +20,8 @@ commit = "3a16555036"
 "ext/PortfolioOptimisersPlotsExt/08_AttributionPlots.jl" = { cyc = 4, cog = 5, arg = 7, macros = [] }
 "ext/PortfolioOptimisersPlotsExt/09_CrossValidationPlots.jl" = { cyc = 2, cog = 2, arg = 5, macros = [] }
 "ext/PortfolioOptimisersPlotsExt/10_FrontierPlots.jl" = { cyc = 5, cog = 9, arg = 16, macros = [] }
-"ext/PortfolioOptimisersPlotsExt/11_FactorDiagnosticsPlots.jl" = { cyc = 6, cog = 10, arg = 8, macros = [] }
-"ext/PortfolioOptimisersPlotsExt/12_ForecastEvaluationPlots.jl" = { cyc = 5, cog = 8, arg = 8, macros = [] }
+"ext/PortfolioOptimisersPlotsExt/11_FactorDiagnosticsPlots.jl" = { cyc = 6, cog = 10, arg = 9, macros = [] }
+"ext/PortfolioOptimisersPlotsExt/12_ForecastEvaluationPlots.jl" = { cyc = 5, cog = 8, arg = 10, macros = [] }
 "ext/PortfolioOptimisersPlotsExt/13_CovarianceForecastPlots.jl" = { cyc = 4, cog = 5, arg = 8, macros = [] }
 "ext/PortfolioOptimisersPlotsExt/14_ReportFigures.jl" = { cyc = 5, cog = 11, arg = 3, macros = [] }
 "ext/PortfolioOptimisersPlotsExt/15_ExogenousGraphPlots.jl" = { cyc = 7, cog = 13, arg = 5, macros = [] }
@@ -65,7 +65,7 @@ commit = "3a16555036"
 "src/02_Tools/05_Propagatable.jl" = { cyc = 10, cog = 19, arg = 6, macros = [] }
 "src/02_Tools/06_ForwardProperties.jl" = { cyc = 54, cog = 101, arg = 4, macros = [] }
 "src/02_Tools/07_VectorToScalarMeasures.jl" = { cyc = 3, cog = 4, arg = 4, macros = ["@propagatable"] }
-"src/02_Tools/08_MeanTest.jl" = { cyc = 7, cog = 10, arg = 11, macros = [] }
+"src/02_Tools/08_MeanTest.jl" = { cyc = 7, cog = 11, arg = 11, macros = [] }
 "src/02_Tools/09_MeanTestDraws.jl" = { cyc = 7, cog = 12, arg = 10, macros = [] }
 "src/02_Tools/10_UnitIntervalSearch.jl" = { cyc = 5, cog = 7, arg = 3, macros = [] }
 "src/03_InputData/01_AssetPanel.jl" = { cyc = 7, cog = 9, arg = 7, macros = [] }
@@ -199,7 +199,7 @@ commit = "3a16555036"
 "src/05_Moments/32_CrossSectionalFactorModel/09_CrossSectionalExposureDiagnostics.jl" = { cyc = 8, cog = 10, arg = 5, macros = [] }
 "src/05_Moments/32_CrossSectionalFactorModel/10_FactorModelSummary.jl" = { cyc = 6, cog = 8, arg = 12, macros = [] }
 "src/05_Moments/32_CrossSectionalFactorModel/11_CrossSectionalIdiosyncraticDiagnostics.jl" = { cyc = 6, cog = 8, arg = 5, macros = [] }
-"src/05_Moments/32_CrossSectionalFactorModel/12_CrossSectionalExposureIC.jl" = { cyc = 11, cog = 15, arg = 10, macros = [] }
+"src/05_Moments/32_CrossSectionalFactorModel/12_CrossSectionalExposureIC.jl" = { cyc = 6, cog = 11, arg = 10, macros = [] }
 "src/05_Moments/32_CrossSectionalFactorModel/13_CrossSectionalFactorisation.jl" = { cyc = 4, cog = 4, arg = 5, macros = [] }
 "src/05_Moments/33_CoverageUniverse.jl" = { cyc = 7, cog = 12, arg = 9, macros = [] }
 "src/05_Moments/34_PriceLevelExpectedReturns.jl" = { cyc = 9, cog = 13, arg = 6, macros = [] }
@@ -208,7 +208,9 @@ commit = "3a16555036"
 "src/05_Moments/37_GeodesicShrinkageCovariance.jl" = { cyc = 5, cog = 6, arg = 5, macros = ["@propagatable"] }
 "src/05_Moments/38_ElasticNet/01_PenaltyStrength.jl" = { cyc = 2, cog = 1, arg = 3, macros = [] }
 "src/05_Moments/38_ElasticNet/02_ElasticNet.jl" = { cyc = 8, cog = 12, arg = 8, macros = [] }
-"src/05_Moments/38_ElasticNet/03_CoordinateDescent.jl" = { cyc = 10, cog = 10, arg = 10, macros = [] }
+"src/05_Moments/38_ElasticNet/03_CoordinateDescent.jl" = { cyc = 10, cog = 10, arg = 7, macros = [] }
+"src/05_Moments/38_ElasticNet/04_LeastAngleRegression.jl" = { cyc = 10, cog = 14, arg = 4, macros = [] }
+"src/05_Moments/38_ElasticNet/05_StrengthPath.jl" = { cyc = 1, cog = 0, arg = 3, macros = [] }
 "src/05_Moments/38_ElasticNet/06_CrossValidatedStrength.jl" = { cyc = 2, cog = 2, arg = 3, macros = [] }
 "src/05_Moments/39_WeightedAvailableCase.jl" = { cyc = 9, cog = 11, arg = 9, macros = [] }
 "src/05_Moments/40_RobustCovariance/01_Base_RobustCovariance.jl" = { cyc = 5, cog = 5, arg = 7, macros = [] }
@@ -482,12 +484,12 @@ commit = "3a16555036"
 "src/17_Optimisation/14_LevelledWeightProgramme.jl" = { cyc = 9, cog = 12, arg = 9, macros = [] }
 "src/18_ExpectedReturns/01_ExpectedReturns.jl" = { cyc = 3, cog = 4, arg = 9, macros = ["@propagatable"] }
 "src/18_ExpectedReturns/02_BrinsonAttribution.jl" = { cyc = 2, cog = 1, arg = 7, macros = [] }
-"src/18_ExpectedReturns/03_PerformanceSummary.jl" = { cyc = 8, cog = 10, arg = 29, macros = [] }
-"src/18_ExpectedReturns/04_SharpeRatioInference.jl" = { cyc = 5, cog = 5, arg = 4, macros = [] }
-"src/18_ExpectedReturns/06_DoubleBootstrap.jl" = { cyc = 7, cog = 10, arg = 9, macros = [] }
+"src/18_ExpectedReturns/03_PerformanceSummary.jl" = { cyc = 8, cog = 10, arg = 30, macros = [] }
+"src/18_ExpectedReturns/04_SharpeRatioInference.jl" = { cyc = 5, cog = 5, arg = 5, macros = [] }
+"src/18_ExpectedReturns/06_DoubleBootstrap.jl" = { cyc = 7, cog = 10, arg = 10, macros = [] }
 "src/19_FactorAttribution/01_FactorAttribution_a.jl" = { cyc = 3, cog = 6, arg = 13, macros = [] }
 "src/19_FactorAttribution/01_FactorAttribution_b.jl" = { cyc = 3, cog = 3, arg = 3, macros = [] }
-"src/19_FactorAttribution/02_FactorAttributionRealised.jl" = { cyc = 3, cog = 3, arg = 11, macros = [] }
+"src/19_FactorAttribution/02_FactorAttributionRealised.jl" = { cyc = 3, cog = 3, arg = 12, macros = [] }
 "src/19_FactorAttribution/03_FactorAttributionRealisedMethods.jl" = { cyc = 5, cog = 5, arg = 7, macros = [] }
 "src/20_AssetSelection.jl" = { cyc = 7, cog = 11, arg = 4, macros = [] }
 "src/21_Pipeline/01_Base_Pipeline.jl" = { cyc = 5, cog = 8, arg = 8, macros = [] }

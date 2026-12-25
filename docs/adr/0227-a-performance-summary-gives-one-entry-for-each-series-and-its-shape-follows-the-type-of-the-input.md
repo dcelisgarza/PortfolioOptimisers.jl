@@ -85,8 +85,9 @@ summary for the same reason.
 **9. The table.** `DataFrames.DataFrame(ps)` gives one row for each entry, with the columns
 `:name`, `:path`, `:member`, `:date0`, `:date1`, `:n_periods`, the twelve released figures in the
 order of the struct, `:n_eff`, and one column for each extra measure, in the order of `measures`.
-`ppy`, `alpha`, `compound` and `rf` are one value for the whole summary, so they are table-level
-metadata.
+`ppy`, `alpha`, `compound`, `rf` and `constant` are one value for the whole summary, so they are
+table-level metadata. `constant` is the rule that decides when a series is constant to round-off
+(#3071).
 
 **10. The two other columnar summaries take the same rule.** `forecast_evaluation_summary(fe)` and
 `covariance_forecast_summary(cfer)` give scalar fields, equal to entry 1 of the vector method on

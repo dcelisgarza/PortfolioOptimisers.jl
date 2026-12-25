@@ -367,7 +367,7 @@ metric = "arg"
 rationale = "keyword-constructor-arity"
 
 # `PerformanceSummaryResult` checks its values in its constructor by the same rule (#2104), so its
-# constructor takes one argument for each of its 29 fields.
+# constructor takes one argument for each of its 30 fields.
 [[exemption]]
 path = "src/18_ExpectedReturns/03_PerformanceSummary.jl"
 definition = "PerformanceSummaryResult"
