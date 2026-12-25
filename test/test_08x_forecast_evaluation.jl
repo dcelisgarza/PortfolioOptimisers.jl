@@ -114,6 +114,14 @@ ELEVEN CONVENTIONS SHAPE THE PROBES.
 include(joinpath(@__DIR__, "parity_harness.jl"))
 include(joinpath(@__DIR__, "test06c_setup.jl"))
 include(joinpath(@__DIR__, "forecast_evaluation_fixture.jl"))
+
+# A rule of the user that calls every series constant, so a figure that keeps its volatility did
+# not receive the rule.
+struct EverySpreadConstant <: PortfolioOptimisers.AbstractConstantSeriesRule end
+function PortfolioOptimisers.is_round_off_spread(::EverySpreadConstant, ::Number, ::Number,
+                                                 ::Number, ::Integer)
+    return true
+end
 # The four fields of a `MeanTestResult`, in their order, for a test that reads them all.
 mean_test_values(r) = (r.t_stat, r.p_value, r.mean_ci_lower, r.mean_ci_upper)
 # The fields of a Result, in their order. The library defines `==` on no struct, so a test
@@ -1411,6 +1419,37 @@ end
 
             @test all(isnan, mean_test_values(PO.mean_test(t, v, 1, PO.mean_test_rng(t))))
         end
+        # A long series of a short type stops the sum from growing, so the computed mean
+        # leaves the range of the entries. The clamp keeps a constant series constant.
+        v16 = fill(Float16(0.1), 6000)
+        v16[7] = NaN16
+        for t in (mt, OverlapMeanTest())
+            @test all(isnan, mean_test_values(PO.mean_test(t, v16, 1, PO.mean_test_rng(t))))
+        end
+        # The mean of a series inside its range keeps its bits where the clamp runs.
+        w16 = repeat(Float16[0.1, -0.05, 0.02], 200)
+        @test PO.mean_test_centred(w16, PO.FiniteEntrySpan())[1] ===
+              foldl(+, w16; init = zero(Float16)) / length(w16)
+        # `sample_mean_std` reads the same rule, and an empty series and one entry keep `NaN`.
+        for v in (u, u32, ub, fill(0.03, 100), fill(3 // 10, 40))
+            m, s = PO.sample_mean_std(v)
+            @test minimum(v) <= m <= maximum(v)
+            @test iszero(s)
+        end
+        @test all(isnan, PO.sample_mean_std(Float64[]))
+        @test isequal(PO.sample_mean_std([0.2]), (0.2, NaN))
+        @test isnan(PO.sample_mean_std([0.2, NaN, 0.2])[2])
+        for v in (0.3 .+ repeat([0.0, 1e-13], 20), repeat([3 // 10, 301 // 1000], 20))
+            @test all(isapprox.(PO.sample_mean_std(v), (mean(v), std(v)); rtol = 1e-12))
+            @test PO.sample_mean_std(v)[2] > 0
+        end
+        # A difference has the round-off of its terms, whose size the second argument gives.
+        @test iszero(PO.sample_mean_std(0.3 .+ repeat([0.0, 1e-13], 20), 1e3)[2])
+        @test !PO.is_round_off_spread(NaN, 1.0, 10)
+        # A centred series in a wider type has the round-off of the type of the mean.
+        m32 = PO.sample_mean(u32)
+        @test all(iszero,
+                  PO.zero_round_off_spread!(Float64.(u32 .- m32), trues(40), m32, 40))
         a = 0.3 .+ repeat([0.0, 1e-13], 20)
         for t in (mt, OverlapMeanTest())
             @test isfinite(PO.mean_test(t, a, 1, PO.mean_test_rng(t)).t_stat)
@@ -3102,6 +3141,15 @@ end
         @test h.spearman_mean_ic[1] > 0.5
         @test d.spearman_mean_ic[1] == h.spearman_mean_ic[1]
         @test all(0 .<= filter(isfinite, h.mean_coverage) .<= 1)
+        # The rule of a constant series reaches the two books of every row, and no coefficient.
+        for (f, t) in ((forecast_holding_period, h), (forecast_decay, d))
+            tc = f(fe, rd, csfm; n = 3, mt = OverlapMeanTest(),
+                   constant = EverySpreadConstant())
+            @test any(isfinite, t.rank_sharpe) && any(isfinite, t.zscore_sharpe)
+            @test all(isnan, tc.rank_sharpe) && all(isnan, tc.zscore_sharpe)
+            @test isequal(tc.rank_ann_return, t.rank_ann_return)
+            @test isequal(tc.spearman_ic_ir, t.spearman_ic_ir)
+        end
     end
 end
 
@@ -4324,6 +4372,21 @@ end
         @test fs.rank_ann_return == rk.summary.ann_return
         @test fs.rank_ann_volatility == rk.summary.ann_volatility
         @test fs.rank_sharpe == rk.summary.sharpe
+        # The rule of a constant series reaches both books and each spread, and no coefficient.
+        rule = EverySpreadConstant()
+        fq = forecast_evaluation_summary(fe; mt = OverlapMeanTest(), quantiles = (0.5, 0.1))
+        fc = forecast_evaluation_summary(fe; mt = OverlapMeanTest(), quantiles = (0.5, 0.1),
+                                         constant = rule)
+        @test fc.rank_ann_return == fq.rank_ann_return
+        @test isequal(fc.spearman_ic_ir, fq.spearman_ic_ir)
+        for (v, s) in
+            ((:rank_ann_volatility, :rank_sharpe), (:zscore_ann_volatility, :zscore_sharpe),
+             (:spread_ann_volatility, :spread_sharpe))
+            @test all(>(0), getfield(fq, v)) && all(isfinite, getfield(fq, s))
+            @test all(iszero, getfield(fc, v)) && all(isnan, getfield(fc, s))
+        end
+        @test iszero(forecast_portfolio(fe; constant = rule).summary.ann_volatility)
+        @test all(iszero, forecast_quantile_spread(fe; constant = rule).ann_vol)
         r = filter(isfinite, rk.ret)
         p = r[randperm(StableRNG(3), length(r))]
         a = performance_summary(r)
@@ -4726,6 +4789,33 @@ end
             @test iszero(sm.ann_vol)
             @test isnan(sm.ann_ir)
         end
+        # Two values one unit in the last place apart are constant to round-off (#3071).
+        sm = PO.forecast_series_summary(repeat([0.3, 0.1 + 0.2], 20), 12)
+        @test sm.ann_mean ≈ 3.6
+        @test iszero(sm.ann_vol) && isnan(sm.ann_ir)
+        # A spread of cash whose returns come from prices has the round-off of a price ratio,
+        # which the bound of a coefficient does not cover.
+        for T in (Float64, Float32)
+            p = T.(100 .* (1 + big(1e-4)) .^ (0:252))
+            cs = p[2:end] ./ p[1:(end - 1)] .- 1
+            @test PO.sample_mean_std(cs)[2] > 0
+            sm = PO.forecast_series_summary(cs, 252)
+            @test iszero(sm.ann_vol) && isnan(sm.ann_ir)
+        end
+        # The rule of a constant series is the caller's.
+        sr = [0.01, 0.02, -0.01, 0.03]
+        @test PO.forecast_series_summary(sr, 12).ann_ir ≈ sqrt(12) * mean(sr) / std(sr)
+        sm = PO.forecast_series_summary(sr, 12; constant = EverySpreadConstant())
+        @test sm.ann_mean ≈ 12 * mean(sr)
+        @test iszero(sm.ann_vol) && isnan(sm.ann_ir)
+        # The coefficient series of a factor reads the same rule.
+        ic = [repeat([0.3, 0.1 + 0.2], 20) fill(0.1, 40) repeat([0.1, 0.2], 20)]
+        ic[1, :] .= NaN
+        sf = exposure_ic_summary(ic; mt = OverlapMeanTest())
+        @test iszero(sf.std_ic[1]) && iszero(sf.std_ic[2])
+        @test isnan(sf.ic_ir[1]) && isnan(sf.ic_ir[2])
+        @test sf.ic_ir[3] ≈ mean(ic[2:end, 3]) / std(ic[2:end, 3])
+        @test sf.hit_rate == ones(3)
         se = PO.forecast_series_summary(Float64[], 12)
         @test se isa PO.SeriesFigures
         @test all(isnan, (se.ann_mean, se.ann_vol, se.ann_ir, se.hit_rate))
