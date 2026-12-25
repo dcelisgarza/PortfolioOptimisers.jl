@@ -6,7 +6,7 @@ Two oracles are independent of the algorithm. `worst` measures the optimality co
 point. `dense_lasso` solves the conditions of each active set and each sign pattern with a
 dense factorisation, and keeps the pattern that meets them all.
 =#
-using Test, PortfolioOptimisers, StableRNGs, StatsBase, LinearAlgebra, Logging
+using Test, PortfolioOptimisers, StableRNGs, StatsBase, LinearAlgebra, Logging, Clarabel
 # A strength rule of a caller, which returns the number that it holds.
 struct StatedStrength2932{T} <: PortfolioOptimisers.AbstractPenaltyStrength
     gamma::T
@@ -390,6 +390,38 @@ end
             a = 0.1 * first(knots(ms))
             m = S.fit(at(a), [X C], y)
             @test isapprox(m.b, S.fit(sweeps(a), [X C], y).b; rtol = 1e-6)
+        end
+    end
+
+    @testset "A column whose squared norm leaves the range of the element type" begin
+        # The documented limit. A power of two scales the design with no rounding, so the strengths
+        # scale by `c` and the coefficients by `1 / c`. The square of the smaller `c`, or its
+        # inverse, is outside the range of `T`. So is the square of the larger one. The wider type
+        # `W` gives the exact path. The counts of a fit in `BigFloat` need the generic singular
+        # value decomposition that Clarabel loads.
+        for (T, W) in ((Float32, Float64), (Float64, BigFloat))
+            n = exponent(floatmax(T)) ÷ 2 + 4
+            for e in (-n - 25, -n, n)
+                c = ldexp(one(T), e)
+                X, y = T[c 0; 0 c], T[3, 1]
+                ms = @test_logs strength_path(Lasso(), W.(X), W.(y))
+                @test knots(ms) == W(c) .* [3, 1, 0]
+                @test S.coef.(ms) == [[0, 0], [2, 0], [3, 1]] ./ W(c)
+                fw = @test_logs S.fit(at(2 * W(c)), W.(X), W.(y))
+                @test S.coef(fw) == W[1, 0] ./ W(c)
+                # In `T` the fit is wrong, and it warns.
+                m = @test_logs((:warn, r"wider element type"), S.fit(at(2 * c), X, y))
+                @test !isapprox(m.b .* c, [1, 0])
+                # The same on a dense design, with the sweeps too.
+                X0, y0 = design(StableRNG(29325), 30, 4)
+                Xs, ys = W.(T.(X0)), W.(T.(y0))
+                a = W(0.2) * maximum(abs, transpose(Xs) * ys)
+                tr = S.fit(at(a), Xs, ys).b
+                for f in (at, sweeps)
+                    mw = @test_logs S.fit(f(a * c), Xs .* c, ys)
+                    @test isapprox(mw.b .* c, tr; rtol = 1e-12)
+                end
+            end
         end
     end
 

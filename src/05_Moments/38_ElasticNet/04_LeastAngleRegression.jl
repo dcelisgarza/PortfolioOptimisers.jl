@@ -11,6 +11,10 @@ Rounding sets one limit, for two columns that are almost equal. Divide the norm 
 
 The coefficients of the two columns can then be large with opposite signs, on a narrow range of strengths. The duality gap of such a fit is large, and the fit warns. A wider element type gives the exact path. Within the rounding of a knot, a smaller error of the same kind starts at a larger ratio. It falls with the square of the ratio.
 
+The range of the element type sets another limit. The slope of a coefficient is the inverse of a squared norm, so the squared norm of each column and its inverse must be in that range. The norm is then between about `1e-154` and `1e154` for `Float64`, and between about `1e-19` and `1e19` for `Float32`. Outside these bounds the coefficients can be infinite, or zero, and the fit warns. [`CoordinateDescent`](@ref) has the same limit, and it can also raise an error of LAPACK.
+
+`Float64` cures both limits for `Float32` data, and `BigFloat` cures them for `Float64` data. A fit over `BigFloat` needs a package that adds a generic singular value decomposition, such as GenericLinearAlgebra, which Clarabel loads.
+
 A lasso can have more than one minimiser, for example when two columns are equal, or when the design has more columns than observations. The algorithm returns a minimiser whose active columns are linearly independent. It has at most one nonzero coefficient for each observation. Of a set of equal columns, the first one alone gets a coefficient. [tibshirani2013](@citet) takes the minimiser of the smallest ``L_2`` norm in this case, which splits the coefficient over the equal columns.
 
 # Mathematical definition

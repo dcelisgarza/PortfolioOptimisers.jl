@@ -187,6 +187,9 @@ the parameters that a penalised fit spends.
       active set on a narrow range of strengths. The gap of such a fit is large and the fit warns. A
       wider element type cures it, so the docstring states the limit and the kernel has no repair.
       A trial that refused a join whose coefficient has the wrong sign made other fits worse.
+    - The squared norm of a column and its inverse must be in the range of `T`. A wider element type
+      cures this limit too, for this algorithm and for `CoordinateDescent`, so it gets the same
+      treatment.
 18. **`strength_path(tgt, X, y)` returns the fit at each knot** (#2932), as a vector of
     `ElasticNetFit` in decreasing order of the strength. The optional interface method
     `elastic_net_knots` gives the knots. `CoordinateDescent` has none, so it throws an

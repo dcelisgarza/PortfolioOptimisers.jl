@@ -9,6 +9,8 @@ When the columns are almost collinear, for example the levels of consecutive per
 
 The sweeps must still find the sign pattern of the optimum. On the 4 × 5 window of the test fixture of [`KernelTrendPattern`](@ref) they find it after between 2000 and 5000 sweeps. There a cap of 1000 stops more than 0.5 from the optimum in one coefficient. When the sweeps stop at `tol` or at `max_iters` before that, the result is the last sweep. The fit then warns when the duality gap of that sweep is above the `gap_tol` of the target.
 
+The norm of each column must be in the range that [`LeastAngleRegression`](@ref) states for the element type.
+
 # Fields
 
 $(DocStringExtensions.FIELDS)

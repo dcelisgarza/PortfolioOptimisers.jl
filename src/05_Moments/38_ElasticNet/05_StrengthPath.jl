@@ -50,6 +50,8 @@ The function reads neither the strength rule nor the `sdiv` field of `tgt`. Each
 
 A fit at a small strength can warn although it is right, when the units of the columns are many orders of magnitude apart. The rounding of the largest column is then large against the strength. State a variance estimator in the `ve` field of `tgt`, which gives each penalised column the same scale.
 
+A column whose squared norm rounds to zero keeps a coefficient of zero at each knot. The last fit is then the least-squares fit on the other columns, and it does not warn. [`LeastAngleRegression`](@ref) states the range of the norm of a column, and the element type that cures it.
+
 # Algorithm
 
  1. Build the problem `prob`, the scale `s` of the columns and the limit `lim` of the duality gap with [`elastic_net_problem`](@ref).
