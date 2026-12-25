@@ -304,6 +304,7 @@ end
     reads_active_mask(ce::Union{WindowedVariance, WindowedCovariance}) -> Bool
     reads_active_mask(ce::PortfolioOptimisersCovariance) -> Bool
     reads_active_mask(ce::GeodesicShrinkageCovariance) -> Bool
+    reads_active_mask(ce::GraphicalLassoCovariance) -> Bool
     reads_active_mask(re::AbstractTimeSeriesRegressionEstimator) -> Bool
     reads_active_mask(re::Union{StepwiseRegression, DimensionReductionRegression,
                                 TargetRegression}) -> Bool
@@ -312,7 +313,7 @@ Answer whether `ce` is a mask-aware estimator: whether the Asset Panel method of
 
 A time-series regression estimator answers whether its method `regression(re, X, F)` takes the keyword `active_mask`. [`regression(re::AbstractTimeSeriesRegressionEstimator, rd::ReturnsResult)`](@ref) gives the active mask of the Asset Panel of `rd` only to such an estimator. The fallback answers `false`, so a regression of your own with no keyword fits a panel with a mask as before. [`StepwiseRegression`](@ref), [`DimensionReductionRegression`](@ref) and [`TargetRegression`](@ref) answer `true`. They fit each asset on the cells that [`asset_fit_rows`](@ref) gives.
 
-A plain estimator takes the reduce-and-expand root of [`Statistics.cov(ce::AbstractCovarianceEstimator, X::MatNum, pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)`](@ref), so it answers `false`, which is the fallback. Each mask-aware family overrides the panel method and answers `true` with a method in its own file: a [`Covariance`](@ref) or a [`SimpleVariance`](@ref) with a [`CoveragePolicy`](@ref), the exponentially weighted family and the regime-adjusted family. A windowed estimator, a [`PortfolioOptimisersCovariance`](@ref) and a [`GeodesicShrinkageCovariance`](@ref) give the panel to their inner estimator, so they answer for it.
+A plain estimator takes the reduce-and-expand root of [`Statistics.cov(ce::AbstractCovarianceEstimator, X::MatNum, pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)`](@ref), so it answers `false`, which is the fallback. Each mask-aware family overrides the panel method and answers `true` with a method in its own file: a [`Covariance`](@ref) or a [`SimpleVariance`](@ref) with a [`CoveragePolicy`](@ref), the exponentially weighted family and the regime-adjusted family. A windowed estimator, a [`PortfolioOptimisersCovariance`](@ref), a [`GeodesicShrinkageCovariance`](@ref) and a [`GraphicalLassoCovariance`](@ref) give the panel to their inner estimator, so they answer for it.
 
 [`panel_series_row`](@ref), [`covers_an_asset`](@ref), [`assert_mask_aware_variance`](@ref) and [`cross_sectional_fold_variance`](@ref) read the answer. A variance estimator of your own whose panel method of `var` and whose [`variance_series`](@ref) over an Asset Panel read the active mask adds a method that returns `true`. Then an [`ExpWeightedResidualVolatility`](@ref) admits it as its `ce`, and a windowed series and a [`PortfolioOptimisersCovariance`](@ref) give it the whole window.
 
@@ -361,7 +362,7 @@ The limit reads the assets that the fit reads. A plain estimator fits the Covera
 Each step is one method, and Julia selects the method from the type of `est`.
 
  1. An estimator with a limit of its own returns its cause, through [`leaf_rows_message`](@ref). The robust scatters [`MinimumCovarianceDeterminant`](@ref), [`TylerCovariance`](@ref) and [`SCovariance`](@ref), the [`BodnarOkhrinParolya`](@ref) form of [`ShrunkExpectedReturns`](@ref), [`RankOneCovariance`](@ref), [`DistanceCovariance`](@ref) and the algorithm [`ImpliedVolatilityRegression`](@ref) take such a method.
- 2. Each other covariance, expected returns, coskewness or cokurtosis estimator returns the first cause of its fields, through [`fields_rows_message`](@ref). A [`Coskewness`](@ref) and a [`Cokurtosis`](@ref) answer for their mean estimator `me`. A windowed estimator answers for its inner estimator over the rows of its window. A wrapper, such as [`PortfolioOptimisersCovariance`](@ref) or [`MMCovariance`](@ref), answers for the estimator that it holds, and an [`ImpliedVolatility`](@ref) answers for its algorithm. An [`SCovariance`](@ref) answers for the estimator of its start [`RobustStartS`](@ref), which it fits at its own centre, see [`s_start_rows_message`](@ref). A [`Covariance`](@ref) answers for its `me`, and then for its inner estimator `ce`, which it fits at the centre of `me`, see [`fixed_centre_rows_message`](@ref). An [`EmpiricalPrior`](@ref) and a clustering, network, seriation, centrality or phylogeny estimator answer for their fields the same way.
+ 2. Each other covariance, expected returns, coskewness or cokurtosis estimator returns the first cause of its fields, through [`fields_rows_message`](@ref). A [`Coskewness`](@ref) and a [`Cokurtosis`](@ref) answer for their mean estimator `me`. A windowed estimator answers for its inner estimator over the rows of its window, with the observation weights of those rows. A wrapper, such as [`PortfolioOptimisersCovariance`](@ref) or [`MMCovariance`](@ref), answers for the estimator that it holds, and an [`ImpliedVolatility`](@ref) answers for its algorithm. An [`SCovariance`](@ref) answers for the estimator of its start [`RobustStartS`](@ref), which it fits at its own centre, see [`s_start_rows_message`](@ref). A [`Covariance`](@ref) answers for its `me`, and then for its inner estimator `ce`, which it fits at the centre of `me`, see [`fixed_centre_rows_message`](@ref). An [`EmpiricalPrior`](@ref) and a clustering, network, seriation, centrality or phylogeny estimator answer for their fields the same way.
  3. Each other value returns `nothing`.
 
 # Interfaces
@@ -544,6 +545,9 @@ end
                                                      <:MatrixProcessing{<:Any, <:Any, <:Any,
                                                                         Nothing}}, X::MatNum,
                    amsk::Option{<:AbstractMatrix{<:Bool}} = nothing)
+    variance_count(ve::GraphicalLassoCovariance{<:Any, <:Any, <:Any, <:Any,
+                                                <:OffDiagonalPenalty}, X::MatNum,
+                   amsk::Option{<:AbstractMatrix{<:Bool}} = nothing)
 
 Return the effective count and the divisor of the variance that `ve` measures on each column of `X`.
 
@@ -585,6 +589,7 @@ On an unweighted sample of ``T`` observations, ``n_{i} = T``. Then ``m_{i}`` is 
  6. On a [`Covariance`](@ref) with [`FullMoment`](@ref), return the count of its inner estimator, with the weights of `ve`, from [`library_covariance_estimator`](@ref). An inner estimator with no count of its own, such as a shrinkage estimator, gives `nothing`. A [`SemiMoment`](@ref) variance is not a sum of squares of every residual, so it states no count.
  7. On [`ExpWeightedCovariance`](@ref) and [`RegimeAdjustedExpWeightedCovariance`](@ref), take the count of step 3 at the `decay` and the `centring` of the estimator. The diagonal of the covariance weights the squares as the matching variance estimator does. The regime multiplier of the covariance can differ from the one of [`RegimeAdjustedExpWeightedVariance`](@ref), and the count ignores it, as step 3 states.
  8. On a [`PortfolioOptimisersCovariance`](@ref) whose [`MatrixProcessing`](@ref) has an `alg` step that reads no value of the sample, as [`reads_sample_values`](@ref) states, return the count of its `ce`. `nothing` and the default [`LoGo`](@ref) are such steps. The repair, the denoising, the detoning and such a step act on the fitted matrix and drop no observation, so the variance rests on the observations that `ce` counts. An `alg` step that reads the values of the sample can give a matrix that does not rest on those observations, so the composite then states no count.
+ 9. On a [`GraphicalLassoCovariance`](@ref) with an [`OffDiagonalPenalty`](@ref), return the count of its `ce`, because the penalty leaves the variances as they are. Under another penalty the variance is not that sum of squares, so step 1 gives `nothing`.
 
 # Arguments
 
@@ -636,7 +641,7 @@ end
     restarts_history(ce::Union{GeneralCovariance, PortfolioOptimisersCovariance,
                                CorrelationCovariance, ImpliedVolatility}) -> Bool
     restarts_history(ce::Union{WindowedVariance, WindowedCovariance}) -> Bool
-    restarts_history(ce::GeodesicShrinkageCovariance) -> Bool
+    restarts_history(ce::Union{GeodesicShrinkageCovariance, GraphicalLassoCovariance}) -> Bool
     restarts_history(ce::BlockDiagonalCovariance) -> Bool
     restarts_history(cvg::Nothing) -> Bool
     restarts_history(cvg::CoveragePolicy) -> Bool
@@ -742,7 +747,7 @@ The method that Julia selects is the algorithm.
  3. On [`GerberIQCovariance`](@ref), return the count that the rule `ce.oc` states for the temporal weights of the decay, with one method for each form of `ce.oc`. The temporal weights are multiplied by the observation weights of the variance estimator. The keywords go to the centring, so a `mean` of the caller centres the returns that a rule of the decay reads. `ce.oc = nothing` gives the count of the observation weights, as in step 2.
  4. On [`ExpWeightedCovariance`](@ref), return the count of [`exp_weighted_covariance_count`](@ref) over the rows of `X`. On [`RegimeAdjustedExpWeightedCovariance`](@ref), do the same with the decay and the centring of its correlation. The denoising step processes the correlation, so it reads the count of the correlation.
  5. On [`WindowedCovariance`](@ref), [`WindowedExpectedReturns`](@ref), [`WindowedCoskewness`](@ref) and [`WindowedCokurtosis`](@ref), apply the window and the weights of the wrapper with [`windowed_preamble`](@ref). Then return the count of the inner estimator over the rows that the window keeps.
- 6. On [`PortfolioOptimisersCovariance`](@ref), [`CorrelationCovariance`](@ref), [`GeodesicShrinkageCovariance`](@ref) and [`ImpliedVolatility`](@ref), return the count of the inner estimator, because these estimators pass `X` to it without change. [`ExcessExpectedReturns`](@ref) and [`ShrunkExpectedReturns`](@ref) return the count of their mean estimator `me.me`, and [`EquilibriumExpectedReturns`](@ref), [`StandardDeviationExpectedReturns`](@ref) and [`VarianceExpectedReturns`](@ref) return the count of their covariance estimator `me.ce`. [`RobustExpectedReturns`](@ref) does the same, and reads the count of `me.ce.me` when that estimator fixes the location of the fit. [`PriorExpectedReturns`](@ref) fits its prior, and returns the count of the mean of the prior result from [`moment_observation_count`](@ref). The form with no data reads the folded prior.
+ 6. On [`PortfolioOptimisersCovariance`](@ref), [`CorrelationCovariance`](@ref), [`GeodesicShrinkageCovariance`](@ref), [`GraphicalLassoCovariance`](@ref) and [`ImpliedVolatility`](@ref), return the count of the inner estimator, because these estimators pass `X` to it without change. [`ExcessExpectedReturns`](@ref) and [`ShrunkExpectedReturns`](@ref) return the count of their mean estimator `me.me`, and [`EquilibriumExpectedReturns`](@ref), [`StandardDeviationExpectedReturns`](@ref) and [`VarianceExpectedReturns`](@ref) return the count of their covariance estimator `me.ce`. [`RobustExpectedReturns`](@ref) does the same, and reads the count of `me.ce.me` when that estimator fixes the location of the fit. [`PriorExpectedReturns`](@ref) fits its prior, and returns the count of the mean of the prior result from [`moment_observation_count`](@ref). The form with no data reads the folded prior.
  7. With no data, read the state of `ce`, and return the count of the state. A composite that keeps no state of its own reads its inner estimator, as [`observation_count`](@ref) does. A windowed estimator under a [`SeedWindow`](@ref) reads its inner estimator too. The two exponentially weighted states return the count of step 4 over the folded rows.
 
 # Arguments

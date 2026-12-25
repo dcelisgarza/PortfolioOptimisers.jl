@@ -779,7 +779,8 @@ PortfolioOptimisers.reads_sample_values(::WrongDist2234) = false
                              (PortfolioOptimisersCovariance(; ce = Covariance(; ce = gcw)),
                               PortfolioOptimisersCovariance()),
                              (GeodesicShrinkageCovariance(; ce = Covariance(; w = w)),
-                              GeodesicShrinkageCovariance()))
+                              GeodesicShrinkageCovariance()),
+                             (GraphicalLassoCovariance(; ce = Covariance(; w = w)), GraphicalLassoCovariance()))
             @test !PO.supports_partial_fit(wtd)
             @test !accepts(wtd)
             warm = PO.update_online_estimator(Online(wtd))
