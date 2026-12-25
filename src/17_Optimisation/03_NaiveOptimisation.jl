@@ -274,7 +274,9 @@ The variances are the diagonal of the covariance matrix that the prior estimator
 
 The weight finaliser `wf` then imposes the weight bounds, so the weights of the result equal the closed form below only when no bound binds.
 
-A constant asset has a volatility of exactly zero, and the closed form has no value there. The weights take the limit of [`normalise_inverse_risks!`](@ref): the assets of zero volatility share the portfolio equally, and the other assets get zero. An upper bound can cut an asset of zero volatility. The finaliser then starts from the weights of [`level_weights`](@ref), and it gives the limit of its own answer as the volatility goes to zero. The default [`IterativeWeightFinaliser`](@ref) shares the rest between the other assets by their inverse volatilities. [`EuclideanWeightFinaliser`](@ref) moves each of them by the same amount, so it shares the rest equally.
+A constant asset has a volatility of exactly zero, and the closed form has no value there. The weights take the limit of [`normalise_inverse_risks!`](@ref), and the assets of positive volatility get zero. One asset of zero volatility takes the whole portfolio. Several such assets share it equally, which is the limit when their volatilities go to zero at an equal rate. That rate needs no order of the assets.
+
+An upper bound can cut an asset of zero volatility. The finaliser then starts from the weights of [`level_weights`](@ref), and it gives the limit of its own answer as the volatility goes to zero. The default [`IterativeWeightFinaliser`](@ref) shares the rest between the other assets by their inverse volatilities. [`EuclideanWeightFinaliser`](@ref) moves each of them by the same amount, so it shares the rest equally.
 
 # Mathematical definition
 
@@ -541,7 +543,7 @@ Run the inverse volatility portfolio optimisation.
  3. Resolve the fee on the full universe of `rd`, and view it on the Investable Mask of `pr`, giving `fees`.
  4. Reduce `pr`, `iv` and `rd` to the Investable Mask with [`investable_reduction`](@ref), giving the mask `imsk`.
  5. Read the variances off the diagonal of `pr.sigma`, and take their inverse square roots, or their inverses when `iv.sq` is `true`, giving `w`.
- 6. Divide `w` by its sum with [`normalise_inverse_risks!`](@ref), which gives the limit at a variance of zero.
+ 6. Divide `w` by its sum with [`normalise_inverse_risks!`](@ref). One variance of zero takes all of the weight, and several share it equally.
  7. Resolve the weight bounds `wb` over the reduced assets.
  8. When a weight is zero, compute the levels `wl` of the book with [`inverse_risk_levels`](@ref), through [`zero_weight_levels`](@ref).
  9. Impose `wb` on `w` with the finaliser `iv.wf`, through [`finalise_levelled_weights`](@ref), giving `retcode`, `w` and its levels `wl`.

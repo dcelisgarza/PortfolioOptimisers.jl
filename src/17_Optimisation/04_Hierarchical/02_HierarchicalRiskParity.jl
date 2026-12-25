@@ -47,7 +47,9 @@ Where:
   - ``W(C)``: Weight of part ``C``, with ``W = 1`` for the root part.
   - $(math_dict[:w_i_asset])
 
-Two ratios have no value when a risk is exactly zero, and each one takes its limit there. A constant asset has such a variance, and an asset that never falls below the target has such a lower partial moment. The assets of zero risk share ``\\tilde{\\boldsymbol{w}}(C)`` equally, see [`normalise_inverse_risks!`](@ref), and two halves of zero risk split at ``\\alpha = 1/2``, see [`risk_split_factor`](@ref). The value ``1/2`` does not depend on how many assets of zero risk each half holds.
+Two ratios have no value when a risk is exactly zero, and each one takes its limit there. A constant asset has such a variance, and an asset that never falls below the target has such a lower partial moment.
+
+One asset, or one half, of zero risk takes all of the weight. Several share it equally, which is the limit when their risks go to zero at an equal rate. That rate needs no order of the assets. The assets of zero risk then share ``\\tilde{\\boldsymbol{w}}(C)`` equally, see [`normalise_inverse_risks!`](@ref), and two halves of zero risk split at ``\\alpha = 1/2``, see [`risk_split_factor`](@ref). The value ``1/2`` does not depend on how many assets of zero risk each half holds.
 
 These two weights hold when no weight bound of a half binds, as under the default bounds, zero and one for every asset. [`split_factor_weight_constraints`](@ref) states them under a bound that binds. The weights of the two halves sum to the weight of their part, so ``\\sum_i w_i = 1``. When the weight bounds admit a portfolio, every asset holds its bounds, see [`split_factor_weight_constraints`](@ref).
 
