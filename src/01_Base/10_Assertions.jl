@@ -831,24 +831,69 @@ end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Turn each matrix keyword of a call to `observations × assets`, as [`dims_oriented`](@ref) turns the returns.
+Return the keywords of a moment call with the observations of each matrix along the rows.
 
-A wrapper that turns `X` calls its inner estimator with `dims = 1`. It must then also turn each matrix that follows the orientation of `X`. Examples are the masks, the implied volatilities and the codes of Known Groups. A matrix that is not turned raises a `DimensionMismatch`, and a square one gives a wrong answer.
+A wrapper that orients the returns matrix with [`dims_oriented`](@ref) calls its inner estimator with `dims = 1`. The keywords that have the axes of the returns matrix must then turn with it. They are the two universe masks `active_mask` and `estimation_mask`, the implied volatilities `iv`, and the `mean`. The codes `groups` of the Known Groups turn too when they are a matrix. The observed series `E` of a [`CrossSectionalFactorPrior`](@ref) turn too, because a prior that wraps it passes them on. Without this step the inner estimator reads them with their axes swapped.
+
+# Algorithm
+
+ 1. Check `dims` with [`assert_dims`](@ref).
+ 2. Return the keywords unchanged when `dims` is `1`.
+ 3. When `dims` is `2`, take the `transpose` of each matrix among `active_mask`, `estimation_mask`, `iv`, `groups` and `E`. Write the `mean` as one row with [`dims_oriented_mean`](@ref). Every other keyword passes through unchanged.
 
 # Arguments
 
-  - $(arg_dict[:dims])
-  - `kwargs...`: The keywords of the call.
+  - `dims`: The dimension that holds the observations.
+  - `kwargs...`: The keywords of the call. The function adds none.
+
+# Validation
+
+  - `dims in (1, 2)`. [`assert_dims`](@ref) checks it.
 
 # Returns
 
-  - `kw::NamedTuple`: The keywords, with each matrix oriented. Each other value is the value of the call.
+  - `kw::NamedTuple`: The keywords, under the names that the caller gave.
 
 # Related
 
   - [`dims_oriented`](@ref)
+  - [`dims_oriented_mean`](@ref)
+  - [`assert_dims`](@ref)
 """
-function oriented_keywords(dims::Integer; kwargs...)
-    return map(v -> isa(v, AbstractMatrix) ? dims_oriented(dims, v) : v, values(kwargs))
+function dims_oriented_keywords(dims::Integer; kwargs...)
+    assert_dims(dims)
+    kw = values(kwargs)
+    if isone(dims)
+        return kw
+    end
+    # The names are in the type of `kw`, so the compiler knows which keywords turn.
+    names = filter(in((:active_mask, :estimation_mask, :iv, :groups, :E)), keys(kw))
+    turned = map(x -> isa(x, AbstractMatrix) ? transpose(x) : x, kw[names])
+    centre = map(x -> dims_oriented_mean(dims, x), kw[filter(==(:mean), keys(kw))])
+    return merge(kw, turned, centre)
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Return the `mean` keyword of a moment call as one row, for a fit whose observations run along the rows.
+
+A fit with `dims = 1` reads a centre of `1 × assets`. A caller with `dims = 2` can state that centre as a column or as a vector. It can also state the row that an expected returns estimator gives under `dims = 1`. Each one holds one value for each asset, so each one gives the same row.
+
+# Arguments
+
+  - `dims`: The dimension that holds the observations in the call.
+  - `mean`: The centre of the caller. It can be an array, a number or `nothing`.
+
+# Returns
+
+  - `mean`: The centre as a `1 × assets` matrix when `dims` is `2` and `mean` is an array, and the input otherwise.
+
+# Related
+
+  - [`dims_oriented_keywords`](@ref)
+  - [`dims_oriented`](@ref)
+"""
+function dims_oriented_mean(dims::Integer, mean)
+    return isone(dims) || !isa(mean, AbstractArray) ? mean : reshape(mean, 1, :)
 end
 public resolve_rng

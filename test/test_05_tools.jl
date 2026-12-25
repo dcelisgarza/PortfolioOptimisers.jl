@@ -474,7 +474,7 @@ struct StatedProbeWeights{T} <: PortfolioOptimisers.DynamicAbstractWeights
 end
 function PortfolioOptimisers.get_observation_weights(d::StatedProbeWeights,
                                                      ::AbstractVector; kwargs...)
-    return StatsBase.aweights(d.w)
+    return d.w
 end
 @testset "VectorToScalarMeasure: a dynamic weight type obeys the rule of the constructor (#3036)" begin
     using PortfolioOptimisers, Test, StatsBase
@@ -484,32 +484,34 @@ end
     for M in measures
         # The constructor refuses fixed weights, and the reduction refuses the same dynamic ones.
         # The mean of the first weights is 1.1, and that of the second is in the range of `v`.
-        # A negative weight raises a `DomainError`, and a weight that is not finite the
-        # `ArgumentError` of `assert_finite`, in the constructor and in the reduction.
-        for (w, E) in (([-1.0, 1.0, 1.0], DomainError), ([1.0, -0.5, 3.0], DomainError),
-                       ([1.0, NaN, 1.0], ArgumentError), ([1.0, Inf, 1.0], ArgumentError))
-            @test_throws E M(; w = aweights(w))
-            @test_throws E PO.vec_to_real_measure(M(; w = StatedProbeWeights(w)), v)
-            @test_throws E PO.vec_to_real_measure(M(; w = StatedProbeWeights(w)), Tuple(v))
+        # `aweights` refuses a weight that is not finite, because it checks the sum of the
+        # weights. A stated sum passes that check, so these weights reach the check of the
+        # library.
+        for w in (aweights([-1.0, 1.0, 1.0]), aweights([1.0, -0.5, 3.0]),
+                  Weights([1.0, NaN, 1.0], 2.0), Weights([1.0, Inf, 1.0], 2.0))
+            @test_throws DomainError M(; w = w)
+            @test_throws DomainError PO.vec_to_real_measure(M(; w = StatedProbeWeights(w)),
+                                                            v)
+            @test_throws DomainError PO.vec_to_real_measure(M(; w = StatedProbeWeights(w)),
+                                                            Tuple(v))
         end
-        w = [1.0, 0.0, 3.0]
+        w = aweights([1.0, 0.0, 3.0])
         @test PO.vec_to_real_measure(M(; w = StatedProbeWeights(w)), v) ==
-              PO.vec_to_real_measure(M(; w = aweights(w)), v)
+              PO.vec_to_real_measure(M(; w = w), v)
     end
     # The error names the type, the position and the weight.
+    w = StatedProbeWeights(aweights([1.0, -0.5, 3.0]))
     e = try
-        PO.vec_to_real_measure(MeanValue(; w = StatedProbeWeights([1.0, -0.5, 3.0])), v)
+        PO.vec_to_real_measure(MeanValue(; w = w), v)
     catch err
         err
     end
     @test e isa DomainError && e.val == -0.5
     @test occursin("StatedProbeWeights gave a negative weight at position 2 of 3", e.msg)
     # `StandardisedValue` reads each of its two measures.
-    for msv in
-        (StandardisedValue(; mv = MeanValue(; w = StatedProbeWeights([-1.0, 1, 1]))),
-         StandardisedValue(;
-                           sv = StandardDeviationValue(;
-                                                       w = StatedProbeWeights([-1.0, 1, 1]))))
+    negative = aweights([-1.0, 1.0, 1.0])
+    for msv in (StandardisedValue(; mv = MeanValue(; w = StatedProbeWeights(negative))),
+                StandardisedValue(; sv = StandardDeviationValue(; w = StatedProbeWeights(negative))))
         @test_throws DomainError PO.vec_to_real_measure(msv, v)
     end
     # Fixed weights are the stored object, with no check and no copy.

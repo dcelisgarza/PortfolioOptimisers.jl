@@ -19,7 +19,6 @@ PortfolioOptimisers.coverage_mask_source
 PortfolioOptimisers.coverage_sentinel
 PortfolioOptimisers.coverage_reduction(X::MatNum, pnl::Option{<:AssetPanel})
 PortfolioOptimisers.coverage_reduction(rd::AbstractReturnsResult)
-PortfolioOptimisers.coverage_reduced_pair
 PortfolioOptimisers.panel_moment_masks
 ```
 

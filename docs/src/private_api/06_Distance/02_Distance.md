@@ -14,5 +14,6 @@ _absguard
 _dist_from_cor
 assert_dims
 dims_oriented
-oriented_keywords
+dims_oriented_keywords
+dims_oriented_mean
 ```

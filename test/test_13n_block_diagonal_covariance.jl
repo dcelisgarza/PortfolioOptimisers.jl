@@ -1538,19 +1538,73 @@ end
         for f in (cov, cor)
             @test isapprox(f(est, permutedims(Z); dims = 2, turn(kw)...), f(est, Z; kw...);
                            nans = true)
-        end
-        if !haskey(kw, :iv)
-            # The series of a `Covariance`, to which this lasso forwards, takes no mask keyword
-            # beside a panel (#3109).
-            skw = isa(est, GraphicalLassoCovariance) ? (; groups = kw.groups) : kw
-            @test isapprox(BDC.variance_series(est, permutedims(Z), on; dims = 2,
-                                               turn(skw)...),
-                           permutedims(BDC.variance_series(est, Z, on; skw...));
+            S = f(est, Z, on; kw...)
+            @test isapprox(f(est, permutedims(Z), on; dims = 2, turn(kw)...), S;
                            nans = true)
-            for f in (cov, cor)
-                @test isapprox(f(est, permutedims(Z), on; dims = 2, turn(kw)...),
-                               f(est, Z, on; kw...); nans = true)
-            end
+            # The codes separate the first two assets, and the turned codes join them.
+            @test abs(S[1, 2]) < 1e-12
         end
+        # The series of a `Covariance`, to which this lasso forwards, takes no mask keyword
+        # beside a panel (#3109).
+        skw = isa(est, GraphicalLassoCovariance) ? (; groups = kw.groups) : kw
+        V = BDC.variance_series(est, Z, on; skw...)
+        @test isapprox(BDC.variance_series(est, permutedims(Z), on; dims = 2, turn(skw)...),
+                       permutedims(V); nans = true)
+        @test isapprox(V[T, :], vec(var(est, Z, on; skw...)); nans = true)
     end
+    # A centre that is not the mean of the sample, so the result reads it.
+    m = randn(rng, 1, T) ./ 50
+    ce = ImpliedVolatility(; ce = Covariance(), alg = ImpliedVolatilityPremium(), ppy = 252)
+    for f in (cov, cor), p in ((), (on,))
+        S = f(ce, X, p...; mean = m, iv = iv, ivpa = 1.2)
+        @test f(ce, permutedims(X), p...; dims = 2, mean = permutedims(m),
+                iv = permutedims(iv), ivpa = 1.2) ≈ S
+        @test !(f(ce, X, p...; iv = iv, ivpa = 1.2) ≈ S)
+    end
+end
+
+@testset "22. An implied volatility over Known Groups with an asset outside the fit" begin
+    rng = StableRNG(22)
+    T = 120
+    X = bdc_returns(rng, T, [1, 1, 2, 2])
+    iv = 0.1 .+ rand(rng, T, 4)
+    ivpa = [1.1, 1.2, 1.3, 1.4]
+    keep = [1, 3, 4]
+    Xg, ivg = copy(X), copy(iv)
+    Xg[5, 2] = NaN
+    ivg[7, 2] = NaN
+    ce = BlockDiagonalCovariance(; ce = Covariance(), links = nothing, weak = nothing)
+    ive = ImpliedVolatility(; ce = ce, alg = ImpliedVolatilityPremium(), ppy = 252)
+    H = repeat([1 1 2 2], T)
+    H[1:60, 4] .= 3
+    for est in (ive, PortfolioOptimisersCovariance(; ce = ive)),
+        groups in ([1, 1, 2, 2], H), (Z, S) in ((Xg, iv), (X, ivg))
+
+        cols(g, c) = isa(g, AbstractMatrix) ? g[:, c] : g[c]
+        turn(g) = isa(g, AbstractMatrix) ? permutedims(g) : g
+        for f in (cov, cor)
+            want = f(est, X[:, keep]; groups = cols(groups, keep), iv = iv[:, keep],
+                     ivpa = ivpa[keep])
+            @test !iszero(want[2, 3]) && iszero(want[1, 2])
+            got = f(est, Z, nothing; groups = groups, iv = S, ivpa = ivpa)
+            @test got[keep, keep] ≈ want && all(isnan, got[2, :])
+            @test isapprox(f(est, permutedims(Z), nothing; dims = 2, groups = turn(groups),
+                             iv = permutedims(S), ivpa = ivpa), got; nans = true)
+        end
+        # Each row of the series cuts the codes and the implied volatilities to its window.
+        V = BDC.variance_series(est, Z, nothing; groups = groups, iv = S, ivpa = ivpa)
+        for t in (100, T)
+            g = isa(groups, AbstractMatrix) ? groups[1:t, :] : groups
+            @test isapprox(V[t, :],
+                           vec(var(est, Z[1:t, :], nothing; groups = g, iv = S[1:t, :],
+                                   ivpa = ivpa)); nans = true)
+        end
+        @test isnan(V[T, 2]) && all(isfinite, V[T, keep])
+    end
+    # The series reads the implied volatilities with no codes too.
+    est = ImpliedVolatility(; ce = Covariance(), alg = ImpliedVolatilityPremium(),
+                            ppy = 252)
+    V = BDC.variance_series(est, Xg, nothing; iv = iv, ivpa = ivpa)
+    @test V[T, keep] ≈ vec(var(est, X[:, keep]; iv = iv[:, keep], ivpa = ivpa[keep])) &&
+          isnan(V[T, 2])
 end

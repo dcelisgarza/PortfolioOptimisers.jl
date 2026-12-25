@@ -1295,7 +1295,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Take the keywords of a call that a refit reads, with their observations on the rows.
 
-The keywords of the calls are those of [`ImpliedVolatility`](@ref), `iv` and `ivpa`, and the fixed centre `mean`. A mask has no use in a refit, because each cell of a refit is finite and active.
+The keywords of the calls are those of [`ImpliedVolatility`](@ref), `iv` and `ivpa`, and the fixed centre `mean`. A mask has no use in a refit, because each cell of a refit is finite and active. [`dims_oriented_keywords`](@ref) turns `mean` and `iv`.
 
 # Arguments
 
@@ -1313,7 +1313,7 @@ The keywords of the calls are those of [`ImpliedVolatility`](@ref), `iv` and `iv
 function asset_keywords(dims::Int; kwargs...)
     kw = values(kwargs)
     ks = filter(k -> haskey(kw, k) && !isnothing(kw[k]), (:mean, :iv, :ivpa))
-    return map(v -> isa(v, AbstractMatrix) ? dims_oriented(dims, v) : v, kw[ks])
+    return dims_oriented_keywords(dims; kw[ks]...)
 end
 
 export PairwiseRows, JointRows, KeepInnerEntry, StatedCorrelation

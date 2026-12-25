@@ -5,7 +5,7 @@
 julia = "1.13.5"
 code_complexity = "0.2.0"
 julia_syntax = "1.0.2"
-commit = "afc1ba214e"
+commit = "12f56d1a96"
 
 [file]
 "ext/PortfolioOptimisersCovarianceEstimationExt.jl" = { cyc = 7, cog = 6, arg = 5, macros = [] }
@@ -47,7 +47,7 @@ commit = "afc1ba214e"
 "src/01_Base/07_Errors.jl" = { cyc = 2, cog = 1, arg = 2, macros = [] }
 "src/01_Base/08_TypeAliases.jl" = { cyc = 0, cog = 0, arg = 0, macros = [] }
 "src/01_Base/09_ObservationWeights.jl" = { cyc = 5, cog = 4, arg = 5, macros = [] }
-"src/01_Base/10_Assertions.jl" = { cyc = 3, cog = 3, arg = 4, macros = [] }
+"src/01_Base/10_Assertions.jl" = { cyc = 3, cog = 4, arg = 4, macros = [] }
 "src/01_Base/11_VecScalar.jl" = { cyc = 1, cog = 1, arg = 2, macros = [] }
 "src/01_Base/12_NormError.jl" = { cyc = 2, cog = 2, arg = 4, macros = [] }
 "src/01_Base/13_KappaLog.jl" = { cyc = 1, cog = 0, arg = 2, macros = [] }
@@ -201,7 +201,7 @@ commit = "afc1ba214e"
 "src/05_Moments/32_CrossSectionalFactorModel/11_CrossSectionalIdiosyncraticDiagnostics.jl" = { cyc = 6, cog = 8, arg = 5, macros = [] }
 "src/05_Moments/32_CrossSectionalFactorModel/12_CrossSectionalExposureIC.jl" = { cyc = 6, cog = 11, arg = 10, macros = [] }
 "src/05_Moments/32_CrossSectionalFactorModel/13_CrossSectionalFactorisation.jl" = { cyc = 4, cog = 4, arg = 5, macros = [] }
-"src/05_Moments/33_CoverageUniverse.jl" = { cyc = 7, cog = 12, arg = 9, macros = [] }
+"src/05_Moments/33_CoverageUniverse.jl" = { cyc = 8, cog = 12, arg = 9, macros = [] }
 "src/05_Moments/34_PriceLevelExpectedReturns.jl" = { cyc = 9, cog = 13, arg = 6, macros = [] }
 "src/05_Moments/35_CompositePriceLevelStatistics.jl" = { cyc = 4, cog = 8, arg = 4, macros = [] }
 "src/05_Moments/36_RankOneCovariance.jl" = { cyc = 3, cog = 3, arg = 4, macros = ["@propagatable"] }

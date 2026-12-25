@@ -222,4 +222,5 @@ time doubles.
   `StatedCorrelation(; rho)` is the rule for a caller who knows the relation of the group.
 - An online fit is not part of this decision. Until it exists, `Online` keeps a buffer of the rows
   and refits. An estimator that names a `group` reads a Panel Field, so its buffer keeps the Panel
-  Fields of each step too, and the refit reads the panel of the rows.
+  Fields of each step too, and the refit reads the panel of the rows. A panel that does not change
+  with time has no step, so the buffer skips it, and the keyword `groups` serves the read-out.

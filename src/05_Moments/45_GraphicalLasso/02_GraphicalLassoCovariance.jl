@@ -948,7 +948,7 @@ Fit a graphical lasso, and return the covariance matrix with its sparse inverse,
 
 # Algorithm
 
- 1. Orient `X` to `observations × assets` with [`dims_oriented`](@ref).
+ 1. Orient `X` to `observations × assets` with [`dims_oriented`](@ref), and the keywords with [`dims_oriented_keywords`](@ref).
  2. Compute the covariance matrix `sigma` with `ce.ce`, over `pnl` when the caller gives one.
  3. Copy `sigma` into a new `Matrix`, because step 4 writes in place.
  4. Solve the problem with [`graphical_lasso_fit!`](@ref).
@@ -959,7 +959,7 @@ Fit a graphical lasso, and return the covariance matrix with its sparse inverse,
   - $(arg_dict[:X])
   - $(arg_dict[:pnl_moment])
   - $(arg_dict[:dims])
-  - `kwargs...`: More keyword arguments for `ce.ce`.
+  - `kwargs...`: More keyword arguments for `ce.ce`. A mask, `iv` and a matrix `groups` have the orientation of `X`.
 
 # Validation
 
@@ -991,14 +991,14 @@ true
 """
 function graphical_lasso(ce::GraphicalLassoCovariance, X::MatNum; dims::Int = 1, kwargs...)
     X = dims_oriented(dims, X)
-    kw = oriented_keywords(dims; kwargs...)
+    kw = dims_oriented_keywords(dims; kwargs...)
     sigma = Matrix(Statistics.cov(library_covariance_estimator(ce.ce), X; kw...))
     return graphical_lasso_fit!(ce, sigma, GraphicalLassoSample(X, (), kw))
 end
 function graphical_lasso(ce::GraphicalLassoCovariance, X::MatNum, pnl::Option{<:AssetPanel};
                          dims::Int = 1, kwargs...)
     X = dims_oriented(dims, X)
-    kw = oriented_keywords(dims; kwargs...)
+    kw = dims_oriented_keywords(dims; kwargs...)
     sigma = Matrix(Statistics.cov(library_covariance_estimator(ce.ce), X, pnl; dims = 1,
                                   kw...))
     return graphical_lasso_fit!(ce, sigma, GraphicalLassoSample(X, (pnl,), kw))
@@ -1036,7 +1036,7 @@ Return the covariance matrix of a graphical lasso, or its correlation matrix.
   - $(arg_dict[:X])
   - $(arg_dict[:pnl_moment])
   - $(arg_dict[:dims])
-  - `kwargs...`: More keyword arguments for `ce.ce`.
+  - `kwargs...`: More keyword arguments for `ce.ce`. A mask, `iv` and a matrix `groups` have the orientation of `X`.
 
 # Validation
 
@@ -1101,7 +1101,7 @@ For an [`OffDiagonalPenalty`](@ref):
 For another rule:
 
  1. `var` returns the diagonal of the covariance matrix of the fit, and `std` its square root.
- 2. `variance_series` fits the observations `1` to `t` for row `t`. When [`reduces_each_window`](@ref) answers `true`, it runs [`coverage_variance_series`](@ref). Otherwise each row reads the panel method of `var`. The rows of a call with `groups` do the same through [`grouped_variance_series`](@ref), because each row reads its own Known Groups. The rows of an inner estimator also do it when it reads a Panel Field, by [`reads_panel_fields`](@ref).
+ 2. `variance_series` fits the observations `1` to `t` for row `t`. When [`reduces_each_window`](@ref) answers `true`, it runs [`coverage_variance_series`](@ref). Otherwise each row reads the panel method of `var`. The rows of a call with `groups` do the same through [`expanding_panel_series`](@ref), because each row reads its own Known Groups. The rows of an inner estimator also do it when it reads a Panel Field, by [`reads_panel_fields`](@ref).
 
 # Arguments
 
@@ -1109,7 +1109,7 @@ For another rule:
   - $(arg_dict[:X])
   - $(arg_dict[:pnl_moment])
   - $(arg_dict[:dims])
-  - `kwargs...`: More keyword arguments for `ce.ce`.
+  - `kwargs...`: More keyword arguments for `ce.ce`. A mask, `iv` and a matrix `groups` have the orientation of `X`.
 
 # Returns
 
@@ -1149,7 +1149,7 @@ end
 function variance_series(ce::GraphicalLassoCovariance, X::MatNum, pnl::Option{<:AssetPanel};
                          dims::Int = 1, kwargs...)
     return if haskey(kwargs, :groups)
-        grouped_variance_series(ce, X, pnl; dims = dims, kwargs...)
+        expanding_panel_series(ce, X, pnl; dims = dims, kwargs...)
     elseif reduces_each_window(ce) && !reads_panel_fields(ce)
         coverage_variance_series(ce, X, pnl; dims = dims, kwargs...)
     else
@@ -1183,7 +1183,7 @@ The estimator keeps no state of its own. `cov(ce)` with no data solves the graph
   - $(arg_dict[:X])
   - `x`: One observation, whose entries are the assets.
   - $(arg_dict[:dims])
-  - `kwargs...`: More keyword arguments for `ce.ce`.
+  - `kwargs...`: More keyword arguments for `ce.ce`. A mask, `iv` and a matrix `groups` have the orientation of `X`.
 
 # Validation
 

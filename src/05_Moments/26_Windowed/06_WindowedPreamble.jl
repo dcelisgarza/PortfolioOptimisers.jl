@@ -653,15 +653,16 @@ end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Compute the variance series of a call with Known Groups, one fit of the panel method of `var` at each row.
+Compute a variance series over an Asset Panel by one fit of the panel method of `var` at each row.
 
-A call with the keyword `groups` reads the groups of each row, so no reduce-and-expand series answers it. [`panel_series_row`](@ref) reduces the window to its Coverage Universe for a plain estimator, with and without an Asset Panel. It cuts the codes with the assets.
+It is the series of an estimator, or of a call, that the reduce-and-expand series of [`coverage_variance_series`](@ref) does not answer. An example is a call with the codes `groups` of Known Groups, which can change with time. [`panel_series_row`](@ref) reduces the window to its Coverage Universe for a plain estimator, with and without an Asset Panel. It cuts the codes and the implied volatilities to the rows and the assets of the fit.
 
 # Algorithm
 
- 1. Allocate the `NaN` frame with [`coverage_series_frame`](@ref).
- 2. Write the row of [`panel_series_row`](@ref) on the rows `1` to `t` into each row `t`.
- 3. Return the series, transposed when `dims == 2`.
+ 1. Orient `X` to `observations × assets` with [`dims_oriented`](@ref), and the keywords with [`dims_oriented_keywords`](@ref).
+ 2. Allocate the `NaN` frame with [`coverage_series_frame`](@ref).
+ 3. Write the row of [`panel_series_row`](@ref) on the rows `1` to `t` into each row `t`.
+ 4. Return the series, transposed when `dims == 2`.
 
 # Arguments
 
@@ -669,7 +670,7 @@ A call with the keyword `groups` reads the groups of each row, so no reduce-and-
   - $(arg_dict[:X])
   - $(arg_dict[:pnl_moment])
   - $(arg_dict[:dims])
-  - `kwargs...`: Keywords of the fit, with `groups`.
+  - `kwargs...`: Keywords of the fit. A mask, `iv` and a matrix `groups` have the orientation of `X`.
 
 # Returns
 
@@ -678,13 +679,16 @@ A call with the keyword `groups` reads the groups of each row, so no reduce-and-
 # Related
 
   - [`panel_series_row`](@ref)
+  - [`coverage_variance_series`](@ref)
   - [`variance_series(est, w::Option{<:ObsWeights}, window::Option{<:Int_VecInt}, X::MatNum, pnl::Option{<:AssetPanel})`](@ref)
 """
-function grouped_variance_series(est, X::MatNum, pnl::Option{<:AssetPanel}; dims::Int = 1,
-                                 kwargs...)
-    val, _ = coverage_series_frame(dims_oriented(dims, X), pnl)
+function expanding_panel_series(est, X::MatNum, pnl::Option{<:AssetPanel}; dims::Int = 1,
+                                kwargs...)
+    X = dims_oriented(dims, X)
+    kw = dims_oriented_keywords(dims; kwargs...)
+    val, _ = coverage_series_frame(X, pnl)
     for t in axes(val, 1)
-        val[t, :] = panel_series_row(est, nothing, 1:t, X, pnl; dims = dims, kwargs...)
+        val[t, :] = panel_series_row(est, nothing, 1:t, X, pnl; dims = 1, kw...)
     end
     return isone(dims) ? val : permutedims(val)
 end
