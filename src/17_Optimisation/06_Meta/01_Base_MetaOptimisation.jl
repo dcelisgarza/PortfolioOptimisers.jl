@@ -508,9 +508,9 @@ function outer_optimisation_finaliser(wb::WeightBounds, wf::WeightFinaliser, res
                                       idxs::AbstractVector = fill(axes(wi, 1),
                                                                   length(resi)))
     w0 = wi * w
-    books = ((idx, view(wi, idx, j), solved_weight_levels(res)) for (j, (idx, res)) in
-                                                                    enumerate(zip(idxs,
-                                                                                  resi)))
+    books = ((idxs[j], view(wi, idxs[j], j), solved_weight_levels(resi[j])) for j in
+                                                                                eachindex(idxs,
+                                                                                          resi))
     retcode, w, wl = finalise_mixed_weights(wf, wb, w0, w, vl, books, ctx...)
     wb_flag = !any_solved(retcode)
     opto_flag = !any_solved(rco)
@@ -544,9 +544,10 @@ function outer_optimisation_finaliser(wb::WeightBounds, wf::WeightFinaliser, res
                                       vl::Option{<:WL_VecWL} = nothing,
                                       idxs::AbstractVector = fill(axes(wi, 1),
                                                                   length(resi)))
-    points = [outer_optimisation_finaliser(wb, wf, resi, rco, w, wi, partial, ctx,
-                                           member_weight_levels(vl, j), idxs)
-              for (j, (rco, w)) in enumerate(zip(rcos, ws))]
+    points = map(eachindex(rcos, ws)) do j
+        return outer_optimisation_finaliser(wb, wf, resi, rcos[j], ws[j], wi, partial, ctx,
+                                            member_weight_levels(vl, j), idxs)
+    end
     return map(x -> x[1], points), map(x -> x[2], points),
            frontier_weight_levels(map(x -> x[3], points))
 end
