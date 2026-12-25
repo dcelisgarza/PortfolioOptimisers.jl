@@ -854,7 +854,7 @@ The shape is the sample covariance of the ``M`` rows of `X`, so its rank is at m
 
 # Algorithm
 
- 1. Calculate `df = ucs_dimension(class, ue.alg.diagonal, cov, size(X, 1))`. This is the dimension of the set, which leaves out each variance of zero in `cov`, capped at the number of rows of `X` minus one.
+ 1. Calculate `df = ucs_dimension(class, ue.alg.diagonal, cov, size(X, 1))`. This is the dimension of the set, capped at the number of rows of `X` minus one. It leaves out each variance of zero in `cov`.
  2. Build the set with [`ellipsoidal_set`](@ref) on `ue.alg`, `ue.q`, `X`, `cov`, `class`, `val` and `df`.
 
 # Arguments

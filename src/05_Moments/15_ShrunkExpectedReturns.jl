@@ -127,7 +127,7 @@ The branch of [`target_mean`](@ref) that this tag selects does these steps.
  3. Divide the sum of `isigma * mu` by the sum of `isigma` as `val`. The sum of the matrix-vector product is the numerator ``\\boldsymbol{1}^\\intercal \\hat{\\mathbf{\\Sigma}}^{-1} \\hat{\\boldsymbol{\\mu}}``. The sum of the matrix is the denominator ``\\boldsymbol{1}^\\intercal \\hat{\\mathbf{\\Sigma}}^{-1} \\boldsymbol{1}``. When every entry of `mu` is equal, as at one asset, take that entry, which the rounded sums can miss.
  4. Return the constant range that repeats `val` `length(mu)` times.
 
-A constant asset, such as cash at a constant return, has a variance of exactly zero, and the covariance matrix has no inverse. The assets of zero variance then hold all of the weight in equal shares, so `val` is the mean of their sample expected returns, and steps 1 to 3 do not run. For one such asset, this is also the limit of the target as the variance goes to zero, on every path of its correlations. For more than one, each split between them has a variance of zero, and the limit depends on the path. Equal shares are the minimum variance weights of the smallest norm.
+A constant asset, such as cash at a constant return, has a variance of exactly zero, and the covariance matrix has no inverse. The assets of zero variance then hold all of the weight in equal shares. `val` is the mean of their sample expected returns, and steps 1 to 3 do not run. For one such asset, this is also the limit of the target as the variance goes to zero, on every path of its correlations. For more than one, each split between them has a variance of zero, and the limit depends on the path. Equal shares are the minimum variance weights of the smallest norm.
 
 This target is the only one of the three that inverts the covariance matrix. A singular covariance matrix with no zero variance raises a `LinearAlgebra.SingularException` here and nowhere else in [`target_mean`](@ref).
 
@@ -1166,7 +1166,7 @@ end
 
 Return the quadratic form of `x` in the inverse of the covariance matrix `sigma`, or in its generalised inverse when `sigma` has a zero variance.
 
-A constant asset, such as cash at a constant return, has a zero variance and a zero covariance with every other asset. `sigma` then has no inverse, and the method reads the block of the other assets. The form is infinite when `x` is not zero at a constant asset, because `x` is then outside the range of `sigma`. That value is the limit of a small variance on every path. When `x` is zero there, a limit depends on the path of the correlations of the asset, and the generalised inverse gives the one value that `sigma` states.
+A constant asset, such as cash at a constant return, has a zero variance and a zero covariance with every other asset. `sigma` then has no inverse, and the method reads the block of the other assets. The form is infinite when `x` is not zero at a constant asset, because `x` is then outside the range of `sigma`. That value is the limit of a small variance on every path. When `x` is zero there, a limit depends on the path of the correlations of the asset. The generalised inverse gives the one value that `sigma` states.
 
 # Mathematical definition
 

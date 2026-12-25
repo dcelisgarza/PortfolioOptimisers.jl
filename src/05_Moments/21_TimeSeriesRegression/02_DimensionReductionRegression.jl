@@ -396,7 +396,7 @@ It returns the two statistics of the standardisation with the projection, becaus
 
 When `re.proj` holds the components, the method makes no reduction. It centres the factors at their mean and multiplies them by `re.proj`. It returns `re.proj` as the projection and a scale of ones, so the caller recovers the coefficients with the same formula. A constant shift of the components changes only the intercept of the fit in the reduced basis, and `_regression` discards that intercept. So the components need no centre of their own.
 
-A constant factor has a standard deviation of exactly zero, and its standardised column is zero. It adds nothing to a component, so its row of the projection is exactly zero, and its loading is zero. The decomposition gives that row as round-off, and the division by the floor of `sigma` would turn the round-off into a loading of the size of the others.
+A constant factor has a standard deviation of exactly zero, and its standardised column is zero. It adds nothing to a component, so its row of the projection is exactly zero, and its loading is zero. The decomposition gives that row as round-off. The division by the floor of `sigma` can turn the round-off into a loading of the size of the others. The method thus writes the zeros.
 
 # Algorithm
 
@@ -405,7 +405,7 @@ The method that Julia selects is the algorithm.
  1. Read the expected returns estimator of `re.ve` and the weights of `re.retgt` with [`standardisation_mean`](@ref), and call it `me`.
  2. Take the mean of each column of `X` under `me`, and call it `mu`.
  3. `re.proj` is `nothing`:
-     1. Take the standard deviation of each column of `X` under `re.ve`, through [`library_covariance_estimator`](@ref), and call it `sigma`. Record in `flat` the factors with an entry of zero, then raise every entry to at least `eps(eltype(sigma))`, so that a constant factor does not cause a division by zero.
+     1. Take the standard deviation of each column of `X` under `re.ve`, through [`library_covariance_estimator`](@ref), and call it `sigma`. Record in `flat` the factors with an entry of zero. Then raise every entry to at least `eps(eltype(sigma))`, so that a constant factor does not cause a division by zero.
      2. Centre `X` with [`demean_returns`](@ref) at `mu`, divide each column by its entry of `sigma`, and transpose. Call the result `X_std`.
      3. Fit `re.drtgt` to `X_std`, and call the fit `model`.
      4. Project `X_std` through `model` and transpose. Call the result `Xp`, the factors in the reduced basis.

@@ -526,7 +526,9 @@ Where:
 
 The weights are the inverse variances of the augmented block for both measures. So at ``\\gamma = 0`` a [`Variance`](@ref) measure gives the allocation of [`HierarchicalRiskParity`](@ref) under a [`Variance`](@ref) measure. A [`StandardDeviation`](@ref) measure gives a different allocation from [`HierarchicalRiskParity`](@ref) under a [`StandardDeviation`](@ref) measure, because that optimiser takes inverse volatility weights.
 
-An asset of zero variance has a zero row in ``\\mathbf{\\Sigma}``, so ``\\mathbf{\\Sigma}_{22}`` can be singular. ``\\mathbf{A}`` is then the generalised Schur complement, with ``\\mathbf{\\Sigma}_{22}^{+}`` in place of the inverse, see [`positive_variance_solve`](@ref). The row and the column of the asset stay zero in ``\\hat{\\mathbf{\\Sigma}}_{11}``. So the asset adds no information to the other half at any split. This is a rule of its own, not the limit of a small variance. As the variance goes to zero, the limit depends on the path of the correlations of the asset, so the covariance matrix does not give one. The assets of zero variance share ``\\tilde{\\boldsymbol{w}}`` equally, see [`normalise_inverse_risks!`](@ref), and two halves of zero risk split at ``\\alpha = 1/2``, see [`risk_split_factor`](@ref).
+An asset of zero variance has a zero row in ``\\mathbf{\\Sigma}``, so ``\\mathbf{\\Sigma}_{22}`` can be singular. ``\\mathbf{A}`` is then the generalised Schur complement, with ``\\mathbf{\\Sigma}_{22}^{+}`` in place of the inverse, see [`positive_variance_solve`](@ref). The row and the column of the asset stay zero in ``\\hat{\\mathbf{\\Sigma}}_{11}``. The asset thus adds no information to the other half at any split.
+
+This is a rule of its own, not the limit of a small variance. As the variance goes to zero, the limit depends on the path of the correlations of the asset. The covariance matrix gives no such path. The assets of zero variance share ``\\tilde{\\boldsymbol{w}}`` equally, see [`normalise_inverse_risks!`](@ref), and two halves of zero risk split at ``\\alpha = 1/2``, see [`risk_split_factor`](@ref).
 
 A part of two or three leaves has a half ``C_1`` of one leaf, and the recursion augments neither of its halves. ``C_1`` and ``C_2`` receive ``\\alpha`` and ``1 - \\alpha`` of the weight of the part. The resolved weight bounds clamp these two weights, as in [`HierarchicalRiskParity`](@ref). The two sum to the weight of the part in every case, so the weights sum to one.
 
@@ -866,7 +868,7 @@ end
 
 Solve `M \\ D` on the assets of the covariance block `sigma` that have a positive variance.
 
-A block of a positive semidefinite matrix with a zero variance has a zero row and a zero column there, so it is singular. The row of the solution at that asset is zero. When `M` is `sigma` and the block of the other assets has an inverse, the solution is the product of the Moore-Penrose inverse of `sigma` and `D`. This rule is not the limit of a small variance, because that limit depends on the path of the correlations of the asset. The test of a zero variance is exact and takes no tolerance.
+A block of a positive semidefinite matrix with a zero variance has a zero row and a zero column there, so it is singular. The row of the solution at that asset is zero. When `M` is `sigma` and the block of the other assets has an inverse, the solution is `pinv(sigma) * D`. This rule is not the limit of a small variance, because that limit depends on the path of the correlations of the asset. The test of a zero variance is exact and takes no tolerance.
 
 # Arguments
 

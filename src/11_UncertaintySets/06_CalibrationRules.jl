@@ -471,7 +471,9 @@ A [`ReturnsSeries`](@ref) reads it from `pr.sigma`, as the square root of the di
 
 A drawdown series reads it from the **drawdown sample**, because a prior result states no moment of a drawdown. [`calibration_series_matrix`](@ref) makes the sample, and the dispersion is the sample standard deviation of each of its columns. [`radial_series_inputs`](@ref) reads its centre and its whitening factor from the drawdown sample for the same reason. `pr.sigma` is a moment of the returns, and no scaling of it gives a moment of a drawdown.
 
-A radius is a distance in the space of the scenarios that the model prices, so this vector gives the radius its units. [`ConcentrationRadius`](@ref) and [`DimensionalRateRadius`](@ref) average it into one scale. [`DualNormRadius`](@ref) divides it by the square root of the count that the site prices and takes a norm of the result.
+A constant asset has a dispersion of exactly zero in each series. The drawdown of a constant gain is zero. The drawdown of a constant loss, such as cash at a negative rate, falls on a fixed path. That path has a sample standard deviation, but the asset has no sampling error, so the method gives zero.
+
+A radius is a distance in the space of the scenarios that the model prices, so this vector gives the radius its units. [`ConcentrationRadius`](@ref) and [`DimensionalRateRadius`](@ref) average its entries that are not zero into one scale. [`DualNormRadius`](@ref) divides it by the square root of the count that the site prices and takes a norm of the result.
 
 # Mathematical definition
 
@@ -479,7 +481,8 @@ A radius is a distance in the space of the scenarios that the model prices, so t
 \\begin{align}
 \\hat{s}_{i} &= \\begin{cases}
 \\sqrt{\\hat{\\mathbf{\\Sigma}}_{ii}} & \\textrm{for the returns series}\\\\
-\\sqrt{\\dfrac{1}{T - 1} \\sum\\limits_{t=1}^{T} \\left(y_{ti} - \\bar{y}_{i}\\right)^{2}} & \\textrm{for a drawdown series}
+0 & \\textrm{for a drawdown series of a constant return}\\\\
+\\sqrt{\\dfrac{1}{T - 1} \\sum\\limits_{t=1}^{T} \\left(y_{ti} - \\bar{y}_{i}\\right)^{2}} & \\textrm{for any other drawdown series}
 \\end{cases}\\,.
 \\end{align}
 ```
@@ -509,13 +512,58 @@ Where:
   - [`ConcentrationRadius`](@ref)
   - [`DimensionalRateRadius`](@ref)
   - [`DualNormRadius`](@ref)
+  - [`moving_radius_scale`](@ref)
 """
 function calibration_series_dispersion(::ReturnsSeries, pr::AbstractPriorResult)
     return sqrt.(LinearAlgebra.diag(pr.sigma))
 end
 function calibration_series_dispersion(series::AbstractDrawdownSeries,
                                        pr::AbstractPriorResult)
-    return vec(Statistics.std(calibration_series_matrix(series, pr.X); dims = 1))
+    s = vec(Statistics.std(calibration_series_matrix(series, pr.X); dims = 1))
+    # A constant loss has a falling drawdown path, and that path has no sampling error.
+    flat = map(x -> all(==(first(x)), x), eachcol(pr.X))
+    return ifelse.(flat, zero(eltype(s)), s)
+end
+"""
+    moving_radius_scale(scale::Option{<:Number}, series::AbstractCalibrationSeries,
+                        pr::AbstractPriorResult) -> Tuple{Integer, Number}
+
+Returns the dimension and the scale of an ambiguity radius over the columns of the series that move.
+
+A constant asset, such as cash, has a dispersion of exactly zero. Each scenario holds the same value of it, so it is not a dimension of the ball. A count that holds it changes the quantile or the rate of the radius, and an average that holds it makes the scale too small. The radius of a universe with cash is thus the radius of the universe without it.
+
+The series decides which columns move. The drawdown series of an asset that never falls is constant, although its returns move. An asset with a constant return does not move in any series.
+
+# Algorithm
+
+ 1. Take the dispersion `s` of each column with [`calibration_series_dispersion`](@ref).
+ 2. Count the entries of `s` that are not zero, giving `N`.
+ 3. When `N` is zero, return `(1, 0)`. The sample supports one measure alone, so the radius is zero, also for a stated `scale`. The dimension of one only keeps the quantile and the rate defined.
+ 4. Otherwise return `N` with `scale`, or with the sum of `s` divided by `N` when `scale` is `nothing`.
+
+# Arguments
+
+  - `scale`: The scale that the rule states, or `nothing` to average the dispersion.
+  - `series`: The series that the rule reads.
+  - `pr`: Prior result. A returns series reads its covariance matrix, and a drawdown series reads its sample.
+
+# Returns
+
+  - `(N, scale)::Tuple`: The number of columns that move, and the scale of the radius.
+
+# Related
+
+  - [`ConcentrationRadius`](@ref)
+  - [`DimensionalRateRadius`](@ref)
+  - [`calibration_series_dispersion`](@ref)
+  - [`ucs_dimension`](@ref)
+"""
+function moving_radius_scale(scale::Option{<:Number}, series::AbstractCalibrationSeries,
+                             pr::AbstractPriorResult)
+    s = calibration_series_dispersion(series, pr)
+    N = count(!iszero, s)
+    scale = isnothing(scale) ? sum(s) / max(N, 1) : scale
+    return iszero(N) ? (1, zero(scale)) : (N, scale)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -2169,7 +2217,7 @@ Computes an ambiguity radius from a chi-squared quantile, so that the ball becom
 
 The radius is a scale, in the units of the series that the slot owner prices, times the square root of a chi-squared quantile divided by the sample size. It simplifies Theorem 3 and Equation 22 of [blanchet2019](@cite). For the estimating equation of the mean, ``h(\\boldsymbol{x}, \\boldsymbol{\\theta}) = \\boldsymbol{x} - \\boldsymbol{\\theta}``, under the squared Euclidean cost, ``T`` times the robust Wasserstein profile function converges to ``\\boldsymbol{H}^{\\intercal} \\boldsymbol{H}``, with ``\\boldsymbol{H} \\sim \\mathcal{N}(\\boldsymbol{0}, \\mathbf{\\Sigma})``. The rule replaces ``\\mathbf{\\Sigma}`` with ``s^{2} \\mathbf{I}``, so the law is ``s^{2} \\chi^{2}_{N}``. The radius of that work is the quantile of this law divided by ``T``, for the squared cost. The rule takes its square root, because its slot multiplies a norm with no square. The isotropic covariance is an assumption of the rule and not of [blanchet2019](@cite).
 
-The chi-squared factor has no units and increases with the number of assets. So at a fixed confidence level, a wider universe gives a wider ball, and a longer sample gives a smaller ball.
+The chi-squared factor has no units and increases with the number of assets that move. So at a fixed confidence level, a wider universe gives a wider ball, and a longer sample gives a smaller ball. A constant asset, such as cash, has a dispersion of zero. It adds no degree of freedom and does not enter the average of the scale, so it does not change the radius. When every asset is constant, the radius is zero. [`moving_radius_scale`](@ref) states the rule.
 
 `scale` gives the units. A radius multiplies a norm of the weight vector, so it is in the units of the loss around which the ball is drawn. A caller cannot get that number from the confidence level alone. `scale = nothing` reads the average per-asset dispersion of the series that the slot owner prices. That scale changes with the sample, as the rest of the rule does.
 
@@ -2239,9 +2287,9 @@ Computes the chi-squared ambiguity radius on the sample of `pr`.
 
 ```math
 \\begin{align}
-r &= s \\sqrt{\\dfrac{\\chi^{2}_{N,\\, q}}{T_{c}}}\\,,\\\\
+r &= s \\sqrt{\\dfrac{\\chi^{2}_{N_{m},\\, q}}{T_{c}}}\\,,\\\\
 s &= \\begin{cases}
-\\dfrac{1}{N} \\sum\\limits_{i=1}^{N} \\hat{s}_{i} & \\textrm{if } \\texttt{scale} \\textrm{ is } \\texttt{nothing}\\\\
+\\dfrac{1}{N_{m}} \\sum\\limits_{i=1}^{N} \\hat{s}_{i} & \\textrm{if } \\texttt{scale} \\textrm{ is } \\texttt{nothing}\\\\
 \\texttt{scale} & \\textrm{otherwise}
 \\end{cases}\\,.
 \\end{align}
@@ -2251,8 +2299,9 @@ Where:
 
   - $(math_dict[:cal_r_radius])
   - $(math_dict[:cal_s_radius])
-  - ``\\chi^{2}_{N,\\, q}``: Quantile of the chi-squared distribution with ``N`` degrees of freedom at confidence level ``q``.
+  - ``\\chi^{2}_{N_{m},\\, q}``: Quantile of the chi-squared distribution with ``N_{m}`` degrees of freedom at confidence level ``q``.
   - $(math_dict[:N])
+  - $(math_dict[:cal_N_m])
   - $(math_dict[:cal_s_i_series])
   - $(math_dict[:T])
   - $(math_dict[:cal_T_e])
@@ -2263,17 +2312,18 @@ Where:
 
   - `alg`: The rule.
   - `key`: Name of the slot that the call resolves. The radius is the same for every key, so the two tails of a Range measure that hold one rule resolve to one number.
-  - `pr`: Prior result from which the rule reads the sample size, the asset count and, for a returns series, the covariance matrix. A drawdown series reads the sample.
+  - `pr`: Prior result from which the rule reads the sample size and, for a returns series, the covariance matrix. A drawdown series reads the sample.
   - `w`: Effective observation weights, or `nothing`.
   - `slv`: Effective solver. This rule needs none.
-  - `ctx`: The [`CalibrationContext`](@ref) of the site. `ctx.series` names the quantity around which the ball is drawn. The rule reads the per-asset dispersion of that quantity when `scale` is `nothing`. `ctx.n` is the count that the site prices, and the rule reads [`effective_sample_size`](@ref) when it is `nothing`.
+  - `ctx`: The [`CalibrationContext`](@ref) of the site. `ctx.series` names the quantity around which the ball is drawn. The rule reads the per-asset dispersion of that quantity to count the assets that move, and averages it when `scale` is `nothing`. `ctx.n` is the count that the site prices, and the rule reads [`effective_sample_size`](@ref) when it is `nothing`.
 
 # Returns
 
-  - `r::Number`: The ambiguity radius.
+  - `r::Number`: The ambiguity radius. It is zero when no column of the series moves.
 
 # Related
 
+  - [`moving_radius_scale`](@ref)
   - [`ConcentrationRadius`](@ref)
   - [`RateRadius`](@ref)
   - [`DimensionalRateRadius`](@ref)
@@ -2288,13 +2338,8 @@ Where:
 """
 function (alg::ConcentrationRadius)(::Symbol, pr::AbstractPriorResult, w, ::Any,
                                     ctx::CalibrationContext)
-    N = size(pr.X, 2)
+    N, scale = moving_radius_scale(alg.scale, ctx.series, pr)
     T = isnothing(ctx.n) ? effective_sample_size(pr, w) : ctx.n
-    scale = if isnothing(alg.scale)
-        Statistics.mean(calibration_series_dispersion(ctx.series, pr))
-    else
-        alg.scale
-    end
     q = Distributions.cquantile(Distributions.Chisq(N),
                                 one(alg.confidence) - alg.confidence)
     return scale * sqrt(q / T)
@@ -2415,11 +2460,11 @@ Equation 8 of [drcvar](@cite) has a second branch for a short record. Its expone
 
 [`HillTailDecay`](@ref) does not give the `a` of that branch. The `a` of Equation 8 is the exponent of the light-tail condition ``\\mathbb{E}\\left[\\exp\\left(\\lVert \\boldsymbol{\\xi} \\rVert^{a}\\right)\\right] < \\infty`` of Assumption 3.3 of [drcvar](@cite). [`HillTailDecay`](@ref) estimates the index of a **power-law** tail, which does not meet that condition. So the two quantities have the same letter and different meanings.
 
-`N` is the asset count, `size(pr.X, 2)`, because the ball is over the assets. A factor prior has a smaller effective dimension, but the ball is still over the assets, so a factor prior does not change `N`.
+`N` is the number of assets that move, because the ball is over the assets, and a constant asset is not a dimension of it. [`moving_radius_scale`](@ref) counts them, and it gives a radius of zero when every asset is constant. A factor prior has a smaller effective dimension, but the ball is still over the assets, so a factor prior does not change `N`.
 
 `scale` gives the units, as for [`ConcentrationRadius`](@ref). `scale = nothing` reads the average per-asset dispersion of the series that the slot owner prices.
 
-[`DistributionallyRobustConditionalDrawdownatRisk`](@ref) prices a ball around the drawdown scenarios. The dimension of a scenario is still `N`, so the rate does not change. The site states the marker of the owner in `ctx.series`, and [`calibration_series_dispersion`](@ref) then reads the per-asset dispersion from the drawdown sample and not from `pr.sigma`. A drawdown column is a running function of its returns, so its dispersion is the larger of the two. So with `scale = nothing`, that owner gets a wider ball than a returns owner of the same sample. A stated `scale` has precedence, and it is the way to price a ball whose units are neither of the two.
+[`DistributionallyRobustConditionalDrawdownatRisk`](@ref) prices a ball around the drawdown scenarios. `N` then counts the drawdown columns that move, so the rate leaves out an asset that is constant, and one whose drawdown is always zero. The site states the marker of the owner in `ctx.series`, and [`calibration_series_dispersion`](@ref) then reads the per-asset dispersion from the drawdown sample and not from `pr.sigma`. A drawdown column is a running function of its returns, so its dispersion is the larger of the two. So with `scale = nothing`, that owner gets a wider ball than a returns owner of the same sample. A stated `scale` has precedence, and it is the way to price a ball whose units are neither of the two.
 
 `T` is the count that the site prices, as for [`ConcentrationRadius`](@ref): the `n` of its [`CalibrationContext`](@ref), and [`effective_sample_size`](@ref) when the site states none. Theorem 2 of [fournier2015](@cite) bounds the distance between the true law and the empirical measure of `T` draws. A distributionally robust measure centres its ball on the empirical measure of its rows, so it states the count of those rows. The rate is a statement of concentration, so it prices the effective sample size of the weights when weights are stated. [`RateRadius`](@ref) reads the same count, at the square-root rate.
 
@@ -2486,9 +2531,9 @@ Computes the ambiguity radius of the measure-concentration bound on the sample o
 
 ```math
 \\begin{align}
-r &= s \\left(\\dfrac{\\ln\\left(\\dfrac{1}{1 - q}\\right)}{T_{c}}\\right)^{\\frac{1}{\\max(N,\\, 2)}}\\,,\\\\
+r &= s \\left(\\dfrac{\\ln\\left(\\dfrac{1}{1 - q}\\right)}{T_{c}}\\right)^{\\frac{1}{\\max(N_{m},\\, 2)}}\\,,\\\\
 s &= \\begin{cases}
-\\dfrac{1}{N} \\sum\\limits_{i=1}^{N} \\hat{s}_{i} & \\textrm{if } \\texttt{scale} \\textrm{ is } \\texttt{nothing}\\\\
+\\dfrac{1}{N_{m}} \\sum\\limits_{i=1}^{N} \\hat{s}_{i} & \\textrm{if } \\texttt{scale} \\textrm{ is } \\texttt{nothing}\\\\
 \\texttt{scale} & \\textrm{otherwise}
 \\end{cases}\\,.
 \\end{align}
@@ -2500,29 +2545,31 @@ Where:
   - $(math_dict[:cal_s_radius])
   - ``q``: Confidence level of the bound.
   - $(math_dict[:N])
+  - $(math_dict[:cal_N_m])
   - $(math_dict[:cal_s_i_series])
   - $(math_dict[:T])
   - $(math_dict[:cal_T_e])
   - $(math_dict[:cal_T_c])
   - $(math_dict[:w_t_obs])
 
-The first equation is Equation 8 of [drcvar](@cite) with ``c_{1} = c_{2} = 1`` and ``\\beta = 1 - q``, times the scale. The exponent is at most one half, so a universe of one or two assets gives the square-root rate and not a faster rate.
+The first equation is Equation 8 of [drcvar](@cite) with ``c_{1} = c_{2} = 1`` and ``\\beta = 1 - q``, times the scale. The exponent is at most one half, so one or two assets that move give the square-root rate and not a faster rate.
 
 # Arguments
 
   - `alg`: The rule.
   - `key`: Name of the slot that the call resolves. The radius is the same for every key, so the two tails of a Range measure that hold one rule resolve to one number.
-  - `pr`: Prior result from which the rule reads the sample size, the asset count and, for a returns series, the covariance matrix. A drawdown series reads the sample.
+  - `pr`: Prior result from which the rule reads the sample size and, for a returns series, the covariance matrix. A drawdown series reads the sample.
   - `w`: Effective observation weights, or `nothing`.
   - `slv`: Effective solver. This rule needs none.
-  - `ctx`: The [`CalibrationContext`](@ref) of the site. `ctx.series` names the quantity around which the ball is drawn. The rule reads the per-asset dispersion of that quantity when `scale` is `nothing`. `ctx.n` is the count that the site prices, and the rule reads [`effective_sample_size`](@ref) when it is `nothing`.
+  - `ctx`: The [`CalibrationContext`](@ref) of the site. `ctx.series` names the quantity around which the ball is drawn. The rule reads the per-asset dispersion of that quantity to count the assets that move, and averages it when `scale` is `nothing`. `ctx.n` is the count that the site prices, and the rule reads [`effective_sample_size`](@ref) when it is `nothing`.
 
 # Returns
 
-  - `r::Number`: The ambiguity radius.
+  - `r::Number`: The ambiguity radius. It is zero when no column of the series moves.
 
 # Related
 
+  - [`moving_radius_scale`](@ref)
   - [`DimensionalRateRadius`](@ref)
   - [`ConcentrationRadius`](@ref)
   - [`RateRadius`](@ref)
@@ -2538,13 +2585,8 @@ The first equation is Equation 8 of [drcvar](@cite) with ``c_{1} = c_{2} = 1`` a
 """
 function (alg::DimensionalRateRadius)(::Symbol, pr::AbstractPriorResult, w, ::Any,
                                       ctx::CalibrationContext)
-    N = size(pr.X, 2)
+    N, scale = moving_radius_scale(alg.scale, ctx.series, pr)
     T = isnothing(ctx.n) ? effective_sample_size(pr, w) : ctx.n
-    scale = if isnothing(alg.scale)
-        Statistics.mean(calibration_series_dispersion(ctx.series, pr))
-    else
-        alg.scale
-    end
     return scale * (log(inv(one(alg.confidence) - alg.confidence)) / T)^inv(max(N, 2))
 end
 """

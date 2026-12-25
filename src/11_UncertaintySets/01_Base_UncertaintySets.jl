@@ -1328,7 +1328,11 @@ $(DocStringExtensions.TYPEDEF)
 
 Computes the radius `k` of the ellipsoid as the square root of a chi-squared quantile, a closed form for normal estimation errors.
 
-The degrees of freedom are the dimension of the set, which is the number of free coordinates of the estimation error. On the mean axis, the dimension is ``N``. On the covariance axis, the error is a vectorised **symmetric** ``N \\times N`` matrix. The entries ``(i, j)`` and ``(j, i)`` are one number, so the error has ``N(N+1)/2`` free coordinates of the ``N^{2}``. The shape of the normal method, ``\\left(\\mathbf{I} + \\mathbf{K}\\right) \\left(\\mathbf{\\Sigma} \\otimes \\mathbf{\\Sigma}\\right) / T``, has that rank. Theorem 3.1 (vi) of [magnus1979](@cite) gives ``\\mathbf{K}`` the eigenvalue ``+1`` with multiplicity ``N(N+1)/2``.
+The degrees of freedom are the dimension of the set, which is the number of free coordinates of the estimation error.
+
+On the mean axis, the dimension is ``N``, the number of assets that move. A constant asset, such as cash, has an estimation error of exactly zero, so it adds no coordinate. The radius with cash is the radius without it.
+
+On the covariance axis, the error is a vectorised **symmetric** ``N \\times N`` matrix. The entries ``(i, j)`` and ``(j, i)`` are one number, so the error has ``N(N+1)/2`` free coordinates of the ``N^{2}``. The shape of the normal method, ``\\left(\\mathbf{I} + \\mathbf{K}\\right) \\left(\\mathbf{\\Sigma} \\otimes \\mathbf{\\Sigma}\\right) / T``, has that rank. Theorem 3.1 (vi) of [magnus1979](@cite) gives ``\\mathbf{K}`` the eigenvalue ``+1`` with multiplicity ``N(N+1)/2``.
 
 The squared Mahalanobis distance of a normal error has a chi-squared distribution at the rank of its shape. So a full covariance shape reads ``N(N+1)/2``. A diagonal shape reads ``N^{2}``, because its statistic is a sum of ``N^{2}`` terms with a mean of one. [`ucs_dimension`](@ref) states the rule, and the set builders give its value to [`k_ucs`](@ref) and [`k_norm_ball`](@ref).
 
@@ -1349,7 +1353,7 @@ k &= \\sqrt{\\chi^{2,\\,-1}_{p}(1 - q)}\\,.
 Where:
 
   - ``\\chi^{2,\\,-1}_{p}``: Inverse cumulative distribution function of the chi-squared distribution with ``p`` degrees of freedom.
-  - ``p``: Degrees of freedom, the dimension of the set.
+  - ``p``: Degrees of freedom, the dimension of the set over the assets that move.
   - ``q``: Significance level.
 
 # Examples
@@ -2162,7 +2166,7 @@ end
     ucs_dimension(class::AbstractUncertaintySetClass, diagonal::Bool, cov::MatNum,
                   M::Integer...)
 
-Returns the dimension of an uncertainty set on a shape of side `m`, or on the shape `cov`, which is the degrees of freedom of its chi-squared radius.
+Returns the dimension of an uncertainty set, which is the degrees of freedom of its chi-squared radius. The shape has the side `m`, or it is `cov`.
 
 The dimension is the number of free coordinates of the estimation error. The squared Mahalanobis distance of a normal error has a chi-squared distribution at that number. On the mean axis, the dimension is `m`, the number of assets. On the covariance axis, the error is a vectorised symmetric matrix, so the entries ``(i, j)`` and ``(j, i)`` are one number. A full shape then has rank ``N(N+1)/2`` of its ``N^{2}``. The positive definite repair gives it a nominal full rank, and adds ``N(N-1)/2`` flat directions that no error fills, the antisymmetric matrices.
 
@@ -2170,7 +2174,9 @@ A diagonal shape keeps ``N^{2}``. Its statistic is a sum of ``N^{2}`` terms with
 
 The four-argument method is for a full shape that is the sample covariance of ``M`` sampled errors. The sample is centred, so that shape has a rank of ``M - 1`` or less, and the method limits the dimension to that value. The limit applies when ``M - 1`` is less than ``N`` on the mean axis, or less than ``N(N+1)/2`` on the covariance axis. A diagonal shape of sample variances has full rank, so it has no limit. The limit assumes a plain sample covariance. A shrinkage estimator gives a shape of full rank, and the limit then makes its dimension too small.
 
-The methods on a shape `cov` count its positive variances, and take that count as `m`. The estimation error of a constant asset is exactly zero, so the set does not extend along its axis, and the axis is not a free coordinate. On the covariance axis, each pair with a constant asset has a variance of zero, so the count is the square of the number of the other assets. The set of a universe with cash thus has the radius of the set without cash, which a sampled radius has too. When every variance is zero, the set is one point at each radius. The methods then take the side of `cov`, because a chi-squared distribution needs a positive number of degrees of freedom.
+The methods on a shape `cov` count its positive variances, and take that count as `m`. The estimation error of a constant asset is exactly zero, so its axis is not a free coordinate. On the covariance axis, each pair with a constant asset has a variance of zero. The count is then the square of the number of the other assets. The set of a universe with cash thus has the radius of the set without cash, which a sampled radius has too.
+
+When every variance is zero, the set is one point at each radius. The methods then take the side of `cov`, because a chi-squared distribution needs a positive number of degrees of freedom.
 
 # Mathematical definition
 
