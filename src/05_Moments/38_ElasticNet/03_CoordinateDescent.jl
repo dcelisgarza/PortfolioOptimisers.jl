@@ -3,11 +3,13 @@ $(DocStringExtensions.TYPEDEF)
 
 Solves an elastic net by cyclic coordinate descent, with an exact solve at the end of each sweep.
 
-It serves every `theta` of [`ElasticNet`](@ref), and it is the default of its `alg` field.
+It serves every `theta` of [`ElasticNet`](@ref), and it is the default of its `alg` field. At `theta = 1`, [`LeastAngleRegression`](@ref) is exact, and it is the default of [`Lasso`](@ref).
 
 When the columns are almost collinear, for example the levels of consecutive periods in [`KernelTrendPattern`](@ref), the coordinate sweeps converge slowly. Each sweep therefore ends with an exact solve on the sign pattern that it leaves, see [`elastic_net_polish`](@ref).
 
 The sweeps must still find the sign pattern of the optimum. On the 4 × 5 window of the test fixture of [`KernelTrendPattern`](@ref) they find it after between 2000 and 5000 sweeps. There a cap of 1000 stops more than 0.5 from the optimum in one coefficient. When the sweeps stop at `tol` or at `max_iters` before that, the result is the last sweep. The fit then warns when the duality gap of that sweep is above the `gap_tol` of the target.
+
+The norm of each column must be in the range that [`LeastAngleRegression`](@ref) states for the element type.
 
 # Fields
 
@@ -37,6 +39,7 @@ CoordinateDescent
 
   - [`AbstractElasticNetAlgorithm`](@ref)
   - [`ElasticNet`](@ref)
+  - [`LeastAngleRegression`](@ref)
   - [`elastic_net_solve`](@ref)
   - [`elastic_net_polish`](@ref)
 
@@ -64,17 +67,16 @@ function CoordinateDescent(; max_iters::Integer = 10_000,
     return CoordinateDescent(max_iters, tol)
 end
 """
-    elastic_net_solve(alg::CoordinateDescent, P::MatNum, Q::MatNum, y::VecNum, z::VecNum,
-                      r::VecNum, nrm2::VecNum, a::VecNum, ridge::VecNum,
-                      pen::AbstractVector{Bool}) -> VecNum
+    elastic_net_solve(alg::CoordinateDescent, prob::ElasticNetProblem, a::VecNum, ridge::VecNum) -> VecNum
+    elastic_net_solve(alg::LeastAngleRegression, prob::ElasticNetProblem, a::VecNum, ridge::VecNum) -> VecNum
 
-Return the coefficients of an [`ElasticNet`](@ref) at one strength, from the start point `z`.
+Return the coefficients of an [`ElasticNet`](@ref) at one strength.
 
-[`CoordinateDescent`](@ref) sweeps the columns, with an exact solve at the end of each sweep. The `# Interfaces` section of [`AbstractElasticNetAlgorithm`](@ref) states the method that an algorithm of the caller adds.
+[`CoordinateDescent`](@ref) sweeps the columns from the start point `prob.z`, with an exact solve at the end of each sweep. [`LeastAngleRegression`](@ref) follows the path of the coefficients from the largest strength down to the strength of `a`. The `# Interfaces` section of [`AbstractElasticNetAlgorithm`](@ref) states the method that an algorithm of the caller adds.
 
 # Mathematical definition
 
-The minimiser of the objective of [`ElasticNet`](@ref) over one coefficient, with the others fixed, is
+[`LeastAngleRegression`](@ref) states its path. For [`CoordinateDescent`](@ref), the minimiser of the objective of [`ElasticNet`](@ref) over one coefficient, with the others fixed, is
 
 ```math
 \\begin{align}
@@ -101,38 +103,40 @@ A column that is zero on every row of nonzero weight has the denominator zero at
 
 # Algorithm
 
+The steps of [`CoordinateDescent`](@ref) are:
+
  1. Take `den`, the denominator of each coordinate update, and `cols`, the columns whose `den` is not zero.
  2. Sweep `cols` in order. For each column `k`, compute `rho`, the product of the column of `Q` with the residual without its own term. Apply the coordinate update, which gives `znew`. Update `r`, and record `delta`, the largest change of a coefficient in the sweep.
  3. Try the exact solve of [`elastic_net_polish`](@ref) on the sign pattern of `z`. When it gives the optimum, return it.
  4. Repeat steps 2 and 3 until `delta` is below `alg.tol` or `alg.max_iters` sweeps have run, and then return `z`.
 
+The step of [`LeastAngleRegression`](@ref) is:
+
+ 1. Return the last coefficients of [`lasso_path`](@ref) from the largest strength down to the largest entry of `a`.
+
 # Arguments
 
-  - `alg`: The algorithm, which gives `max_iters` and `tol`.
-  - `P`: The standardised design, `observations × columns`.
-  - `Q`: The weighted design, ``\\mathbf{V} \\mathbf{P}``.
-  - `y`: The response.
-  - `z`: The coefficients of the start point. The function changes them.
-  - `r`: The residual of the start point. The function changes it.
-  - `nrm2`: The weighted squared norm of each column.
+  - `alg`: The algorithm.
+  - `prob`: The problem. [`CoordinateDescent`](@ref) changes `prob.z` and `prob.r`.
   - `a`: The threshold of each column.
-  - `ridge`: The ridge term of each column.
-  - `pen`: Whether each column is penalised.
+  - `ridge`: The ridge term of each column. [`LeastAngleRegression`](@ref) does not read it, because it is zero at `theta = 1`.
 
 # Returns
 
-  - `z::VecNum`: The coefficients on the columns of `P`.
+  - `z::VecNum`: The coefficients on the columns of `prob.P`.
 
 # Related
 
   - [`AbstractElasticNetAlgorithm`](@ref)
+  - [`ElasticNetProblem`](@ref)
   - [`CoordinateDescent`](@ref)
+  - [`LeastAngleRegression`](@ref)
   - [`StatsAPI.fit(::ElasticNet, ::MatNum, ::VecNum)`](@ref)
   - [`elastic_net_polish`](@ref)
 """
-function elastic_net_solve(alg::CoordinateDescent, P::MatNum, Q::MatNum, y::VecNum,
-                           z::VecNum, r::VecNum, nrm2::VecNum, a::VecNum, ridge::VecNum,
-                           pen::AbstractVector{Bool})
+function elastic_net_solve(alg::CoordinateDescent, prob::ElasticNetProblem, a::VecNum,
+                           ridge::VecNum)
+    (; P, Q, y, z, r, nrm2, pen) = prob
     den = nrm2 .+ ridge
     # A column of zeros has no coordinate update at `theta = 1`, because its denominator is
     # zero. Its coefficient changes the penalty alone, so it keeps the zero of the start.

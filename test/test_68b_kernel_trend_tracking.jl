@@ -138,6 +138,8 @@ the worked step the paper prints for five assets at its defaults.
         @test_throws DomainError MiddleOfPath(; ratio = 1)
         @test_throws DomainError MiddleOfPath(; ratio = 0)
         @test_throws DomainError FixedStrength(; gamma = 0)
+        # A fit at an infinite strength has no duality gap.
+        @test_throws DomainError FixedStrength(; gamma = Inf)
         @test_throws DomainError CoordinateDescent(; max_iters = 0)
         @test_throws DomainError CoordinateDescent(; tol = 0)
         @test_throws DomainError ElasticNet(; gap_tol = -1e-8)
@@ -244,8 +246,8 @@ the worked step the paper prints for five assets at its defaults.
     end
     # An algorithm that returns coefficients that are not finite.
     struct NotFinite2931 <: po.AbstractElasticNetAlgorithm end
-    function po.elastic_net_solve(::NotFinite2931, P, Q, y, z, args...)
-        return fill(oftype(first(z), NaN), length(z))
+    function po.elastic_net_solve(::NotFinite2931, prob, args...)
+        return fill(oftype(first(prob.z), NaN), length(prob.z))
     end
 
     @testset "The duality gap of an elastic net, and the lasso (#2931)" begin
@@ -358,10 +360,12 @@ the worked step the paper prints for five assets at its defaults.
             @test mz.b == [m.b; 0] && mz.gamma == m.gamma
             @test mz.rdof ≈ m.rdof && mz.df ≈ m.df && isapprox(mz.gap, m.gap; atol = 1e-12)
         end
-        # The preset is the elastic net at theta = 1, and it takes no theta.
-        @test Lasso() == ElasticNet(; theta = 1)
+        # The preset is the elastic net at theta = 1 with the exact path, and it takes no theta.
+        lars = LeastAngleRegression()
+        @test Lasso() == ElasticNet(; theta = 1, alg = lars)
         ls = Lasso(; strength = fx, w = wv, ve = SimpleVariance())
-        @test ls == ElasticNet(; theta = 1, strength = fx, w = wv, ve = SimpleVariance())
+        @test ls == ElasticNet(; theta = 1, strength = fx, w = wv, ve = SimpleVariance(),
+                               alg = lars)
         @test ls.ve.w === wv
         @test_throws ArgumentError Lasso(; theta = 0.5)
         @test count(iszero,

@@ -208,7 +208,9 @@ commit = "afc1ba214e"
 "src/05_Moments/37_GeodesicShrinkageCovariance.jl" = { cyc = 5, cog = 6, arg = 5, macros = ["@propagatable"] }
 "src/05_Moments/38_ElasticNet/01_PenaltyStrength.jl" = { cyc = 2, cog = 1, arg = 3, macros = [] }
 "src/05_Moments/38_ElasticNet/02_ElasticNet.jl" = { cyc = 8, cog = 12, arg = 8, macros = [] }
-"src/05_Moments/38_ElasticNet/03_CoordinateDescent.jl" = { cyc = 10, cog = 10, arg = 10, macros = [] }
+"src/05_Moments/38_ElasticNet/03_CoordinateDescent.jl" = { cyc = 10, cog = 10, arg = 7, macros = [] }
+"src/05_Moments/38_ElasticNet/04_LeastAngleRegression.jl" = { cyc = 10, cog = 14, arg = 4, macros = [] }
+"src/05_Moments/38_ElasticNet/05_StrengthPath.jl" = { cyc = 1, cog = 0, arg = 3, macros = [] }
 "src/05_Moments/38_ElasticNet/06_CrossValidatedStrength.jl" = { cyc = 2, cog = 2, arg = 3, macros = [] }
 "src/05_Moments/39_WeightedAvailableCase.jl" = { cyc = 9, cog = 11, arg = 9, macros = [] }
 "src/05_Moments/40_RobustCovariance/01_Base_RobustCovariance.jl" = { cyc = 5, cog = 5, arg = 7, macros = [] }
