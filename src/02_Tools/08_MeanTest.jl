@@ -1526,7 +1526,7 @@ A missing entry is zero in the centred series, so it adds nothing to a sum of pr
 
 A series whose spread is round-off of its mean is constant: every entry of `d` is zero, so the long-run variance is not positive and the test answers `NaN`. The sum of a constant series over its count can miss its value, as `sum(fill(0.03, 100)) / 100` does, and two entries one unit in the last place apart, such as `0.3` and `0.1 + 0.2`, have a spread of the same size. The computed mean of ``n`` entries misses the exact mean by at most about ``n \\epsilon / 2`` times the largest absolute entry, the bound of a recursive sum, with ``\\epsilon`` the [`round_off_unit`](@ref) of the type of the mean. A largest absolute deviation of at most ``n \\epsilon`` times the largest absolute entry cannot be told apart from that error, and its t-statistic is of the order of ``1 / \\epsilon``. The factor ``n \\epsilon`` stops at one half, as [`is_round_off_spread`](@ref) states. An exact number type has ``\\epsilon = 0``, so only an exactly constant series is constant.
 
-From a factor of one half on, that bound can be smaller than the error of the mean of a constant series, because the sum in a short number type stops growing. The mean is then clamped to the least and the greatest finite entry, so the mean of a constant series is its value. The clamp changes nothing in exact arithmetic.
+From a factor of one half on, the error of the mean can pass that bound. The sum in a short number type stops growing. The mean is then clamped to the least and the greatest finite entry, so the mean of a constant series is its value. The clamp changes nothing in exact arithmetic.
 
 # Arguments
 
@@ -1801,7 +1801,9 @@ Where:
   - ``a``: Largest absolute entry.
   - ``c``: Size of the numbers that the round-off of the series comes from. It is the largest absolute entry in the first line. In the last two it is the size of the terms whose difference is an entry.
 
-The term ``n \\epsilon`` is a bound for the worst order of a sum. At ``1 / \\epsilon`` entries it is one. The deviations of an ordinary series are about ``a`` at most. With no limit, each such series is constant. The share ``h`` thus stops at one half. A series with entries of both signs has a largest deviation above half of its largest entry, so the limit keeps the spread of such a series. A larger share does not. This limit starts at ``1 / (2 \\epsilon)`` entries: about 4.2 million in `Float32`, and 512 in `Float16`.
+The term ``n \\epsilon`` is a bound for the worst order of a sum. At ``1 / \\epsilon`` entries it is one. The deviations of an ordinary series are about ``a`` at most. With no limit, each such series is constant. The share ``h`` thus stops at one half.
+
+A series with entries of both signs has a largest deviation above half of its largest entry. The limit thus keeps the spread of such a series, and a larger share does not. This limit starts at ``1 / (2 \\epsilon)`` entries: about 4.2 million in `Float32`, and 512 in `Float16`.
 
 A bound comes from the data and from their number type. A `NaN` deviation gives `false`. The bound reads the type of the series alone. Returns that were computed in `Float32` and converted to `Float64` keep the round-off of `Float32`, and no rule of the library sees it. The same is true of the product of `Float32` returns with `Float64` weights.
 
