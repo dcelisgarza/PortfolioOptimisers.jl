@@ -368,7 +368,8 @@ after the decision. The fold of a regime-adjusted covariance takes both masks. T
 records both. An `EmpiricalPrior` can hold, in `me`, a prior that reads the estimation mask.
 
 - **The carry of `EmpiricalPrior` records the mask that a member reads.** `reads_estimation_mask(est)`
-  answers from the tree, as the other questions of the step do. The field `mask_record` of the prior
+  answers from the tree, as the other questions of the step do. A Descriptor that reads the market
+  return is a reader, because the mean of that return runs over the estimation universe. The field `mask_record` of the prior
   states the rule. `nothing`, the default, records the estimation mask only when a member that the call
   with no data fits again reads it, so a plain prior stores one mask, as before. A covariance that folds
   keeps what it read, and stores no mask either. `RecordEstimationMask()` records it at each step.
@@ -387,8 +388,9 @@ records both. An `EmpiricalPrior` can hold, in `me`, a prior that reads the esti
   and the cost is one stored mask. The other answer, `false`, gave the resolved member a copy of the active
   mask, and thus a wrong universe with no message. A vector schedule answers for each entry.
 - **A `Pipeline` asks each step that does not own the rows.** `fit(pipe)` with no data runs them all over
-  the rebuilt returns data, before the owner and after it. A callable step gets the whole context, so
-  it counts as a reader too. An optimiser that owns the rows gets the answer beside that of its own
+  the rebuilt returns data, before the owner and after it. A step answers at each depth: a nested
+  `Pipeline` for its own steps, a `Blend` for its members, and the scorer of a selector for its optimiser
+  and its grid. A callable step gets the whole context, so it counts as a reader too. An optimiser that owns the rows gets the answer beside that of its own
   members.
 - **No other field reads the mask.** A clustering estimator and an uncertainty set get the returns with
   no panel, in batch and online.

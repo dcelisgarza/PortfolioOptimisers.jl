@@ -768,7 +768,7 @@ Answer whether a step of a [`Pipeline`](@ref) other than the row owner reads the
 
 `fit(pipe)` with no data rebuilds the returns data from the row owner, and runs each other step over it, before the owner and after it. The online step thus records the mask when one of these steps reads it, see [`fold_pipeline_owner`](@ref).
 
-An estimator answers through its tree, with [`reads_estimation_mask`](@ref). A callable step answers `true`, because it gets the whole [`PipelineContext`](@ref), and no code can find out which field it reads. The record then costs one stored mask.
+Each step answers through its tree, with [`reads_estimation_mask`](@ref), so a nested [`Pipeline`](@ref) answers for each of its own steps. A callable step answers `true`, and the record then costs one stored mask.
 
 # Arguments
 
@@ -786,10 +786,15 @@ An estimator answers through its tree, with [`reads_estimation_mask`](@ref). A c
   - [`members_read_estimation_mask`](@ref)
 """
 function steps_read_estimation_mask(steps, k::Integer)::Bool
-    return any(eachindex(steps)) do i
-        est = step_estimator(steps[i])
-        return i != k && (isa(est, Function) || reads_estimation_mask(est))
-    end
+    return any(i -> i != k && reads_estimation_mask(steps[i]), eachindex(steps))
+end
+# The methods of `reads_estimation_mask`, which `src/10_Prior/12_PriorPartialFit_b.jl`
+# documents, for the types that load after it.
+function reads_estimation_mask(ps::PipelineStep)::Bool
+    return isa(ps.est, Function) || reads_estimation_mask(ps.est)
+end
+function reads_estimation_mask(p::Pipeline)::Bool
+    return any(reads_estimation_mask, p.steps)
 end
 """
     fold_pipeline_owner(pe::AbstractPriorEstimator, cache, rd::ReturnsResult,

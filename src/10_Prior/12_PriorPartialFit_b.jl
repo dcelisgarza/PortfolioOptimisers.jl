@@ -314,37 +314,48 @@ end
     reads_estimation_mask(ests::AbstractVector) -> Bool
     reads_estimation_mask(w::VecNum) -> false
     reads_estimation_mask(p::Pair) -> Bool
+    reads_estimation_mask(ests::Union{Tuple, NamedTuple, AbstractDict}) -> Bool
     reads_estimation_mask(td::TimeDependent) -> Bool
+    reads_estimation_mask(ps::PipelineStep) -> Bool
+    reads_estimation_mask(p::Pipeline) -> Bool
     reads_estimation_mask(est::Union{AbstractEstimator, AbstractAlgorithm,
                                      StatsBase.CovarianceEstimator}) -> Bool
     reads_estimation_mask(ce::Union{RegimeAdjustedExpWeightedVariance,
                                     RegimeAdjustedExpWeightedCovariance}) -> true
     reads_estimation_mask(pe::CrossSectionalFactorPrior) -> true
+    reads_estimation_mask(de::Union{ExpWeightedResidualVolatility, ExpWeightedBeta,
+                                    ExpWeightedMacroSensitivity,
+                                    ExpWeightedDownsideBeta}) -> true
 
 Answer whether the fit of an estimator reads the estimation mask of its Asset Panel, from its estimator tree.
 
-Most estimators read the active mask alone. The regime-adjusted estimators and a [`CrossSectionalFactorPrior`](@ref) read the estimation mask too. The carry of an [`EmpiricalPrior`](@ref) records the mask when a member that the call with no data fits again answers `true`, see [`records_estimation_mask`](@ref). The step of an optimiser asks the question of the optimisers that it holds, see [`members_read_estimation_mask`](@ref). The step of a [`Pipeline`](@ref) asks it of the steps that do not own the rows, see [`steps_read_estimation_mask`](@ref).
+Most estimators read the active mask alone. The regime-adjusted estimators and a [`CrossSectionalFactorPrior`](@ref) read the estimation mask too. So does a Descriptor that reads the market return, because [`market_return_series`](@ref) takes its mean over the estimation universe. The carry of an [`EmpiricalPrior`](@ref) records the mask when a member that the call with no data fits again answers `true`, see [`records_estimation_mask`](@ref). The step of an optimiser asks the question of the optimisers that it holds, see [`members_read_estimation_mask`](@ref). The step of a [`Pipeline`](@ref) asks it of the steps that do not own the rows, see [`steps_read_estimation_mask`](@ref).
 
 A [`TimeDependent`](@ref) schedule with a vector answers for each entry and for its `default`, so the answer is the same at each fold. A schedule with a function answers `true`, because no code can find out which estimator the function gives. A record then costs one stored mask, and an unrecorded mask can give a wrong estimation universe with no message.
 
-Every other estimator answers for its fields with [`any_member`](@ref), a vector for its members, and a Pair for its value. The answer can be `true` for a member that no fit gives the mask, such as an estimator inside the mean of a co-moment. A record then costs its bytes and changes no result. An estimator of your own that reads the estimation mask must define a method that answers `true`.
+A [`Pipeline`](@ref) answers for each of its steps, at each depth. A callable [`PipelineStep`](@ref) answers `true`, because it gets the whole [`PipelineContext`](@ref), and no code can find out which field it reads.
+
+Every other estimator answers for its fields with [`any_member`](@ref). A vector, a tuple, a named tuple or a dictionary answers for its values, and a Pair for its value. The grid `p` of a [`WeightMassScorer`](@ref) can be such a dictionary. The answer can be `true` for a member that no fit gives the mask, such as an estimator inside the mean of a co-moment. A record then costs its bytes and changes no result. An estimator of your own that reads the estimation mask must define a method that answers `true`.
 
 # Algorithm
 
 The method that Julia selects is the algorithm.
 
  1. Any value that is not an estimator or an algorithm: `false`.
- 2. A vector of numbers: `false`. Any other vector: `true` when one of its members answers `true`. A Pair: the answer of its value.
- 3. A regime-adjusted estimator or a [`CrossSectionalFactorPrior`](@ref): `true`.
+ 2. A vector of numbers: `false`. Any other vector, a tuple, a named tuple or a dictionary: `true` when one of its values answers `true`. A Pair: the answer of its value.
+ 3. A regime-adjusted estimator, a [`CrossSectionalFactorPrior`](@ref) or a Descriptor that reads the market return: `true`.
  4. A schedule: `true` when its `val` is not a vector. Otherwise `true` when an entry of `val` or its `default` answers `true`.
- 5. Any other estimator or algorithm: `true` when one of its fields answers `true`.
+ 5. A [`PipelineStep`](@ref): `true` when it holds a function. Otherwise the answer of the estimator that it holds.
+ 6. A [`Pipeline`](@ref): `true` when one of its steps answers `true`.
+ 7. Any other estimator or algorithm: `true` when one of its fields answers `true`.
 
 # Arguments
 
-  - `est`, `ce`, `pe`: An estimator of the tree, or one field of an estimator.
-  - `ests`: A vector of estimators.
+  - `est`, `ce`, `pe`, `de`: An estimator of the tree, or one field of an estimator.
+  - `ests`: A vector, a tuple, a named tuple or a dictionary of estimators.
   - `w`: A vector of numbers.
-  - `p`: A Pair that holds an estimator, such as a member of a factor list.
+  - `p`: A Pair that holds an estimator, such as a member of a factor list, or a Pipeline.
+  - `ps`: A step of a Pipeline.
   - `td`: A schedule in a field of an estimator.
 
 # Returns
@@ -370,6 +381,9 @@ end
 function reads_estimation_mask(p::Pair)::Bool
     return reads_estimation_mask(last(p))
 end
+function reads_estimation_mask(ests::Union{Tuple, NamedTuple, AbstractDict})::Bool
+    return any(reads_estimation_mask, values(ests))
+end
 function reads_estimation_mask(est::Union{AbstractEstimator, AbstractAlgorithm,
                                           StatsBase.CovarianceEstimator})::Bool
     return any_member(reads_estimation_mask, est)
@@ -381,7 +395,10 @@ function reads_estimation_mask(td::TimeDependent)::Bool
 end
 function reads_estimation_mask(::Union{RegimeAdjustedExpWeightedVariance,
                                        RegimeAdjustedExpWeightedCovariance,
-                                       CrossSectionalFactorPrior})::Bool
+                                       CrossSectionalFactorPrior,
+                                       ExpWeightedResidualVolatility, ExpWeightedBeta,
+                                       ExpWeightedMacroSensitivity,
+                                       ExpWeightedDownsideBeta})::Bool
     return true
 end
 """
@@ -513,7 +530,7 @@ A covariance that folds reads the estimation mask of the step, and no later call
 # Arguments
 
   - `pe`: The prior that carries its rows.
-  - `rows`: The parts of the step, see [`fold_carry_block`](@ref).
+  - `rows`: The parts of the step, see [`fold_carry_block`](@ref), or the keywords of a step of one observation.
 
 # Returns
 

@@ -59,6 +59,29 @@ using PortfolioOptimisers, Clarabel, LinearAlgebra, StableRNGs, Statistics, Test
         @test reads(TimeDependent([Covariance(), Covariance()]; default = regime))
         @test reads(TimeDependent(ctx -> Covariance()))
         @test reads(TimeDependent(PreviousWeightsFunction(; f = ctx -> Covariance())))
+        # A Descriptor that reads the market return takes its mean over the mask.
+        @test reads(ExpWeightedBeta(; decay = 0.9, min_obs = 5))
+        @test reads(ExpWeightedVolatility()) &&
+              !reads(ExpWeightedVolatility(; ce = SimpleVariance()))
+        # Each container answers for its values.
+        @test reads((Covariance(), regime)) && !reads((Covariance(), 1.0, :a, nothing))
+        @test reads((; ce = regime)) && !reads((; ce = Covariance()))
+        @test reads(Dict("ce" => [Covariance(), regime])) && !reads(Dict("a" => [1.0]))
+        # A Pipeline answers for each step at each depth, and a callable step can read any
+        # field.
+        last_step = InverseVolatility()
+        step(est) = PipelineStep(; est = est, reads = (:returns,), writes = :constraints)
+        free = Pipeline(; steps = (EmpiricalPrior(), last_step))
+        inner = Pipeline(; steps = (EmpiricalPrior(; ce = composite), last_step))
+        call = Pipeline(; steps = (step(ctx -> nothing), last_step))
+        @test !reads(free) && reads(inner) && reads(call)
+        @test reads(Pipeline(; steps = (EmpiricalPrior(), inner)))
+        @test reads(Blend(; members = [inner, EqualWeighted()]))
+        @test reads(PipelineStep(; est = inner, reads = (:returns,), writes = :opt))
+        @test !reads(PipelineStep(; est = free, reads = (:returns,), writes = :opt))
+        @test reads(Online(EmpiricalPrior(; ce = composite)))
+        @test reads(WeightMassScorer(; opt = inner)) &&
+              !reads(WeightMassScorer(; opt = free))
         records = PO.records_estimation_mask
         # A member that folds keeps what it read, and a member that is fitted again does not.
         @test !records(EmpiricalPrior()) && !records(EmpiricalPrior(; ce = composite))
@@ -130,6 +153,23 @@ using PortfolioOptimisers, Clarabel, LinearAlgebra, StableRNGs, Statistics, Test
             o = partial_fit!(pe, permutedims(Xg); dims = 2, active_mask = permutedims(amsk),
                              estimation_mask = permutedims(emsk))
             @test PO.sample_buffer_kwargs(o.cache.buf).estimation_mask == emsk
+        end
+        # The vector form records the mask by the same rule, so a stream can mix the forms.
+        for ce in (Covariance(; cvg = CoveragePolicy()), regime),
+            mask_record in (nothing, RecordEstimationMask()), horizon in (nothing, 5)
+
+            pe = EmpiricalPrior(; ce = ce, mask_record = mask_record, horizon = horizon)
+            one(e, t) = partial_fit!(e, Xg[t, :]; active_mask = amsk[t, :],
+                                     estimation_mask = emsk[t, :])
+            o = foldl(one, 1:12; init = pe)
+            @test isnothing(o.cache.buf.M) == isnothing(mask_record)
+            o = partial_fit!(o, Xg[13:(T - 1), :]; active_mask = amsk[13:(T - 1), :],
+                             estimation_mask = emsk[13:(T - 1), :])
+            o = one(o, T)
+            @test isnothing(o.cache.buf.M) == isnothing(mask_record)
+            @test isnothing(mask_record) ||
+                  PO.sample_buffer_kwargs(o.cache.buf).estimation_mask == emsk
+            @test agrees(prior(o), prior(pe, narrow))
         end
         # A member that does not fold reads the mask that the carry recorded.
         w = EmpiricalPrior(; ce = WindowedCovariance(; ce = regime, window = 80))
@@ -274,6 +314,51 @@ using PortfolioOptimisers, Clarabel, LinearAlgebra, StableRNGs, Statistics, Test
             w = fit(p).ctx.opt.w
             @test seen[] == emsk
             @test isapprox(w, fit(pipe, narrow).ctx.opt.w; rtol = 1e-8)
+        end
+        # A step can hold the reader in a Pipeline of its own, in a member of a Blend, or in
+        # the grid of a scorer. The owner records the mask for each of them.
+        owner_mask(p) = PO.sample_buffer_kwargs(PO.prior_returns_buffer(PO.step_estimator(p.steps[PO.pipeline_row_owner(p)]))).estimation_mask
+        reader = EmpiricalPrior(; ce = composite)
+        inner = Pipeline(; steps = (reader, InverseVolatility()))
+        vector = Pipeline(; steps = [reader, InverseVolatility()])
+        deep = Pipeline(; steps = (inner,))
+        for last_step in (inner, vector, deep,
+                          PipelineStep(; est = inner, reads = (:returns,), writes = :opt),
+                          Blend(; members = [inner, EqualWeighted()]))
+            for steps in ((EmpiricalPrior(), last_step), [EmpiricalPrior(), last_step])
+                pipe = Pipeline(; steps = steps)
+                p = folded(pipe)
+                w = fit(pipe, narrow).ctx.opt.w
+                @test owner_mask(p) == emsk
+                @test isapprox(fit(p).ctx.opt.w, w; rtol = 1e-8)
+                # The mask moves the weights, so an owner that dropped it would fail.
+                @test !isapprox(fit(pipe, equal).ctx.opt.w, w; rtol = 1e-6)
+            end
+        end
+        # The callable step sits inside the inner Pipeline.
+        pipe = Pipeline(;
+                        steps = (EmpiricalPrior(),
+                                 Pipeline(;
+                                          steps = (bounds, EmpiricalPrior(),
+                                                   InverseVolatility()))))
+        p = folded(pipe)
+        seen[] = nothing
+        w = fit(p).ctx.opt.w
+        @test seen[] == emsk
+        @test isapprox(w, fit(pipe, narrow).ctx.opt.w; rtol = 1e-8)
+        grid = [EmpiricalPrior(), reader]
+        scorer(; k...) = WeightMassScorer(; cv = KFold(; n = 3), k...)
+        for s in (scorer(; opt = inner),
+                  scorer(; opt = InverseVolatility(), p = Dict("pe" => grid)),
+                  scorer(; opt = InverseVolatility(), p = [Dict("pe" => grid)]),
+                  scorer(; opt = InverseVolatility(), p = ["pe" => grid]))
+            pipe = Pipeline(;
+                            steps = (ScoreSelector(; score = s,
+                                                   rule = RankRule(; best = 3)),
+                                     EmpiricalPrior(), InverseVolatility()))
+            p = folded(pipe)
+            @test owner_mask(p) == emsk
+            @test isapprox(fit(p).ctx.opt.w, fit(pipe, narrow).ctx.opt.w; rtol = 1e-8)
         end
         # A Pipeline whose other steps read no mask stores one mask.
         @test !PO.steps_read_estimation_mask((EmpiricalPrior(), InverseVolatility()), 1)
