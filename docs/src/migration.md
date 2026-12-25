@@ -3259,7 +3259,7 @@ A gap in the calendar can leave a fold with no training observation. The calibra
 
 **A windowed expected returns estimator over a prior.** A `WindowedExpectedReturns` that holds a `PriorExpectedReturns` now cuts the exogenous series and the timestamps to its window. Before, it gave the whole exogenous series to the prior.
 
-The refit route of `partial_fit!` keeps no timestamps. `Online(CrossSectionalFactorPrior(...))` with such a forecast raises an error that says so, and so does an online step that refits a prior around it. The online steps of `BlackLittermanPrior` and `HighOrderPriorEstimator` fold the prior that they hold, and they work.
+The online steps of `CrossSectionalFactorPrior`, and of `BlackLittermanPrior` and `HighOrderPriorEstimator` around it, work with such a forecast. In v0.73.2, a prior under `Online` keeps no timestamps, so its call with no data raises an error. A later patch release corrects this.
 
 **The purge.** The default `purged_size` of a scheme is zero. With `horizon > 1`, state a purge, or the training targets hold returns of the test period. The docstring of `TargetReturnForecast` gives the count for each scheme.
 
@@ -3289,3 +3289,23 @@ EntropyPoolingPrior(; sets, cov_views = LinearConstraintEstimator(; val = "(p, q
 Write groups that match position by position. Here `r` and `s` take three members each, one for each member of `p`.
 
 The same error comes from a view that pairs `nx`, or a key that starts with `nx`, with a plain group that holds a departed asset. Such a key holds the investable assets alone. Write its assets as a plain group.
+
+## From v0.73.7 to v0.74.0
+
+### [The correlation of a pair in an available-case covariance](@id migration-next-available-case-shared-rows)
+
+A `Covariance` with a [`CoveragePolicy`](@ref) fits each pair on the observations that both assets share. Before, the correlation of the pair divided that covariance by the variances of all the observations of each asset. After a late listing or a holiday, a change of volatility outside the shared observations moved the correlation, although the true one was the same, and the correlation could exceed one. Now it reads the variances of the shared observations, as [`ExpWeightedCovariance`](@ref) does. The covariance of the pair is that correlation times the two volatilities of the result.
+
+**These numbers move.** Under a policy, each covariance and correlation of two assets with different histories moves, and so does each prior, distance and optimisation that reads them. This holds for the full moment and the semi-moment, with and without observation weights. The variances do not move. A sample in which every asset has the same observations keeps every bit, apart from the next case, and so does every estimator with no policy. Write `pair_variance = OwnRowVariance()` for the earlier numbers:
+
+```julia
+Covariance(; cvg = CoveragePolicy(; pair_variance = OwnRowVariance()))
+```
+
+**A dynamic weight that reads the values moves more.** A [`DynamicAbstractWeights`](@ref) resolves on the two assets of a pair. When it reads the returns, the weights of the pair differ from those of each asset. The correlation then reads the two variances under the weights of the pair, also in a sample with no gap. The library has no such type, and your own type can be one. A type that reads the number of rows alone keeps every bit there. `OwnRowVariance()` gives the earlier numbers here too.
+
+**These calls change.**
+
+- **The positional constructor** of `CoveragePolicy` takes `pair_variance` as its fourth argument. `CoveragePolicy(min_coverage, alg, peel)` becomes `CoveragePolicy(min_coverage, alg, peel, pair_variance)`. The keyword constructor keeps every call.
+- **A state and an estimator with different rules.** `cov(ce, state)` reads a state by the rule of `ce`. An estimator with `SharedRowVariance()` refuses a state that one with `OwnRowVariance()` made. `merge_states` refuses two states of different rules.
+- **A state that you saved** with an earlier release does not load, because the coverage counts have one more field.

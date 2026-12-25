@@ -238,7 +238,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Infer the blocks of a block-diagonal covariance from the correlations of the assets.
 
-Two assets link where their absolute correlation exceeds the cutoff `t`. A pair with fewer shared observations than the `min_obs` of the rule `bcor` of [`BlockDiagonalCovariance`](@ref) makes no link at any cutoff, see [`PairwiseRows`](@ref). With `bcor = nothing` there is no such count, and one shared observation can link a pair, under a cutoff that is a number and under [`OwnObservationCount`](@ref). An exponentially weighted estimator with [`SharedRowVariance`](@ref), its default, gives each such pair a correlation of one in size, so it links each of them.
+Two assets link where their absolute correlation exceeds the cutoff `t`. A pair with fewer shared observations than the `min_obs` of the rule `bcor` of [`BlockDiagonalCovariance`](@ref) makes no link at any cutoff, see [`PairwiseRows`](@ref). With `bcor = nothing` there is no such count, and one shared observation can link a pair, under a cutoff that is a number and under [`OwnObservationCount`](@ref). An exponentially weighted estimator with [`SharedRowVariance`](@ref), its default, gives each such pair a correlation of one in size, so it links each of them. A [`Covariance`](@ref) with a [`CoveragePolicy`](@ref) does the same to a pair with two shared observations.
 
 A linkage then makes blocks from the links. The assets that a Known Group holds together are one unit, which no linkage splits. One pair of assets that makes no link keeps their two units apart. A member with few shared observations can thus keep its whole Known Group from an asset that correlates with the other members.
 

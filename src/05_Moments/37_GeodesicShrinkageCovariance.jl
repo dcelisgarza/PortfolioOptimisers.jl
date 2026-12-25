@@ -1028,9 +1028,6 @@ end
 function restarts_history(ce::GeodesicShrinkageCovariance)
     return restarts_history(ce.ce)
 end
-function reads_panel_fields(ce::GeodesicShrinkageCovariance)
-    return reads_panel_fields(ce.ce)
-end
 function covers_an_asset(ce::GeodesicShrinkageCovariance, X::MatNum,
                          pnl::Option{<:AssetPanel}; kwargs...)
     return covers_an_asset(library_covariance_estimator(ce.ce), X, pnl; kwargs...)

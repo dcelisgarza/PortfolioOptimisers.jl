@@ -188,6 +188,8 @@ const CENSUS_EXEMPT = Dict{Symbol, String}(
                                            :wrapper_series_row => "a step of panel_series_row for a wrapper",
                                            :block_diagonal! => "a step of cov on a BlockDiagonalCovariance, whose case is below",
                                            :block_frame => "a step of cov on a BlockDiagonalCovariance",
+                                           :fit_active_mask => "a step of cov on a BlockDiagonalCovariance: it reads the active mask alone",
+                                           :buffer_refit => "the batch covariance over the rows of a sample buffer",
                                            :warn_lost_labels => "a step of cov on a BlockDiagonalCovariance: it warns and gives no value",
                                            :prior_forecast_location => "a step of forecast_location on a prior",
                                            # Steps of the fit of the Cross-Sectional Factor Prior, whose `prior` has a case below.
@@ -200,7 +202,7 @@ const CENSUS_EXEMPT = Dict{Symbol, String}(
                                            :refit_step_kwargs => "passes the masks and the Panel Fields of a step to the refit",
                                            :step_active_kwargs => "passes the active mask of a step",
                                            :step_panel_fields => "passes or refuses the Panel Fields of a step",
-                                           :assert_carry_step_panel => "a check of the masks and the fields that a carry honours",
+                                           :carry_step_kwargs => "passes the estimation mask and the Panel Fields of a step to the carry",
                                            :ep_prior => "passes the panel to the prior it wraps",
                                            :mean_with_count => "passes the panel to the mean of an EmpiricalPrior, or to the prior of a PriorExpectedReturns",
                                            :read_member => "passes the panel of a buffer to the batch moment, whose cases are below",

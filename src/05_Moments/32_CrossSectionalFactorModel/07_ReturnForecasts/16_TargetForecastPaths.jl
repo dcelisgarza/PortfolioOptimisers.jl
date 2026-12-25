@@ -419,7 +419,7 @@ function calibration_date_folds(cv::CrossValidationEstimator, Tf::Type,
                                 ok::AbstractVector{Bool}, N::Integer,
                                 ts::Option{<:AbstractVector})::Option{<:Tuple}
     @argcheck(!isnothing(ts),
-              IsNothingError("the `cv` of a TargetReturnForecast cuts its folds at dates, and the returns data of the forecast carries no timestamps `ts`. Give the ReturnsResult its `ts`, or calibrate with a scheme that counts samples, such as IndexWalkForward or KFold. An Online prior, and an online step that refits a wrapping prior, keep no timestamps: fold the CrossSectionalFactorPrior without Online, or fit in one batch."))
+              IsNothingError("the `cv` of a TargetReturnForecast cuts its folds at dates, and the returns data of the forecast carries no timestamps `ts`. Give the ReturnsResult its `ts`, or calibrate with a scheme that counts samples, such as IndexWalkForward or KFold."))
     nt = target_forecast_observations(ok, N)
     rd = ReturnsResult(; nx = ["sample"], X = zeros(Tf, nt, 1), ts = view(ts, 1:nt))
     if !calibrates_out_of_fold(cv, rd)

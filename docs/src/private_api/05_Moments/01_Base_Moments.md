@@ -13,6 +13,7 @@ AbstractExpectedReturnsAlgorithm
 AbstractMomentAlgorithm
 assert_covariance_estimator
 gap_fill_value(::StatsBase.CovarianceEstimator)
+buffer_refit
 moment_window_and_weights
 weighted_centre
 covariance_centre

@@ -598,3 +598,95 @@ A window that lies wholly inside the Descriptor warm-up gives the `NaN` estimate
 fit and in the fold, with a warning that names each factor with no finite Factor Exposure (#2602).
 It replaced the `ArgumentError` that #956 and #2135 named. A direct call of `cross_sectional_warmup`
 keeps that error.
+
+## Amendment (2026-12-24, #3035)
+
+**The available-case covariance normalises a pair by the variances of its shared observations.** The
+decision above says that an available-case correlation can exceed one because its cells are centred
+on different observation sets. That is not the cause in the full moment, which centres a pair on the
+observations of the pair. The cause is the variances. The product of a pair reads the observations
+that both assets share, and each variance reads all the observations of its asset. After a late
+listing or a holiday, a change of volatility outside the shared observations thus moves the implied
+correlation, although the true one did not change. Three assets that rise in line with each other,
+with one gap each in two of them, gave the correlations 1.18, 0.77 and 1.31.
+
+[ADR 0181](0181-an-exponentially-weighted-covariance-holds-a-correlation-on-a-holiday.md) met the
+same case in the exponentially weighted covariance (#3005), and the maintainer ruled the same
+default here on 2026-12-23. The Coverage Policy holds the rule in its field `pair_variance`:
+
+```text
+M[i, j] = Σ (x_i - m_i|j) (x_j - m_j|i)        over the shared observations
+V[i, j] = Σ (x_i - m_i|j)²                      over the shared observations
+ρ[i, j] = M[i, j] / sqrt(V[i, j] V[j, i])
+Σ[i, j] = ρ[i, j] sqrt(Σ[i, i] Σ[j, j])         SharedRowVariance(), the default
+Σ[i, j] = M[i, j] / (ν[i, j] - c)               OwnRowVariance(), the earlier rule
+```
+
+- **The owner is the policy, beside `peel`.** Both are rules for the pairs, and a mean, a variance
+  and a higher co-moment read neither. A field of `Covariance` would have no effect under the
+  default, `cvg = nothing`.
+- **`|ρ| <= 1` on each arm**, because the product and the two squares take one centre: the mean of
+  the pair in the full moment, the mean of the asset and then zero in the semi-moment, and the
+  weighted mean of the pair under observation weights. An implied correlation above one is now a
+  property of `OwnRowVariance()` alone.
+- **The diagonal does not move.** It reads all the observations of each asset under both rules. So
+  `var`, `std`, `variance_series` and the location of a forecast of a `Covariance` fit under
+  `OwnRowVariance()`, which holds less. A composite keeps its rule, because a step on the matrix can
+  read the pairs.
+- **The fold holds `V` in the coverage counts**, in a `Ref`. While every asset has the same
+  observations, `V[i, j]` is `M[i, i]`. The state makes the matrix at the first observation that
+  breaks this, from the diagonal of `M`, and the start is exact. A sample with no gap keeps every
+  bit and makes no matrix. The batch arm of the full moment stays the fold.
+- **A dynamic weight can give a pair weights of its own** (#3075). It can read the values, and it
+  resolves on the two assets of a pair, so the weights of an asset can differ from pair to pair, also
+  with no gap. The fit compares the resolved weights of the pair with those of the diagonal entry of
+  each asset, with no tolerance. Equal weights cover the same observations, and the pair then takes
+  the diagonal. Otherwise it takes its own variance. One comparison serves a sample with gaps and one
+  with none. A dynamic weight that reads the number of rows alone keeps every bit with no gap.
+  `X = [0.5 3; -0.5 -3; 0.2 1; -0.2 -0.5]` under the weights `1 / (1 + Σ x²)` of each row gave the
+  correlation 0.8394, and a direct fit of the two assets gives 0.9713.
+- **The arms with no fold** take `V` from the block. The semi-moment takes one matrix product more.
+  The fit of a pair under weights already holds both variances. Under no weights and under fixed
+  weights, each arm skips them where the counts of all the pairs are equal, which is exactly where
+  every asset has the same observations.
+- **`merge_states`** adds to `V` the square of the term that `M` takes, and refuses two states of two
+  rules. A read of `SharedRowVariance()` refuses a state of `OwnRowVariance()`, as in ADR 0181.
+- **`min_coverage` and `peel` stay as they are.** A pair with two shared observations passes the
+  peel, and its correlation is one in size. `min_coverage` keeps such an asset out.
+- **The matrix can still be indefinite**, because three pairs can read three sets of observations.
+  The composite repairs it, as before.
+
+A standalone script, `measure.jl` of the design of #3035, gave the table and the errors below it. It
+repeats the arithmetic of the two rules with the standard library, and does not load the package.
+Each row takes 400 observations of normal returns with one correlation, and 150 draws, or 40 with 30
+assets. A volatility changes in the last 150 observations, and a late asset has the last observations alone. Each cell gives
+`OwnRowVariance()` and then `SharedRowVariance()`. The first column is the root-mean-square error of
+the correlations. The second is the share of the draws with an indefinite matrix, and the third is
+the relative size of an eigenvalue clip of the correlation.
+
+| Case | Correlation | Indefinite | Clip |
+| --- | --- | --- | --- |
+| 2 assets at 0.95, one listed 60 observations ago, constant volatility | 0.090 / 0.013 | 25 % / 0 | 0.010 / 0 |
+| the same, volatility times 3 | 0.484 / 0.013 | 100 % / 0 | 0.226 / 0 |
+| the same, volatility over 3 | 0.563 / 0.013 | 0 / 0 | 0 / 0 |
+| 10 assets at 0.5, three listed 60 observations ago, volatility times 3 | 0.206 / 0.082 | 98 % / 0 | 0.129 / 0 |
+| 30 assets at 0.9, holidays 10 % | 0.022 / 0.010 | 58 % / 0 | 0.000 / 0 |
+| 30 assets at 0.9, eight listed 40 observations ago | 0.066 / 0.023 | 100 % / 100 % | 0.028 / 0.003 |
+| 30 assets at 0.5, eight listed 5 observations ago | 0.321 / 0.296 | 100 % / 100 % | 0.244 / 0.205 |
+| 30 assets at 0.5, eight listed 2 observations ago | 0.633 / 0.666 | 100 % / 100 % | 0.381 / 0.395 |
+
+`OwnRowVariance()` stays because it is a trade-off, as in ADR 0181. After a fall of the volatility,
+the covariance of a pair with a late asset reads the new observations alone, and the variances still
+hold the old ones. With 10 assets, three of them late, and a volatility over 3, the error of the
+matrix is 3.705 under `OwnRowVariance()` and 3.803 under the default. With gaps, the default takes
+1.5 to 2.1 times the time of the fold in a copy of its loop, and one matrix of `assets²` more.
+
+| Question | Refused | Why |
+| --- | --- | --- |
+| The repair | Rescale in `cor` alone. | `cov` keeps the wrong pair, `cor` is then not the correlation of `cov`, and a prior reads `cov`. |
+| The repair | Clamp the implied correlation to `[-1, 1]`. | It hides the cause, and it keeps the error after a fall of the volatility, where no correlation exceeds one. |
+| The state | Refit each pair when the estimate is read. | It needs the observations, so the fold would lose its state. |
+| The state | Always hold the matrix. | It costs `assets²` numbers on data with no gap. |
+| A dynamic weight | Hold `V` under every one. | It moves the last bits of a sample with no gap, where the weights read the number of rows alone. |
+| A dynamic weight | Put the two forms behind a type. | They give one number up to round-off where the weights are equal, and one is wrong where they differ. |
+| A pair with two shared observations | Peel it. | It removes an asset that has a covariance, and ADR 0181 reports such a pair. |
