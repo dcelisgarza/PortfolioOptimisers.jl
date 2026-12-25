@@ -468,6 +468,53 @@ struct UnresolvedProbeWeights <: PortfolioOptimisers.DynamicAbstractWeights end
                                                                        v)
     end
 end
+# A `DynamicAbstractWeights` that gives the weights that it holds.
+struct StatedProbeWeights{T} <: PortfolioOptimisers.DynamicAbstractWeights
+    w::T
+end
+function PortfolioOptimisers.get_observation_weights(d::StatedProbeWeights,
+                                                     ::AbstractVector; kwargs...)
+    return StatsBase.aweights(d.w)
+end
+@testset "VectorToScalarMeasure: a dynamic weight type obeys the rule of the constructor (#3036)" begin
+    using PortfolioOptimisers, Test, StatsBase
+    PO = PortfolioOptimisers
+    v = [0.2, 0.6, 0.7]
+    measures = (MeanValue, MedianValue, StandardDeviationValue, VarianceValue)
+    for M in measures
+        # The constructor refuses fixed weights, and the reduction refuses the same dynamic ones.
+        # The mean of the first weights is 1.1, and that of the second is in the range of `v`.
+        for w in ([-1.0, 1.0, 1.0], [1.0, -0.5, 3.0], [1.0, NaN, 1.0], [1.0, Inf, 1.0])
+            @test_throws DomainError M(; w = aweights(w))
+            @test_throws DomainError PO.vec_to_real_measure(M(; w = StatedProbeWeights(w)),
+                                                            v)
+            @test_throws DomainError PO.vec_to_real_measure(M(; w = StatedProbeWeights(w)),
+                                                            Tuple(v))
+        end
+        w = [1.0, 0.0, 3.0]
+        @test PO.vec_to_real_measure(M(; w = StatedProbeWeights(w)), v) ==
+              PO.vec_to_real_measure(M(; w = aweights(w)), v)
+    end
+    # The error names the type, the position and the weight.
+    e = try
+        PO.vec_to_real_measure(MeanValue(; w = StatedProbeWeights([1.0, -0.5, 3.0])), v)
+    catch err
+        err
+    end
+    @test e isa DomainError && e.val == -0.5
+    @test occursin("StatedProbeWeights gave a negative weight at position 2 of 3", e.msg)
+    # `StandardisedValue` reads each of its two measures.
+    for msv in
+        (StandardisedValue(; mv = MeanValue(; w = StatedProbeWeights([-1.0, 1, 1]))),
+         StandardisedValue(;
+                           sv = StandardDeviationValue(;
+                                                       w = StatedProbeWeights([-1.0, 1, 1]))))
+        @test_throws DomainError PO.vec_to_real_measure(msv, v)
+    end
+    # Fixed weights are the stored object, with no check and no copy.
+    w = aweights([1.0, 2.0, 3.0])
+    @test PO.measure_weights(w, v) === w
+end
 @testset "finite_vec_to_real_measure skips the non-finite entries and their weights (#2004)" begin
     using PortfolioOptimisers, Test, Statistics, StatsBase
     PO = PortfolioOptimisers

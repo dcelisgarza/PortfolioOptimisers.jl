@@ -6,7 +6,7 @@
 [provenance]
 julia = "1.13.5"
 julia_syntax = "1.0.2"
-commit = "8b9e0b2e62"
+commit = "291b8e3fd9"
 
 [file]
 "ext/PortfolioOptimisersCovarianceEstimationExt.jl" = { code = 144 }
@@ -65,7 +65,7 @@ commit = "8b9e0b2e62"
 "src/02_Tools/04_Factory.jl" = { code = 12 }
 "src/02_Tools/05_Propagatable.jl" = { code = 334 }
 "src/02_Tools/06_ForwardProperties.jl" = { code = 324 }
-"src/02_Tools/07_VectorToScalarMeasures.jl" = { code = 168 }
+"src/02_Tools/07_VectorToScalarMeasures.jl" = { code = 181 }
 "src/02_Tools/08_MeanTest.jl" = { code = 437 }
 "src/02_Tools/09_MeanTestDraws.jl" = { code = 250 }
 "src/02_Tools/10_UnitIntervalSearch.jl" = { code = 26 }
