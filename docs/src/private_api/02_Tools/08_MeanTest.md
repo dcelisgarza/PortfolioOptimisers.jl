@@ -17,6 +17,7 @@ finite_abs
 mean_test_centred
 round_off_unit
 zero_round_off_spread!
+sample_mean_std
 finite_sum_bounds
 studentised_mean
 band_prefix_sums

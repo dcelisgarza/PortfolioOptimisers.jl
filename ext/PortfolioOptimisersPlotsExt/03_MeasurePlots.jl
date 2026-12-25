@@ -249,7 +249,7 @@ end
 # caller gives none, as its `performance_summary` method does (#1664), because the keyword
 # goes to the verb only when the caller gives it.
 const PERFORMANCE_SUMMARY_KEYWORDS = (:ppy, :alpha, :compound, :rf, :measures, :benchmark,
-                                      :names, :strict)
+                                      :constant, :names, :strict)
 function PortfolioOptimisers.plot_performance_summary(x::Union{AbstractArray,
                                                                OptimisationResult,
                                                                PortfolioOptimisers.AbstractPredictionResult},
