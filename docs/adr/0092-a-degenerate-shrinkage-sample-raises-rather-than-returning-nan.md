@@ -267,3 +267,20 @@ refused every universe that holds cash, although the estimate has a limit there.
 target is the `VolatilityWeighted` mean, so the residual of one constant asset is zero, and `q` reads
 the other assets. With two constants that are not equal, or at a target of zero and a constant that
 is not zero, `q` grows without a bound, and the estimate is the sample mean.
+
+## Amendment (2026-12-25, a zero variance is a generalised inverse)
+
+[#3123](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/3123) corrects the reason of the
+amendment of 2026-12-22. No result changes.
+
+That amendment calls the values at a zero variance limits. A limit exists in two cases alone, on every
+path of the correlations of the constant asset. One constant asset takes all of the weight of the
+`VolatilityWeighted` target. The quadratic form is infinite when the residual of a constant asset is
+not zero.
+
+In the other cases, the limit depends on the path. When the residual of the constant asset is zero,
+the form tends to 17.79 with a correlation of zero and to 19.68 with a correlation of 0.5, on one
+sample of five assets. Two constant assets share the target by the ratio of their variances as these
+go to zero. The covariance matrix does not state a path, so the rule is the generalised inverse. The
+form reads the block of the other assets, and the constant assets share the weight equally, which are
+the minimum variance weights of the smallest norm.

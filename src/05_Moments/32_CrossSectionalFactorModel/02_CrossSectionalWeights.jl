@@ -610,7 +610,7 @@ Cap the inverse variance weights of each observation at a multiple of their medi
 
 The cap is the second of the two bounds. An asset whose estimated variance is exactly zero has an infinite entry, and the cap lowers it to `ratio` times the median, so the observation still returns a weight. The normalisation puts the row on the same scale as the capitalisation component, so the blend of the two realises the shrinkage the caller wrote.
 
-When half or more of the entries are infinite, the median is infinite and the cap does not bind. The row then takes the limit of the normalised row as those variances go to zero together: each infinite entry gets an equal share, and each finite entry gets zero. A row whose entries are all infinite gets equal shares the same way.
+When half or more of the entries are infinite, the median is infinite and the cap does not bind. Each infinite entry then gets an equal share, and each finite entry gets zero. This is the limit of the normalised row as those variances go to zero at one rate. The data do not state the rates, so no entry gets more than another. A row whose entries are all infinite gets equal shares the same way.
 
 # Algorithm
 
@@ -664,7 +664,7 @@ function cross_sectional_median_cap!(IV::Matrix{<:Number}, ratio::Real)::BitVect
         if iszero(n)
             row ./= sum(append!(empty!(u), Iterators.filter(!isnan, row)))
         else
-            # The limit as the zero variances go to zero together: equal shares for them.
+            # The limit as the zero variances go to zero at one rate: equal shares for them.
             row .= ifelse.(isnan.(row), row, ifelse.(isinf.(row), one(Tf) / n, zero(Tf)))
         end
     end

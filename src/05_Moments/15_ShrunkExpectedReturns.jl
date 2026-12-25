@@ -127,7 +127,7 @@ The branch of [`target_mean`](@ref) that this tag selects does these steps.
  3. Divide the sum of `isigma * mu` by the sum of `isigma` as `val`. The sum of the matrix-vector product is the numerator ``\\boldsymbol{1}^\\intercal \\hat{\\mathbf{\\Sigma}}^{-1} \\hat{\\boldsymbol{\\mu}}``. The sum of the matrix is the denominator ``\\boldsymbol{1}^\\intercal \\hat{\\mathbf{\\Sigma}}^{-1} \\boldsymbol{1}``. When every entry of `mu` is equal, as at one asset, take that entry, which the rounded sums can miss.
  4. Return the constant range that repeats `val` `length(mu)` times.
 
-A constant asset, such as cash at a constant return, has a variance of exactly zero, and the covariance matrix has no inverse. The target then takes its limit as the zero variances go to zero together. The assets of zero variance hold all of the weight in equal shares, so `val` is the mean of their sample expected returns, and steps 1 to 3 do not run.
+A constant asset, such as cash at a constant return, has a variance of exactly zero, and the covariance matrix has no inverse. The assets of zero variance then hold all of the weight in equal shares, so `val` is the mean of their sample expected returns, and steps 1 to 3 do not run. For one such asset, this is also the limit of the target as the variance goes to zero, on every path of its correlations. For more than one, each split between them has a variance of zero, and the limit depends on the path. Equal shares are the minimum variance weights of the smallest norm.
 
 This target is the only one of the three that inverts the covariance matrix. A singular covariance matrix with no zero variance raises a `LinearAlgebra.SingularException` here and nowhere else in [`target_mean`](@ref).
 
@@ -755,8 +755,8 @@ function target_mean(::VolatilityWeighted, mu::ArrNum, sigma::MatNum,
                      isigma::Option{<:MatNum} = nothing; kwargs...)
     p = positive_variance_mask(sigma)
     if !isnothing(p)
-        # The limit as the zero variances go to zero together: they hold all of the weight, in
-        # equal shares (#2869).
+        # The minimum variance weights of the smallest norm: the zero variances hold all of
+        # the weight, in equal shares (#2869, #3123).
         val = sample_mean(vec(mu)[.!p])
         return range(val, val; length = length(mu))
     end
@@ -952,7 +952,7 @@ The form has these properties.
 
   - The quadratic form is non-negative when ``\\hat{\\mathbf{\\Sigma}}`` is positive definite, so ``\\alpha`` then lies in ``(0, 1]``. Of the three algorithms, only this one gives a convex weight without a clamp. It returns the target exactly when the quadratic form is zero.
   - At an exactly zero covariance matrix, the quadratic form grows without a bound, unless the target is equal to the sample mean. Then ``\\alpha`` has the limit zero, and the method returns the sample mean without the solve. A constant series gives such a matrix.
-  - A constant asset beside other assets has a zero variance, and [`precision_quadratic_form`](@ref) gives the limit of the quadratic form. When the sample mean of such an asset is not equal to the target, ``\\alpha`` has the limit zero, and the method returns the sample mean. When the two are equal, as with one constant asset under [`VolatilityWeighted`](@ref), the quadratic form reads the other assets alone.
+  - A constant asset beside other assets has a zero variance, and [`precision_quadratic_form`](@ref) gives the quadratic form in the generalised inverse. When the sample mean of such an asset is not equal to the target, ``\\alpha`` has the limit zero, and the method returns the sample mean. When the two are equal, as with one constant asset under [`VolatilityWeighted`](@ref), the quadratic form reads the other assets alone.
   - When a covariance estimator returns an indefinite matrix, ``\\alpha`` can lie outside ``(0, 1]``. The member in `intensity` then sets the interval, as for [`JamesStein`](@ref). Under the default [`UnitIntervalIntensity`](@ref), the blend stays on the segment.
   - The quadratic form uses the inverse of the covariance matrix that `me.ce` returns. Equation 18 of [jorion1986](@cite) puts the bias-corrected matrix ``\\bar{\\mathbf{\\Sigma}} = \\frac{T-1}{T-N-2} \\mathbf{S}`` in the quadratic form. ``\\mathbf{S}`` is the sample covariance matrix that divides by ``T - 1``.
   - Equation 3.44 of [cajas2025](@cite) writes the factor ``\\frac{T-1}{T-N-1}`` instead. This method uses ``\\hat{\\mathbf{\\Sigma}}`` and applies neither factor. Both factors are more than one. Each of them makes ``\\alpha`` larger when it multiplies the matrix.
@@ -1002,7 +1002,7 @@ function Statistics.mean(me::ShrunkExpectedReturns{<:Any, <:Any, <:BayesStein}, 
     kw = isnothing(amsk) ? values(kwargs) : merge(values(kwargs), (; active_mask = amsk))
     T, N = effective_observation_count(me.me, Xo; kw...), size(Xo, 2)
     flag = isone(dims)
-    # A zero variance, as of cash, has no inverse, and the limit reads none (#2869).
+    # A zero variance, as of cash, has no inverse, and the form reads none (#2869).
     p = positive_variance_mask(sigma)
     isigma = isnothing(p) ? sigma \ LinearAlgebra.I : nothing
     b = target_mean(me.alg.tgt, mu, sigma, isigma; T = T)
@@ -1084,7 +1084,7 @@ A target of zero has an answer of its own. The [`GrandMean`](@ref) target is zer
 
 No source states this case. The estimate is not continuous there. The coefficient near a target of zero depends on the direction of the target, and not on its size. The test of a target of zero is exact.
 
-A constant asset beside other assets has a zero variance, and [`precision_quadratic_form`](@ref) gives the limit of ``q``. The residual of one constant asset is zero, and ``q`` reads the other assets alone. With two constants that are not equal, ``q`` grows without a bound, and the method returns the sample mean. The same holds at a target of zero for a constant that is not zero.
+A constant asset beside other assets has a zero variance, and [`precision_quadratic_form`](@ref) gives ``q`` in the generalised inverse. The residual of one constant asset is zero, and ``q`` reads the other assets alone. With two constants that are not equal, ``q`` is infinite, and the method returns the sample mean. The same holds at a target of zero for a constant that is not zero.
 
 The coefficient ``\\alpha`` is Equation 6 of [bodnar2019](@cite). The coefficient ``\\beta`` is Equation 7, which divides by the quadratic form ``v`` of the target. Equation 3.45 of [cajas2025](@cite) divides by ``u`` instead. That quotient does not minimise the quadratic loss from which [bodnar2019](@cite) derives both coefficients, so this method follows [bodnar2019](@cite).
 
@@ -1139,7 +1139,7 @@ function Statistics.mean(me::ShrunkExpectedReturns{<:Any, <:Any, <:BodnarOkhrinP
     if !all(isfinite, sigma) || !all(isfinite, mu)
         return fill(convert(promote_type(eltype(mu), eltype(sigma)), NaN), size(mu))
     end
-    # A zero variance, as of cash, has no inverse, and the limit reads none (#2869).
+    # A zero variance, as of cash, has no inverse, and the form reads none (#2869).
     msk = positive_variance_mask(sigma)
     isigma = isnothing(msk) ? sigma \ LinearAlgebra.I : nothing
     vm = vec(mu)
@@ -1164,9 +1164,9 @@ end
     precision_quadratic_form(x::VecNum, sigma::MatNum, isigma::MatNum, p::Nothing) -> Number
     precision_quadratic_form(x::VecNum, sigma::MatNum, isigma::Nothing, p::BitVector) -> Number
 
-Return the quadratic form of `x` in the inverse of the covariance matrix `sigma`, or its limit when `sigma` has a zero variance.
+Return the quadratic form of `x` in the inverse of the covariance matrix `sigma`, or in its generalised inverse when `sigma` has a zero variance.
 
-A constant asset, such as cash at a constant return, has a zero variance and a zero covariance with every other asset. `sigma` then has no inverse, but the form has a limit as the zero variances go to zero.
+A constant asset, such as cash at a constant return, has a zero variance and a zero covariance with every other asset. `sigma` then has no inverse, and the method reads the block of the other assets. The form is infinite when `x` is not zero at a constant asset, because `x` is then outside the range of `sigma`. That value is the limit of a small variance on every path. When `x` is zero there, a limit depends on the path of the correlations of the asset, and the generalised inverse gives the one value that `sigma` states.
 
 # Mathematical definition
 
@@ -1196,7 +1196,7 @@ Where:
 
 # Returns
 
-  - `q::Number`: The quadratic form, or its limit.
+  - `q::Number`: The quadratic form, which can be `Inf`.
 
 # Related
 

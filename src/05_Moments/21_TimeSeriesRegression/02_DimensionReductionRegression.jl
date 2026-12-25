@@ -396,6 +396,8 @@ It returns the two statistics of the standardisation with the projection, becaus
 
 When `re.proj` holds the components, the method makes no reduction. It centres the factors at their mean and multiplies them by `re.proj`. It returns `re.proj` as the projection and a scale of ones, so the caller recovers the coefficients with the same formula. A constant shift of the components changes only the intercept of the fit in the reduced basis, and `_regression` discards that intercept. So the components need no centre of their own.
 
+A constant factor has a standard deviation of exactly zero, and its standardised column is zero. It adds nothing to a component, so its row of the projection is exactly zero, and its loading is zero. The decomposition gives that row as round-off, and the division by the floor of `sigma` would turn the round-off into a loading of the size of the others.
+
 # Algorithm
 
 The method that Julia selects is the algorithm.
@@ -403,11 +405,11 @@ The method that Julia selects is the algorithm.
  1. Read the expected returns estimator of `re.ve` and the weights of `re.retgt` with [`standardisation_mean`](@ref), and call it `me`.
  2. Take the mean of each column of `X` under `me`, and call it `mu`.
  3. `re.proj` is `nothing`:
-     1. Take the standard deviation of each column of `X` under `re.ve`, through [`library_covariance_estimator`](@ref), and call it `sigma`. Raise every entry to at least `eps(eltype(sigma))`, so that a constant factor does not cause a division by zero.
+     1. Take the standard deviation of each column of `X` under `re.ve`, through [`library_covariance_estimator`](@ref), and call it `sigma`. Record in `flat` the factors with an entry of zero, then raise every entry to at least `eps(eltype(sigma))`, so that a constant factor does not cause a division by zero.
      2. Centre `X` with [`demean_returns`](@ref) at `mu`, divide each column by its entry of `sigma`, and transpose. Call the result `X_std`.
      3. Fit `re.drtgt` to `X_std`, and call the fit `model`.
      4. Project `X_std` through `model` and transpose. Call the result `Xp`, the factors in the reduced basis.
-     5. Read the matrix of the projection of `model` with [`dimension_reduction_map`](@ref), and call it `Vp`.
+     5. Read the matrix of the projection of `model` with [`dimension_reduction_map`](@ref), and call it `Vp`. Write zero into the row of each factor of `flat`.
  4. `re.proj` is a matrix:
      1. Centre `X` with [`demean_returns`](@ref) at `mu`, and multiply it by `re.proj`. Call the result `Xp`.
      2. Take `Vp = re.proj`, and a vector of ones as `sigma`.
@@ -448,12 +450,17 @@ function prep_dim_red_reg(re::DimensionReductionRegression{<:Any, <:Any, <:Any, 
     N = size(X, 1)
     me = standardisation_mean(re.ve, regression_target_weights(re.retgt))
     sigma = vec(Statistics.std(library_covariance_estimator(re.ve), X; dims = 1))
+    flat = iszero.(sigma)
     sigma .= max.(sigma, eps(eltype(sigma)))
     mu = Statistics.mean(me, X; dims = 1)
     X_std = permutedims(demean_returns(X, me; dims = 1, mean = mu) ./ transpose(sigma))
     model = StatsAPI.fit(re.drtgt, X_std)
     Xp = transpose(StatsAPI.predict(model, X_std))
     Vp = dimension_reduction_map(model)
+    if any(flat)
+        # The row of a constant factor is round-off, and the floor of `sigma` magnifies it.
+        Vp = ifelse.(flat, zero(eltype(Vp)), Vp)
+    end
     x1 = [ones(eltype(X), N) Xp]
     return x1, Vp, vec(mu), sigma
 end
