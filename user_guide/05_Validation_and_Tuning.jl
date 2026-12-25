@@ -138,10 +138,13 @@ pred_caps = cross_val_predict(mr_caps, rd, wf)
 
 #=
 An [`OnlinePortfolioSelection`](@ref) takes a schedule of its allocation set, the set of weights
-that its rule can hold, in the same way. The loop puts entry `i` in place before it processes the
-rows of fold `i`. So the weights at each row of fold `i`, and the weights that the fold reports, lie
-inside the set of entry `i`. Each entry is a whole allocation set. To change one bound and keep the
-others, write the whole set in each entry, or build it in a function of the fold's context.
+that its rule can hold, in the same way. Fold `i` runs the rule over every row that it trains on,
+from the start weights, inside the set of entry `i`. So the weights at each of those rows, and the
+weights that the fold reports, lie inside that set. An online walk-forward gives the same weights as
+[`IndexWalkForward`](@ref) with `expand_train = true`. It runs the rule over all the rows again at a
+fold whose entry changes, and it adds only the new rows at every other fold. Each entry is a whole
+allocation set. To change one bound and keep the others, write the whole set in each entry, or build
+it in a function of the fold's context.
 =#
 
 caps_online = TimeDependent([BoundedAllocationSet(; wb = wb) for wb in bounds])

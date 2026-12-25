@@ -2117,6 +2117,8 @@ The field `oc` states the effective number of observations of the matrix. The li
 
 The library takes [`Gerber0`](@ref) and [`Gerber2`](@ref) from the classic Gerber family. The Internet Appendix of the source states a third form, which the library does not ship. Equation 1 of the source drops a return with ``\\lvert r^{*} \\rvert \\leq c``, so a return exactly at the threshold is noise there. The library lets that return cross, which is the closed rule of the Gerber statistic. The source centres the returns on a location ``r_0`` that the user chooses. The library centres them on the mean that `me` computes.
 
+A constant asset, such as cash, has a variance of exactly zero when `ve` gives it that variance, as the default does. It never crosses its noise threshold, so its correlation is one with itself and zero with each other asset. [`Covariance`](@ref) gives `NaN` there. A distance reader with this estimator thus keeps the asset, see [`assert_distance_reader_rows`](@ref).
+
 # Fields
 
 $(DocStringExtensions.FIELDS)

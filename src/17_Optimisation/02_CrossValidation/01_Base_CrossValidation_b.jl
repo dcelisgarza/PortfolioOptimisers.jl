@@ -344,6 +344,7 @@ end
     fit_and_predict(opt, rd::ReturnsResult, cv::NonSeqCVER, cv_res = split(cv, rd); cols, ex, id) -> MultiPeriodPredictionResult
     fit_and_predict(opt, rd::ReturnsResult, cv::CombCVER, cv_res = split(cv, rd); cols, ex) -> PopulationPredictionResult
     fit_and_predict(opt, rd::ReturnsResult, train_idx, test_idx, cols = :; kwargs...) -> PredictionResult
+    fit_and_predict(est::ScheduledOnlineEstimator, data::Prices_RR, train_idx, test_idx, cols = :; kwargs...) -> PredictionResult
     fit_and_predict(res::NonFiniteAllocationOptimisationResult, rd::ReturnsResult, train_idx, test_idx, cols = :; kwargs...) -> PredictionResult
     fit_and_predict(pipe::AbstractPipelineEstimator, data::Prices_RR, train_idx, test_idx, cols = :; kwargs...) -> PredictionResult
     fit_and_predict(res::AbstractPipelineResult, data::Prices_RR, train_idx, test_idx, cols = :; kwargs...) -> PredictionResult
@@ -357,6 +358,8 @@ The method over a scheme takes the split `cv_res` of `rd` by `cv` as its fourth 
 A combinatorial `cv` takes its own method, because its folds recombine into several paths and not one. That method regroups the fold predictions by path, and returns one [`MultiPeriodPredictionResult`](@ref) per path in a [`PopulationPredictionResult`](@ref).
 
 The estimator form reads a `train_idx` of `nothing` as *the estimator holds its window*. It reads the estimator out through `optimise(opt)` in place of a fit over `port_opt_view(rd, train_idx, cols)`, and predicts over `test_idx` as before. The online arm of [`fold_loop`](@ref) reads a fold out this way. It is also the public entry for an estimator stepped by hand, warmed up with [`update_online_estimator`](@ref) and folded with [`partial_fit!`](@ref). `fit_and_predict(opt, rd, nothing, test_idx)` on a stepped estimator equals `fit_and_predict(opt, rd, train_idx, test_idx)` on the cold one over the same rows. The two arms belong to [`fit_fold_result`](@ref), and the method is defined beside them.
+
+A [`ScheduledOnlineEstimator`](@ref), which the Result of an online run with a Step Schedule carries, passes the call to the estimator of its last fold.
 
 The result form is fitted already, so it ignores `train_idx`. The fold loop passes the same arguments to an estimator and to a result, and the type of the estimator of the fold selects the form. Each form over one split passes its keywords to [`predict`](@ref).
 
@@ -811,7 +814,7 @@ arm, [`online_folds`](@ref), runs when the scheme is an Online Scheme. It warms 
 on the first training window, folds the new rows of each fold into it, and hands the callback a
 [`Fold`](@ref) whose `train` is `nothing`. Steps 5 and 6 below run on a per-fold copy of the
 threaded estimator, and a schedule that the *step* reads is resolved earlier in the same fold
-through [`online_step_fold`](@ref). Otherwise the folds run in order only when the folds of `cv`
+through [`swap_step_schedules`](@ref). Otherwise the folds run in order only when the folds of `cv`
 are a timeline *and* `est` needs the weights of the previous fold. Every other case runs in
 parallel, because such a fold does not depend on the other folds.
 
