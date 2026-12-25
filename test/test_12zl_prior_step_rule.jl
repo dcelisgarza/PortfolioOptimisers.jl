@@ -91,7 +91,14 @@ end
     function agrees(a, b; rtol = 1e-8)
         return isapprox(a.mu, b.mu; rtol = rtol, nans = true) &&
                isapprox(a.sigma, b.sigma; rtol = rtol, nans = true) &&
-               isapprox(collect(a.eoc), collect(b.eoc); rtol = rtol)
+               all(zip(a.eoc, b.eoc)) do (x, y)
+                   # A prior with no observation weights states no count.
+                   return if isnothing(x) || isnothing(y)
+                       x === y
+                   else
+                       isapprox(x, y; rtol = rtol)
+                   end
+               end
     end
     message(f) =
         try
