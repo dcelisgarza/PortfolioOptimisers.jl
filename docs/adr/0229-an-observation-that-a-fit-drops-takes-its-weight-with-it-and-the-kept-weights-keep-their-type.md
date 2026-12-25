@@ -309,7 +309,7 @@ sample that repeats those rows had such a fit. The weighted sample raised a `Dom
    observation.
 8. **Half of the weight at the location has no scale.** `scale_at_location` reads the scale as zero when
    that weight lies on `p` different observations or fewer, nearer to the location than the fit resolves, or
-   when a rounding error of the data alone separates it from the location.
+   when a rounding error alone separates it from the location, see item 12.
 9. **A flat with too much weight collapses the shape.** Let `z` be the direction of an observation in the
    metric of the shape, `w` its weight, and `W` the weight away from the location. A fit solves
    `sum(w z z') = W/p I`. For the `k` directions `L` along a flat, `sum(w |L'z|^2)` over all observations is
@@ -361,6 +361,19 @@ sample that repeats those rows had such a fit. The weighted sample raised a `Dom
     with no fit raise where they gave a warning. In 30,115 windows in `Float64`, 458 did so, and a long run
     found a fit on none of them. About a fixed centre with no shrinkage, the function counts the
     observations away from the centre in `unit_free_distances`.
+12. **More than half of the observations at one point are one observation of their total weight (#3135).**
+    Items 4 to 11 compare a distance with the median distance. With more than half of the observations at
+    one point, that median is their own distance from the location, which is a rounding error. They stayed
+    in the shape, with the directions of their rounding errors, and the last bit of a matrix product
+    decided the result. That bit depends on the BLAS kernel of the computer. In 1,000 windows of 39
+    observations of five assets with 20 at one point, `cov(TylerCovariance(), X)` returned a covariance on
+    3 to 11, and the windows were others on each of five kernels. The median squared distance was about
+    `1e-34` times the largest one. `merge_majority` makes such observations equal, and `tyler_steps` reads
+    equal ones as one. Both compare entries of the data alone, so no matrix product decides. The tolerance
+    is `(n + p) * eps` times the largest entry of the two observations, the rounding error of a weighted
+    mean of `n` observations. A tolerance of `2 eps`, the error of the data alone, let the error of the
+    location decide. The rule holds about a fixed centre and with a shrinkage too. With half of the
+    observations or fewer at one point, the fit gave the answer of the merged sample already.
 
 In 1,080 normal windows with one heavy observation, the fit existed exactly when a fit about one of the
 observations met both equations, and it was that fit. On the same windows with repeated rows, the
