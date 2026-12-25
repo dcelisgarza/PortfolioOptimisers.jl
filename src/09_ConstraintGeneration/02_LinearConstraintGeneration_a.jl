@@ -967,7 +967,7 @@ end
 
 Record what a group shed to a departure, for the entry of the fit to report through [`announce_non_investable`](@ref).
 
-A group that loses some of its members still describes the rest, so its row stays, with the coefficient spread over the survivors. A group that loses all of its members describes nothing, and its row goes. The two cases tell the caller different things, so the function writes a different phrase for each, and no other function writes either phrase. [`shed_departed_members`](@ref) is the only caller, and [`replace_group_by_assets`](@ref) reaches it from each of its four expansion branches.
+A group that loses some of its members still describes the rest, so its row stays, with the coefficient spread over the survivors. A group that loses all of its members describes nothing, and its row goes. The two cases tell the caller different things, so the function writes a different phrase for each, and no other function writes either phrase. [`shed_departed_members`](@ref) calls it for one group, and [`surviving_pair_positions`](@ref) for each pair of groups.
 
 The phrases give counts and not names. The entry of the fit names the departed assets once, and a list per group makes the message longer than the facts that it reports.
 
@@ -990,6 +990,7 @@ A shed of nothing records nothing, so the all-investable path costs one comparis
   - [`record_non_investable_drop!`](@ref)
   - [`replace_group_by_assets`](@ref)
   - [`shed_departed_members`](@ref)
+  - [`surviving_pair_positions`](@ref)
   - [`announce_non_investable`](@ref)
 """
 function record_group_shed!(ledger::Option{<:AbstractVector}, group::AbstractString,
@@ -1148,6 +1149,41 @@ function factor_axis_key(sets::UniverseSets, ::AbstractTimeSeriesRegressionEstim
     return sets.tfkey
 end
 """
+    universe_axis(sets::UniverseSets, key::AbstractString) -> String
+
+Return the name of the axis of the universe under `key`, read from the key itself.
+
+A key that starts with `tfkey` or `cfkey` gives `"factor"`, and any other key gives `"asset"`. [`unknown_variable_msg`](@ref) and [`empty_row_msg`](@ref) read it to name the axis that the user wrote in.
+
+Both callers resolve names against `sets.dict[key]` alone, so the axis of that universe is the axis where a lookup failed, and the key is the right source. [`get_black_litterman_views`](@ref) takes the key from the estimator that owns the views, and [`get_linear_constraints`](@ref) takes it from the constraint space. [`FactorSpace`](@ref) resolves at the factor axis that [`factor_axis_key`](@ref) reads from the loadings, `sets.tfkey` for the time-series family and `sets.cfkey` for the cross-sectional family. The re-basis is the wrong source. A wrapped estimator with its own `key` replaces the key of the space, so a re-based row can resolve against a universe that the loadings do not use, and the message must name the universe that the lookup searched.
+
+The test is on the prefix and not on equality, so a factor group key such as `"nf_sector"` or `"ncf_sector"` also gives the factor axis. [`UniverseSets`](@ref) refuses a key prefix that starts with another, so the answer is unique.
+
+# Algorithm
+
+ 1. Return `"factor"` when `key` starts with `sets.tfkey` or with `sets.cfkey`.
+ 2. Return `"asset"` in every other case.
+
+# Arguments
+
+  - `sets`: The [`UniverseSets`](@ref) whose `tfkey` and `cfkey` name the two factor axes.
+  - `key`: The key the names were resolved against.
+
+# Returns
+
+  - `axis::String`: `"factor"` or `"asset"`, the word a diagnostic message uses to name the axis.
+
+# Related
+
+  - [`get_linear_constraints`](@ref)
+  - [`get_black_litterman_views`](@ref)
+  - [`UniverseSets`](@ref)
+  - [`factor_axis_key`](@ref)
+"""
+function universe_axis(sets::UniverseSets, key::AbstractString)::String
+    return startswith(key, sets.tfkey) || startswith(key, sets.cfkey) ? "factor" : "asset"
+end
+"""
     counterpart_axis_names(sets::UniverseSets, nxkey::AbstractString) -> VecStr
 
 Return the asset axis that `nxkey` is the counterpart of, or an empty vector when it has none.
@@ -1189,8 +1225,7 @@ end
                           ledger::Option{<:AbstractVector}, group::AbstractString,
                           eqn::AbstractString) -> AbstractVector
     shed_departed_members(members1::AbstractVector, members2::AbstractVector,
-                          other::VecStr, ledger::Option{<:AbstractVector},
-                          group::AbstractString, eqn::AbstractString) -> Tuple
+                          keep::Option{<:AbstractVector{Bool}}) -> Tuple
 
 Remove from the member list of a group the names that are on the counterpart axis, and record the removal in the Departure Ledger of the entry of the fit.
 
@@ -1198,16 +1233,15 @@ The data resolves a group, and the caller does not choose its members. `"tech"` 
 
 A group that loses every member keeps its first member and does not return empty. The row then names a departed asset, so [`get_linear_constraints`](@ref) drops the whole row in silence, by the counterpart rule. An empty return leaves a row with no variable, the same row as a caller who writes `1 == 0.004`, and that row gets a diagnostic. A group that holds no member at all stays empty.
 
-The second method is the pair form, for a correlation view over two groups. It walks the two lists together and keeps a position only when both of its names survived. A pair is one correlation, so a pair that lost one side has nothing to measure. The joint shed also keeps the two lists the same length, which [`replace_group_by_assets`](@ref) checked before. When no pair survives, the method keeps the first pair, for the same reason as the first method.
+The second method is the pair form, for a covariance or correlation view over two groups. It keeps the positions that `keep` holds, which [`surviving_pair_positions`](@ref) reads from every pair of groups of the view, and which also writes the record. One position is one row of the view, so all the pairs of groups lose the same positions. When no position survives, the method keeps the first one, for the same reason as the first method. At least one pair of the view then names a departed asset, and the whole view drops.
 
-An empty `other` means that every asset is investable. Both methods then return their arguments unchanged and record nothing, so a problem with no departure costs one comparison and no allocation.
-
-The record is written here and not at the four call sites, so each branch of [`replace_group_by_assets`](@ref) needs one line for the shed, the record and the fallback. Four copies of those steps can drift apart.
+An empty `other` means that every asset is investable, and `keep` is then `nothing`. Both methods return the members unchanged and record nothing, so a problem with no departure costs one comparison and no allocation.
 
 # Arguments
 
   - `members` / `members1`, `members2`: The group's member names, as `sets.dict` holds them.
   - `other`: The counterpart axis, read with [`counterpart_axis_names`](@ref). Usually the Non-Investable Axis.
+  - `keep`: One flag for each position, `true` for a position that stays. `nothing` keeps each one.
   - $(arg_dict[:ledger])
   - `group`: The group name as the caller wrote it, for the ledger.
   - `eqn`: The row the group appears in, for the ledger.
@@ -1215,11 +1249,12 @@ The record is written here and not at the four call sites, so each branch of [`r
 # Returns
 
   - `members::AbstractVector`: The members that are not on `other`, in their original order, or the first departed member when none survived. An empty `members` stays empty.
-  - `(members1, members2)::Tuple`: The pair form, restricted to the positions both lists survived, or the first pair when none did.
+  - `(members1, members2)::Tuple`: The pair form, restricted to the positions that `keep` holds, or the first pair when it holds none. Two empty lists stay empty.
 
 # Related
 
   - [`replace_group_by_assets`](@ref)
+  - [`surviving_pair_positions`](@ref)
   - [`record_group_shed!`](@ref)
   - [`counterpart_axis_names`](@ref)
   - [`non_investable_sets`](@ref)
@@ -1236,13 +1271,10 @@ function shed_departed_members(members::AbstractVector, other::VecStr,
     return isempty(kept) ? first(members, 1) : kept
 end
 function shed_departed_members(members1::AbstractVector, members2::AbstractVector,
-                               other::VecStr, ledger::Option{<:AbstractVector},
-                               group::AbstractString, eqn::AbstractString)
-    if isempty(other)
+                               keep::Option{<:AbstractVector{Bool}})
+    if isnothing(keep) || isempty(members1)
         return members1, members2
     end
-    keep = map((m1, m2) -> m1 ∉ other && m2 ∉ other, members1, members2)
-    record_group_shed!(ledger, group, count(!, keep), count(keep), eqn)
     return if any(keep)
         members1[keep], members2[keep]
     else
@@ -1629,13 +1661,14 @@ An equation string can come from a configuration file, a spreadsheet or a user i
 
 The operator `//` is not in the table, because [`eval_numeric_functions`](@ref) reads it as `/`.
 
-The `prior(...)` marker is not in the table. It names assets or groups and not numbers, so [`eval_numeric_functions`](@ref) keeps it and [`replace_group_by_assets`](@ref) expands it, and no function evaluates it as a number.
+The `prior(...)` marker is not in the table. It names assets or groups and not numbers, so [`eval_numeric_functions`](@ref) keeps it and [`replace_group_by_assets`](@ref) expands it. An entropy pooling view can apply the functions of this table to the marker, as in `sqrt(prior(A))`. [`prior_term_value`](@ref) then calls them on the prior values, so one table states what a view can call.
 
 # Related
 
   - [`eval_numeric_functions`](@ref)
   - [`parse_equation`](@ref)
   - [`replace_group_by_assets`](@ref)
+  - [`prior_term_value`](@ref)
 """
 const allowed_functions = Dict{Symbol, Function}(:+ => +, :- => -, :* => *, :/ => /,
                                                  :^ => ^, :sqrt => sqrt, :cbrt => cbrt,
@@ -1773,7 +1806,7 @@ The function walks the expression tree of a linear equation and appends one `(co
  4. For a division `a / b`, recurse into `a` with `coeff` divided by `b`, when `b` is a number.
  5. For an addition, recurse into every argument with `coeff` unchanged.
  6. For a subtraction, recurse into every argument but the last with `coeff`, and into the last with `-coeff`. A unary minus holds no argument but the last, so this negates its one operand.
- 7. Append any other call whole, as `(coeff, string(expr))`. A division by a denominator that is not a number is such a call. This step makes a term such as `sqrt(x)` opaque. It becomes one variable named by its own text, and the row builder resolves that text against the universe like any other name.
+ 7. Append any other call whole, as `(coeff, term_name(expr))`, with the text that [`term_name`](@ref) gives. A division by a denominator that is not a number is such a call. This step makes a term such as `sqrt(x)` opaque. It becomes one variable named by its own text, and the row builder resolves that text against the universe like any other name. In an entropy pooling view, a function of prior values such as `sqrt(prior(A))` is such a term, and [`replace_prior_views`](@ref) puts its value in its place.
 
 # Arguments
 
@@ -1789,6 +1822,7 @@ The function walks the expression tree of a linear equation and appends one `(co
 
   - [`_collect_terms`](@ref)
   - [`_parse_equation`](@ref)
+  - [`term_name`](@ref)
 """
 function collect_terms!(expr, coeff, terms)::Nothing
     if isa(expr, Number)
@@ -1809,7 +1843,7 @@ function collect_terms!(expr, coeff, terms)::Nothing
         if isone(length(rest))
             collect_terms!(only(rest), c, terms)
         else
-            push!(terms, (c, isempty(rest) ? nothing : string(Expr(:call, :*, rest...))))
+            push!(terms, (c, isempty(rest) ? nothing : term_name(Expr(:call, :*, rest...))))
         end
     elseif expr.args[1] == :/ && isa(expr.args[3], Number)
         collect_terms!(expr.args[2], coeff / oftype(coeff, expr.args[3]), terms)
@@ -1824,7 +1858,7 @@ function collect_terms!(expr, coeff, terms)::Nothing
         collect_terms!(expr.args[length(expr.args)], -coeff, terms)
     else
         # Any other call, `x/y` and `sqrt(x)` among them, is one opaque variable.
-        push!(terms, (coeff, string(expr)))
+        push!(terms, (coeff, term_name(expr)))
     end
     return nothing
 end

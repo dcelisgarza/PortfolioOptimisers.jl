@@ -311,9 +311,10 @@ function forecast_location(ce::Covariance, cvg::CoveragePolicy, X::MatNum; dims:
                            estimation_mask = nothing, kwargs...)
     # The centre does not depend on the moment algorithm, and the fold refuses every algorithm
     # but `FullMoment`, so the location of a `SemiMoment` estimator is read from a full one.
-    ce = partial_fit!(Covariance(; me = ce.me, ce = ce.ce, alg = FullMoment(), w = ce.w,
-                                 cvg = cvg), X; dims = dims, active_mask = active_mask)
-    return forecast_location(ce)
+    # It does not depend on the variances of the pairs either.
+    ce = own_row_estimator(Covariance(; me = ce.me, ce = ce.ce, alg = FullMoment(),
+                                      w = ce.w, cvg = cvg))
+    return forecast_location(partial_fit!(ce, X; dims = dims, active_mask = active_mask))
 end
 function forecast_location(ce::GeneralCovariance, X::MatNum; dims::Int = 1, kwargs...)
     X = dims_oriented(dims, X)
