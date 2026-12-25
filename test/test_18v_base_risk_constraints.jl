@@ -1002,6 +1002,9 @@ end
             @test isapprox(JuMP.value(res.model[:risk]), T()(X_ui * res.w); rtol = 1e-5)
             @test isapprox(T()(X_ui * res.w), T()(X_ui * alone.w); rtol = 1e-5)
         end
+        # One measure with a bound and the two measures of a split give the same weights.
+        one_w = solve_ui(T(; settings = RiskMeasureSettings(; ub = ub))).w
+        @test isapprox(solve_ui([bound, T()]).w, one_w; rtol = 1e-4)
         res = solve_ui([bound, T(), StandardDeviation()], MinimumRisk())
         @test isapprox(JuMP.value(res.model[:risk]),
                        T()(X_ui * res.w) + sqrt(dot(res.w, pr_ui.sigma, res.w));
@@ -1014,6 +1017,19 @@ end
               for r in ([sd, T(; settings = scale_ui(0.5)), T(; settings = scale_ui(1.5))],
                         [sd, T(; settings = scale_ui(2.0))])]
         @test isapprox(ws[1], ws[2]; rtol = 1e-4)
+    end
+end
+
+@testset "#3100: a maximum and a log-sum-exp read two equal measures" begin
+    gamma = 2.0
+    for (sca, risk_ui) in ((MaximumScalariser(), identity),
+                           (LogSumExpScalariser(; gamma = gamma), x -> x + log(2) / gamma))
+        opt = JuMPOptimiser(; pe = pr_ui, slv = slv_ui, sca = sca)
+        res = optimise(MeanRisk(; r = [MaximumDrawdown(), MaximumDrawdown()],
+                                obj = MinimumRisk(), opt = opt), rd_ui)
+        @test isa(res.retcode, OptimisationSuccess)
+        @test isapprox(JuMP.value(res.model[:risk]),
+                       risk_ui(MaximumDrawdown()(X_ui * res.w)); rtol = 1e-5)
     end
 end
 

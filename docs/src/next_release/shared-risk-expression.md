@@ -15,6 +15,8 @@ bound = MaximumDrawdown(; settings = RiskMeasureSettings(; rke = false, ub = 0.1
 MeanRisk(; r = [bound, MaximumDrawdown(), StandardDeviation()], opt = opt)
 ```
 
+**One instance can hold both.** `MaximumDrawdown(; settings = RiskMeasureSettings(; ub = 0.1))` bounds the drawdown and adds it to the risk, so you seldom need a second instance. Use two when the bound and the objective need different settings.
+
 **These results move.**
 
 | Vector of measures | Before | Now |
