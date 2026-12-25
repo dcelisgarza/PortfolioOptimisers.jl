@@ -208,11 +208,11 @@ Abstract supertype for the places of the Objective Penalty in the limit of a wei
 
 A subtype is the field `pen` of an [`ErrorWeightFinaliser`](@ref). It has an effect in a [`JuMPWeightFinaliser`](@ref) alone, and only when all of these are true:
 
-  - The deviation is a [`RelativeWeightDeviation`](@ref), and the norm is an [`L2Norm`](@ref), an [`LpNorm`](@ref) or an [`LInfNorm`](@ref).
+  - The deviation is a [`RelativeWeightDeviation`](@ref).
   - The block holds a penalty.
   - An asset of positive risk holds a weight, because a slot cuts the assets of zero risk or a bound forces it.
 
-In each other case the two members give the same programme.
+In each other case each place gives the same programme. The two members also give the same one under an [`L1Norm`](@ref) and a [`SquaredL2Norm`](@ref), because both put the penalty at level zero there.
 
 # Interfaces
 
@@ -220,7 +220,16 @@ To add a place, subtype `AbstractPenaltyPlacement` and implement the method belo
 
 ## `penalty_level`
 
-  - `penalty_level(pen::MyPlacement, alg::NormError, M::Number) -> Number`: Gives the level at which the penalty enters the sequence of solves. The solves go from the highest level to level zero. The deviation of a level above the answer is minimised before the penalty. The deviation of an equal level shares its solve.
+  - `penalty_level(pen::MyPlacement, alg::NormError, M::Number) -> Number`: Gives the level at which the penalty enters the sequence of solves. The solves go from the highest level to level zero.
+
+The answer is any number from zero to `M`, and it does not have to be a level of the book:
+
+  - The deviation of each level above the answer is minimised before the penalty, and so is the deviation of level `M`.
+  - The deviation of each other level is minimised after the penalty. An equal level comes directly after it.
+  - At zero, the last solve minimises the penalty plus the deviation of level zero.
+  - The level of [`LimitPenaltyPlacement`](@ref) for the same norm is the exception. An equal level then shares the solve of the penalty, because the two terms have the same order in the small risk there alone.
+
+An answer above `M` acts as `M`. An answer that is negative or `NaN` gives the penalty no place, and the finaliser raises a `DomainError`. State the level for an infinite `M` too: `0 * M` is `NaN` there, and `zero(M)` is not.
 
 ### Arguments
 

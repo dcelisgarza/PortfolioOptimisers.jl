@@ -131,6 +131,11 @@ on one of the other assets it did not reach the fallback: that asset took the wh
    default, and that the smooth form is a second type. The field `pen` of `ErrorWeightFinaliser`
    holds the choice, `LimitPenaltyPlacement` or `LevelZeroPenaltyPlacement`, two real procedures and
    so two types (ADR 0222). The field sits there because only a relative deviation reads it.
+   A place of a user is a third subtype of `AbstractPenaltyPlacement`, which gives any level from
+   zero to the highest one that holds a weight. An equal level shares the solve of the penalty only
+   at the level of `LimitPenaltyPlacement` (`level_shares_penalty`). At another level the ratio of
+   the two terms depends on the unit of the small risk, so no limit has it. The penalty then has a
+   solve of its own directly before that level.
    A solver can fail on a level that can hold the budget, and the place of the penalty then has the
    wrong level. When the last stage leaves no more than a rounding weight, the stage under it is solved
    again (`settle_active_stage!`). A stated infeasibility keeps the stage, and another failure is a

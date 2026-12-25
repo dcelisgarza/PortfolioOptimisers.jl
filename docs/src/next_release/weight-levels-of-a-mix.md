@@ -28,6 +28,8 @@ PortfolioOptimisers.schur_repair_flag(::MyAlgorithm, flag::Bool, ::Number) = fla
 - [`LimitPenaltyPlacement`](@ref), the default, gives the exact limit of the programme. The penalty comes before the deviation of the assets of zero risk. Its size has no effect, unless a level between has the order of the penalty and shares its stage.
 - [`LevelZeroPenaltyPlacement`](@ref) adds the penalty to the deviation of these assets. The weights then move smoothly with the size of the penalty.
 
+To state a place of your own, subtype [`AbstractPenaltyPlacement`](@ref PortfolioOptimisers.AbstractPenaltyPlacement) and add a method of [`penalty_level`](@ref PortfolioOptimisers.penalty_level).
+
 Take a book that holds `[0.7, 0.3]` in two assets of zero risk. Two other assets have inverse risks in the ratio 1 to 2. A slot holds the first two assets at 0.4 together, and the block has an L2 penalty of 0.5. The default gives `[0.2, 0.2, 0.12, 0.48]`, and the second form gives `[0.19384, 0.20616, 0.12, 0.48]`:
 
 ```julia

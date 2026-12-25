@@ -149,7 +149,7 @@ Gives the levels whose [`active_level_weights`](@ref) minimise an objective that
 
  1. `alg` is an [`EntropicProjection`](@ref) or an [`LInfNorm`](@ref): return `wl`.
  2. `alg` is an [`L2Norm`](@ref) or a [`SquaredL2Norm`](@ref): return `wl` with the square of each coefficient.
- 3. `alg` is an [`LpNorm`](@ref): return [`powered_weight_levels`](@ref) for the power ``p / (p - 1)``.
+ 3. `alg` is an [`LpNorm`](@ref): return [`powered_weight_levels`](@ref) for the power ``p / (p - 1)``, or `wl` at an infinite order.
  4. `alg` is an [`L1Norm`](@ref), a [`TsallisProjection`](@ref) or a [`LogBarrierProjection`](@ref): return [`powered_weight_levels`](@ref) for an infinite power. Each different coefficient gets a level of its own, the largest first, so the assets fill one after the other.
  5. `alg` is an [`ErrorWeightFinaliser`](@ref): return the levels of its norm for a [`RelativeWeightDeviation`](@ref), and `nothing` for another deviation.
  6. `alg` is any other objective: return `nothing`. The programme then has one solve on the small targets of [`tail_level_weights`](@ref).
@@ -181,11 +181,29 @@ function minimiser_levels(::Union{L2Norm, SquaredL2Norm}, wl::WeightLevels)
     return WeightLevels(abs2.(wl.c), wl.k)
 end
 function minimiser_levels(alg::LpNorm, wl::WeightLevels)
-    return powered_weight_levels(wl, inv(one(alg.p) - inv(alg.p)))
+    return if takes_max_norm(alg)
+        wl
+    else
+        powered_weight_levels(wl, inv(one(alg.p) - inv(alg.p)))
+    end
 end
 function minimiser_levels(::Union{L1Norm, TsallisProjection, LogBarrierProjection},
                           wl::WeightLevels)
     return powered_weight_levels(wl, Inf)
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Tells whether a norm is the largest absolute entry: an [`LInfNorm`](@ref), or an [`LpNorm`](@ref) of an infinite order.
+
+# Related
+
+  - [`minimiser_levels`](@ref)
+  - [`hold_level!`](@ref)
+  - [`release_penalty_stages!`](@ref)
+"""
+function takes_max_norm(alg::NormError)::Bool
+    return isa(alg, LInfNorm) || isa(alg, LpNorm) && isinf(alg.p)
 end
 """
     powered_weight_levels(wl::WeightLevels, q::Number) -> WeightLevels
@@ -392,7 +410,7 @@ Holds the term of stage `j` at the least value that the solver just found, for e
 # Algorithm
 
  1. `alg` is an [`ErrorWeightFinaliser`](@ref): continue with its norm.
- 2. `alg` is an [`L2Norm`](@ref), a [`SquaredL2Norm`](@ref) or an [`LpNorm`](@ref): the term has one minimiser, so bound the size of each weight by its value. A bound on the term lets the weights move by the square root of its slack, and a bound on the weights does not. With an integer variable two books can share the least term, so continue with step 3, see [`holds_integers`](@ref).
+ 2. `alg` is an [`L2Norm`](@ref), a [`SquaredL2Norm`](@ref) or an [`LpNorm`](@ref): the term has one minimiser, so bound the size of each weight by its value. A bound on the term lets the weights move by the square root of its slack, and a bound on the weights does not. With an integer variable two books can share the least term, so continue with step 3, see [`holds_integers`](@ref). An [`LpNorm`](@ref) of an infinite order continues there too, because its minimiser is not unique.
  3. `alg` is any other objective: bound the term by its value.
  4. `alg` is a [`LogBarrierProjection`](@ref): also fix each asset that the solver left at its least weight. The last stage takes the logarithm of the weight of each other asset, and that has no value at zero.
 
@@ -439,9 +457,9 @@ function hold_level!(model::JuMP.Model, ::Any, j::Integer, ::VecInt, ::VecNum)::
                JuMP.@constraint(model, sc * (f - v) <= 0))
     return nothing
 end
-function hold_level!(model::JuMP.Model, ::Union{L2Norm, SquaredL2Norm, LpNorm}, j::Integer,
-                     a::VecInt, lo::VecNum)::Nothing
-    if holds_integers(model)
+function hold_level!(model::JuMP.Model, alg::Union{L2Norm, SquaredL2Norm, LpNorm},
+                     j::Integer, a::VecInt, lo::VecNum)::Nothing
+    if takes_max_norm(alg) || holds_integers(model)
         return hold_level!(model, nothing, j, a, lo)
     end
     w = get_w(model)[a]
@@ -644,7 +662,7 @@ Where:
   - ``M``: The highest level that holds a weight, or infinity for a true zero.
   - ``p``: The order of the norm.
 
-The terms of an [`L1Norm`](@ref), a [`SquaredL2Norm`](@ref) and a geometry add up with no such power, so the penalty belongs to level zero. A [`LevelZeroPenaltyPlacement`](@ref) puts it there under each norm.
+An [`LInfNorm`](@ref), and an [`LpNorm`](@ref) of an infinite order, take the limit ``x = M``. The terms of an [`L1Norm`](@ref), a [`SquaredL2Norm`](@ref) and a geometry add up with no such power, so the penalty belongs to level zero. A [`LevelZeroPenaltyPlacement`](@ref) puts it there under each norm.
 
 # Arguments
 
@@ -671,7 +689,7 @@ function penalty_level(::LimitPenaltyPlacement, ::L2Norm, M::Number)
     return M / 2
 end
 function penalty_level(::LimitPenaltyPlacement, alg::LpNorm, M::Number)
-    return M * (alg.p - 1) / alg.p
+    return takes_max_norm(alg) ? M : M * (alg.p - 1) / alg.p
 end
 function penalty_level(::LimitPenaltyPlacement, ::LInfNorm, M::Number)
     return M
@@ -785,6 +803,10 @@ Gives the highest level that holds a weight, and the stage of the Objective Pena
   - `top`: The highest stage that holds a weight, from [`held_stage`](@ref).
   - `wl`: The levels of the raw book.
 
+# Validation
+
+  - `x >= 0`. A placement of your own can give another answer, such as the `NaN` of `0 * M` for a true zero. The penalty then has no place among the levels, so the function raises a `DomainError`.
+
 # Returns
 
   - `(M, x)::Tuple`: The level, infinite for a true zero, and the answer of [`penalty_level`](@ref). `x` is zero for a model with no penalty.
@@ -796,7 +818,11 @@ Gives the highest level that holds a weight, and the stage of the Objective Pena
 """
 function penalty_stage(model::JuMP.Model, alg::WfF_ProjG, top::Integer, wl::WeightLevels)
     M = top > maximum(wl.k) ? Inf : float(top)
-    return M, shared_has(model, :op) ? penalty_level(alg, M) : zero(M)
+    x = shared_has(model, :op) ? penalty_level(alg, M) : zero(M)
+    @argcheck(x >= zero(x),
+              DomainError(x,
+                          "`penalty_level` gives the penalty the level $x, and `$M` is the highest level that holds a weight. The level must be zero or more, and `$M` is infinite for a true zero. Correct the method of `penalty_level` for the placement of the `ErrorWeightFinaliser`."))
+    return M, x
 end
 """
     level_power!(model::JuMP.Model, alg::L2Norm, t) -> JuMP.QuadExpr
@@ -863,6 +889,8 @@ Where:
   - ``b``: The sum of the coefficients of level zero for each unit of the input weights.
   - ``p``: The order of the norm.
 
+The unit of the small risk is free: a unit ``a`` times as large multiplies each ``c_{i}`` of level ``k`` by ``a^{k}``. The second part then takes the factor ``a^{M (p - 1) - j p}``. The factor is one only at the level ``j = M (p - 1) / p`` of [`LimitPenaltyPlacement`](@ref), so no other level shares the stage, see [`level_shares_penalty`](@ref).
+
 # JuMP formulation
 
 ## Expressions
@@ -909,12 +937,41 @@ end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
+Tells whether a level at the stage of the Objective Penalty shares the solve of the penalty.
+
+The level and the penalty have the same power of the small risk only at the level of [`LimitPenaltyPlacement`](@ref). [`penalty_step_term!`](@ref) then adds the two terms. At each other level the penalty has a solve of its own.
+
+# Arguments
+
+  - `alg`: The objective of the finaliser.
+  - `M`: The highest level that holds a weight.
+  - `x`: The stage of the penalty, from [`penalty_stage`](@ref).
+
+# Returns
+
+  - `flag::Bool`: `true` when `x` is the level of [`LimitPenaltyPlacement`](@ref) for the norm.
+
+# Related
+
+  - [`level_steps`](@ref)
+  - [`penalty_level`](@ref)
+"""
+function level_shares_penalty(alg::WfF_ProjG, M::Number, x::Number)::Bool
+    return isa(alg, ErrorWeightFinaliser) &&
+           isapprox(x, penalty_level(LimitPenaltyPlacement(), alg.alg, M))
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
 Gives the order of the free stages that no solve holds yet.
+
+A stage above `x` comes before the penalty, and a stage under `x` comes after it. A stage equal to `x` shares the solve of the penalty, or it comes directly after the penalty.
 
 # Arguments
 
   - `stages`: The free stages above zero, in ascending order.
   - `x`: The stage of the Objective Penalty, from [`penalty_stage`](@ref).
+  - `share`: Whether a stage equal to `x` shares the solve of the penalty, from [`level_shares_penalty`](@ref).
 
 # Returns
 
@@ -924,10 +981,12 @@ Gives the order of the free stages that no solve holds yet.
 
   - [`solve_level_stages!`](@ref)
 """
-function level_steps(stages::VecInt, x::Number)
-    steps = [(Int(j), isapprox(j, x)) for j in reverse(stages)]
+function level_steps(stages::VecInt, x::Number, share::Bool)
+    steps = [(Int(j), share && isapprox(j, x)) for j in reverse(stages)]
     if x > 0 && !any(last, steps)
-        insert!(steps, count(>(x), stages) + 1, (0, true))
+        # The penalty comes before a stage of its own level.
+        n = count(j -> j > x && !isapprox(j, x), stages)
+        insert!(steps, n + 1, (0, true))
     end
     return steps
 end
@@ -1076,9 +1135,33 @@ end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
+Tells whether the assets of a level with a floor are free up to the norm that the floors set.
+
+The norm is the largest entry, see [`takes_max_norm`](@ref), and the Objective Penalty has a level above zero. With the penalty at level zero these assets stay at their least weights, which is one of the minimisers.
+
+# Arguments
+
+  - `alg`: The objective of the finaliser.
+  - `x`: The stage of the penalty, from [`penalty_stage`](@ref).
+
+# Returns
+
+  - `flag::Bool`: `true` when the assets are free.
+
+# Related
+
+  - [`release_penalty_stages!`](@ref)
+  - [`place_penalty_stage!`](@ref)
+"""
+function floor_frees_level(alg::WfF_ProjG, x::Number)::Bool
+    return x > 0 && isa(alg, ErrorWeightFinaliser) && takes_max_norm(alg.alg)
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
 Releases the stages that the limit frees in the stage of the Objective Penalty, when a floor holds a weight above the active stage.
 
-The penalty comes before the terms of the levels under its own. The assets of these levels are then free in its stage, and they do not stay at their least weights.
+The penalty comes before the terms of the levels under its own. The assets of these levels are then free in its stage, and they do not stay at their least weights. When [`floor_frees_level`](@ref) is true, the weight that level ``M`` takes can lower each level under it, so all of these levels are free.
 
 # Mathematical definition
 
@@ -1128,7 +1211,8 @@ function release_penalty_stages!(model::JuMP.Model, alg::WfF_ProjG, stages::VecI
                                  sets::AbstractDict, lo::VecNum, wl::WeightLevels,
                                  m::Integer, top::Integer, x::Number)
     w = get_w(model)
-    n = count(j -> j < top && (j < x || isapprox(j, x)), stages)
+    frees = floor_frees_level(alg, x)
+    n = count(j -> j < top && (frees || j < x || isapprox(j, x)), stages)
     for j in view(stages, (m + 1):n)
         JuMP.unfix.(w[sets[j]])
         # A stage that a failed solve released before keeps its term in the model.
@@ -1136,7 +1220,7 @@ function release_penalty_stages!(model::JuMP.Model, alg::WfF_ProjG, stages::VecI
             set_level_term!(model, alg, j, sets[j], wl)
         end
     end
-    if x > 0 && isa(alg, ErrorWeightFinaliser) && isa(alg.alg, LInfNorm)
+    if frees
         a = sets[top]
         l, c = abs.(lo[a]), view(wl.c, a)
         c = ifelse.(c .> zero(eltype(c)), c, one(eltype(c)))
@@ -1160,8 +1244,8 @@ Finds the place of the Objective Penalty, and leaves free the stages that the so
 
  1. Find the highest stage that holds a weight with [`held_stage`](@ref), the active one or a stage above it with a floor.
  2. Find the stage of the penalty with [`penalty_stage`](@ref).
- 3. When the active stage is the highest one, or it is above the penalty, hold its term with [`hold_level!`](@ref). The stages under it are free.
- 4. Otherwise release each stage that the penalty comes before with [`release_penalty_stages!`](@ref).
+ 3. When the active stage is the highest one, hold its term with [`hold_level!`](@ref). The stages under it are free. Do the same when the active stage is above the penalty. When [`floor_frees_level`](@ref) is true, go to step 4 there, because the level of the floor can take weight from the active stage.
+ 4. Otherwise release the stages that are free with [`release_penalty_stages!`](@ref).
 
 # Arguments
 
@@ -1188,7 +1272,8 @@ function place_penalty_stage!(model::JuMP.Model, alg::WfF_ProjG, stages::VecInt,
     j = iszero(m) ? 0 : stages[m]
     top = held_stage(st, lo, j)
     M, x = penalty_stage(model, alg, top, wl)
-    if m > 0 && (top == j || x < j && !isapprox(x, j))
+    above = x < j && !isapprox(x, j) && !floor_frees_level(alg, x)
+    if m > 0 && (top == j || above)
         hold_level!(model, alg, j, sets[j], lo)
         return M, x, m - 1
     end
@@ -1262,7 +1347,8 @@ function solve_level_stages!(model::JuMP.Model, alg::WfF_ProjG, wb::WeightBounds
     # JuMP reads a solution only before the model changes.
     x = JuMP.value.(get_w(model))
     M, pl, n = place_penalty_stage!(model, alg, stages, sets, st, lo, wl, m)
-    for (j, pen) in level_steps(view(stages, 1:n), pl)
+    share = level_shares_penalty(alg, M, pl)
+    for (j, pen) in level_steps(view(stages, 1:n), pl, share)
         f = if pen
             penalty_step_term!(model, alg, j, M, x, wi, wl)
         else
@@ -1414,7 +1500,7 @@ With ``K`` levels above zero and a solver that does not fail, the number of solv
 
   - One when the assets of zero risk can hold the budget, except in the last case below.
   - At most ``2 K + 1`` when they cannot, and three for an entropic divergence.
-  - At most one more than these ``2 K + 1`` for a penalty under a norm that is not squared.
+  - At most one more than these ``2 K + 1`` for a penalty at a level above zero. [`LimitPenaltyPlacement`](@ref) gives such a level under a norm that is not squared.
   - At most ``K + 2`` when these assets can hold the budget and a floor above zero stands beside such a penalty.
 
 A true zero counts as one level here. A stage that a solver fails on can be solved again, see [`settle_active_stage!`](@ref).

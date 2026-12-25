@@ -18,6 +18,14 @@ function PortfolioOptimisers.add_custom_objective_term!(model::JuMP.Model, obj,
                                                                    0.5 * sum(w .^ 2)))
     return nothing
 end
+# A place of the penalty at the level `f(M)`, under each norm.
+struct OwnPlacement2946{F} <: PortfolioOptimisers.AbstractPenaltyPlacement
+    f::F
+end
+function PortfolioOptimisers.penalty_level(pen::OwnPlacement2946,
+                                           ::PortfolioOptimisers.NormError, M::Number)
+    return pen.f(M)
+end
 @testset "The programme of a weight finaliser at a risk of exactly zero (#2946)" begin
     using PortfolioOptimisers, Test, LinearAlgebra, StableRNGs, Clarabel, HiGHS, Pajarito
     #=
@@ -356,16 +364,23 @@ end
         @test sum(w[2:3]) ≈ 0.4 atol = 1e-5
         @test slope(w[2], 0.5) ≈ slope(w[3], 1.5) rtol = 2e-2
 
-        @test PO.level_steps([1, 2, 3], 0.0) == [(3, false), (2, false), (1, false)]
-        @test PO.level_steps([1, 2, 3], 2.5) ==
-              [(3, false), (0, true), (2, false), (1, false)]
-        @test PO.level_steps([1, 2], 1.0) == [(2, false), (1, true)]
-        @test PO.level_steps([1, 2], Inf) == [(0, true), (2, false), (1, false)]
-        @test PO.level_steps(Int[], 0.5) == [(0, true)]
+        for share in (true, false)
+            @test PO.level_steps([1, 2, 3], 0.0, share) ==
+                  [(3, false), (2, false), (1, false)]
+            @test PO.level_steps([1, 2, 3], 2.5, share) ==
+                  [(3, false), (0, true), (2, false), (1, false)]
+            @test PO.level_steps([1, 2], Inf, share) == [(0, true), (2, false), (1, false)]
+            @test PO.level_steps(Int[], 0.5, share) == [(0, true)]
+        end
+        # A level equal to the one of the penalty shares its solve, or comes directly after it.
+        for x in (1.0, prevfloat(1.0), nextfloat(1.0))
+            @test PO.level_steps([1, 2], x, true) == [(2, false), (1, true)]
+            @test PO.level_steps([1, 2], x, false) == [(2, false), (0, true), (1, false)]
+        end
         limit_place, zero_place = LimitPenaltyPlacement(), LevelZeroPenaltyPlacement()
         for (n, x) in
             ((L1Norm(), 0), (SquaredL2Norm(), 0), (L2Norm(), 1.5), (LpNorm(; p = 1.5), 1),
-             (LInfNorm(), 3))
+             (LInfNorm(), 3), (LpNorm(; p = Inf), 3))
             @test PO.penalty_level(limit_place, n, 3.0) ==
                   PO.penalty_level(rel(n), 3.0) ==
                   x
@@ -433,6 +448,98 @@ end
         @test same(SquaredL2Norm(); lcse = slot, l2 = quad(0.5))
         @test same(L2Norm(); lcse = slot)
         @test same(L2Norm(); lcse = rows([1.0 1 0 0], [1.0]), l2 = quad(0.5))
+    end
+
+    @testset "The place of a user" begin
+        at(f) = OwnPlacement2946(f)
+        l2 = L2Regularisation(; val = 0.5, alg = QuadraticRiskExpression())
+        c = [0.7, 0.3, 1, 2, 1, 2]
+        r3 = [1, 2^1.5] / (1 + 2^1.5)
+        norms = ((L1Norm(), [0, 1]), (L2Norm(), [1, 4] / 5), (SquaredL2Norm(), [1, 4] / 5),
+                 (LpNorm(; p = 3), r3), (LInfNorm(), [1, 2] / 3),
+                 (LpNorm(; p = Inf), [1, 2] / 3))
+        # Two levels above zero hold weights. The penalty splits each level after it equally,
+        # and the norm splits each level before it.
+        k = [0, 0, 1, 1, 2, 2]
+        slot = rows([1.0 1 0 0 0 0; 0 0 1 1 0 0], [0.4, 0.3])
+        for (n, r) in norms, f in (M -> M / 2, M -> M / 4, M -> 3 * M / 4, identity)
+            x = f(2.0)
+            if isa(n, L2Norm) && isone(x)
+                continue
+            end
+            slv, calls = counted(clarabel)
+            rc, w = fin(rel(n; pen = at(f)), c, k, free(6); slv = slv, lcse = slot, l2 = l2)
+            @test solved(rc)
+            @test w ≈ [0.2; 0.2; x < 1 ? 0.3 * r : [0.15, 0.15]; 0.3 * r] atol = 1e-4
+            @test calls[] == (x < 1 ? 5 : 4)
+        end
+        # Level one has the order of the penalty under the L2 norm, so the place of a user at
+        # that level is the place of the library.
+        @test fin(rel(L2Norm(); pen = at(M -> M / 2)), c, k, free(6); lcse = slot, l2 = l2)[2] ==
+              fin(rel(L2Norm()), c, k, free(6); lcse = slot, l2 = l2)[2]
+        # Four levels, and the place of the docstring.
+        for (n, _) in norms
+            rc, w = fin(rel(n; pen = at(M -> M / 4)), c, [0, 0, 1, 2, 3, 4], free(6);
+                        lcse = rows([1.0 1 0 0 0 0; 0 0 1 0 0 0; 0 0 0 1 0 0; 0 0 0 0 1 0],
+                                    [0.4, 0.2, 0.2, 0.1]), l2 = l2)
+            @test solved(rc)
+            @test w ≈ [0.2, 0.2, 0.2, 0.2, 0.1, 0.1] atol = 1e-4
+        end
+        # A floor on a true zero makes the highest level infinite.
+        c, k = [0.7, 0.3, 1, 2, 0], [0, 0, 1, 1, 0]
+        wb = free(5; lb = [0, 0, 0, 0, 0.1])
+        slot = rows([1.0 1 0 0 0], [0.4])
+        for (n, _) in norms, f in (M -> min(one(M), M), M -> M / 2)
+            rc, w = fin(rel(n; pen = at(f)), c, k, wb; lcse = slot, l2 = l2)
+            @test solved(rc)
+            @test w ≈ [0.2, 0.2, 0.25, 0.25, 0.1] atol = 1e-4
+        end
+        # An answer that is no level has a named refusal: `0 * Inf` is `NaN`.
+        for (n, _) in norms, f in (M -> 0 * M, M -> -one(M))
+            @test_throws DomainError fin(rel(n; pen = at(f)), c, k, wb; lcse = slot,
+                                         l2 = l2)
+        end
+        # A linear penalty needs a row that holds it, and level zero then decides.
+        for slv in (clarabel, highs)
+            rc, w = fin(rel(L1Norm(); pen = at(M -> M / 2)), [0.7, 0.3, 1, 2], [0, 0, 1, 1],
+                        free(4); slv = slv, lcse = rows([1.0 1 0 0], [0.8]), linf = 0.5)
+            @test solved(rc)
+            @test w ≈ [0.4, 0.4, 0, 0.2] atol = 1e-4
+        end
+        # A floor sets the L-infinity norm of level two. Asset 5 is then free up to 0.2, and it
+        # takes that weight from level one, which comes before the penalty.
+        c, k = [0.7, 0.3, 1, 1, 2], [0, 0, 1, 2, 2]
+        wb = free(5; lb = [0, 0, 0, 0.1, 0])
+        for n in (LInfNorm(), LpNorm(; p = Inf))
+            rc, w = fin(rel(n; pen = at(M -> M / 4)), c, k, wb; lcse = slot, l2 = l2)
+            @test solved(rc)
+            @test w ≈ [0.2, 0.2, 0.3, 0.1, 0.2] atol = 1e-4
+            rc, w = fin(rel(n; pen = LevelZeroPenaltyPlacement()), c, k, wb; lcse = slot)
+            @test solved(rc)
+            @test w ≈ [0.28, 0.12, 0.5, 0.1, 0] atol = 1e-4
+        end
+        @test PO.level_shares_penalty(rel(L2Norm()), 2.0, 1.0)
+        @test !PO.level_shares_penalty(rel(LpNorm(; p = 3)), 2.0, 1.0)
+        @test !PO.level_shares_penalty(rel(L2Norm()), Inf, 1.0)
+        @test !PO.level_shares_penalty(EntropicProjection(), 2.0, 0.0)
+    end
+
+    @testset "A norm of an infinite order is the L-infinity norm" begin
+        c, k = [0.7, 0.3, 1, 2], [0, 0, 1, 1]
+        same = LpNorm(; p = Inf)
+        wl = WL(c, k)
+        @test PO.minimiser_levels(rel(same), wl) === wl
+        l2 = L2Regularisation(; val = 0.5, alg = QuadraticRiskExpression())
+        slot = rows([1.0 1 0 0], [0.4])
+        for (wb, x, kwargs) in ((free(4), [0.2, 0.2, 0.2, 0.4], (; lcse = slot, l2 = l2)),
+                                (free(4), [0.28, 0.12, 0.2, 0.4], (; lcse = slot)),
+                                (free(4; lb = [0, 0, 0.1, 0.1]), [0.35, 0.35, 0.1, 0.2], (; l2 = l2)))
+            for n in (LInfNorm(), same)
+                rc, w = fin(rel(n), c, k, wb; kwargs...)
+                @test solved(rc)
+                @test w ≈ x atol = 1e-4
+            end
+        end
     end
 
     @testset "A solver with no quadratic row" begin
