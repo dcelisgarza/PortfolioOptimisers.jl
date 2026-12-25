@@ -199,6 +199,51 @@ end
         @test isapprox(pn.mu, b.mu; rtol = 1e-12)
     end
 
+    @testset "The co-moments of a capped prior read its window (#3134)" begin
+        # The rows before the window have four times the volatility of the others, so a
+        # co-moment that reads them is far from the batch fit of the window.
+        w = 30
+        Xv = copy(X)
+        Xv[1:(end - w), :] .*= 4
+        window = (size(X, 1) - w + 1):size(X, 1)
+        capped(p, n = w) = pe.update_online_estimator(pe.Online(p; max_history = n))
+        nx = ["a$i" for i in 1:6]
+        rows(i) = ReturnsResult(; nx = nx, X = Xv[i, :], nf = ["f1", "f2", "f3"],
+                                F = F[i, :])
+        semi = Coskewness(; alg = SemiMoment())
+        # Two folds, one fold beside a refit, one fold with the other slot empty.
+        for kw in ((;), (; ske = semi), (; kte = Cokurtosis(; alg = SemiMoment())),
+                   (; ske = nothing), (; kte = nothing)),
+            low in (EmpiricalPrior(), FactorPrior())
+
+            host(p) = HighOrderPriorEstimator(; pe = p, kw...)
+            b = prior(host(low), rows(window))
+            for o in (fold_pair(host(capped(low)), Xv, F),
+                      partial_fit!(partial_fit!(host(capped(low)), Xv[1:45, :], F[1:45, :]),
+                                   Xv[46:80, :], F[46:80, :]),
+                      foldl((e, i) -> partial_fit!(e, rows(i)), (1:20, 21:75, 76:80);
+                            init = host(capped(low))))
+                p = prior(o)
+                @test size(p.X) == (w, 6) && p.eoc == b.eoc
+                @test isapprox(p.mu, b.mu; rtol = 1e-10)
+                @test isapprox(p.sigma, b.sigma; rtol = 1e-10)
+                for f in (:sk, :V, :kt)
+                    x, y = getproperty(p, f), getproperty(b, f)
+                    @test isnothing(y) ? isnothing(x) : isapprox(x, y; rtol = 1e-10)
+                end
+            end
+        end
+        # A buffer with no cap keeps the fold of each co-moment, and every bit of it.
+        o = fold(HighOrderPriorEstimator(; pe = capped(EmpiricalPrior(), nothing)), Xv)
+        @test !isnothing(o.kte.cache) && !isnothing(o.ske.cache)
+        p = prior(o)
+        @test p.kt == cokurtosis(fold(HighOrderPriorEstimator().kte, Xv))
+        @test (p.sk, p.V) == coskewness(fold(HighOrderPriorEstimator().ske, Xv))
+        # A cap that no step reaches gives the batch fit of every row.
+        p = prior(fold(HighOrderPriorEstimator(; pe = capped(EmpiricalPrior(), 500)), Xv))
+        @test isapprox(p.kt, prior(HighOrderPriorEstimator(), Xv).kt; rtol = 1e-10)
+    end
+
     @testset "A wrapped prior takes the refit route, an unwrapped one the carry route" begin
         carried = fold(EmpiricalPrior(), X)
         wrapped = fold(pe.update_online_estimator(pe.Online(EmpiricalPrior())), X)

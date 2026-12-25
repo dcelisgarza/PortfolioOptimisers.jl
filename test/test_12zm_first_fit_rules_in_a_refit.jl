@@ -194,6 +194,20 @@ end
     ske = Coskewness(; me = mean_seed(), alg = SemiMoment())
     @test refused(HighOrderPriorEstimator(; kte = kte), "kte.me.rule")
     @test refused(HighOrderPriorEstimator(; ske = ske), "ske.me.rule")
+    # `Online` seeds the buffer before the first step, and that step makes the check too. A
+    # buffer with a cap folds no co-moment, so it refuses the window of one that folds.
+    online(n) = PO.update_online_estimator(Online(EmpiricalPrior(); max_history = n))
+    views = PO.BlackLittermanViews(; P = [1.0 0 0 0], Q = [0.01])
+    hosted(p) = BlackLittermanPrior(; pe = p, views = views)
+    folds = WindowedCokurtosis(; kte = Cokurtosis(), window = 10, rule = SeedWindow())
+    @test PO.supports_partial_fit(folds)
+    @test refused(HighOrderPriorEstimator(; pe = online(nothing), ske = ske), "ske.me.rule")
+    @test refused(HighOrderPriorEstimator(; pe = online(30), kte = folds), "kte.rule")
+    @test refused(HighOrderPriorEstimator(; pe = hosted(online(30)), kte = folds),
+                  "kte.rule")
+    e = partial_fit!(HighOrderPriorEstimator(; pe = online(nothing), kte = folds), X)
+    @test isnothing(e.kte.window) && !PO.awaits_first_step(e)
+    @test !PO.awaits_first_step(EmpiricalPrior()) && PO.awaits_first_step(online(30))
     # The members of a Cross-Sectional Factor Prior.
     rd = synthetic_asset_panel(; n_assets = 12, n_observations = 40, n_industries = 3,
                                rng = StableRNG(3_072), late_listing_proba = 0.0,

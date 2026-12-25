@@ -695,12 +695,13 @@ end
 """
     assert_carry_members(pe::EmpiricalPrior, cache::Nothing) -> nothing
     assert_carry_members(pe::HighOrderPriorEstimator, cache::Nothing) -> nothing
+    assert_carry_members(pe::HighOrderPriorEstimator, cache::AbstractString) -> nothing
     assert_carry_members(pe::CrossSectionalFactorPrior, cache::Nothing) -> nothing
     assert_carry_members(pe, cache) -> nothing
 
 Check, at the first online step of a prior, the rules of the members that the prior does not fold as a prior.
 
-Each prior that folds with no [`Online`](@ref) wrapper calls it before its first step. The type of `cache` selects the method, so a later step checks nothing.
+Each prior that folds with no [`Online`](@ref) wrapper calls it before its first step. The type of `cache` selects the method, so a later step checks no member.
 
 # Algorithm
 
@@ -709,7 +710,8 @@ The method that Julia selects is the algorithm.
  1. `cache` is not `nothing`: return, because the first step made the check.
  2. An [`EmpiricalPrior`](@ref): check `ce` with [`assert_member_rules`](@ref). Check `me` in the same way, unless it is a [`PriorExpectedReturns`](@ref) that [`folds_on_step`](@ref). The fold of its prior makes its own check.
  3. A [`HighOrderPriorEstimator`](@ref): check `kte` and `ske`.
- 4. A [`CrossSectionalFactorPrior`](@ref): check `ve` and `ce`, and `pe` when [`carry_folds`](@ref) answers `false` for it.
+ 4. A [`HighOrderPriorEstimator`](@ref) over a state: check them only when [`Online`](@ref) seeded the buffer and no step filled it, see [`awaits_first_step`](@ref). A co-moment folds there when [`folds_comoment`](@ref) answers `true`.
+ 5. A [`CrossSectionalFactorPrior`](@ref): check `ve` and `ce`, and `pe` when [`carry_folds`](@ref) answers `false` for it.
 
 # Arguments
 
@@ -746,6 +748,15 @@ function assert_carry_members(pe::HighOrderPriorEstimator, ::Nothing)::Nothing
     return assert_member_rules(pe.ske, :ske, "HighOrderPriorEstimator",
                                supports_partial_fit(pe.ske))
 end
+function assert_carry_members(pe::HighOrderPriorEstimator, ::AbstractString)::Nothing
+    if awaits_first_step(pe.pe)
+        state = prior_returns_buffer(pe.pe)
+        name = "HighOrderPriorEstimator"
+        assert_member_rules(pe.kte, :kte, name, folds_comoment(pe.kte, state))
+        assert_member_rules(pe.ske, :ske, name, folds_comoment(pe.ske, state))
+    end
+    return nothing
+end
 function assert_carry_members(pe::CrossSectionalFactorPrior, ::Nothing)::Nothing
     name = "CrossSectionalFactorPrior"
     assert_member_rules(pe.ve, :ve, name, supports_partial_fit(pe.ve))
@@ -755,6 +766,32 @@ function assert_carry_members(pe::CrossSectionalFactorPrior, ::Nothing)::Nothing
         assert_member_rules(pe.pe, :pe, name, false)
     end
     return nothing
+end
+"""
+    awaits_first_step(pe::AbstractPriorEstimator) -> Bool
+    awaits_first_step(pe::Union{HighOrderPriorEstimator, BlackLittermanPrior}) -> Bool
+
+Answer whether a prior holds the empty buffer that [`Online`](@ref) seeds, so that its next step is its first.
+
+# Arguments
+
+  - `pe`: The prior. A prior that forwards its fold gives the answer of the prior that it embeds.
+
+# Returns
+
+  - `first::Bool`: `true` when the buffer holds no observation, and `false` for a prior with no such buffer.
+
+# Related
+
+  - [`assert_carry_members`](@ref)
+  - [`SampleBufferState`](@ref)
+"""
+function awaits_first_step(pe::AbstractPriorEstimator)::Bool
+    cache = hasfield(typeof(pe), :cache) ? pe.cache : nothing
+    return isa(cache, SampleBufferState) && iszero(cache.n)
+end
+function awaits_first_step(pe::Union{HighOrderPriorEstimator, BlackLittermanPrior})::Bool
+    return awaits_first_step(pe.pe)
 end
 """
     assert_member_rules(est, field::Symbol, name::AbstractString, folds::Bool) -> nothing

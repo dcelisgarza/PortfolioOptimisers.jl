@@ -1481,11 +1481,9 @@ Folds an observation into a member of an outer estimator that carries the observ
 
 This is the fold half of the rule for an outer estimator with mixed members. An outer estimator that carries the observations folds every member that folds, and leaves the other members as they are, because it can run their batch verb over its own rows in the call with no data. [`supports_partial_fit`](@ref) answers the question from the type of the member and its `cache` field. So for an outer estimator of concrete members the compiler resolves the branch, and the outer estimator folds no member that must not fold.
 
-A member that the outer estimator does not hold is `nothing`, and a fold of it returns `nothing`.
-
 # Arguments
 
-  - `est`: The member to fold, or `nothing`.
+  - `est`: The member to fold.
   - `args...`: The observations, forwarded to [`partial_fit!`](@ref).
   - `kwargs...`: Additional keyword arguments, forwarded to [`partial_fit!`](@ref).
 
@@ -1503,9 +1501,6 @@ A member that the outer estimator does not hold is `nothing`, and a fold of it r
 function fold_member(est, args...; kwargs...)
     return supports_partial_fit(est) ? partial_fit!(est, args...; kwargs...) : est
 end
-function fold_member(::Nothing, args...; kwargs...)
-    return nothing
-end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
@@ -1520,7 +1515,7 @@ The decision to fold or to refit reads `est`, and the refit calls the verb on `b
 # Arguments
 
   - `f`: The batch verb of the member.
-  - `est`: The member, or `nothing`.
+  - `est`: The member.
   - `X`: The rows that the outer estimator carries, which are the rows the member was folded on.
   - `pnl`: The Asset Panel of the rows, or `nothing`.
   - `batch`: The estimator that the refit gives to the verb. It is `est` by default.
