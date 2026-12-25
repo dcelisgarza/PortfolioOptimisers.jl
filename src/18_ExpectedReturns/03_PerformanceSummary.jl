@@ -9,7 +9,7 @@ The headline performance statistics of one or more realised return series.
 
 Each **entry** is one series. Three keys name it: `names` is the candidate, `paths` is the path of a population, and `members` is the member of a prediction whose optimiser gives many portfolios. A key that does not apply is `nothing`. Each entry also carries its own `n_periods`, `date0` and `date1`, so the entries can cover different rows. No figure pairs two series.
 
-The shape follows the **type** of the input of [`performance_summary`](@ref), and never the count at run time. An input that holds exactly one series gives one scalar in each field of an entry. Every other input gives one vector entry for each series, in the order candidate, then path, then member. `ppy`, `alpha`, `compound`, `rf` and `measures` are one value for the whole summary.
+The shape follows the **type** of the input of [`performance_summary`](@ref), and never the count at run time. An input that holds exactly one series gives one scalar in each field of an entry. Every other input gives one vector entry for each series, in the order candidate, then path, then member. `ppy`, `alpha`, `compound`, `rf`, `constant` and `measures` are one value for the whole summary.
 
 The excess statistics, the turnover, the effective number of assets and the exposures read inputs that a bare return series does not hold. Each is `NaN` when its input is absent. The three excess statistics need a `benchmark` series. A prediction result reads that series from its own rows when the returns data held a `B`. The turnover needs the weight path of a multi-period prediction result. The effective number of assets and the four exposures need weights.
 
@@ -25,7 +25,7 @@ $(DocStringExtensions.FIELDS)
 
     PerformanceSummaryResult(
         names, paths, members, date0, date1, n_periods, ppy, alpha, compound, rf,
-        ann_return, ann_volatility, sharpe, sharpe_stderr,
+        constant, ann_return, ann_volatility, sharpe, sharpe_stderr,
         sortino, calmar, max_drawdown, cvar,
         excess_ret, tracking_error, information_ratio, turnover, n_eff,
         long_exposure, short_exposure, gross_exposure, net_exposure, measures, risk
@@ -34,6 +34,7 @@ $(DocStringExtensions.FIELDS)
                              date0 = nothing, date1 = nothing,
                              n_periods::Union{Integer, VecInt}, ppy::Number,
                              alpha::Number, compound::Bool, rf::Number,
+                             constant::AbstractConstantSeriesRule,
                              ann_return::Num_VecNum, ann_volatility::Num_VecNum,
                              sharpe::Num_VecNum, sharpe_stderr::Num_VecNum,
                              sortino::Num_VecNum, calmar::Num_VecNum,
@@ -60,7 +61,9 @@ Breaking: the struct checks its values now, so a summary built by hand with valu
 `n_eff`, `measures` and `risk`, so a positional call of the old sixteen arguments raises a
 `MethodError`. It then gained `long_exposure`, `short_exposure`, `gross_exposure` and
 `net_exposure` after `n_eff`, so a positional call of twenty-five arguments raises a
-`MethodError` too.
+`MethodError` too. It then gained `constant` after `rf`, so a positional call of twenty-nine
+arguments raises a `MethodError`, and a keyword call without `constant` raises an
+`UndefKeywordError`.
 
 # Related
 
@@ -111,6 +114,10 @@ Breaking: the struct checks its values now, so a summary built by hand with valu
     `rf`: Risk-free rate for each period, at the frequency of the returns. Only `sharpe`, `sharpe_stderr` and `sortino` read it.
     """
     rf
+    """
+    $(field_dict[:constant_series])
+    """
+    constant
     """
     $(field_dict[:ps_ann_return])
     """
@@ -190,6 +197,7 @@ Breaking: the struct checks its values now, so a summary built by hand with valu
     function PerformanceSummaryResult(names, paths, members, date0, date1,
                                       n_periods::Union{Integer, VecInt}, ppy::Number,
                                       alpha::Number, compound::Bool, rf::Number,
+                                      constant::AbstractConstantSeriesRule,
                                       ann_return::Num_VecNum, ann_volatility::Num_VecNum,
                                       sharpe::Num_VecNum, sharpe_stderr::Num_VecNum,
                                       sortino::Num_VecNum, calmar::Num_VecNum,
@@ -202,18 +210,21 @@ Breaking: the struct checks its values now, so a summary built by hand with valu
                                       measures::NamedTuple, risk::NamedTuple)
         ps = new{typeof(names), typeof(paths), typeof(members), typeof(date0),
                  typeof(date1), typeof(n_periods), typeof(ppy), typeof(alpha),
-                 typeof(compound), typeof(rf), typeof(ann_return), typeof(ann_volatility),
-                 typeof(sharpe), typeof(sharpe_stderr), typeof(sortino), typeof(calmar),
-                 typeof(max_drawdown), typeof(cvar), typeof(excess_ret),
-                 typeof(tracking_error), typeof(information_ratio), typeof(turnover),
-                 typeof(n_eff), typeof(long_exposure), typeof(short_exposure),
-                 typeof(gross_exposure), typeof(net_exposure), typeof(measures),
-                 typeof(risk)}(names, paths, members, date0, date1, n_periods, ppy, alpha,
-                               compound, rf, ann_return, ann_volatility, sharpe,
-                               sharpe_stderr, sortino, calmar, max_drawdown, cvar,
-                               excess_ret, tracking_error, information_ratio, turnover,
-                               n_eff, long_exposure, short_exposure, gross_exposure,
-                               net_exposure, measures, risk)
+                 typeof(compound), typeof(rf), typeof(constant), typeof(ann_return),
+                 typeof(ann_volatility), typeof(sharpe), typeof(sharpe_stderr),
+                 typeof(sortino), typeof(calmar), typeof(max_drawdown), typeof(cvar),
+                 typeof(excess_ret), typeof(tracking_error), typeof(information_ratio),
+                 typeof(turnover), typeof(n_eff), typeof(long_exposure),
+                 typeof(short_exposure), typeof(gross_exposure), typeof(net_exposure),
+                 typeof(measures), typeof(risk)}(names, paths, members, date0, date1,
+                                                 n_periods, ppy, alpha, compound, rf,
+                                                 constant, ann_return, ann_volatility,
+                                                 sharpe, sharpe_stderr, sortino, calmar,
+                                                 max_drawdown, cvar, excess_ret,
+                                                 tracking_error, information_ratio,
+                                                 turnover, n_eff, long_exposure,
+                                                 short_exposure, gross_exposure,
+                                                 net_exposure, measures, risk)
         assert_performance_summary_fields(ps)
         return ps
     end
@@ -222,6 +233,7 @@ function PerformanceSummaryResult(; names = nothing, paths = nothing, members = 
                                   date0 = nothing, date1 = nothing,
                                   n_periods::Union{Integer, VecInt}, ppy::Number,
                                   alpha::Number, compound::Bool, rf::Number,
+                                  constant::AbstractConstantSeriesRule,
                                   ann_return::Num_VecNum, ann_volatility::Num_VecNum,
                                   sharpe::Num_VecNum, sharpe_stderr::Num_VecNum,
                                   sortino::Num_VecNum, calmar::Num_VecNum,
@@ -236,18 +248,18 @@ function PerformanceSummaryResult(; names = nothing, paths = nothing, members = 
     entries(v) = isnothing(v) && !isa(n_periods, Integer) ? fill(v, length(n_periods)) : v
     return PerformanceSummaryResult(entries(names), entries(paths), entries(members),
                                     entries(date0), entries(date1), n_periods, ppy, alpha,
-                                    compound, rf, ann_return, ann_volatility, sharpe,
-                                    sharpe_stderr, sortino, calmar, max_drawdown, cvar,
-                                    excess_ret, tracking_error, information_ratio, turnover,
-                                    n_eff, long_exposure, short_exposure, gross_exposure,
-                                    net_exposure, measures, risk)
+                                    compound, rf, constant, ann_return, ann_volatility,
+                                    sharpe, sharpe_stderr, sortino, calmar, max_drawdown,
+                                    cvar, excess_ret, tracking_error, information_ratio,
+                                    turnover, n_eff, long_exposure, short_exposure,
+                                    gross_exposure, net_exposure, measures, risk)
 end
 """
     assert_performance_summary_fields(ps::PerformanceSummaryResult)
 
 Check the fields of a [`PerformanceSummaryResult`](@ref) that its constructor built.
 
-The constructor builds the Result first and checks it here, so the check reads each field by its name and not by its position among twenty-nine arguments. A summary of one entry holds a number or a key in each field of an entry, and a summary of many entries holds one vector entry for each. `n_periods` gives the shape: an integer for one entry, and a vector otherwise. The settings take the same three checks as [`SummaryOptions`](@ref), so a summary that [`performance_summary`](@ref) builds always passes them.
+The constructor builds the Result first and checks it here, so the check reads each field by its name and not by its position among thirty arguments. A summary of one entry holds a number or a key in each field of an entry, and a summary of many entries holds one vector entry for each. `n_periods` gives the shape: an integer for one entry, and a vector otherwise. The settings take the same three checks as [`SummaryOptions`](@ref), so a summary that [`performance_summary`](@ref) builds always passes them.
 
 # Arguments
 
@@ -721,7 +733,7 @@ The positional constructor takes the fields in the order of the declaration, wit
     """
     measures
     """
-    `constant`: The rule that decides when a series is constant to round-off.
+    $(field_dict[:constant_series])
     """
     constant
     function SummaryOptions(ppy::Number, alpha::Number, compound::Bool, rf::Number,
@@ -889,9 +901,9 @@ function summarise_entries(e::SummaryEntry, opts::SummaryOptions)::PerformanceSu
     date0, date1 = series_dates(e.ts)
     ws = entry_weight_statistics(e.ws, oftype(ann_ret, NaN))
     return PerformanceSummaryResult(e.name, e.path, e.member, date0, date1, T, ann, alpha,
-                                    compound, opts.rf, ann_ret, ann_vol, sharpe, sharpe_se,
-                                    sortino, calmar, max_dd, cvar_val, excess_ret,
-                                    tracking_error, information_ratio,
+                                    compound, opts.rf, opts.constant, ann_ret, ann_vol,
+                                    sharpe, sharpe_se, sortino, calmar, max_dd, cvar_val,
+                                    excess_ret, tracking_error, information_ratio,
                                     something(e.turnover, oftype(ann_ret, NaN)), ws.n_eff,
                                     ws.long_exposure, ws.short_exposure, ws.gross_exposure,
                                     ws.net_exposure, opts.measures, risk)
@@ -1362,7 +1374,7 @@ Stack the summaries of single entries into one summary with one vector entry for
 
  1. Collect each field of an entry into a vector, in the order of `rs`.
  2. Collect the value of each extra measure into a vector, keyed by the name of the measure.
- 3. Take `ppy`, `alpha`, `compound`, `rf` and `measures` once, from `opts`.
+ 3. Take `ppy`, `alpha`, `compound`, `rf`, `constant` and `measures` once, from `opts`.
 
 # Arguments
 
@@ -1387,16 +1399,16 @@ function stack_summaries(rs::AbstractVector{<:PerformanceSummaryResult},
     return PerformanceSummaryResult(col(Val(:names)), col(Val(:paths)), col(Val(:members)),
                                     col(Val(:date0)), col(Val(:date1)),
                                     col(Val(:n_periods)), opts.ppy, opts.alpha,
-                                    opts.compound, opts.rf, col(Val(:ann_return)),
-                                    col(Val(:ann_volatility)), col(Val(:sharpe)),
-                                    col(Val(:sharpe_stderr)), col(Val(:sortino)),
-                                    col(Val(:calmar)), col(Val(:max_drawdown)),
-                                    col(Val(:cvar)), col(Val(:excess_ret)),
-                                    col(Val(:tracking_error)), col(Val(:information_ratio)),
-                                    col(Val(:turnover)), col(Val(:n_eff)),
-                                    col(Val(:long_exposure)), col(Val(:short_exposure)),
-                                    col(Val(:gross_exposure)), col(Val(:net_exposure)),
-                                    opts.measures, risk)
+                                    opts.compound, opts.rf, opts.constant,
+                                    col(Val(:ann_return)), col(Val(:ann_volatility)),
+                                    col(Val(:sharpe)), col(Val(:sharpe_stderr)),
+                                    col(Val(:sortino)), col(Val(:calmar)),
+                                    col(Val(:max_drawdown)), col(Val(:cvar)),
+                                    col(Val(:excess_ret)), col(Val(:tracking_error)),
+                                    col(Val(:information_ratio)), col(Val(:turnover)),
+                                    col(Val(:n_eff)), col(Val(:long_exposure)),
+                                    col(Val(:short_exposure)), col(Val(:gross_exposure)),
+                                    col(Val(:net_exposure)), opts.measures, risk)
 end
 """
     summarise_input(kwargs, args...) -> PerformanceSummaryResult
@@ -1509,14 +1521,14 @@ end
 
 Write a [`PerformanceSummaryResult`](@ref) as a table, with one row for each entry.
 
-A summary of one series gives one row. The columns are the columns of [`performance_summary_columns`](@ref), in that order: the three keys `:name`, `:path` and `:member`, then `:date0`, `:date1` and `:n_periods`, then the twelve released figures in the order of the struct, then `:n_eff`, `:long_exposure`, `:short_exposure`, `:gross_exposure` and `:net_exposure`. One column for each extra measure follows, named by its key, in the order of `measures`. `ppy`, `alpha`, `compound` and `rf` are one value for the whole summary, so they are table-level metadata, and `DataFrames.metadata(df, "rf")` reads one.
+A summary of one series gives one row. The columns are the columns of [`performance_summary_columns`](@ref), in that order: the three keys `:name`, `:path` and `:member`, then `:date0`, `:date1` and `:n_periods`, then the twelve released figures in the order of the struct, then `:n_eff`, `:long_exposure`, `:short_exposure`, `:gross_exposure` and `:net_exposure`. One column for each extra measure follows, named by its key, in the order of `measures`. `ppy`, `alpha`, `compound`, `rf` and `constant` are one value for the whole summary, so they are table-level metadata, and `DataFrames.metadata(df, "rf")` reads one.
 
 # Algorithm
 
  1. Read the shape of the summary from `n_periods`: one integer for one entry, a vector otherwise.
  2. Write each column of [`performance_summary_columns`](@ref) from its field, as a vector of one entry for a summary of one series.
  3. Write the column of each extra measure from `risk`.
- 4. Write `ppy`, `alpha`, `compound` and `rf` as metadata of the table.
+ 4. Write `ppy`, `alpha`, `compound`, `rf` and `constant` as metadata of the table.
 
 # Arguments
 
@@ -1559,7 +1571,7 @@ function DataFrames.DataFrame(ps::PerformanceSummaryResult)
     for (k, v) in pairs(ps.risk)
         df[!, k] = column(v)
     end
-    for k in (:ppy, :alpha, :compound, :rf)
+    for k in (:ppy, :alpha, :compound, :rf, :constant)
         DataFrames.metadata!(df, String(k), getfield(ps, k); style = :note)
     end
     return df

@@ -25,6 +25,13 @@ The returns of a cash account can differ in their last digits alone. Before, the
 
 Here `n` is the number of entries, `r` holds the returns and `eps` is the round-off of their number type. A return is a price ratio less one, so its round-off has the size of the ratio. Two rounded prices and one division give the 3. The error of the mean grows with the number of entries. The factor `n * eps` stops at one half, so a very long series in a short number type keeps its volatility. [`mean_test`](@ref) takes the same limit. In `Float32` it starts at 4.2 million entries, and there a coefficient series that had no t-statistic can now have one.
 
+**A `PerformanceSummaryResult` records the rule.** It has a new field `constant` after `rf`, and `DataFrame(ps)` writes it as metadata of the table. When you build a [`PerformanceSummaryResult`](@ref) by hand, give it:
+
+| Constructor | Before | Now |
+| --- | --- | --- |
+| Positional | 29 arguments | 30 arguments, `constant` after `rf` |
+| Keyword | No `constant` | `constant` is required, as `ppy`, `alpha`, `compound` and `rf` are |
+
 **The default does not see every hedge.** A position of 11 in one cash account and of -10 in another multiplies the round-off of each account. Its Sharpe ratio is still a ratio of round-off under the default. Give `constant = EntryCountRoundOff()` for such a book:
 
 ```julia

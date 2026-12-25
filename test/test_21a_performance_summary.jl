@@ -223,6 +223,8 @@ end
         # Every series of a vector of candidates reads the one rule of the call.
         pv = performance_summary([h, a .+ b]; constant = count)
         @test all(iszero, pv.ann_volatility)
+        # The summary records the rule, for one entry and for many.
+        @test ps.constant === PriceRatioRoundOff() && pc.constant === pv.constant === count
         @test all(>(0), performance_summary([h, a .+ b]).ann_volatility)
         # The weights route forms the same book.
         X = [cash(T, 1e-4) cash(T, 2e-4)]
@@ -1070,6 +1072,7 @@ end
     @test df.name == ["a", "b"] && df.n_periods == [60, 30] && df.mdd == ps.risk.mdd
     @test metadata(df, "ppy") == 12 && metadata(df, "rf") == 0.001
     @test metadata(df, "alpha") == 0.05 && metadata(df, "compound") == false
+    @test metadata(df, "constant") === ps.constant === PriceRatioRoundOff()
     one = DataFrame(performance_summary(ret))
     @test size(one) == (1, 23)
     @test one.sharpe == [performance_summary(ret).sharpe]
@@ -1166,6 +1169,11 @@ end
     @test_throws DomainError rebuilt(one, :alpha, 1.5)
     @test_throws DomainError rebuilt(one, :ppy, 0)
     @test_throws DomainError rebuilt(one, :rf, Inf)
+    @test_throws TypeError rebuilt(one, :constant, nothing)
+    @test_throws UndefKeywordError PerformanceSummaryResult(;
+                                                            (k => v
+                                                             for (k, v) in fields(one)
+                                                             if k !== :constant)...)
     # `risk` has the names of `measures`, and `measures` holds risk measures.
     @test_throws ArgumentError rebuilt(one, :risk, (; x = 1.0))
     @test_throws ArgumentError rebuilt(one, :measures, (; mdd = 1.0))
