@@ -53,7 +53,7 @@ end
 
 Read the parts of the Asset Panel of a step that the state of a covariance estimator records, as keywords of [`partial_fit!`](@ref).
 
-A [`SampleBufferState`](@ref) records Panel Fields beside its rows, and the call with no data fits the panel of these rows. So an estimator that reads a Panel Field, as [`reads_panel_fields`](@ref) answers, gives the same estimate from its buffer as from a batch fit. A [`BlockDiagonalCovariance`](@ref) that names a `group` is such an estimator. The refit takes the panel as the batch fit does, so an estimation mask that differs from the active mask travels too. Any other step carries the active mask alone.
+A [`SampleBufferState`](@ref) records Panel Fields beside its rows, and the call with no data fits the panel of these rows. An estimator that reads a Panel Field, as [`reads_panel_fields`](@ref) answers, thus gives the same estimate from its buffer as from a batch fit. A [`BlockDiagonalCovariance`](@ref) that names a `group` is such an estimator. The refit takes the panel as the batch fit does, so an estimation mask that differs from the active mask travels too. Any other step carries the active mask alone.
 
 # Algorithm
 
