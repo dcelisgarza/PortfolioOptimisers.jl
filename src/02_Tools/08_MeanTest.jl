@@ -1635,7 +1635,8 @@ function is_round_off_spread(d::Number, c::Number, n::Integer)
     return d <= n * round_off_unit(typeof(d)) * c
 end
 """
-    sample_mean_std(x::VecNum, c::Number = zero(eltype(x))) -> Tuple
+    sample_mean_std(x::Union{VecNum, Iterators.Filter}, c::Number = zero(eltype(x)),
+                    n::Integer = length(x)) -> Tuple
 
 Return the sample mean of a series and its corrected sample standard deviation, which is exactly zero when the series is constant to round-off.
 
@@ -1652,8 +1653,9 @@ A difference has the round-off of its terms. A return is a ratio of two prices l
 
 # Arguments
 
-  - `x`: The series.
+  - `x`: The series, a vector or a lazy filter of one, such as its finite entries.
   - `c`: The size of the terms that a difference takes away from. It is one for a series of returns. It is one plus the largest absolute return for the difference of two series of returns. It defaults to zero, for a series that is no difference, such as a coefficient.
+  - `n`: The number of entries. A lazy filter has no length, so its caller counts them.
 
 # Returns
 
@@ -1667,17 +1669,19 @@ A difference has the round-off of its terms. A return is a ratio of two prices l
   - [`sharpe_ratio_moments`](@ref)
   - [`performance_summary`](@ref)
 """
-function sample_mean_std(x::VecNum, c::Number = zero(eltype(x)))
-    m = mean(x)
-    if isempty(x)
+function sample_mean_std(x::Union{VecNum, Iterators.Filter}, c::Number = zero(eltype(x)),
+                         n::Integer = length(x))
+    if iszero(n)
+        m = zero(eltype(x)) / n
         return m, m
     end
+    m = mean(x)
     lo, hi = extrema(x)
     m = clamp(m, lo, hi)
     s = std(x; mean = m)
     # One entry has a `NaN` standard deviation, which the first check keeps.
     flat = s > zero(s) &&
-           is_round_off_spread(max(hi - m, m - lo), max(abs(lo), abs(hi)) + c, length(x))
+           is_round_off_spread(max(hi - m, m - lo), max(abs(lo), abs(hi)) + c, n)
     return m, flat ? zero(s) : s
 end
 """
