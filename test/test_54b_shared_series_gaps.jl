@@ -916,6 +916,25 @@ end
     end
 end
 
+@testset "The `NaN` estimate of a high order prior keeps the marks of a Shared Series cut (#3074)" begin
+    # The cut leaves 3 rows of 3 assets, so the mean of the cokurtosis prices no asset. A
+    # reader pairs the rows of the estimate with the data through the marks.
+    me = ShrunkExpectedReturns(; alg = BodnarOkhrinParolya())
+    pe = HighOrderPriorEstimator(; pe = EmpiricalPrior(; x_src = ExcessSource()),
+                                 kte = Cokurtosis(; me = me), ske = nothing)
+    Bg = Bv0[1:4]
+    Bg[2] = NaN
+    rd = ReturnsResult(; nx = nx, X = X0[1:4, :], nb = ["BM"], B = Bg, ts = ts0[1:4])
+    b = @test_logs (:warn, r"prices no asset") match_mode = :any prior(pe, rd)
+    pf = PO.partial_fit!(pe, rd)
+    f = @test_logs (:warn, r"prices no asset") match_mode = :any prior(pf)
+    for pr in (b, f)
+        @test PO.prices_no_asset(pr)
+        @test size(pr.X, 1) == 3
+        @test pr.ss_gaps == ((1:4) .== 2)
+    end
+end
+
 @testset "A covered window with no finite covariance gives the NaN estimate in batch and online (#2551)" begin
     # One row covers every asset, and its covariance is `NaN` at every entry. The batch fit
     # returns that estimate, as the fit from a state does, and no LAPACK error reaches the
