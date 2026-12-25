@@ -2711,3 +2711,96 @@ end
     @test only(p for p in dd.P if first(p) == 2) == (2 => P)
     @test all(iszero, dd.B[:, 1, 1]) && dd.B[:, 1, 2] == Z[:, 1, 2]
 end
+
+@testset "The inverse variance metric gives a Leverage-One Pair no weight (#3122)" begin
+    # Asset 1 is alone in "A" from the first row, so its variance is zero. Assets 2 and 3
+    # share "B" until row 60, and asset 3 moves to "C" at row 61, so asset 2 is alone from
+    # there and its variance decays from a positive value. Each of the two has one row with no
+    # return, where the fit marks nothing and the variance of the row before stays.
+    PO = PortfolioOptimisers
+    rng = StableRNG(3122)
+    T, N, s = 100, 12, 61
+    lvl = repeat(permutedims([i == 1 ? "A" : (i <= 3 ? "B" : "C") for i in 1:N]), T)
+    lvl[s:T, 3] .= "C"
+    X = 0.01 .* randn(rng, T, N)
+    X[90, 1] = NaN
+    X[95, 2] = NaN
+    rd = ReturnsResult(; nx = ["a$i" for i in 1:N], X = X,
+                       pnl = asset_panel([NumericPanelInput(; name = "market_cap",
+                                                            vals = exp.(20 .+
+                                                                        randn(rng, T, N))),
+                                          NumericPanelInput(; name = "s1",
+                                                            vals = randn(rng, T, N)),
+                                          NumericPanelInput(; name = "s2",
+                                                            vals = randn(rng, T, N)),
+                                          CategoricalPanelInput(; name = "industry",
+                                                                vals = lvl)]))
+    pe = CrossSectionalFactorPrior(; lambda = 1, minra = 5,
+                                   factors = ["market" => ConstantExposure(),
+                                              "s1" => ccy_pass("s1", "style"),
+                                              "s2" => ccy_pass("s2", "style"),
+                                              "industry" =>
+                                                  OneHotExposure(; field = "industry",
+                                                                 family = "industry")])
+    csfm = prior(pe, rd).rr
+    (; csr, vs) = csfm
+    h1 = csr.h1
+    Tf = size(vs, 1)
+    # The fit starts one row late, because the exposures are lagged, so row `t` of the
+    # returns is row `t - 1` of the fit.
+    @test Tf == T - 1
+    lone2 = s:Tf
+    @test findall(view(h1, :, 1)) == setdiff(1:Tf, 89)
+    @test findall(view(h1, :, 2)) == setdiff(lone2, 94)
+    @test !any(view(h1, :, 3:N))
+    # The two histories: a variance of zero, and one that is positive. The first 40 rows are
+    # the warm-up of the variance.
+    @test all(x -> iszero(x) || isnan(x), view(vs, :, 1))
+    @test all(>(0), view(vs, lone2, 2))
+    @test iszero(vs[89, 1])
+    @test vs[94, 2] == vs[93, 2]
+
+    metric = InverseIdiosyncraticVarianceMetric()
+    u = PO.cs_diagnostic_weights(metric, csfm)
+    @test all(isnan, view(u, :, 1))
+    @test all(isnan, view(u, lone2, 2))
+    keep = trues(Tf, N)
+    keep[:, 1] .= false
+    keep[lone2, 2] .= false
+    @test isequal(u[keep], inv.(vs[keep]))
+    @test any(isfinite, view(u, 1:(s - 1), 2))
+    # The two other readers of the variance leave out the same pairs. The kept zero of asset 1
+    # on row 89 is no data error for the forecast fit.
+    @test isequal(PO.forecast_idiosyncratic_variances(csfm), ifelse.(keep, vs, NaN))
+    e, v = PO.idio_diagnostic_data(csfm)
+    @test isequal(v, ifelse.(keep, vs, NaN))
+    @test isequal(e, ifelse.(h1, NaN, csr.eps))
+    # The block does not change, and a block with no mark or no fit gives its own history.
+    @test iszero(vs[89, 1])
+    @test PO.leverage_one_variances(nothing, vs) === vs
+    for h in (nothing, falses(Tf, N))
+        plain = CrossSectionalRegression(; f = csr.f, eps = csr.eps, n = csr.n, h1 = h)
+        @test PO.leverage_one_variances(plain, vs) === vs
+    end
+
+    # Each diagnostic leaves the asset out, as it does for a weight of zero.
+    w0 = ifelse.(isfinite.(u), u, 0.0)
+    @test isequal(exposure_correlation(csfm; weighting = metric).X,
+                  exposure_correlation(csfm.Ms, w0))
+    @test isequal(exposure_stability(csfm; step = 3, weighting = metric).X,
+                  exposure_stability(csfm.Ms, w0; step = 3))
+    @test isequal(exposure_dispersion(csfm; weighting = metric).X,
+                  exposure_dispersion(csfm.Ms, w0))
+    @test isequal(exposure_coverage(csfm; weighting = metric).X,
+                  exposure_coverage(csfm.Ms, w0))
+    fe = forecast_evaluation(randn(rng, Tf, N), randn(rng, Tf, N))
+    @test isequal(forecast_ic(fe, csfm; weighting = metric), forecast_ic(fe, w0))
+    @test isequal(forecast_coverage(fe, csfm; weighting = metric),
+                  forecast_coverage(fe, w0))
+    @test forecast_calibration(fe, csfm; weighting = metric).slope ==
+          forecast_calibration(fe, w0).slope
+    # The variance of asset 2 moved the dispersion while it had a weight.
+    wold = ifelse.(isfinite.(inv.(vs)), inv.(vs), 0.0)
+    @test !isapprox(exposure_dispersion(csfm.Ms, wold)[Tf, 2],
+                    exposure_dispersion(csfm; weighting = metric).X[Tf, 2]; rtol = 1e-3)
+end

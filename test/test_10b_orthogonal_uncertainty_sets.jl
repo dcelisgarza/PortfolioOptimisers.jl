@@ -1481,4 +1481,116 @@ struct ProbeMatrixProcessing1955 <: PortfolioOptimisers.AbstractMatrixProcessing
         @test isapprox(res_built.w, res.w; atol = 1e-6)
         @test length(res.model[:z_cucs1]) == size(sg_r.Q, 2)
     end
+
+    @testset "An asset that is alone in its level does not stop the default metric (#3121)" begin
+        PO = PortfolioOptimisers
+        # Asset 3 is the only member of its level, so its loadings give it a direction of its
+        # own, its residual is zero at each observation, and its variance states nothing.
+        rng = StableRNG(3121)
+        N, T = 8, 6
+        Bl = hcat(ones(N), randn(rng, N, 2), [i == 3 for i in 1:N])
+        d = 1e-3 .* (1 .+ rand(rng, N))
+        e0 = 0.01 .* randn(rng, T, N)
+        e0[:, 3] .= 0
+        marks = falses(T, N)
+        marks[:, 3] .= true
+        sg = Bl * transpose(Bl) .* 1e-2 + Diagonal([i == 3 ? 0.0 : d[i] for i in 1:N])
+        function lone(dv; h1 = marks, eps = e0)
+            csr = CrossSectionalRegression(; f = zeros(T, 4), eps = eps, n = fill(N, T),
+                                           h1 = h1)
+            rr = CrossSectionalFactorModel(; M = Bl, b = zeros(N), esigma = dv, csr = csr)
+            fpr = LowOrderPrior(; X = zeros(T, 4), mu = zeros(4),
+                                sigma = Matrix(1e-2I, 4, 4))
+            return LowOrderPrior(; X = zeros(T, N), mu = zeros(N), sigma = sg, rr = rr,
+                                 fpr = fpr)
+        end
+        with3(v) = [i == 3 ? v : d[i] for i in 1:N]
+        metric = InverseIdiosyncraticVarianceMetric()
+        others = setdiff(1:N, 3)
+        w = orthogonality_weights(metric, lone(with3(0.0)).rr)
+        @test w[others] == inv.(d[others])
+        @test w[3] == inv(mean(d[others]))
+        # The variance of the asset decays when it lost its last sibling, and the metric does
+        # not read it either.
+        @test orthogonality_weights(metric, lone(with3(1e-9)).rr) == w
+        # An active asset with no return keeps the variance and the mark of its last residual.
+        gap = copy(e0)
+        gap[T, 3] = NaN
+        hgap = copy(marks)
+        hgap[T, 3] = false
+        @test orthogonality_weights(metric, lone(with3(0.0); h1 = hgap, eps = gap).rr) == w
+        # No variance is stated at all, so the metric weighs every asset equally.
+        @test orthogonality_weights(metric,
+                                    lone(zeros(N); h1 = trues(T, N), eps = zeros(T, N)).rr) ==
+              ones(N)
+        # The refusal stays for a zero that no mark explains.
+        back = copy(marks)
+        back[T, 3] = false
+        nores = copy(e0)
+        nores[:, 3] .= NaN
+        for pr in (lone(with3(0.0); h1 = nothing), lone(with3(0.0); h1 = falses(T, N)),
+                   lone(with3(0.0); h1 = back), lone(with3(0.0); h1 = falses(T, N), eps = nores),
+                   lone([i in (3, 5) ? 0.0 : d[i] for i in 1:N]))
+            @test_throws DomainError ucs(OrthogonalUncertaintySet(), pr)
+        end
+        # A mask that marks no pair changes nothing.
+        @test orthogonality_weights(metric, lone(with3(2.0); h1 = falses(T, N)).rr) ==
+              inv.(with3(2.0))
+
+        # Neither set depends on the weight of the asset: a block with no mask and any
+        # variance of the asset gives the sets of the marked block.
+        function both(ue, pr)
+            m, s = ucs(ue, pr)
+            C = collect(s.C)
+            pen = C .* (I - s.Q * transpose(s.Q)) .* transpose(C)
+            return m.L * transpose(m.L), pen, m.kappa, s.kappa
+        end
+        for scaling in (nothing, IdiosyncraticVarianceScaling()),
+            kappa in (1.0, ResidualInflation(; dof = 100), VarianceFraction(; f = 0.2))
+
+            ue = OrthogonalUncertaintySet(; scaling = scaling, kappa = kappa)
+            LL, pen, km, ks = both(ue, lone(with3(0.0)))
+            @test km > 0 && ks > 0
+            @test maximum(abs, pen[3, :]) <= 1e-12 * maximum(abs, pen)
+            for v in (1e-9, 1e-6, 1e-2, 1.0)
+                LLv, penv, kmv, ksv = both(ue, lone(with3(v); h1 = nothing))
+                @test isapprox(LLv, LL; rtol = 1e-10)
+                @test isapprox(penv, pen; rtol = 1e-10)
+                @test isapprox(kmv, km; rtol = 1e-10)
+                @test isapprox(ksv, ks; rtol = 1e-10)
+            end
+        end
+
+        # The fit of a real prior. Asset 3 of the panel is alone in its industry.
+        rd3 = PO.port_opt_view(parity_large_panel().rd, 1:180, :)
+        pe3 = CrossSectionalFactorPrior(; lambda = 1,
+                                        factors = ["market" => ConstantExposure(),
+                                                   "style1" => ccy_pass("style1", "style"),
+                                                   "style2" => ccy_pass("style2", "style"),
+                                                   "industry" =>
+                                                       OneHotExposure(; field = "industry",
+                                                                      family = "industry")])
+        slv3 = Solver(; name = :clarabel3121, solver = Clarabel.Optimizer,
+                      check_sol = (; allow_local = true, allow_almost = true),
+                      settings = Dict("verbose" => false))
+        ue = OrthogonalUncertaintySet()
+        # On the second panel the asset has no return at the latest observation.
+        Xg = Matrix(rd3.X)
+        Xg[end, 3] = NaN
+        rdg = ReturnsResult(; nx = rd3.nx, X = Xg, pnl = rd3.pnl)
+        for (rd, marked) in ((rd3, true), (rdg, false))
+            pr = prior(pe3, rd)
+            @test pr.rr.csr.h1[end, 3] == marked
+            @test pr.rr.csr.h1[end - 1, 3]
+            @test iszero(PO.idiosyncratic_variances(pr.rr)[3])
+            m, s = ucs(ue, pr)
+            @test all(isfinite, m.L) && all(isfinite, s.Q) && all(isfinite, s.C)
+            res = optimise(MeanRisk(; r = UncertaintySetVariance(; ucs = ue),
+                                    opt = JuMPOptimiser(; pe = pr, slv = slv3,
+                                                        ret = ArithmeticReturn(; ucs = ue))),
+                           rd)
+            @test isa(res.retcode, PO.OptimisationSuccess)
+            @test isapprox(sum(res.w), 1.0; rtol = 1e-6)
+        end
+    end
 end

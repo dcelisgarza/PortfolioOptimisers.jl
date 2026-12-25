@@ -822,6 +822,15 @@ end
         blk5 = CrossSectionalFactorModel(; M = reshape([1.0, 1.0], 2, 1), b = zeros(2),
                                          csr = csr1, vs = [0.0 0.2; 0.3 0.0])
         @test_throws DomainError PO.forecast_idiosyncratic_variances(blk5)
+        # An active asset with no return keeps the variance of its last residual, and the fit
+        # does not mark that row. The kept zero states nothing either (#3122).
+        csrg = CrossSectionalRegression(; f = zeros(3, 1),
+                                        eps = [0.1 0.2; 0.3 0.0; 0.1 NaN], n = [2, 2, 1],
+                                        h1 = BitMatrix([0 0; 0 1; 0 0]))
+        blkg = CrossSectionalFactorModel(; M = reshape([1.0, 1.0], 2, 1), b = zeros(2),
+                                         csr = csrg, vs = [0.1 0.2; 0.3 0.0; 0.2 0.0])
+        @test isequal(PO.forecast_idiosyncratic_variances(blkg),
+                      [0.1 0.2; 0.3 NaN; 0.2 NaN])
         # A mask that marks no pair gives the history back as it is.
         csr0 = CrossSectionalRegression(; f = zeros(2, 1), eps = [0.1 0.2; 0.3 0.4],
                                         n = [2, 2], h1 = falses(2, 2))

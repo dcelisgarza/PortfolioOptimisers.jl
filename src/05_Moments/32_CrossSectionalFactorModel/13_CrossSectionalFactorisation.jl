@@ -300,6 +300,7 @@ julia> PortfolioOptimisers.leverage_one_nan(BitMatrix([0 1; 0 0]), [0.1 0.0; 0.3
 
   - [`CrossSectionalRegression`](@ref)
   - [`cross_sectional_leverage_one`](@ref)
+  - [`leverage_one_variances`](@ref)
 """
 function leverage_one_nan(::Nothing, A::MatNum)::MatNum
     return A
@@ -312,6 +313,86 @@ function leverage_one_nan(h1::AbstractMatrix{Bool}, A::MatNum)::MatNum
     end
     B = typeof(sqrt(one(real(eltype(A))))).(A)
     B[h1] .= NaN
+    return B
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Return whether the idiosyncratic variance of an asset last read a Leverage-One Pair.
+
+A variance recursion takes a step only where the residual is finite. An active asset with no return at an observation keeps the variance of its last residual, and the fit does not mark that observation. When the last residual was that of a Leverage-One Pair, the kept variance states nothing either. The mark of a variance is therefore the mark of the last residual that it read.
+
+# Algorithm
+
+ 1. Take `s`, the last observation up to `t` at which the residual of asset `i` is finite.
+ 2. Return the mark of that observation, or `false` when no residual is finite.
+
+# Arguments
+
+  - `h1`: The leverage-one mask of [`CrossSectionalRegression`](@ref), `observations × assets`.
+  - `eps`: The residuals of the same fit, `observations × assets`.
+  - `t`: The observation of the variance.
+  - `i`: The asset.
+
+# Returns
+
+  - `mark::Bool`: Whether the variance of asset `i` at observation `t` states nothing.
+
+# Related
+
+  - [`leverage_one_variances`](@ref)
+  - [`orthogonality_weights`](@ref)
+  - [`cross_sectional_leverage_one`](@ref)
+"""
+function last_residual_leverage_one(h1::AbstractMatrix{Bool}, eps::MatNum, t::Integer,
+                                    i::Integer)::Bool
+    s = findprev(isfinite, view(eps, :, i), t)
+    return !isnothing(s) && h1[s, i]
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Return the idiosyncratic variance history of a fit, with `NaN` at every variance that last read a Leverage-One Pair.
+
+The residual of a Leverage-One Pair is zero by construction, so the variance that reads it states nothing about the asset. An asset that is alone in its level from its first observation has a variance of zero. An asset that loses its last sibling keeps a positive variance that decays. The function gives both the same answer, and a reader that skips a value that is not finite leaves the asset out in both cases. It never changes `vs`.
+
+# Algorithm
+
+ 1. Write `NaN` at every pair that the mask marks with [`leverage_one_nan`](@ref), giving `B`. Return `vs` when the fit states no mask, or when the mask marks no pair.
+ 2. Write `NaN` at every other finite variance that [`last_residual_leverage_one`](@ref) answers `true` for. Such a variance belongs to an active asset with no return, whose last residual was that of a Leverage-One Pair.
+
+# Arguments
+
+  - `csr`: The cross-sectional fit, or `nothing` when the block holds none.
+  - `vs`: The idiosyncratic variance history of the fit, `observations × assets`.
+
+# Validation
+
+  - The rules of [`leverage_one_nan`](@ref).
+
+# Returns
+
+  - `vs::MatNum`: `vs` itself when no pair is marked, otherwise a copy with `NaN` at every variance that states nothing.
+
+# Related
+
+  - [`leverage_one_nan`](@ref)
+  - [`last_residual_leverage_one`](@ref)
+  - [`forecast_idiosyncratic_variances`](@ref)
+  - [`idio_diagnostic_data`](@ref)
+  - [`cs_diagnostic_weights`](@ref)
+"""
+function leverage_one_variances(csr::Option{<:CrossSectionalRegression}, vs::MatNum)::MatNum
+    h1 = isnothing(csr) ? nothing : csr.h1
+    B = leverage_one_nan(h1, vs)
+    if isnothing(h1) || B === vs
+        return vs
+    end
+    for idx in CartesianIndices(B)
+        if isfinite(B[idx]) && last_residual_leverage_one(h1, csr.eps, idx[1], idx[2])
+            B[idx] = NaN
+        end
+    end
     return B
 end
 """

@@ -499,7 +499,7 @@ Return the idiosyncratic variance history a fitted Return Forecast weighs its fi
 
 A fitted member reads the variances whatever its Forecast Unit. In the return unit they are the regression weights, and in the Sharpe unit they scale the target and the fit. The forecast of the latest row reads `csfm.vs` itself, so it does not pass through this function.
 
-A pair whose leverage is one, which the `h1` field of the cross-sectional fit marks, reads `NaN` through [`leverage_one_nan`](@ref), so the fit leaves it out. Its variance reads only residuals that are zero by construction, so it is zero, or a rounding of zero. The test is the mask and not the value, because a rounding passes a test of the value. The block does not change.
+A pair whose leverage is one, which the `h1` field of the cross-sectional fit marks, reads `NaN` through [`leverage_one_variances`](@ref), so the fit leaves it out. Its variance reads residuals that are zero by construction, so it states nothing about the asset. The variance that an active asset with no return keeps from such a pair reads `NaN` too. The test is the mask and not the value, because a rounding of zero passes a test of the value. The block does not change.
 
 The function refuses a finite variance that is not strictly positive at every other pair. Such a variance is a weight of infinity in the return unit and a division by zero in the Sharpe unit, so it is a data error.
 
@@ -510,24 +510,24 @@ The function refuses a finite variance that is not strictly positive at every ot
 # Validation
 
   - `csfm.vs` is given. Raises an [`IsNothingError`](@ref).
-  - Every finite entry of `csfm.vs` at a pair that `h1` does not mark is strictly positive. Raises a `DomainError`.
-  - The rules of [`leverage_one_nan`](@ref).
+  - Every finite entry of `csfm.vs` that [`leverage_one_variances`](@ref) keeps is strictly positive. Raises a `DomainError`.
+  - The rules of [`leverage_one_variances`](@ref).
 
 # Returns
 
-  - `vs::MatNum`: Idiosyncratic variances, `observations × assets`, `NaN` at a pair that `h1` marks.
+  - `vs::MatNum`: Idiosyncratic variances, `observations × assets`, `NaN` where the last residual that the variance read is that of a pair that `h1` marks.
 
 # Related
 
   - [`CrossSectionalFactorModel`](@ref)
-  - [`leverage_one_nan`](@ref)
+  - [`leverage_one_variances`](@ref)
   - [`forecast_unit_target`](@ref)
   - [`forecast_return_units`](@ref)
 """
 function forecast_idiosyncratic_variances(csfm::CrossSectionalFactorModel)::MatNum
     @argcheck(!isnothing(csfm.vs),
               IsNothingError("a fitted Return Forecast weighs its fit by the idiosyncratic variance, and the factor model block carries no variance history in vs"))
-    vs = leverage_one_nan(isnothing(csfm.csr) ? nothing : csfm.csr.h1, csfm.vs)
+    vs = leverage_one_variances(csfm.csr, csfm.vs)
     for idx in CartesianIndices(vs)
         v = vs[idx]
         @argcheck(!isfinite(v) || v > zero(v),

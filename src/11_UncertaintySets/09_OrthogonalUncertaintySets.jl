@@ -62,8 +62,37 @@ IdiosyncraticVarianceScaling()
 """
 struct IdiosyncraticVarianceScaling <: AbstractOrthogonalScaling end
 """
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Return the inverse of each idiosyncratic variance, and refuse a variance that has none.
+
+# Arguments
+
+  - `d`: Idiosyncratic variances, one per asset.
+
+# Validation
+
+  - Every entry of `d` is finite and `> 0`, else a `DomainError`.
+
+# Returns
+
+  - `w::VecNum`: The element-wise inverse of `d`.
+
+# Related
+
+  - [`orthogonality_weights`](@ref)
+  - [`InverseIdiosyncraticVarianceMetric`](@ref)
+"""
+function inverse_variance_weights(d::VecNum)::VecNum
+    @argcheck(all(x -> isfinite(x) && x > zero(x), d),
+              DomainError(d,
+                          "every idiosyncratic variance must be finite and > 0 to be inverted into a cross-sectional weight. A cross-sectional fit gives an asset a variance of zero when the asset is alone in a level of a one-hot factor. The regression marks such an asset under `leverage = true`, its default, and the metric then reads no variance of it"))
+    return inv.(d)
+end
+"""
     orthogonality_weights(::Nothing, ::AbstractLoadingsRegressionResult)
     orthogonality_weights(::InverseIdiosyncraticVarianceMetric, rr::AbstractLoadingsRegressionResult)
+    orthogonality_weights(::InverseIdiosyncraticVarianceMetric, rr::CrossSectionalFactorModel)
     orthogonality_weights(::BenchmarkWeightMetric, rr::AbstractLoadingsRegressionResult)
     orthogonality_weights(::RegressionWeightMetric, rr::AbstractLoadingsRegressionResult)
     orthogonality_weights(::BenchmarkWeightMetric, rr::CrossSectionalFactorModel)
@@ -71,10 +100,40 @@ struct IdiosyncraticVarianceScaling <: AbstractOrthogonalScaling end
 
 Cross-sectional weight vector the [`AbstractOrthogonalityMetric`](@ref) names, read off a fitted loadings block. `nothing` in the place of a metric weighs every asset equally.
 
+An asset that is alone in a level of a one-hot factor is a Leverage-One Pair. Its residual is zero by construction, so its idiosyncratic variance states nothing. The variance is zero for an asset that was always alone, and it decays for an asset that lost its last sibling. In both cases [`InverseIdiosyncraticVarianceMetric`](@ref) gives the asset the inverse of the mean variance of the other assets.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+\\tilde{d}_{i} &= \\begin{cases}
+d_{i} & i \\notin \\mathcal{M}\\,, \\\\
+\\dfrac{1}{N - \\lvert\\mathcal{M}\\rvert} \\sum\\limits_{j \\notin \\mathcal{M}} d_{j} & i \\in \\mathcal{M}\\,,
+\\end{cases} \\\\
+w_{i} &= \\tilde{d}_{i}^{-1}\\,, \\\\
+\\operatorname{col}(\\mathbf{W}^{1/2}\\mathbf{B}) &= \\operatorname{span}(\\boldsymbol{e}_{i}) \\oplus \\left\\{\\mathbf{W}^{1/2}\\boldsymbol{v} \\,\\vert\\, \\boldsymbol{v} \\in \\operatorname{col}(\\mathbf{B}),\\, v_{i} = 0\\right\\}\\,.
+\\end{align}
+```
+
+Where:
+
+  - ``d_{i}``: Idiosyncratic variance of asset ``i``.
+  - ``\\mathcal{M}``: Assets whose variance last read a Leverage-One Pair.
+  - ``\\tilde{d}_{i}``: Variance that the metric inverts. It is one when every asset is in ``\\mathcal{M}``.
+  - ``w_{i}``: Cross-sectional weight of asset ``i``.
+  - ``\\mathbf{B}``: Effective loadings, ``N \\times K``.
+  - ``\\mathbf{W}``: Diagonal matrix of the weights ``w_{i}``.
+  - ``\\boldsymbol{e}_{i}``: Unit vector of asset ``i``.
+  - $(math_dict[:N])
+
+The last line holds for an asset ``i`` with ``\\boldsymbol{e}_{i} \\in \\operatorname{col}(\\mathbf{B})``, as an asset that is alone in its level has. Its right side does not hold ``w_{i}``, so the weighted factor span is the same for each positive ``w_{i}``. The orthogonal projector onto the complement of the span has a row and a column of zeros at asset ``i``. The two sets read ``w_{i}`` and ``d_{i}`` only through that row and that column, so neither value changes a penalty or a radius.
+
+The weight can matter when the loadings of the latest observation give the asset a sibling that the fit did not read. An example is an asset of the same level outside the estimation universe. The mean variance is then the estimate that the metric takes for the variance that the fit does not state.
+
 # Algorithm
 
  1. On `nothing`, return `nothing`. The caller reads a `nothing` as a vector of ones, and skips the scaling of the loadings and the division of the projector.
- 2. On [`InverseIdiosyncraticVarianceMetric`](@ref), read `d`, the idiosyncratic variances, with [`idiosyncratic_variances`](@ref), refuse an entry that is not finite or not `> 0`, and return the element-wise inverse of `d`.
+ 2. On [`InverseIdiosyncraticVarianceMetric`](@ref), read `d`, the idiosyncratic variances, with [`idiosyncratic_variances`](@ref), and return their inverses with [`inverse_variance_weights`](@ref). Over a [`CrossSectionalFactorModel`](@ref) whose fit states a leverage-one mask, take `keep`, the assets that [`last_residual_leverage_one`](@ref) answers `false` for at the latest observation. When `keep` leaves an asset out, invert the variances at `keep` alone, and give every other asset the inverse of their mean.
  3. On [`BenchmarkWeightMetric`](@ref) and [`RegressionWeightMetric`](@ref) over a [`CrossSectionalFactorModel`](@ref), read the history `w`, the field `bw` or `rw`. Refuse a `nothing` history, because the block declares the field and this fit left it unset. Refuse an empty history.
  4. Take `wl`, the last row of `w`, as a view. These are the weights of the latest observation. The uncertainty set serves the next decision, so it reads the newest cross-section and not an average of the sample. Refuse `wl` when an entry is not finite or not `> 0`, and return it otherwise. The two methods hold one copy each of steps 3 and 4, and the copies differ only in the name of the field.
  5. On the same two metrics over any other loadings block, throw. A block fitted per asset over the observations carries no cross-sectional weight history, so the metric has nothing to read.
@@ -86,7 +145,7 @@ Cross-sectional weight vector the [`AbstractOrthogonalityMetric`](@ref) names, r
 
 # Validation
 
-  - On [`InverseIdiosyncraticVarianceMetric`](@ref): every idiosyncratic variance is finite and `> 0`, else a `DomainError`. `idiosyncratic_variances` itself throws when the block carries none.
+  - On [`InverseIdiosyncraticVarianceMetric`](@ref): every idiosyncratic variance is finite and `> 0`, else a `DomainError`. An asset whose variance last read a Leverage-One Pair is exempt. `idiosyncratic_variances` itself throws when the block carries none.
   - On a weight history: the history is not `nothing`, else an `IsNothingError` that names the field. The history is non-empty, else an `IsEmptyError`.
   - Every weight of the last row of the history is finite and `> 0`, else a `DomainError`. A weight of zero excluded its asset from the fit, and an excluded asset gives the metric a singular direction. The Investable Mask does not remove this case. An asset can be investable, with a finite return and a stated moment, and still sit outside the estimation universe of the latest cross-section, so its weight is zero while its loadings and variance are finite. [`InverseIdiosyncraticVarianceMetric`](@ref) and the `nothing` metric read no weight history, so they accept such an asset.
   - On a weight metric over a block that carries no history: an `IsNothingError` naming the field.
@@ -100,6 +159,8 @@ Cross-sectional weight vector the [`AbstractOrthogonalityMetric`](@ref) names, r
   - [`AbstractOrthogonalityMetric`](@ref)
   - [`OrthogonalUncertaintySet`](@ref)
   - [`idiosyncratic_variances`](@ref)
+  - [`inverse_variance_weights`](@ref)
+  - [`last_residual_leverage_one`](@ref)
   - [`CrossSectionalFactorModel`](@ref)
 """
 function orthogonality_weights(::Nothing, ::AbstractLoadingsRegressionResult)
@@ -107,11 +168,29 @@ function orthogonality_weights(::Nothing, ::AbstractLoadingsRegressionResult)
 end
 function orthogonality_weights(::InverseIdiosyncraticVarianceMetric,
                                rr::AbstractLoadingsRegressionResult)
+    return inverse_variance_weights(idiosyncratic_variances(rr))
+end
+function orthogonality_weights(::InverseIdiosyncraticVarianceMetric,
+                               rr::CrossSectionalFactorModel)
     d = idiosyncratic_variances(rr)
-    @argcheck(all(x -> isfinite(x) && x > zero(x), d),
-              DomainError(d,
-                          "every idiosyncratic variance must be finite and > 0 to be inverted into a cross-sectional weight"))
-    return inv.(d)
+    csr = rr.csr
+    h1 = isnothing(csr) ? nothing : csr.h1
+    if isnothing(h1)
+        return inverse_variance_weights(d)
+    end
+    t = size(h1, 1)
+    keep = [!last_residual_leverage_one(h1, csr.eps, t, i) for i in axes(h1, 2)]
+    if all(keep)
+        return inverse_variance_weights(d)
+    end
+    # The variance of a Leverage-One Pair states nothing, so the metric reads none of them. The
+    # mean of the others is on their scale, and the decomposition of the weighted loadings keeps
+    # its precision for the other assets.
+    s = d[keep]
+    ws = inverse_variance_weights(s)
+    w = fill(isempty(s) ? one(eltype(ws)) : inv(Statistics.mean(s)), length(d))
+    w[keep] = ws
+    return w
 end
 function orthogonality_weights(::BenchmarkWeightMetric,
                                rr::AbstractLoadingsRegressionResult)
@@ -686,7 +765,9 @@ Return the cross-sectional weight history an [`AbstractOrthogonalityMetric`](@re
  1. On `nothing`, return `nothing`.
  2. On [`BenchmarkWeightMetric`](@ref), refuse a `nothing` history `csfm.bw`, and return it otherwise.
  3. On [`RegressionWeightMetric`](@ref), refuse a `nothing` history `csfm.rw`, and return it otherwise.
- 4. On [`InverseIdiosyncraticVarianceMetric`](@ref), read `vs`, the idiosyncratic variance history `csfm.vs`. Refuse a `nothing` history, and return its element-wise inverse otherwise.
+ 4. On [`InverseIdiosyncraticVarianceMetric`](@ref), read `vs`, the idiosyncratic variance history `csfm.vs`. Refuse a `nothing` history. Otherwise write `NaN` at every variance that last read a Leverage-One Pair with [`leverage_one_variances`](@ref), and return the element-wise inverse.
+
+The variance of a Leverage-One Pair states nothing about the asset, so its weight is `NaN`, and each diagnostic leaves the asset out of that observation.
 
 Each of the three methods holds its own copy of the refusal, and the copies differ only in the name of the field and in what it holds.
 
@@ -698,16 +779,18 @@ Each of the three methods holds its own copy of the refusal, and the copies diff
 # Validation
 
   - The field that the metric names is not `nothing`, else an `IsNothingError` that names the field.
+  - On [`InverseIdiosyncraticVarianceMetric`](@ref): the rules of [`leverage_one_variances`](@ref).
 
 # Returns
 
-  - `u::Option{<:MatNum}`: `observations × assets`, and `nothing` under a `nothing` metric, which the diagnostics read as equal weights.
+  - `u::Option{<:MatNum}`: `observations × assets`, and `nothing` under a `nothing` metric, which the diagnostics read as equal weights. A weight that is not finite leaves its asset out of the observation.
 
 # Related
 
   - [`AbstractOrthogonalityMetric`](@ref)
   - [`orthogonality_weights`](@ref)
   - [`exposure_weights`](@ref)
+  - [`leverage_one_variances`](@ref)
   - [`CrossSectionalFactorModel`](@ref)
 """
 function cs_diagnostic_weights(::Nothing, ::CrossSectionalFactorModel)
@@ -728,7 +811,7 @@ function cs_diagnostic_weights(::InverseIdiosyncraticVarianceMetric,
     vs = csfm.vs
     @argcheck(!isnothing(vs),
               IsNothingError("vs cannot be nothing: an exposure diagnostic reads the idiosyncratic variance history of the block"))
-    return one(real(eltype(vs))) ./ vs
+    return one(real(eltype(vs))) ./ leverage_one_variances(csfm.csr, vs)
 end
 
 export IdiosyncraticVarianceScaling, OrthogonalUncertaintySet
