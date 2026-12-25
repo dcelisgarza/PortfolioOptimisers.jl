@@ -298,6 +298,10 @@ struct NoFoldEx <: PortfolioOptimisers.FLoops.Transducers.Executor end
                                                     default = trues(4)), [1, 2])
         @test td.val == [trues(2), falses(2)] && td.default == trues(2)
         @test all(x -> x isa BitVector, td.val)
+        # A constant function reads no context, so its value goes to the view too.
+        fee = Fees(; l = [0.1, 0.2, 0.3, 0.4])
+        td = po.allocation_input_view(TimeDependent(Returns(fee); default = fee), [1, 3])
+        @test td.val(nothing).l == td.default.l == [0.1, 0.3]
     end
 
     @testset "the folds" begin

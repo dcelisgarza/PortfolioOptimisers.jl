@@ -227,6 +227,8 @@ Black-Litterman prior estimator for asset returns.
 
 [black1991](@citet) state the posterior mean as the precision-weighted blend of the prior and the views. The library computes the equivalent update form of [walters2011](@citet). [black1991](@citet) give no posterior covariance. The library returns the prior covariance plus the posterior covariance of the mean, which is the convention of [walters2011](@citet). [helitterman1999](@citet) set the view uncertainty to ``\\tau\\,\\mathrm{Diag}(\\mathbf{P}\\mathbf{\\Sigma}\\mathbf{P}^\\intercal)``. The library does the same when `views_conf` is `nothing`. [cajas2025](@citet) sets `tau` to `1/T`, which is the library default. A confidence `v` in `views_conf` scales that uncertainty by `1/v - 1`. This is the closed form of [walters2011](@citet) for the method of [idzorek2007](@citet), which finds the uncertainty of each view by a numerical search for the weight tilt that the confidence asks for. [idzorek2007](@citet) also gives the meaning of the confidence: the fraction of the full tilt towards the view.
 
+A field typed [`TD`](@ref) or [`TD_Option`](@ref) can hold a [`TimeDependent`](@ref) per-fold schedule in place of a static value. The fold loop of an optimiser that holds the estimator resolves each schedule at each fold. A fit with no fold sets each one to its static default, or to the `default` of its schedule, see [`reset_time_dependent_fields`](@ref). `views` and `sets` have no static default. A schedule in one of them needs a `default` to reach a fit with no fold.
+
 # Fields
 
 $(DocStringExtensions.FIELDS)
@@ -238,12 +240,12 @@ $(DocStringExtensions.FIELDS)
             me = EquilibriumExpectedReturns()
         ),
         mp::AbstractMatrixProcessingEstimator = MatrixProcessing(),
-        views::Lc_BLV,
-        sets::Option{<:UniverseSets} = nothing,
-        views_conf::Option{<:Num_VecNum} = nothing,
+        views::TD{<:Lc_BLV},
+        sets::TD_Option{<:UniverseSets} = nothing,
+        views_conf::TD_Option{<:Num_VecNum} = nothing,
         constant::AbstractConstantViewRule = EqualVarianceConstants(),
-        rf::Number = 0.0,
-        tau::Option{<:Number} = nothing,
+        rf::TD{<:Number} = 0.0,
+        tau::TD_Option{<:Number} = nothing,
         x_src::Option{<:AbstractReturnsSource} = nothing
     ) -> BlackLittermanPrior
 
@@ -269,6 +271,7 @@ The views update the **assets**. The estimator forwards the full result of the w
   - If `views_conf` is not `nothing`, [`assert_bl_views_conf`](@ref) checks it.
   - If `constant` names its ratios, `!isnothing(sets)`.
   - If `tau` is not `nothing`, `tau > 0`.
+  - Each entry of a schedule meets the rules, see [`assert_time_dependent_substitution`](@ref). The rebuild at each fold checks the rules again.
   - `x_src` is `nothing`, `DataSource()` or `ExcessSource()`, see [`assert_returns_source`](@ref).
   - The `x_src` of `pe` is `nothing`, because the prior picks the returns that it reads, see [`assert_inner_reader`](@ref).
 
@@ -422,15 +425,19 @@ BlackLittermanPrior
     """
     x_src
     function BlackLittermanPrior(pe::Onl{<:AbstractLowOrderPriorEstimator_Asset_Factor_AssetFactor},
-                                 mp::AbstractMatrixProcessingEstimator, views::Lc_BLV,
-                                 sets::Option{<:UniverseSets},
-                                 views_conf::Option{<:Num_VecNum},
-                                 constant::AbstractConstantViewRule, rf::Number,
-                                 tau::Option{<:Number},
+                                 mp::AbstractMatrixProcessingEstimator, views::TD{<:Lc_BLV},
+                                 sets::TD_Option{<:UniverseSets},
+                                 views_conf::TD_Option{<:Num_VecNum},
+                                 constant::AbstractConstantViewRule, rf::TD{<:Number},
+                                 tau::TD_Option{<:Number},
                                  x_src::Option{<:AbstractReturnsSource})
         assert_returns_source(x_src, DATA_RETURNS_SOURCES, :BlackLittermanPrior)
         assert_inner_reader(pe, :pe, :BlackLittermanPrior)
         assert_bl(views, sets, views_conf, constant, tau)
+        assert_time_dependent_substitution(BlackLittermanPrior,
+                                           (; pe, mp, views, sets, views_conf, constant, rf,
+                                            tau, x_src),
+                                           time_dependent_field_defaults(BlackLittermanPrior))
         return new{typeof(pe), typeof(mp), typeof(views), typeof(sets), typeof(views_conf),
                    typeof(constant), typeof(rf), typeof(tau), typeof(x_src)}(pe, mp, views,
                                                                              sets,
@@ -443,12 +450,15 @@ function BlackLittermanPrior(;
                              pe::Onl{<:AbstractLowOrderPriorEstimator_Asset_Factor_AssetFactor} = EmpiricalPrior(;
                                                                                                                  me = EquilibriumExpectedReturns()),
                              mp::AbstractMatrixProcessingEstimator = MatrixProcessing(),
-                             views::Lc_BLV, sets::Option{<:UniverseSets} = nothing,
-                             views_conf::Option{<:Num_VecNum} = nothing,
+                             views::TD{<:Lc_BLV}, sets::TD_Option{<:UniverseSets} = nothing,
+                             views_conf::TD_Option{<:Num_VecNum} = nothing,
                              constant::AbstractConstantViewRule = EqualVarianceConstants(),
-                             rf::Number = 0.0, tau::Option{<:Number} = nothing,
+                             rf::TD{<:Number} = 0.0, tau::TD_Option{<:Number} = nothing,
                              x_src::Option{<:AbstractReturnsSource} = nothing)::BlackLittermanPrior
     return BlackLittermanPrior(pe, mp, views, sets, views_conf, constant, rf, tau, x_src)
+end
+function time_dependent_field_defaults(::Type{<:BlackLittermanPrior})::NamedTuple
+    return (; views = NoDefault(), sets = NoDefault(), rf = 0.0)
 end
 # Expose `:me` and `:ce` from the embedded prior estimator `pe` for transparent access
 # (see [`@forward_properties`](@ref)).
@@ -467,6 +477,7 @@ Each Black-Litterman constructor calls this guard, so the four members refuse th
   - When `views` is a [`LinearConstraintEstimator`](@ref), `!isnothing(sets)`, because the names of such a view resolve against a universe. Raises an [`IsNothingError`](@ref).
   - [`assert_bl_views_conf`](@ref) checks `views_conf` against the shape of `views`.
   - When `constant` is a [`VarianceRatioConstants`](@ref) whose `val` is not a number or a vector of numbers, `!isnothing(sets)`, because its names resolve against a universe. Raises an [`IsNothingError`](@ref).
+  - A rule that reads a [`TimeDependent`](@ref) schedule waits for its entries, which [`assert_time_dependent_substitution`](@ref) checks.
   - When `tau` is not `nothing`, `tau > 0`. Raises a `DomainError`. The guard accepts `nothing`, and [`bl_preroll`](@ref) changes it to `1/T`.
 
 # Related
@@ -475,19 +486,21 @@ Each Black-Litterman constructor calls this guard, so the four members refuse th
   - [`assert_bl_views_conf`](@ref)
   - [`bl_preroll`](@ref)
 """
-function assert_bl(views::Lc_BLV, sets::Option{<:UniverseSets},
-                   views_conf::Option{<:Num_VecNum}, constant::AbstractConstantViewRule,
-                   tau::Option{<:Number})
+function assert_bl(views::TD{<:Lc_BLV}, sets::TD_Option{<:UniverseSets},
+                   views_conf::TD_Option{<:Num_VecNum}, constant::AbstractConstantViewRule,
+                   tau::TD_Option{<:Number})
     if isa(views, LinearConstraintEstimator)
         @argcheck(!isnothing(sets),
                   IsNothingError("sets cannot be nothing when views is a LinearConstraintEstimator"))
     end
-    assert_bl_views_conf(views_conf, views)
+    if !isa(views, TimeDependent) && !isa(views_conf, TimeDependent)
+        assert_bl_views_conf(views_conf, views)
+    end
     if isa(constant, VarianceRatioConstants) && !isa(constant.val, Num_VecNum)
         @argcheck(!isnothing(sets),
                   IsNothingError("sets cannot be nothing when a VarianceRatioConstants names its ratios"))
     end
-    if !isnothing(tau)
+    if !isnothing(tau) && !isa(tau, TimeDependent)
         @argcheck(tau > zero(tau), DomainError(tau, "tau must be > 0"))
     end
     return nothing
@@ -1414,7 +1427,7 @@ Where:
 
 # Algorithm
 
- 1. Orient `X` and `F` with [`dims_oriented`](@ref), to `observations × assets` and `observations × factors`.
+ 1. Set each [`TimeDependent`](@ref) schedule that a fold loop did not resolve to its value outside every fold loop, with [`reset_time_dependent_fit`](@ref). Inside a fold, that function refuses such a schedule. Then orient `X` and `F` with [`dims_oriented`](@ref), to `observations × assets` and `observations × factors`.
  2. When `pe.views` resolves names, check that the length of the asset universe is equal to the number of columns of `X`, with [`assert_bl_views_axis`](@ref). A precomputed [`BlackLittermanViews`](@ref) resolves no name, so this step does not check it. [`bl_preroll`](@ref) checks its width in step 6.
  3. Fit the wrapped prior `pe.pe` on `(X, F)`. The result is `prior_model`.
  4. When `prior_model` prices no asset, see [`prices_no_asset`](@ref), no view applies. Return `prior_model` through [`forward_prior`](@ref) with `chol = nothing`, the `NaN` estimate of the wrapped prior. Otherwise, derive the Investable Mask and the reduced view universe with [`investable_views`](@ref). Refuse a precomputed view matrix over a universe with a departed asset, with [`assert_bl_precomputed_universe`](@ref).
@@ -1462,6 +1475,7 @@ Where:
 function prior(pe::BlackLittermanPrior, X::MatNum, F::Option{<:MatNum} = nothing,
                pnl::Option{<:AssetPanel} = nothing; dims::Int = 1, strict::Bool = false,
                kwargs...)
+    pe = reset_time_dependent_fit(pe)
     X, F = dims_oriented(dims, X, F)
     assert_bl_views_axis(pe, X)
     prior_model = prior(pe.pe, X, F, pnl; strict = strict, kwargs...)

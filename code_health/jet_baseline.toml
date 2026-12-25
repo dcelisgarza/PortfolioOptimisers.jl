@@ -60,6 +60,7 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/01_Base/14_PartialFit.jl" = { raw = 0, reviewed = 0 }
 "src/01_Base/15_Online_a.jl" = { raw = 0, reviewed = 0 }
 "src/01_Base/15_Online_b.jl" = { raw = 0, reviewed = 0 }
+"src/01_Base/15_Online_c.jl" = { raw = 0, reviewed = 0 }
 "src/01_Base/16_CoveragePolicy.jl" = { raw = 0, reviewed = 0 }
 "src/01_Base/17_ReturnsSource.jl" = { raw = 0, reviewed = 0 }
 "src/01_Base/18_CountFraction.jl" = { raw = 0, reviewed = 0 }
@@ -573,6 +574,7 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/01_Base/14_PartialFit.jl" = { raw = 0, reviewed = 0 }
 "src/01_Base/15_Online_a.jl" = { raw = 0, reviewed = 0 }
 "src/01_Base/15_Online_b.jl" = { raw = 0, reviewed = 0 }
+"src/01_Base/15_Online_c.jl" = { raw = 0, reviewed = 0 }
 "src/01_Base/16_CoveragePolicy.jl" = { raw = 0, reviewed = 0 }
 "src/01_Base/17_ReturnsSource.jl" = { raw = 0, reviewed = 0 }
 "src/01_Base/18_CountFraction.jl" = { raw = 0, reviewed = 0 }
@@ -1086,6 +1088,7 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/01_Base/14_PartialFit.jl" = { raw = 0, reviewed = 0 }
 "src/01_Base/15_Online_a.jl" = { raw = 0, reviewed = 0 }
 "src/01_Base/15_Online_b.jl" = { raw = 0, reviewed = 0 }
+"src/01_Base/15_Online_c.jl" = { raw = 0, reviewed = 0 }
 "src/01_Base/16_CoveragePolicy.jl" = { raw = 0, reviewed = 0 }
 "src/01_Base/17_ReturnsSource.jl" = { raw = 0, reviewed = 0 }
 "src/01_Base/18_CountFraction.jl" = { raw = 0, reviewed = 0 }
@@ -1599,6 +1602,7 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/01_Base/14_PartialFit.jl" = { raw = 0, reviewed = 0 }
 "src/01_Base/15_Online_a.jl" = { raw = 0, reviewed = 0 }
 "src/01_Base/15_Online_b.jl" = { raw = 0, reviewed = 0 }
+"src/01_Base/15_Online_c.jl" = { raw = 0, reviewed = 0 }
 "src/01_Base/16_CoveragePolicy.jl" = { raw = 0, reviewed = 0 }
 "src/01_Base/17_ReturnsSource.jl" = { raw = 0, reviewed = 0 }
 "src/01_Base/18_CountFraction.jl" = { raw = 0, reviewed = 0 }
