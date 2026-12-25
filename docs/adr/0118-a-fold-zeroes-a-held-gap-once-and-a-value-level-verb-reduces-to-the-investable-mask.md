@@ -530,9 +530,11 @@ panel, with no message.
   with no fill, because the mean of the other assets correlates the asset with each of them (#1384).
 - The prior emits no notice. The Scenario Fill needs one, because it writes a whole row of zero and
   pulls the risk of the asset down. A stated residual keeps the factor risk of the asset.
-- A gap of a factor return in the scenarios of the factor prior adds nothing to the scenarios of
-  the assets. It is left only in a factor for which the factor prior states no mean and no variance,
-  and an asset that loads on such a factor is not investable.
+- A gap of a factor return in the scenarios of the factor prior adds nothing to the scenarios of an
+  asset with a loading of zero on the factor. The gap is left only in a factor for which the factor
+  prior states no mean and no variance. An asset that loads on such a factor is not investable, and
+  its scenario stays `NaN` at the gap. `support_product` gives both, as it does for the moments
+  (#1510).
 - **A value-level verb filters the scenarios of a prior as it filters a `ReturnsResult`.** A caller
   can still build a prior result with a gap at an investable asset. `investable_reduction` calls
   `filter_held_gaps` on the scenarios of the reduced prior: one scan for each call, a warning that

@@ -17,7 +17,7 @@ A scenario is the factor part plus a standardised residual at the latest volatil
 CrossSectionalFactorPrior(; residual_fill = ZeroResidualFill(), kwargs...)
 ```
 
-The factor returns can have a gap too. The factor prior can state no moments for a factor and keep the gaps of its returns. Before, such a gap made the scenarios of that observation `NaN` for every asset, also for an asset with a loading of zero on the factor. Now the factor adds zero to the scenario at the gap.
+The factor returns can have a gap too. The factor prior can state no moments for a factor and keep the gaps of its returns. Before, such a gap made the scenarios of that observation `NaN` for every asset, also for an asset with a loading of zero on the factor. Now the gap reaches only the assets that load on the factor. An asset with a loading of zero on it has finite scenarios. An asset that loads on it keeps its `NaN` at the gap, and the prior gives it no variance, so it is not investable.
 
 **These results move, for a panel with an asset that lists late or comes back, or with a factor that has a gap and no moments.** On any other panel, no result moves.
 

@@ -2811,11 +2811,14 @@ end
 
 # A factor prior that states no moment for the factors in `k`, as a factor prior does whose
 # warm-up is longer than the history of one factor. It writes `NaN` over the mean, the row
-# and the column of each factor in `k` of the factor prior it wraps.
+# and the column of each factor in `k` of the factor prior it wraps. It also writes `NaN` over
+# the last `g` scenarios of each of them, the gap that a factor prior leaves in such a factor.
 struct CsfpNaNFactorPrior{P} <: PortfolioOptimisers.AbstractLowOrderPriorEstimator_Asset
     pe::P
     k::Vector{Int}
+    g::Int
 end
+CsfpNaNFactorPrior(pe, k) = CsfpNaNFactorPrior(pe, k, 0)
 function PortfolioOptimisers.prior(pe::CsfpNaNFactorPrior, X::AbstractMatrix, args...;
                                    kwargs...)
     pr = prior(pe.pe, X, args...; kwargs...)
@@ -2824,7 +2827,9 @@ function PortfolioOptimisers.prior(pe::CsfpNaNFactorPrior, X::AbstractMatrix, ar
     mu[pe.k] .= NaN
     sigma[pe.k, :] .= NaN
     sigma[:, pe.k] .= NaN
-    return LowOrderPrior(; X = pr.X, mu = mu, sigma = sigma, w = pr.w, ens = pr.ens,
+    Xk = copy(pr.X)
+    Xk[(end - pe.g + 1):end, pe.k] .= NaN
+    return LowOrderPrior(; X = Xk, mu = mu, sigma = sigma, w = pr.w, ens = pr.ens,
                          kld = pr.kld, ow = pr.ow)
 end
 
@@ -2884,6 +2889,24 @@ end
         k = [1, 2, 4, 5, 6, 7]
         @test isapprox(pr1.fpr.sigma[k, k], pr0.fpr.sigma[k, k]; rtol = 1e-12)
         @test pr1.fpr.mu[k] == pr0.fpr.mu[k]
+    end
+    @testset "A gap of the factor reaches the scenarios of the assets that load on it alone (#3116)" begin
+        pe0 = CrossSectionalFactorPrior(; factors = factors, lag = 1, lambda = 1)
+        pe1 = CrossSectionalFactorPrior(; factors = factors, lag = 1, lambda = 1,
+                                        pe = CsfpNaNFactorPrior(pe0.pe, [3], 5))
+        pr0, pr1 = prior(pe0, rd), prior(pe1, rd)
+        on = .!iszero.(pr0.rr.L[:, 3])
+        m1 = PO.investable_mask(pr1)
+        @test m1 == (PO.investable_mask(pr0) .& .!on)
+        # An investable asset has a zero loading on the factor, so its scenarios are complete.
+        @test count(m1) > 40
+        @test all(isfinite, pr1.X[:, m1])
+        @test isapprox(pr1.X[:, m1], pr0.X[:, m1]; rtol = 1e-12)
+        # An asset that loads on the factor has no number that leaves the factor out.
+        lo = PO.investable_mask(pr0) .& on
+        @test any(lo)
+        @test all(isnan, pr1.X[(end - 4):end, lo])
+        @test isapprox(pr1.X[1:(end - 5), lo], pr0.X[1:(end - 5), lo]; rtol = 1e-12)
     end
     @testset "The default Spanned Shrinkage reads the ready factors alone" begin
         # `PrecisionBlend` reads the factor covariance through its pseudo-inverse, which a
@@ -3269,17 +3292,20 @@ small random arrays, so each check reads one helper alone.
               [dot(L[i, :], Fs[6 + s, :]) + sqrt(ev[i]) * S[s, i] for s in 1:14, i in 1:nN]
         @test PO.cross_sectional_scenarios(Fs[1:10, :], L, S, ev) ≈
               [dot(L[i, :], Fs[s, :]) + sqrt(ev[i]) * S[4 + s, i] for s in 1:10, i in 1:nN]
-        # A factor prior leaves the gap of a factor that it cannot price. The gap adds nothing,
-        # so it reaches no asset, although `0 * NaN` is `NaN` (#3116).
+        # A factor prior leaves the gap of a factor that it cannot price. The gap reaches no
+        # asset of zero loading on the factor, although `0 * NaN` is `NaN`, and it stays in the
+        # scenario of each asset that loads on the factor (#3116).
         Lz = copy(L)
         Lz[1:4, 2] .= 0
         Fg = copy(Fs)
         Fg[8:9, 2] .= NaN
-        F0 = map(x -> isnan(x) ? 0.0 : x, Fg)
         Xg = PO.cross_sectional_scenarios(Fg, Lz, S, ev)
-        @test all(isfinite, Xg)
-        @test Xg ≈ PO.cross_sectional_scenarios(F0, Lz, S, ev)
-        @test Xg[:, 1:4] ≈ PO.cross_sectional_scenarios(Fs, Lz, S, ev)[:, 1:4]
+        Xz = PO.cross_sectional_scenarios(Fs, Lz, S, ev)
+        @test Xg isa Matrix{Float64}
+        # Rows 8 and 9 of the factor scenarios are rows 2 and 3 of the paired rows.
+        @test isnan.(Xg) == [s in 2:3 && i > 4 for s in 1:14, i in 1:nN]
+        @test Xg[:, 1:4] ≈ Xz[:, 1:4]
+        @test Xg[[1; 4:14], 5:nN] ≈ Xz[[1; 4:14], 5:nN]
     end
     @testset "The split solves the weighted normal equations, and the intercept stays in ap" begin
         rng = StableRNG(828_105)

@@ -142,7 +142,7 @@ The function maps the scenarios of the factor prior onto the assets through the 
 ```math
 \\begin{align}
 n &= \\min(S, T)\\,, \\\\
-\\hat{x}_{si} &= \\sum_{k=1}^{K} B_{Tik} \\, f_{S - n + s,\\,k} + \\sqrt{v_{Ti}} \\, \\tilde{z}_{T - n + s,\\,i}\\,, \\quad s = 1, \\ldots, n\\,.
+\\hat{x}_{si} &= \\sum_{k \\in \\mathcal{S}_{i}} B_{Tik} \\, f_{S - n + s,\\,k} + \\sqrt{v_{Ti}} \\, \\tilde{z}_{T - n + s,\\,i}\\,, \\quad s = 1, \\ldots, n\\,.
 \\end{align}
 ```
 
@@ -151,16 +151,16 @@ Where:
   - ``n``: Number of asset return scenarios.
   - ``S``: Number of factor return scenarios.
   - ``\\hat{x}_{si}``: Return of asset ``i`` in scenario ``s``.
-  - ``f_{sk}``: Return of factor ``k`` in factor return scenario ``s``, and zero where the factor prior leaves a gap.
+  - ``f_{sk}``: Return of factor ``k`` in factor return scenario ``s``, and `NaN` where the factor prior leaves a gap.
+  - ``\\mathcal{S}_{i}``: Factors on which asset ``i`` loads, ``\\left\\{k : B_{Tik} \\neq 0\\right\\}``.
   - ``T``: Number of observations of the standardised idiosyncratic returns.
   - $(math_dict[:B_T_cs])
   - $(math_dict[:v_ti_idio])
   - $(math_dict[:ztilde_ti_idio])
-  - $(math_dict[:K])
 
-An asset with a non-finite latest variance or a non-finite row of ``\\mathbf{B}_{T}`` is not investable, and its column is `NaN` in every scenario. The contract of [`factor_exposure`](@ref) writes `NaN` at every inactive cell, so this also holds for an asset that is inactive at the latest observation. The column of every other asset is finite.
+An asset with a non-finite latest variance or a non-finite row of ``\\mathbf{B}_{T}`` is not investable, and its column is `NaN` in every scenario. The contract of [`factor_exposure`](@ref) writes `NaN` at every inactive cell, so this also holds for an asset that is inactive at the latest observation. The column of every other asset is finite, unless the asset loads on a factor that keeps a gap.
 
-[`scenario_fill`](@ref) fills the gaps of a factor only when the factor prior states its mean and its variance. The other factors keep their gaps. An asset with a zero loading on such a factor is still investable, although ``0 \\cdot \\mathrm{NaN}`` is `NaN`. A gap of a factor return thus takes zero, the value that [`scenario_fill`](@ref) writes.
+[`scenario_fill`](@ref) fills the gaps of a factor only when the factor prior states its mean and its variance. The other factors keep their gaps. [`support_product`](@ref) reads such a gap only for the assets that load on the factor. An asset with a zero loading on it is still investable, and its scenarios are finite, although ``0 \\cdot \\mathrm{NaN}`` is `NaN`. An asset that loads on it is not investable, because [`cross_sectional_lift`](@ref) states no variance for it. Its scenario is `NaN` at each gap of the factor, and no number leaves the factor out.
 
 # Arguments
 
@@ -181,6 +181,8 @@ An asset with a non-finite latest variance or a non-finite row of ``\\mathbf{B}_
 
   - [`cross_sectional_standardised_residuals`](@ref)
   - [`scenario_fill`](@ref)
+  - [`support_product`](@ref)
+  - [`cross_sectional_lift`](@ref)
   - [`CrossSectionalFactorPrior`](@ref)
 """
 function cross_sectional_scenarios(Fs::MatNum, L::MatNum, S::MatNum, ev::VecNum)
@@ -191,11 +193,12 @@ function cross_sectional_scenarios(Fs::MatNum, L::MatNum, S::MatNum, ev::VecNum)
     n = min(size(Fs, 1), size(S, 1))
     Fn = view(Fs, (size(Fs, 1) - n + 1):size(Fs, 1), :)
     Sn = view(S, (size(S, 1) - n + 1):size(S, 1), :)
-    # `0 * NaN` is `NaN`, so a gap of a factor would reach the assets that do not load on it.
+    # `0 * NaN` is `NaN`, so the plain product takes a gap of a factor to every asset. The
+    # product on the support of the loadings takes it to the assets that load on it alone.
     B = if all_finite(Fn)
         Fn * transpose(L)
     else
-        ifelse.(isfinite.(Fn), Fn, zero(eltype(Fn))) * transpose(L)
+        permutedims(support_product(L, transpose(Fn)))
     end
     return B .+ Sn .* transpose(sqrt.(ev))
 end
