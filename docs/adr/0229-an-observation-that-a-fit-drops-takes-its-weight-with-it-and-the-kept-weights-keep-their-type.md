@@ -324,8 +324,12 @@ sample that repeats those rows had such a fit. The weighted sample raised a `Dom
    measurement, 99 of 100 windows of 30 observations of two assets with 17 on a line had one. The weight alone
    thus does not refuse a joint fit, and `flat_collapses` reads the sum. It reads the `p - 1` flats
    through the nearest observations, where a shape that collapses goes. This is no search over subspaces, so
-   the ruling of #2722 stands. An iterate far from the fit can fail the condition, so `settled_iterate` reads
-   it on an iterate with a small step and on the last one.
+   the ruling of #2722 stands. The maintainer ruled on 2026-12-25 that the test runs by default when an
+   observation is near the location, and not under `share_test` alone. An iterate far
+   from the fit can fail the condition, so `settled_iterate` reads it on an iterate with a small step and on the last one. `Float32` does not resolve a shape that is almost
+   singular, and it can settle on a window with no fit. In a measurement, 5 of 2,800 windows with about half
+   of the observations on one line did so. The maintainer ruled on 2026-12-25 that the docstring of
+   `settled_iterate` states this limit, and that the fit gives no warning, because a wider type cures it.
 In 1,080 normal windows with one heavy observation, the fit existed exactly when a fit about one of the
 observations met both equations, and it was that fit. On the same windows with repeated rows, the
 iterations also return a last iterate that did not converge, with the warning of `iters`. The weighted fit
