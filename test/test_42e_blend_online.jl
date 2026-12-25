@@ -192,6 +192,11 @@
         @test isa(v.members[1], Online) && v.members[1].max_history == 100
         @test isa(v.members[1].est, Pipeline)
         @test v.members[2].pe.max_history == 150
+        # An entry that is no vector is read as one member.
+        ow = InverseVolatility(; pe = Online(EmpiricalPrior()))
+        @test PO.blend_member_wrapper_path(ow) == "pe"
+        @test PO.blend_member_wrapper_path(InverseVolatility()) === nothing
+        @test PO.blend_member_wrapper_path(true) === nothing
     end
 
     @testset "cross_val_predict takes `Online(opt)` as a Pipeline takes it (#2700)" begin

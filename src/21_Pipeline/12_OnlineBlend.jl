@@ -511,8 +511,9 @@ end
 """
     blend_member_wrapper_path(members::AbstractVector)
     blend_member_wrapper_path(members::TimeDependent)
+    blend_member_wrapper_path(member)
 
-Name the first member of a [`Blend`](@ref) that holds an [`Online`](@ref) declaration, as `"[k]"` and the path below it, or answer `nothing`. A schedule answers the path in its entries and in its `default`, as [`online_wrapper_path`](@ref) does, for example `"val[2][1]"` for member 1 of entry 2.
+Name the first member of a [`Blend`](@ref) that holds an [`Online`](@ref) declaration, as `"[k]"` and the path below it, or answer `nothing`. A schedule answers the path in its entries and in its `default`, as [`online_wrapper_path`](@ref) does, for example `"val[2][1]"` for member 1 of entry 2. An entry that is no vector is read as one member.
 
 # Related
 
@@ -523,6 +524,9 @@ function blend_member_wrapper_path(members::AbstractVector)
 end
 function blend_member_wrapper_path(members::TimeDependent)
     return schedule_wrapper_path(blend_member_wrapper_path, members)
+end
+function blend_member_wrapper_path(member)
+    return online_wrapper_path(member)
 end
 """
     step_online_cap(bl::Blend)
