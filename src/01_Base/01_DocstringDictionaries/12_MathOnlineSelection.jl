@@ -50,6 +50,11 @@ unique_key_dict!(math_dict, :math_dict,
                  :theta_enet => "``\\vartheta``: Share of the ``L_1`` penalty in the elastic net, the `theta` field of [`ElasticNet`](@ref).",#
                  :V_enet => "``\\mathbf{V}``: Diagonal matrix of the weights of the observations of the elastic net, the identity when the fit has no observation weights.",#
                  :K_enet => "``\\mathcal{K}``: Penalised columns of the elastic net, every column of ``\\mathbf{P}`` but the intercept column that an estimator names.",#
+                 # The cross validation of a strength, and the graphical lasso.
+                 :cv_loss => "``\\bar{\\ell}_{m}``: Mean loss of strength ``m`` over the folds of a cross validation.",#
+                 :cv_se => "``s_{m}``: Standard error of the mean loss of strength ``m``.",#
+                 :S_glasso => "``\\mathbf{S}``: Matrix that a graphical lasso starts from, the covariance matrix after its assets are scaled.",#
+                 :gamma_glasso => "``\\gamma``: Strength of the penalty of a graphical lasso.",#
                  :Sigma_hat_pred => "``\\hat{\\mathbf{\\Sigma}}_{t+1}``: Predictive covariance of the price relatives of period ``t + 1``, made after the row of period ``t``.",#
                  :Sigma_hat_RO => "``\\hat{\\mathbf{\\Sigma}}_{\\mathrm{RO}}``: Rank-one covariance estimate of a window, the matrix that [`RankOneCovariance`](@ref) computes.",#
                  # The Constrained Update: the raw step, the set it is projected onto,
