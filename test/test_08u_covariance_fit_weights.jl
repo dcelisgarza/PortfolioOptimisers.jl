@@ -379,6 +379,7 @@ near(A, B; rtol = 1e-8) = isapprox(Matrix(A), Matrix(B); rtol = rtol)
         slots = (e -> PortfolioOptimisersCovariance(; ce = e),
                  e -> CorrelationCovariance(; ce = e),
                  e -> GeodesicShrinkageCovariance(; ce = e),
+                 e -> GraphicalLassoCovariance(; ce = e),
                  e -> PortfolioOptimisersCovariance(; ce = Covariance(; ce = e)))
         for slot in slots
             S = cov(factory(slot(ls), aw), X)

@@ -128,7 +128,7 @@ the parameters that a penalised fit spends.
 12. **The algorithm is a nested part** (#2931). `alg` is bound to `AbstractElasticNetAlgorithm`, and
     `CoordinateDescent(; max_iters, tol)` is the default and the library member. The two settings of
     the sweeps are fields of the algorithm, because another algorithm does not have them. A member
-    adds one method, `elastic_net_solve`, which gets the design, the start point and the penalty of
+    adds one method, `elastic_net_solve`, which gets the problem (item 16) and the penalty of
     each column, and returns the coefficients. The coefficients of `CoordinateDescent` are the same
     bits as before the change, but for two defects of the old kernel. At `theta = 1` a column of
     zeros gave `NaN`, and its coefficient is zero now. The exact solve also took the solution of a
@@ -151,16 +151,60 @@ the parameters that a penalised fit spends.
     estimates no larger error. A term that also reads the norms of the terms of the fit,
     `eps(T) * (sqrt(yy) + S)^2`, still warned at the optimum over `Float32`, and gave the same answers
     over `Float64`.
-14. **`Lasso(; kwargs...)` is `ElasticNet(; theta = 1, kwargs...)`** (#2931). It is a preset and not
-    a type, so each reader of an `ElasticNet` serves it. It refuses `theta`.
+14. **`Lasso(; kwargs...)` is `ElasticNet(; theta = 1, alg = LeastAngleRegression(), kwargs...)`**
+    (#2931, #2932). It is a preset and not a type, so each reader of an `ElasticNet` serves it. It
+    refuses `theta`. `ElasticNet(; theta = 1)` keeps the coordinate sweeps. Item 17 gives the reason
+    for the algorithm.
 15. **`TargetRegression(; tgt, choice)` fits a target to each asset on every factor** (#2930). It
     makes no search, so the penalty alone selects the factors. It names its column of ones with
     `factory(tgt, InterceptColumn(1))`. A penalised fit is not orthogonal to its residual, so a
     factor prior misses the variance `2γ Σ(ϑ|z| + (1 − ϑ)z²) / T` of each asset. The docstring
     states it, and the regression does not correct it.
+16. **`ElasticNetProblem` holds the data of one fit** (#2932). It has the design, the weighted
+    design, the response, the weights, the penalty mask, the column norms, the start point and its
+    residual. `elastic_net_solve(alg, prob, a, ridge)` reads it, in place of seven positional
+    arguments. One problem serves every strength, and `strength_path` thus prepares the data once.
+    The type is `public`, because an algorithm of the caller reads it.
+17. **`LeastAngleRegression` solves a lasso exactly, and it is the default of `Lasso`** (#2932).
+    It follows the coefficients from the largest strength down. Section 3.1 of efron2004 states the
+    modification of least angle regression that gives the lasso, and osborne2000 states a homotopy
+    for the same path. Section 3.1 of tibshirani2013 states the knots for any design, and the code
+    uses its two knot times. The constructor of `ElasticNet` refuses the algorithm for
+    `theta != 1`, because the path of an elastic net is not linear in the strength. `ElasticNet`
+    keeps `CoordinateDescent`, which serves every `theta`.
+    - The kernel updates an orthogonal factor of the active columns and does not form their Gram
+      matrix, because the Gram matrix squares the condition number.
+    - A tie gives two events at one strength, as a step of length zero. The step moves the
+      coefficients toward the new line until the first one with the wrong sign, as in a
+      non-negative least-squares fit, and drops that column. efron2004 leaves a tie to the caller.
+    - A column that depends on the active columns, within rounding, does not join. The lasso then
+      has more than one minimiser, and the fit returns the one that leaves that column out.
+    - The first of two equal columns joins. A join replaces an earlier event only when its strength
+      is above it by more than the rounding of the correlation. Rounding does not choose the factor,
+      so equal factors get the loadings of every asset on the same column.
+    - The tolerances come from `eps(T)` and the size of the data, so the algorithm has no field.
+    - Two columns whose relative difference is near the square root of `eps(T)` can give a wrong
+      active set on a narrow range of strengths. The gap of such a fit is large and the fit warns. A
+      wider element type cures it, so the docstring states the limit and the kernel has no repair.
+      A trial that refused a join whose coefficient has the wrong sign made other fits worse.
+    - The squared norm of a column and its inverse must be in the range of `T`. A wider element type
+      cures this limit too, for this algorithm and for `CoordinateDescent`, so it gets the same
+      treatment.
+18. **`strength_path(tgt, X, y)` returns the fit at each knot** (#2932), as a vector of
+    `ElasticNetFit` in decreasing order of the strength. The optional interface method
+    `elastic_net_knots` gives the knots. `CoordinateDescent` has none, so it throws an
+    `ArgumentError`. The function reads no strength rule and no `sdiv`, because the strength of a
+    knot is fixed.
 
 ## Considered options
 
+- **A Cholesky factor of the Gram matrix in `LeastAngleRegression`.** Rejected. It is the usual
+  form, and it squares the condition number, so it loses the exact path on almost collinear
+  factors. Those factors are the reason to leave the sweeps.
+- **`CoordinateDescent` stays the default of `Lasso`.** Rejected. The sweeps stop before the optimum
+  on almost collinear columns, and the exact solution is available.
+- **A `strength_path` over a grid of strengths for the other algorithms.** Rejected. The caller can
+  fit each strength of a grid with `FixedStrength`, and a grid holds no knot.
 - **The tolerance of the duality gap in `CoordinateDescent`.** Rejected. Each algorithm would then
   carry a copy of one field, and the check would depend on the algorithm that it checks.
 
@@ -207,6 +251,13 @@ the parameters that a penalised fit spends.
 
 ## Consequences
 
+- #2932 changes the signature of `elastic_net_solve`, and it moves the results of a `Lasso`. The
+  move is within the tolerance of the sweeps when they reach the optimum. It is larger when they stop
+  before the optimum, and when the lasso has more than one minimiser.
+  `Lasso(; alg = CoordinateDescent())` keeps the bits.
+- #2932 refuses an infinite `gamma` in `FixedStrength`, and a strength of any rule that is negative or
+  not finite. An infinite strength had the right coefficients at `0 < theta < 1`, with a gap of `NaN`
+  and a warning, and it raised at `theta = 1`. A large finite `gamma` gives the same coefficients.
 - #2931 moves the keywords `iters` and `tol` of `ElasticNet` to `alg = CoordinateDescent(; max_iters,
   tol)`, with no deprecation.
 - A clean break with no deprecation, as ADR 0044 and ADR 0213 set. `ElasticNetPath(; theta, ratio,

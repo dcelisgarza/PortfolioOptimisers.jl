@@ -388,6 +388,12 @@ The field `alg` of `WildBootstrapMeanTest` is the algorithm that draws the boots
 The field `form` of `QuadratureSumDraws` is the rule for the weighted sum of the observed series, an `AbstractLongRunForm`. The default `FeatureLongRunForm` reads the sum through the same features as the draws, so the whole test is linear in the length of the series. `ExactLongRunForm` sums every lag at the exact weights, which is quadratic in the length.
 *Avoid*: t-test, which names the independent case. Also HAC test, which names the variance estimate and not the test.
 
+**Constant Series Rule**
+The rule (`AbstractConstantSeriesRule`, the keyword `constant`, and the field `constant` of a `DoubleBootstrap`) that decides when a return series is constant to round-off. Such a series has a volatility of zero, so it has no Sharpe ratio and no correlation. The rule reads the largest deviation from the mean `d`, the number of entries `n`, the largest absolute entry `a` and the size `c` of the terms whose difference is an entry, which is one for a return, through `is_round_off_spread`.
+`PriceRatioRoundOff`, the default, tests `d <= min(n * eps, 1/2) * a + 3 * eps * c`. The error of the mean grows with the number of entries, and the round-off of a price ratio does not. `EntryCountRoundOff` tests `d <= min(n * eps, 1/2) * (a + c)`. It also reads a book that multiplies a cash account as constant over a long series, and in `Float32` it reaches ordinary series.
+A series that is no difference of terms, such as an information coefficient, has `c = 0`. The two rules then give one bound, the bound of a Mean Test, so a function that reads coefficients alone takes no rule (#3071).
+*Avoid*: confusing it with the Constant Choice Rule and the Constant View Rule, whose keyword or field is `constant` too.
+
 **Forward Target**
 What a Return Forecast is scored against. It is the mean of a named history over the window `[t + lag, t + lag + horizon)` ahead of each observation, on the observation axis of the factor-model block. The member of the typed family (`AbstractForecastTarget`) names the history. By default the history is the idiosyncratic return, which is the component that a fitted Return Forecast forecasts. The other histories are the asset return and a numeric Panel Field. The horizon and the lag are parameters of the evaluation, not of the target.
 *Avoid*: Realised Target, which is what a covariance forecast is compared with. Also the training target of a Return Forecast inside `TargetReturnForecast`, which is the same forward mean read in sample at fit time, and label and dependent variable.
@@ -434,6 +440,7 @@ Computes an asset covariance matrix and its correlation matrix. The core wrapper
 - **ImpliedVolatility** (covariance): scales the covariance with implied volatility.
 - **DenoiseCovariance / DetoneCovariance / ProcessedCovariance**: build a PortfolioOptimisersCovariance with one step of matrix processing.
 - **GeodesicShrinkageCovariance**: wraps another covariance estimator and applies Geodesic Shrinkage (§3.5) to the matrix it computes.
+- **GraphicalLassoCovariance**: wraps another covariance estimator and gives the covariance matrix whose inverse is sparse, the Graphical Lasso (below).
 - **PortfolioOptimisersCovariance**: a composite estimator that bundles covariance estimation with post-processing. It is the one place where Matrix Processing runs on the output of a covariance estimator, and it takes any covariance estimator, also one that another package defines. A covariance estimator has no Matrix Processing of its own.
 - **WindowedCovariance** / **WindowedVariance**: the Windowed Estimators for covariance and variance.
 - **Robust Covariance Estimator** (`AbstractRobustCovarianceEstimator`): a covariance estimator that gives each observation a weight that falls with its distance from the centre of the data, so a few bad rows cannot control the estimate. `fit(ce, X)` returns a **Robust Covariance Result** (`RobustCovarianceResult`): the robust location `mu`, the covariance `sigma`, and the squared robust distance `d2`, the weight `w` and the outlier flag of each observation. `cov(ce, X)` returns its `sigma`, and `RobustExpectedReturns` reads its `mu`. A rank correlation is robust in another sense: it estimates a different matrix.
@@ -488,15 +495,42 @@ Builds a factor model that maps factor returns to asset returns. Factor priors u
 
 **Penalised Regression Target**
 A regression target whose fit adds a penalty on the size of its coefficients, such as the elastic net. Its fit has no valid p-values, and it has fewer effective degrees of freedom than coefficients. The column of ones that an estimator adds for the intercept is not penalised. ADR 0223.
-In code it subtypes `AbstractPenalisedRegressionTarget`, and `ElasticNet` is the library member. `Lasso` is a preset of `ElasticNet`, with the penalty on the absolute values alone. An algorithm of the target, `CoordinateDescent`, solves the fit. An estimator names its column of ones with `factory(tgt, InterceptColumn(k))` before the fit, and an unpenalised target ignores the call.
+In code it subtypes `AbstractPenalisedRegressionTarget`, and `ElasticNet` is the library member. `Lasso` is a preset of `ElasticNet`, with the penalty on the absolute values alone. An algorithm of the target solves the fit: `CoordinateDescent` for every elastic net, or `LeastAngleRegression`, which is exact for a lasso and is the default of `Lasso`. An estimator names its column of ones with `factory(tgt, InterceptColumn(k))` before the fit, and an unpenalised target ignores the call.
 *Avoid*: Objective Penalty and regularisation penalty, which penalise the portfolio weights, not the coefficients of a fit.
 
 **Penalty Strength**
 The weight of the penalty of a Penalised Regression Target. A rule chooses it: the middle of the regularisation path, or a value that the user gives. ADR 0223.
 In code the rule subtypes `AbstractPenaltyStrength`: `MiddleOfPath` reads the strength off the data, and `FixedStrength` takes it from the user.
+The Graphical Lasso reads the same rules. `CrossValidatedStrength` picks the strength by a cross validation over a `StrengthGrid`, and an `AbstractStrengthSelection` names the pick: `LowestError`, or `StandardErrorRule`, the largest strength within some standard errors of the lowest loss. ADR 0258.
+
+**Graphical Lasso**
+The estimate of a covariance matrix whose inverse, the Precision Matrix, minimises the Gaussian loss plus a penalty on the absolute values of its entries. A zero of the Precision Matrix states that two assets have no partial correlation given the others. ADR 0258.
+In code `GraphicalLassoCovariance` is the estimator, and `graphical_lasso` returns the covariance matrix, the Precision Matrix, the Penalty Strength and the Duality Gap.
+*Avoid*: sparse covariance, because the covariance matrix itself has zeros only between assets that no path of links joins.
+
+**Matrix Penalty**
+The rule that states which entries of the Precision Matrix a Graphical Lasso penalises. With the entries off the diagonal alone, the variances stay as they are. With the full matrix, each variance rises with the Penalty Strength. ADR 0258.
+In code it is the `penalty` field of `GraphicalLassoCovariance`: `OffDiagonalPenalty()`, the default, or `FullMatrixPenalty()`. A rule of the user subtypes `AbstractMatrixPenalty`.
+*Avoid*: shrinkage of the variances, because the penalty raises them.
+
+**Constant Asset**
+An asset whose variance is zero in a sample, such as a column of cash. A Matrix Penalty on the full matrix gives it the Penalty Strength as its variance on the scale of the covariances, or keeps the variance of zero. ADR 0258.
+In code the rule subtypes `AbstractConstantAssetRule`: `PenalisedConstantAsset()`, the default, or `UnpenalisedConstantAsset()`, in the `constant` field of `FullMatrixPenalty`.
+
+**Precision Matrix**
+The inverse of a covariance matrix. In code it is the field `theta` of a `GraphicalLassoResult`.
+
+**Penalty Scale**
+The size that divides each asset before a Graphical Lasso applies its penalty. On the standard deviations the penalty reads correlations, and with no scale it reads covariances. ADR 0258.
+In code it is the `scale` field of `GraphicalLassoCovariance`: `CorrelationScale()`, the default, or `nothing`. A rule of the user subtypes `AbstractPenaltyScale`.
+
+**Strength Path**
+The fits of a lasso at every Penalty Strength, from the smallest strength at which each penalised coefficient is zero down to zero. The coefficients are linear in the strength between two knots, and a knot is a strength at which a coefficient becomes zero or leaves zero. The fits at the knots thus give every fit. ADR 0223.
+In code `strength_path` returns the fit at each knot, in decreasing order of the strength.
+*Avoid*: regularisation path for a grid of strengths, which holds no knot.
 
 **Duality Gap**
-An upper bound on the distance between the objective of a Penalised Regression Target at the coefficients of a fit and its minimum. It reads the coefficients alone, so it holds for every algorithm. ADR 0223.
+An upper bound on the distance between the objective of a Penalised Regression Target or a Graphical Lasso at the answer of a fit and its minimum. It reads the answer alone, so it holds for every algorithm. ADR 0223, ADR 0258.
 In code the fit records it in `gap`, and warns when it is above the tolerance `gap_tol` of the target.
 *Avoid*: convergence tolerance, which names the rule that stops one algorithm.
 
@@ -1551,7 +1585,7 @@ Portfolio returns adjusted for fees and turnover costs. The library computes the
 Peak-to-trough declines computed from Net Returns, and the input series to drawdown-based risk measures.
 
 **Performance Summary**
-The headline figures of one or more realised Net Return series, which `performance_summary` gives as one `PerformanceSummaryResult`. Each series is one **entry**, and three keys name it: the **candidate** (`names`), the **path** of a population (`paths`) and the **member** of a prediction whose optimiser gives many portfolios (`members`). A key that does not apply is `nothing`. The shape follows the type of the input, never the count at run time. An input that holds exactly one series gives scalar fields, and every other input gives one vector entry for each series, in the order candidate, path, member. The figures of a path are point estimates, and the summary does no reduction over the paths. The caller adds risk measures by name with `measures`, each evaluated on the same series, and `DataFrame(ps)` writes the summary as a table with one row for each entry. ADR 0227.
+The headline figures of one or more realised Net Return series, which `performance_summary` gives as one `PerformanceSummaryResult`. Each series is one **entry**, and three keys name it: the **candidate** (`names`), the **path** of a population (`paths`) and the **member** of a prediction whose optimiser gives many portfolios (`members`). A key that does not apply is `nothing`. The shape follows the type of the input, never the count at run time. An input that holds exactly one series gives scalar fields, and every other input gives one vector entry for each series, in the order candidate, path, member. The figures of a path are point estimates, and the summary does no reduction over the paths. The caller adds risk measures by name with `measures`, each evaluated on the same series, and `DataFrame(ps)` writes the summary as a table with one row for each entry. The summary records the settings of the call, with the Constant Series Rule in the field `constant`. ADR 0227.
 An entry that holds weights also gives its Effective Number of Assets and the four exposures of its book: long, short, gross and net, as the Net vs Gross Budget (§4.4) names the last two (#1962).
 *Avoid*: a Forecast Evaluation summary, whose entries are paired forecasts on one sample. The entries of a Performance Summary pair nothing, so they can cover different rows. Also backtest report, tear sheet.
 

@@ -184,6 +184,9 @@
     `AbstractConstantChoiceRule` joined with its `# Interfaces` section on 2026-12-23 (issue
     #2975, the maintainer's ruling): `PendingConstantChoice` and `EmptyConstantChoice` subtype
     it, and the field `constant` of a `PinnedChoice` holds one of them.
+    `AbstractConstantSeriesRule` joined with its `# Interfaces` section on 2026-12-25 (issue
+    #3071, the maintainer's ruling): `PriceRatioRoundOff` and `EntryCountRoundOff` subtype
+    it, and the field `constant` of a `DoubleBootstrap` holds one of them.
     `CrossValidationEstimator` joined with its `# Interfaces` section on 2026-12-24 (issues #2984
     and #3013): the section names the two optional answers that a scheme of a caller gives to the
     calibration of a `TargetReturnForecast`.
@@ -210,7 +213,9 @@
         :AbstractCompactRadiusAlgorithm,
         :AbstractConcentrationAlgorithm,
         :AbstractConfidenceUpdate,
+        :AbstractConstantAssetRule,
         :AbstractConstantChoiceRule,
+        :AbstractConstantSeriesRule,
         :AbstractConstantViewRule,
         :AbstractConstraintEstimator,
         :AbstractConstraintResult,
@@ -280,6 +285,7 @@
         :AbstractLowOrderPriorEstimator_AssetFactor,
         :AbstractLowOrderPriorEstimator_Factor,
         :AbstractMinimumCovarianceDeterminantAlgorithm,
+        :AbstractMatrixPenalty,
         :AbstractMatrixProcessingAlgorithm,
         :AbstractMatrixProcessingEstimator,
         :AbstractMatrixSquareRootAlgorithm,
@@ -311,6 +317,7 @@
         :AbstractPatternMatchSelector,
         :AbstractPeel,
         :AbstractPenalisedRegressionTarget,
+        :AbstractPenaltyScale,
         :AbstractPenaltyStrength,
         :AbstractPhylogenyFeatureAlgorithm,
         :AbstractPipelineEstimator,
@@ -365,6 +372,7 @@
         :AbstractSparsePortfolioAlgorithm,
         :AbstractStepWeighting,
         :AbstractStrengthDivergence,
+        :AbstractStrengthSelection,
         :AbstractSubsetShrinkageIntensity,
         :AbstractSubspaceShareTest,
         :AbstractSystematicRepair,
