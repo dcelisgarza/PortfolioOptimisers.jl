@@ -7,7 +7,7 @@
 #     julia --project=code_health code_health/coverage.jl refresh --accept-rise
 #     julia --project=code_health code_health/coverage.jl terminal [path ...]
 #
-# It reads `lcov.info`, which `julia-actions/julia-processcoverage` writes in the test job, and it
+# It reads `lcov.info`, which `.github/join_lcov.jl` joins from the parts of the suite, and it
 # writes `code_health/coverage_baseline.toml`. It loads no package under measurement and parses with
 # `Meta.parseall`, so it costs about five seconds.
 #
@@ -198,7 +198,7 @@ end
 
 Count the uncovered lines of `files` from the LCOV file at `lcov`, and attribute each one to the
 definition that holds it. Every path is read relative to `root`. The defaults are the live checkout,
-every file in scope and the `lcov.info` the test job wrote, so the entry script calls `measure()`
+every file in scope and the `lcov.info` of the suite, so the entry script calls `measure()`
 unchanged; a test passes a fixture tree and a fixture LCOV file instead. `CodeHealth.REPO_ROOT`
 states why the seam is written this way.
 """

@@ -195,3 +195,60 @@ A test that needs the default logger loud again wraps its body in
 The cost is that an *unexpected* warning from a future regression no longer appears in the
 log. That is accepted: a warning was never the thing that turned CI red, and a regression that
 only warns was already invisible among the 212 copies of the loudest expected one.
+
+## Amendment (2026-12-25): CI runs the suite in four parts
+
+### What one job cost
+
+The decision of this ADR left the suite in one job, and named a job matrix as the next step. Two
+facts asked for it (#3110):
+
+- **The runner was lost.** Three runs of `main` ended with "The hosted runner lost communication
+  with the server" after 90, 91 and 93 minutes. GitHub keeps no log of such a run, so no result
+  exists and no file is named. The cause is not known. The memory of the workers can explain it: by
+  the peak of each worker, the four workers of a green run together reached at most 15.8 GiB, and
+  the runner has 16 GB.
+- **The suite was near the limit of a job.** GitHub ends a hosted job after 360 minutes. The green
+  runs of 2026-12-24 and 2026-12-25 took 229 to 354 minutes. One commit took 233 and 280 minutes, so
+  a part of the spread is the runner.
+
+### The decision
+
+- **Four parts, each a job of its own, with three workers each.** `test/runtests.jl` takes
+  `--part=<k>-of-<n>`, and the matrix of `ReusableTest.yml` gives each job its part. Each job reports
+  its own passes and failures, and a red part does not cancel the others.
+- **The split follows the measured times.** `test/suite_times.toml` holds the seconds of each file
+  on a runner of CI, and `test/suite_parts.jl` gives the longest file that is left to the part with
+  the least time. Each job computes the same split from the same files, so no job tells another what
+  to run. A new file counts as the mean and needs no row. The head of `test/suite_parts.jl` says how
+  to measure the times again.
+- **Three workers and not four.** A split alone keeps the four workers and their memory. By the
+  measured times, four parts of three workers take 77 minutes of tests on a fast runner and 114 on a
+  slow one. Three parts of four workers take the same time, and keep the peak.
+- **A job for the verdict.** `verdict` keeps the name of the old job, which is the check that a merge
+  into `main` waits for (ADR 0220). `.github/suite_verdict.sh` writes the result of each part to the
+  log and to the summary of the run. It is green only when it knows that each part passed. The
+  number of parts comes from `parts` in `test/suite_times.toml`, and not from the matrix, so a part
+  that the matrix lost is red. The test of the matrix runs inside a part, so it cannot find a lost
+  part of its own. An API that gives no answer after some tries is red too.
+- **A line a minute in the log of a part.** `test/suite_monitor.jl` writes the free memory, the load
+  and the files that run. It helps a reader of the live log. GitHub can lose the log with the runner,
+  and then the name of the part is what remains.
+- **A limit of 240 minutes for a part,** about two times the longest part on a slow runner.
+
+A run with no `--part` is the run of before: `Pkg.test()` runs every file, on the number of workers
+that ParallelTestRunner picks, and prints no line of the monitor. `test/run_files.jl` does not read
+the parts.
+
+### Consequences
+
+- A push takes four runners for the suite instead of one, so more jobs wait when many branches push.
+- A lost runner costs one part. "Re-run failed jobs" runs that part, the verdict and the coverage
+  again, and it keeps the green parts.
+- Each part loads and compiles the package for itself, so the runner time of a push grows.
+- `test/test_49_coverage_attribution_census.jl` checks that the matrix lists each part once and gives
+  `runtests.jl` the part that the job names. The test runs inside a part, so CI finds a fault of
+  the second kind only when some job still runs that part. A run of the test before the push finds
+  it.
+- `test/test_76_gate_tooling.jl` checks that the parts hold each test file once, and tests the
+  verdict on each result of a part.

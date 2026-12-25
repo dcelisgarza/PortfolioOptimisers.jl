@@ -28,21 +28,42 @@ on:
         required: true
 
 # Build, test, upload coverage under `codecov_token`, and run the coverage ratchet. None of that
-# needs the job token to write, and the ratchet reads an artifact of its own run, so it needs no
-# `actions: read` either. A called workflow can only lower the caller's scopes, so this block binds
-# both callers.
+# needs the job token to write. `actions: read` lets the `verdict` job read the result of each part,
+# and lets the `coverage` job read the artifacts of an earlier attempt. A called workflow can only
+# lower the caller's scopes, so both callers grant the same two.
 permissions:
   contents: read
+  actions: read
 
+# The suite runs in parts, one runner for each (#3110, ADR 0003). In one job it lost its runner near
+# 90 minutes, and its slowest green run ended six minutes under the limit of a hosted job.
+#
+#   test      one job for each part, with the passes and the failures of that part
+#   verdict   one job for the whole suite, red when a part is not green: the required check
+#   coverage  joins the coverage of the parts and runs the ratchet
 jobs:
   test:
-    name: Julia ${{ inputs.version }} - ${{ inputs.os }} - ${{ inputs.arch }} - ${{ github.event_name }}
+    name: Part ${{ matrix.part }} - Julia ${{ inputs.version }} - ${{ inputs.os }} - ${{ inputs.arch }} - ${{ github.event_name }}
     runs-on: ${{ inputs.os }}
     continue-on-error: ${{ inputs.allow_failure }}
-    # The `coverage` job reads this output, so it runs when the suite is red too. A red suite hid
-    # the ratchet from 2026-10-27 to 2026-10-30, while the misses rose (#1912).
-    outputs:
-      lcov: ${{ steps.publish_lcov.outcome }}
+    # The measured times put 114 minutes of tests in the longest part on a slow runner. GitHub ends a
+    # hosted job at 360 minutes.
+    timeout-minutes: 240
+    strategy:
+      # A red part must not cancel the others: each one reports its own failures and its coverage.
+      fail-fast: false
+      matrix:
+        # `test/suite_parts.jl` reads `<k>-of-<n>` and splits the files by `test/suite_times.toml`.
+        # To change the number of parts, write the whole list again, and `parts` of that file. The
+        # `verdict` job is red when a run does not hold each part once.
+        part: [1-of-4, 2-of-4, 3-of-4, 4-of-4]
+    env:
+      # Three workers instead of the four that the runner gives. A worker grows to about 4 GB under
+      # coverage, and the runner has 16.
+      PTR_NUM_JOBS: "3"
+      # A part writes its raw counters. `.github/join_lcov.jl` adds the lines of a method that no test
+      # compiled, which only the whole suite can tell.
+      DISABLE_AMEND_COVERAGE_FROM_SRC: "yes"
 
     steps:
       - uses: actions/checkout@v7
@@ -52,32 +73,59 @@ jobs:
           arch: ${{ inputs.arch }}
       - name: Use Julia cache
         uses: julia-actions/cache@v3
+        with:
+          # One cache for all the parts, because each part installs the same packages.
+          include-matrix: "false"
       - uses: julia-actions/julia-buildpkg@v1
       - uses: julia-actions/julia-runtest@v1
         id: runtest
-      # A red suite still writes its `.cov` files, so the ratchet still reads them. A step that the
-      # build skipped wrote none, so the two steps below wait for the tests to run. Codecov reads a
-      # green suite alone.
+        with:
+          test_args: --part=${{ matrix.part }}
+      # A red part still writes its `.cov` files, so the ratchet still reads them. A step that the
+      # build skipped wrote none, so the steps below wait for the tests to run.
       - uses: julia-actions/julia-processcoverage@v1
         if: ${{ !cancelled() && inputs.run_codecov && steps.runtest.outcome != 'skipped' }}
-      - uses: codecov/codecov-action@v7
-        if: ${{ inputs.run_codecov }}
-        with:
-          file: lcov.info
-          token: ${{ secrets.codecov_token }}
+      - name: Name lcov.info for its part
+        if: ${{ !cancelled() && inputs.run_codecov && steps.runtest.outcome != 'skipped' }}
+        run: mv lcov.info "lcov-${{ matrix.part }}.info"
       # The coverage ratchet runs in the `coverage` job below, under the Julia the code-health
       # gate pins, which is not the Julia this job floats on. Handing the file over as an artifact
       # keeps both pins intact: this job stays a build-and-test job, and the gate stays on ADR
-      # 0077's version. The `coverage` job reads this artifact by name, so a rename there is a
-      # rename here.
-      - name: Publish lcov.info for the ratchet
-        id: publish_lcov
+      # 0077's version. The `coverage` job reads the artifacts by the pattern `lcov-*`, so a rename
+      # there is a rename here. `overwrite` lets a second attempt of the part replace its file.
+      - name: Publish the coverage of the part
         if: ${{ !cancelled() && inputs.run_codecov && steps.runtest.outcome != 'skipped' }}
         uses: actions/upload-artifact@v7
         with:
-          name: lcov
-          path: lcov.info
+          name: lcov-${{ matrix.part }}
+          path: lcov-${{ matrix.part }}.info
           if-no-files-found: error
+          overwrite: true
+
+  # The check that a merge into `main` waits for. Its name is a context of
+  # `.github/rulesets/protect-main.json` (ADR 0220), so a rename here is a change of the ruleset too.
+  #
+  # `always()` is needed: a required check whose job is skipped counts as passed, and a job whose
+  # `needs` failed is skipped. The script fails unless it knows that every part passed.
+  verdict:
+    name: Julia ${{ inputs.version }} - ${{ inputs.os }} - ${{ inputs.arch }} - ${{ github.event_name }}
+    needs: test
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    continue-on-error: ${{ inputs.allow_failure }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Read the result of each part
+        env:
+          RESULT: ${{ needs.test.result }}
+          SUITE: Julia ${{ inputs.version }} - ${{ inputs.os }} - ${{ inputs.arch }} - ${{ github.event_name }}
+          RUN_ID: ${{ github.run_id }}
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/suite_verdict.sh
 
   # The line-coverage half of the code-health gate. ADR 0082.
   #
@@ -94,43 +142,66 @@ jobs:
   coverage:
     name: Coverage ratchet
     needs: test
-    # The gate needs the `lcov.info` that the test job publishes, and only the matrix entry that
-    # measures coverage publishes one. It runs on a red suite too: a red streak must not hide a
-    # rise. A test that stopped early can leave lines uncounted, so the summary says when the
-    # suite was red.
-    if: ${{ !cancelled() && inputs.run_codecov && needs.test.outputs.lcov == 'success' }}
+    # Only the matrix entry of the caller that measures coverage runs the gate. It runs on a red
+    # suite too: a red streak must not hide a rise. A test that stopped early can leave lines
+    # uncounted, so the summary says when the suite was red.
+    #
+    # A part that was cancelled, timed out or lost its runner gives no file. The job is then red,
+    # names the part, and gives no verdict of the lines, because the lines that the part alone runs
+    # would read as misses. `!cancelled()` is about the whole run: a newer push that cancels the run
+    # needs no coverage of the old head, and a part that timed out alone does not cancel the run.
+    if: ${{ !cancelled() && inputs.run_codecov }}
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       # Checkout comes BEFORE setup-julia, because the Julia version is read out of the checkout.
       # ADR 0077.
       #
       # `coverage.jl` reads the file set with `git ls-files`, so the gate needs a git checkout and
       # an unpacked artifact would not serve. The bare checkout reads the same commit as the test
-      # job, which on a pull request is the merge commit. ADR 0075.
+      # jobs, which on a pull request is the merge commit. ADR 0075.
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      # A run of the failed jobs again does not run the green parts, so their artifacts are of an
+      # earlier attempt. With a token the action lists the artifacts of the whole run through the
+      # public API. Without one, it asks a service that has refused the artifacts of an earlier
+      # attempt.
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: lcov-*
+          path: coverage_download
+          github-token: ${{ github.token }}
       - name: Read the Julia pin from the Manifest
         id: pin
         run: |
           v=$(grep '^julia_version' code_health/Manifest.toml | cut -d'"' -f2)
           echo "version=$v" >> "$GITHUB_OUTPUT"
           echo "The code-health gate is pinned to Julia $v."
-      # The test job floats on the newest release, ADR 0056. The gate holds the pin of
-      # `code_health/Manifest.toml`, ADR 0077. The two jobs keep the two pins apart.
+      # The test jobs float on the newest release, ADR 0056. The gate holds the pin of
+      # `code_health/Manifest.toml`, ADR 0077. The jobs keep the two pins apart.
       - uses: julia-actions/setup-julia@latest
         with:
           version: ${{ steps.pin.outputs.version }}
+      # This step names a part that gave no file, so it comes before the slow ones.
+      - name: Join the coverage of the parts
+        id: join
+        run: julia .github/join_lcov.jl coverage_download lcov.info
       - name: Instantiate the gate's environment
         run: julia --project=code_health -e 'using Pkg; Pkg.instantiate()'
-      - uses: actions/download-artifact@v8
+      # Codecov reads a green suite alone, and it binds nothing (ADR 0082). The action can fail for a
+      # reason of its own, and the ratchet below must still run and decide this check.
+      - uses: codecov/codecov-action@v7
+        if: ${{ needs.test.result == 'success' }}
+        continue-on-error: true
         with:
-          name: lcov
-          path: coverage_download
+          files: lcov.info
+          disable_search: true
+          token: ${{ secrets.codecov_token }}
       - name: Coverage ratchet
         id: ratchet
         env:
-          COVERAGE_LCOV: coverage_download/lcov.info
+          COVERAGE_LCOV: lcov.info
         run: julia --project=code_health code_health/coverage.jl check
       # A step after a failed step runs only when its guard calls a status function, so each guard
       # below reads `failure()` and the outcome of the ratchet step. A guard without `failure()`
@@ -162,3 +233,14 @@ jobs:
           name: coverage-refresh
           path: code_health/_refresh/*.toml
           if-no-files-found: ignore
+          overwrite: true
+      # A reader downloads this file to run the ratchet, see `docs/src/contribute/3-code-health.md`.
+      # It comes after the ratchet, so that an upload that fails does not hide the verdict of the lines.
+      - name: Publish the joined lcov.info
+        if: ${{ !cancelled() && steps.join.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: lcov
+          path: lcov.info
+          if-no-files-found: error
+          overwrite: true

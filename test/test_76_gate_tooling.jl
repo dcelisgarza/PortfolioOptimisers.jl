@@ -36,6 +36,11 @@ Each session wrote its own driver for one test file, and one of those drivers le
     title names a `.jl` file that has no row. The test checks the match, the report and the refusal.
     A row of another branch or worktree is a note (#2261), which a clone with a second worktree
     checks.
+  - `test/suite_parts.jl` splits the suite over the jobs of `ReusableTest.yml`, and
+    `test/suite_monitor.jl` writes the running files to the log of each job (#3110). The test checks
+    that the parts hold each file once. `.github/suite_verdict.sh` names the result of each part for
+    the required check, which the test runs with a stand-in `gh`, and `.github/join_lcov.jl` refuses
+    a verdict of the coverage when a part gave no file.
   - `docs/doctest_files.jl` runs the doctests of the docstrings that named source files hold. The
     test checks its selection on a fixture module. The doctest run itself needs Documenter, which
     the test environment does not hold.
@@ -70,6 +75,15 @@ end
 
 module GateReachSeam
 include(joinpath(@__DIR__, "..", "code_health", "gate_reach.jl"))
+end
+
+module SuiteSeam
+include(joinpath(@__DIR__, "suite_parts.jl"))
+include(joinpath(@__DIR__, "suite_monitor.jl"))
+end
+
+module JoinLcovSeam
+include(joinpath(@__DIR__, "..", ".github", "join_lcov.jl"))
 end
 
 using Test
@@ -231,6 +245,40 @@ function version_check(dir::AbstractString, head::AbstractString; body::Abstract
     cmd = addenv(Cmd(`bash $VERSION_CHECK`; dir), vars...)
     p = run(pipeline(ignorestatus(cmd); stdout = io, stderr = io))
     return p.exitcode, String(take!(io))
+end
+
+const SUITE_VERDICT = joinpath(@__DIR__, "..", ".github", "suite_verdict.sh")
+
+"""
+Run `.github/suite_verdict.sh` for the suite `S - push` of `n` parts on `result`, the result that
+GitHub gives for the matrix. Each call of the stand-in `gh` prints the next string of `answers`, and
+the last one again. It fails on `nothing`. Return the exit code, the output, the step summary and the
+number of calls.
+"""
+function suite_verdict(result::AbstractString, answers...; n = 3, times = "parts = $n\n")
+    dir = mktempdir()
+    for (i, a) in enumerate(answers)
+        a === nothing || write(joinpath(dir, "answer-$i"), a)
+    end
+    write(joinpath(dir, "gh"),
+          """
+          #!/usr/bin/env bash
+          echo x >> '$dir/calls'
+          i=\$(wc -l < '$dir/calls')
+          exec cat "$dir/answer-\$((i < $(length(answers)) ? i : $(length(answers))))"
+          """)
+    chmod(joinpath(dir, "gh"), 0o755)
+    put(dir, "times.toml", times)
+    summary = joinpath(dir, "summary.md")
+    touch(summary)
+    vars = ["RESULT" => result, "SUITE" => "S - push", "RUN_ID" => "1", "GH_REPO" => "o/r",
+            "TIMES" => joinpath(dir, "times.toml"), "PAUSES" => "0 0",
+            "GITHUB_STEP_SUMMARY" => summary, "PATH" => dir * ":" * ENV["PATH"]]
+    io = IOBuffer()
+    cmd = addenv(`bash $SUITE_VERDICT`, vars...)
+    p = run(pipeline(ignorestatus(cmd); stdout = io, stderr = io))
+    calls = isfile(joinpath(dir, "calls")) ? countlines(joinpath(dir, "calls")) : 0
+    return p.exitcode, String(take!(io)), read(summary, String), calls
 end
 
 @testset "Gate tooling: scope, stamps and driver" begin
@@ -1336,6 +1384,197 @@ end
         print(t, "ab", 'c')
         write(t, 0x64)
         @test String(take!(out)) == "abcd" && String(take!(buffer)) == "abcd"
+    end
+
+    @testset "the parts of the suite hold each test file once (#3110)" begin
+        SP = SuiteSeam.SuiteParts
+        names, times = SP.test_names(), SP.suite_times()
+        # The real suite, in the parts that the workflow runs and in other numbers of parts.
+        for n in (1, 3, 4, 7)
+            parts, loads = SP.split_suite(names, times, n)
+            @test sort!(reduce(vcat, parts)) == sort(names)
+            # A part is at most one file above the one with the least time.
+            @test maximum(loads) - minimum(loads) <= maximum(values(times))
+        end
+        # Each job lists the files in an order of its own, and all of them compute one split.
+        @test SP.split_suite(reverse(names), times, 4) == SP.split_suite(names, times, 4)
+        # The longest file that is left goes to the part with the least time.
+        t = Dict("a" => 5.0, "b" => 4.0, "c" => 3.0, "d" => 2.0)
+        @test SP.split_suite(["d", "c", "b", "a"], t, 2) ==
+              ([["a", "d"], ["b", "c"]], [7.0, 7.0])
+        # A file with no time counts as the mean, and a time with no file is not read.
+        @test SP.split_suite(["a", "c", "new"], t, 1)[2] == [12.0]
+        @test SP.split_suite(["x", "y"], t, 2) == ([["x"], ["y"]], [1.0, 1.0])
+
+        @test SP.parse_part("2-of-4") == (2, 4)
+        for text in ("2", "2-of-", "0-of-4", "5-of-4", "2/4", "-1-of-4", "nothing", "")
+            @test_throws ArgumentError SP.parse_part(text)
+        end
+
+        suites = [Dict(k => :() for k in ("a", "b", "c", "d", "new")) for _ in 1:2]
+        lines = [SP.keep_part!(suites[k], "$k-of-2"; times = t) for k in 1:2]
+        @test isempty(intersect(keys(suites[1]), keys(suites[2])))
+        @test sort!([keys(suites[1])..., keys(suites[2])...]) == ["a", "b", "c", "d", "new"]
+        @test all(startswith(lines[k],
+                             "PART $k-of-2: $(length(suites[k])) of 5 test files")
+                  for k in 1:2)
+        @test count(endswith("with no time there: new"), lines) == 1
+    end
+
+    @testset "the times of the suite come from the logs of its parts (#3110)" begin
+        SP = SuiteSeam.SuiteParts
+        row(name, s) = "2026-12-25T01:02:03Z \e[1m$name\e[22m   (2) │   $s │  1.02 │ 3.1 │\n"
+        logs = [SP.log_times("noise\n" * row("test_a", "10.40") * row("test_b", "3.00")),
+                SP.log_times(row("test_a", "20.00"))]
+        @test logs == [Dict("test_a" => 10.4, "test_b" => 3.0), Dict("test_a" => 20.0)]
+        text = SP.render_times(logs, Dict("test_old" => 7.0, "test_gone" => 9.0),
+                               ["test_old", "test_new", "test_b", "test_a"], 5)
+        # The mean over the logs, the old time of a file that no log holds, and no row for a file
+        # that is gone or that has no time yet.
+        path = joinpath(mktempdir(), "times.toml")
+        write(path, text)
+        @test SP.suite_times(path) ==
+              Dict("test_a" => 15.0, "test_b" => 3.0, "test_old" => 7.0)
+        @test SP.suite_part_count(path) == 5
+        # The committed file is what the writer gives for its own content.
+        times = SP.suite_times()
+        @test SP.render_times([], times, keys(times), SP.suite_part_count()) ==
+              read(SP.SUITE_TIMES, String)
+    end
+
+    @testset "the monitor names the files that run (#3110)" begin
+        SM = SuiteSeam.SuiteMonitor
+        m = SM.Monitor()
+        gate = Channel{Nothing}(0)
+        slow = @async (SM.note!(m, "test_slow"); take!(gate))
+        wait(@async @test SM.note!(m, "test_done") === nothing)
+        @test SM.running(m) == ["test_slow"]
+        @test SM.line(m; free = 3 * 2^30, total = 16 * 2^30, load = 4.25) ==
+              "MONITOR free 3.0 of 16.0 GiB, load 4.2, running: test_slow"
+        io = Base.BufferStream()
+        timer = SM.start(m, io; interval = 0.05)
+        @test startswith(readline(io), "MONITOR free ")
+        close(timer)
+        put!(gate, nothing)
+        wait(slow)
+        @test isempty(SM.running(m))
+    end
+
+    @testset "the verdict of the suite is green only when each part is known to pass (#3110)" begin
+        function job(name, result; attempt = 1)
+            r = result === nothing ? "null" : "\"$result\""
+            return "{\"name\":\"$name\",\"conclusion\":$r,\"status\":\"in_progress\"," *
+                   "\"run_attempt\":$attempt,\"html_url\":\"https://x/$attempt\"}"
+        end
+        function part(k, result; n = 3, kwargs...)
+            return job("test (1) / Part $k-of-$n - S - push", result; kwargs...)
+        end
+        page(jobs...) = "{\"jobs\":[" * join(jobs, ",") * "]}"
+        others = (job("test (1) / S - push", nothing),
+                  job("test (1) / Coverage ratchet", "failure"),
+                  job("test (2) / Part 1-of-3 - T - push", "failure"))
+        green = page(part(2, "success"), others..., part(1, "success"), part(3, "success"))
+        code, out, summary, calls = suite_verdict("success", green)
+        @test code == 0 && calls == 1 && !occursin("::error::", out)
+        @test [m[1] for m in eachmatch(r"^Part (\S+): success"m, out)] ==
+              ["1-of-3", "2-of-3", "3-of-3"]
+        @test count("| success |", summary) == 3 && occursin("The suite passed", summary)
+        # The API cannot overrule a red result of the matrix.
+        for result in ("failure", "cancelled", "skipped", "")
+            @test suite_verdict(result, green)[1] == 1
+        end
+
+        # Each word but `success` is red, for each part, whatever the matrix says. A lost runner reads
+        # `failure`, and a job at its limit `cancelled` or `timed_out`.
+        for k in 1:3, matrix in ("success", "failure"),
+            word in
+            ("failure", "cancelled", "timed_out", "neutral", "skipped", "stale", nothing)
+
+            jobs = page((part(i, i == k ? word : "success") for i in 1:3)...)
+            code, out, summary, _ = suite_verdict(matrix, jobs)
+            name = something(word, "no-result")
+            @test code == 1 && occursin("::error::Part $k-of-3 of the suite: $name.", out)
+            @test occursin("| [$k-of-3](https://x/1) | $name |", summary)
+            @test count("| success |", summary) == 2
+        end
+
+        # A part that no job runs is named: the first, a middle and the last, and all but one.
+        for k in 1:3
+            jobs = page((part(i, "success") for i in 1:3 if i != k)...)
+            code, out, summary, _ = suite_verdict("success", jobs)
+            @test code == 1 &&
+                  occursin("::error::Part $k-of-3 of the suite is missing", out)
+            @test count("::error::", out) == 1 && occursin("| $k-of-3 | missing |", summary)
+        end
+        @test count("is missing", suite_verdict("success", page(part(2, "success")))[2]) ==
+              2
+        # A part too many, and a matrix that counts other parts than the file does.
+        code, out, _ = suite_verdict("success", page((part(k, "success") for k in 1:4)...))
+        @test code == 1 && occursin("::error::Part 4-of-3 is not a part of the 3", out)
+        code, out, _ = suite_verdict("success",
+                                     page((part(k, "success"; n = 2) for k in 1:2)...))
+        @test code == 1 && occursin("Part 2-of-2 is not a part of the 3", out)
+        # The file must state the number.
+        for times in ("", "parts = 0\n", "parts = \"3\"\n")
+            @test suite_verdict("success", green; times)[1] == 1
+        end
+
+        # A run of the failed jobs again: the last attempt of each part counts, over two pages.
+        first_try = page(part(1, "success"), part(2, "failure"), part(3, "success"))
+        code, out, _ = suite_verdict("success",
+                                     first_try * page(part(2, "success"; attempt = 2)))
+        @test code == 0 && occursin("Part 2-of-3: success  https://x/2", out)
+        # One of two red parts run again: the other one is still red.
+        two_red = page(part(1, "success"), part(2, "failure"), part(3, "failure"))
+        @test suite_verdict("success", two_red * page(part(2, "success"; attempt = 2)))[1] ==
+              1
+
+        # No answer, an answer that is no JSON or that is cut, and an answer with no part: red after
+        # each try, and each part is named.
+        for answer in (nothing, "", "no json", green[1:(end - 5)], "{}", "[]", page(),
+                       page(others...))
+            code, out, summary, calls = suite_verdict("success", answer)
+            @test code == 1 && calls == 3 && count("is missing", out) == 3
+            @test occursin("::error::The API named no part", out)
+            @test count("| missing |", summary) == 3 &&
+                  occursin("no green verdict", summary)
+        end
+        # An API that answers late is green, and so is a result that arrives late.
+        for late in (nothing, "no json",
+                     page(part(1, "success"), part(2, "success"), part(3, nothing)))
+            code, _, _, calls = suite_verdict("success", late, green)
+            @test code == 0 && calls == 2
+        end
+        # A red part is known at once, and a cancelled run does not hold the next push.
+        @test suite_verdict("failure", first_try)[4] == 1
+        @test suite_verdict("cancelled", page())[4] == 1
+    end
+
+    @testset "a part with no coverage is named, and there is no verdict (#3110)" begin
+        JL = JoinLcovSeam
+        script = joinpath(@__DIR__, "..", ".github", "join_lcov.jl")
+        dir = mktempdir()
+        # `actions/download-artifact` gives each artifact a directory of its own, and one alone none.
+        put(dir, "lcov-1-of-3/lcov-1-of-3.info", "")
+        put(dir, "lcov-3-of-3.info", "")
+        put(dir, "lcov.info", "")
+        files = JL.part_files(dir)
+        @test sort!(collect(keys(files))) == ["1-of-3", "3-of-3"]
+        @test files["1-of-3"] == joinpath(dir, "lcov-1-of-3", "lcov-1-of-3.info")
+        @test JL.missing_parts(keys(files)) == ["2-of-3"]
+        @test isempty(JL.missing_parts(["2-of-2", "1-of-2"]))
+        @test_throws ErrorException JL.missing_parts(["1-of-2", "2-of-3"])
+        # The script stops before it needs a package, and writes no file.
+        out = joinpath(dir, "joined.info")
+        for (from, text) in ((dir, "No coverage from part 2-of-3"),
+                             (mktempdir(), "No part of the suite gave its coverage"),
+                             (joinpath(dir, "absent"), "No part of the suite gave its coverage"))
+            io = IOBuffer()
+            cmd = `$(Base.julia_cmd()) --startup-file=no $script $from $out`
+            p = run(pipeline(ignorestatus(cmd); stdout = io, stderr = io))
+            @test p.exitcode == 1 && occursin("::error::" * text, String(take!(io)))
+            @test !isfile(out)
+        end
     end
 
     @testset "run_files parses its options and its watchdog kills on time" begin

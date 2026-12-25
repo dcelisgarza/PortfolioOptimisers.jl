@@ -173,3 +173,24 @@ the runs of an old head names them.
    repository whose pull request closes, not of a `dev-` branch alone.
 4. **No sync.** `SyncDev.yml` is removed, because no branch follows `main`. This replaces item 5 of
    the amendment of 2026-11-24.
+
+## Amendment (2026-12-25): the check of the suite is the verdict over its parts
+
+The suite runs in four jobs (ADR 0003, amendment of 2026-12-25). The required check keeps its name,
+`test (1, ubuntu-latest, x64, false) / Julia 1 - ubuntu-latest - x64 - push`, so the ruleset and
+`.github/rulesets/protect-main.json` do not change. The name belongs to the job `verdict` now.
+
+- **The job runs under `always()`.** GitHub skips a job whose `needs` failed, and a skipped required
+  check counts as passed. A merge would then not wait for a red part.
+- **It is green only when it knows that each part passed.** The result of the matrix must be
+  `success`, the API must name each part that `test/suite_times.toml` counts and no other, and the
+  last result of each must be `success`. A part that failed, was cancelled, timed out, lost its
+  runner or is missing is red. An API that gives no answer after some tries is red too, and a run of
+  the `verdict` job again cures it. The result of the matrix alone is not enough: it says nothing of a
+  part that the matrix lost, and GitHub does not document what it reads when a session runs one of
+  two red parts again.
+- **The parts are not required.** Their names change with the number of parts, and a required name that
+  no job carries blocks each merge.
+
+`test/test_49_coverage_attribution_census.jl` compares the name of the job with the context of the
+ruleset.
