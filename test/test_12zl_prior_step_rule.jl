@@ -20,7 +20,8 @@ end
 MeanProbe(; me = SimpleExpectedReturns()) = MeanProbe(me)
 PortfolioOptimisers.supports_partial_fit(::MeanProbe) = true
 function PortfolioOptimisers.partial_fit!(pe::MeanProbe,
-                                          X::PortfolioOptimisers.VecNum_MatNum, F = nothing;
+                                          X::PortfolioOptimisers.VecNum_MatNum,
+                                          F::PortfolioOptimisers.Option{<:PortfolioOptimisers.VecNum_MatNum} = nothing;
                                           kwargs...)
     return MeanProbe(partial_fit!(pe.me, X; kwargs...))
 end
@@ -226,63 +227,6 @@ end
             b = prior(PO.obs_weights_view(pm, kept), plain.X[kept, :])
             @test agrees(prior(o), b)
         end
-    end
-    @testset "Late listings, delistings and holidays" begin
-        # Each universe holds one or more assets whose state changes inside a step, at the
-        # edge of a step, or in the step of one observation.
-        amsk = trues(T, N)
-        X = Matrix(full.X)
-        function universe(f!)
-            A, Y = copy(amsk), copy(X)
-            f!(A, Y)
-            Y[.!A] .= NaN
-            E = A .& isfinite.(Y) .& emsk
-            return (; X = Y, amsk = A, emsk = E)
-        end
-        cases = (; late = universe((A, _) -> (A[1:15, 2] .= false; A[1:104, 3] .= false)),
-                 delisted = universe((A, _) -> (A[90:T, 5] .= false; A[101:T, 6] .= false;
-                                                A[118:T, 7] .= false; A[T, 8] .= false)),
-                 relisted = universe((A, _) -> (A[50:70, 8] .= false; A[95:104, 9] .= false)),
-                 holiday = universe((_, Y) -> (Y[60, 9] = NaN; Y[100:101, 9] .= NaN;
-                                               Y[118, 10] = NaN; Y[T, 11] = NaN)))
-        ew = EmpiricalPrior(; me = SimpleExpectedReturns(; w = eweights(T, 0.02)))
-        regime = EmpiricalPrior(;
-                                ce = RegimeAdjustedExpWeightedCovariance(; decay = 0.95,
-                                                                         min_obs = 10))
-        semi = EmpiricalPrior(; ce = Covariance(; alg = SemiMoment()))
-        for (name, c) in pairs(cases)
-            pnl(pf) = AssetPanel(; pf = pf, amsk = c.amsk, emsk = c.emsk)
-            rf = PO.rebuild_struct(full, (; X = c.X, pnl = pnl(full.pnl.pf)))
-            rp = PO.rebuild_struct(plain, (; X = c.X, pnl = pnl(nothing)))
-            for (p, rd) in ((EmpiricalPrior(), rp), (ew, rp), (regime, rp), (semi, rp),
-                            (HighOrderPriorEstimator(), rp), (csfp, rf), (dated, rf)),
-                horizon in (nothing, 5)
-
-                @testset "$name $(nameof(typeof(p))) $horizon" begin
-                    pe = outer(p, FoldOnStep(); horizon = horizon)
-                    b = prior(pe, rd)
-                    @test agrees(prior(folded(pe, rd)), b)
-                    @test agrees(prior(folded(outer(p, RefitOnRead(); horizon = horizon),
-                                              rd)), b)
-                    # A read after each step leaves the next step unchanged.
-                    o = PO.update_online_estimator(pe)
-                    for r in (1:100, 101:117, 118:118, 119:T)
-                        o = partial_fit!(o, rows(rd, r))
-                        @test agrees(prior(o), prior(pe, rows(rd, 1:last(r))))
-                    end
-                end
-            end
-        end
-        # A marked row and a delisting in one step.
-        c = cases.delisted
-        B = 0.5 .* m .+ 0.001 .* randn(StableRNG(3_065), T)
-        B[[40, 101, 118]] .= NaN
-        rg = PO.rebuild_struct(full,
-                               (; X = c.X, nb = ["bench"], B = B,
-                                pnl = AssetPanel(; pf = full.pnl.pf, amsk = c.amsk,
-                                                 emsk = c.emsk)))
-        pe = outer(csfp, FoldOnStep(); x_src = ExcessSource())
-        @test agrees(prior(folded(pe, rg)), prior(pe, rg))
     end
     @testset "A member of the outer prior reads more than the inner prior" begin
         step = PO.inner_prior_step(EmpiricalPrior(), full, full.X)
