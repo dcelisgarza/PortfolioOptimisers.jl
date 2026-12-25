@@ -336,51 +336,13 @@ assets is what keeps the JuMP families cheap.
         @test po.update_online_estimator(1.5) === 1.5
     end
 
-    @testset "A schedule reaches stateless fields only" begin
+    @testset "A schedule on a field that carries no state" begin
         cvr = split(online_cv, rd)
         n = length(cvr.train_idx)
-        # On the prior: refused at warm-up. The schedule is as long as the enumeration, so
-        # the fold count admits it and the refusal is the online arm's own. (A JuMP or
-        # hierarchical head's `opt` cannot hold a schedule at all: its bound refuses one at
-        # construction.)
-        sched_pe = MeanRisk(;
-                            opt = JuMPOptimiser(;
-                                                pe = TimeDependent(fill(EmpiricalPrior(),
-                                                                        n);
-                                                                   default = EmpiricalPrior()),
-                                                slv = slv))
-        err = try
-            cross_val_predict(sched_pe, rd, online_cv)
-            nothing
-        catch e
-            e
-        end
-        @test isa(err, ArgumentError) && occursin("`JuMPOptimiser.pe`", err.msg)
-        @test occursin("a batch scheme, such as `IndexWalkForward`", err.msg)
+        # `test_24i_online_step_schedule.jl` holds the schedules that swap the estimator with
+        # the state. A JuMP or hierarchical head's `opt` takes none: its bound refuses one at
+        # construction.
         @test_throws TypeError MeanRisk(; opt = TimeDependent([jopt]; default = jopt))
-        # A schedule of optimisers at the root.
-        sched_root = TimeDependent(fill(mr, n); default = mr)
-        err = try
-            cross_val_predict(sched_root, rd, online_cv)
-            nothing
-        catch e
-            e
-        end
-        @test isa(err, ArgumentError) && occursin("stateless fields only", err.msg)
-        @test occursin("a batch scheme, such as `IndexWalkForward`", err.msg)
-        # Both schedules run in batch, where a fold resolves them before it fits.
-        @test length(cross_val_predict(sched_pe, rd, batch_cv).pred) == n
-        @test length(cross_val_predict(sched_root, rd, batch_cv).pred) == n
-        # The step's own refusals say the same thing.
-        for bad in (sched_pe, sched_root)
-            err = try
-                partial_fit!(bad, rows(rd, 1:1))
-                nothing
-            catch e
-                e
-            end
-            @test isa(err, ArgumentError) && occursin("stateless fields only", err.msg)
-        end
         # A schedule on `wb` composes, and the state threads unchanged through the swap:
         # the online run equals the expanding batch run under the same schedule.
         wbs = [WeightBounds(; lb = 0.0, ub = 0.3 + 0.05 * (i - 1)) for i in 1:n]
@@ -454,6 +416,11 @@ assets is what keeps the JuMP families cheap.
         @test isnothing(po.online_wrapper_path(nothing))
         @test isnothing(po.online_wrapper_path(TimeDependent([EmpiricalPrior()];
                                                              default = EmpiricalPrior())))
+        # A wrapper in an entry has the path of the entry.
+        @test po.online_wrapper_path(TimeDependent([EmpiricalPrior(), ope])) == "val[2]"
+        @test po.online_wrapper_path(TimeDependent(ope)) == "val"
+        @test po.online_wrapper_path(TimeDependent([EmpiricalPrior()]; default = ope)) ==
+              "default"
         # The plain `optimise`, on a naive host, a JuMP head, a hierarchical head, and a
         # meta-optimiser: the path and both exits are in the message.
         for (opt, path) in

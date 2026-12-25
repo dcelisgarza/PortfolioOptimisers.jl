@@ -65,7 +65,7 @@ Each rule of the intensity that reads a shape at the centre zero reads this boun
 
 # Returns
 
-  - `lo::Number`: The bound, at most one.
+  - `lo::Number`: The bound, at most one. With one asset, a line is the whole space, and the bound is the one of [`tyler_intensity_bound`](@ref).
 
 # Related
 
@@ -78,21 +78,23 @@ Each rule of the intensity that reads a shape at the centre zero reads this boun
   - $(ref_dict[:ollila2014]) Section V, Theorem 3.
 """
 function line_intensity_bound(W::MatNum, wt::VecNum)
-    lo = tyler_intensity_bound(W, wt)
     p = size(W, 2)
-    if count(!iszero, wt) <= p
+    # With one asset, a line is the whole space, and it refuses no fit.
+    if isone(p)
+        return tyler_intensity_bound(W, wt)
+    end
+    va = away_weights(W, wt)
+    lo = tyler_intensity_bound(W, va)
+    away = findall(!iszero, va)
+    if length(away) <= p
         return lo
     end
     nrm = vec(sum(abs2, W; dims = 2))
     nrm .= sqrt.(nrm)
-    away = findall(i -> !iszero(wt[i]) && !iszero(nrm[i]), eachindex(wt, nrm))
-    if isempty(away)
-        return lo
-    end
-    v = wt[away]
+    v = va[away]
     # The read of the lines takes views of the rows and their lengths, and copies no row.
     wl = line_weight(view(W, away, :), v, view(nrm, away))
-    return max(lo, one(lo) - sum(v) / (p * wl))
+    return max(lo, one(lo) - sum(v) / (p * widen_if_integer(wl)))
 end
 """
     subspace_intensity_bound(test::LineShareTest, W::MatNum, wt::VecNum, off_hull::Bool,
@@ -155,13 +157,14 @@ end
 function subspace_intensity_bound(::SubspaceShareTest, W::MatNum, wt::VecNum,
                                   off_hull::Bool, rho::Number)
     lo = tyler_intensity_bound(W, wt, off_hull)
-    nrm = vec(sum(abs2, W; dims = 2))
-    nrm .= sqrt.(nrm)
-    away = findall(i -> !iszero(wt[i]) && !iszero(nrm[i]), eachindex(wt, nrm))
+    va = away_weights(W, wt)
+    away = findall(!iszero, va)
     if isempty(away)
         return lo
     end
-    v = wt[away]
+    nrm = vec(sum(abs2, W; dims = 2))
+    nrm .= sqrt.(nrm)
+    v = va[away]
     p = size(W, 2)
     share = sum(v) / p
     d, proper = largest_subspace_share(view(W, away, :) ./ view(nrm, away), v,
@@ -204,7 +207,7 @@ function assert_tyler_share(test::AbstractSubspaceShareTest, X::MatNum, wt::VecN
     D ./= transpose(s)
     lo = subspace_intensity_bound(test, D, wt, off_hull, zero(eltype(D)))
     @argcheck(lo < zero(lo),
-              SingularFitError("the Tyler shape with no shrinkage does not exist or is not unique on this sample: a subspace through the fixed centre, such as the line of a run of equal rows, holds its share of the weight of the observations or more. Use a shrinkage, such as `shr = TylerShrinkage()`, with an intensity above $lo for `PenalisedShrinkage`, or a longer window"))
+              SingularFitError("the Tyler shape with no shrinkage does not exist or is not unique on this sample: a subspace through the fixed centre, such as the line of one heavy observation or of a run of equal rows, holds its share of the weight of the observations away from the centre or more. Use a shrinkage, such as `shr = TylerShrinkage()`, with an intensity above $lo for `PenalisedShrinkage`, or a longer window"))
     return nothing
 end
 """
@@ -364,7 +367,7 @@ The rows before the basis row `k + 1` of `b` lie in the span of the first `k` ba
 function leading_share(ord::AbstractVector{<:Integer}, b::AbstractVector{<:Integer},
                        v::VecNum)
     d = zero(eltype(v)) / 1
-    s, k = zero(eltype(v)), 0
+    s, k = zero(widen_if_integer(eltype(v))), 0
     for i in ord
         if i == b[k + 1]
             if k > 0
