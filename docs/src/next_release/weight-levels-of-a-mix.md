@@ -21,9 +21,11 @@ PortfolioOptimisers.schur_repair_flag(::MyAlgorithm, flag::Bool, ::Number) = fla
 
 **A slot of a [`JuMPWeightFinaliser`](@ref) can need a few solves.** The finaliser has one solve when the assets of zero risk can hold the book inside the slot. Otherwise it has up to two solves for each Weight Level that the book uses, and one more.
 
-**A penalty beside a slot has two forms.** They differ only when a slot cuts the assets of zero risk, under a relative deviation and a norm that is not squared. The new field `pen` of [`ErrorWeightFinaliser`](@ref) picks the form:
+**A cardinality slot can miss the limit.** With an integer variable the sequence of solves is not always the limit when a slot cuts the assets of zero risk. The docstring of [`solve_finaliser_programme!`](@ref PortfolioOptimisers.solve_finaliser_programme!) states the reason and the numbers. A book that the assets of zero risk can hold keeps its limit.
 
-- [`LimitPenaltyPlacement`](@ref), the default, gives the exact limit of the programme. The penalty comes before the deviation of the assets of zero risk, so its size has no effect.
+**A penalty beside a slot has two forms.** They differ only when a slot cuts the assets of zero risk or a floor holds another asset, under a relative deviation and a norm that is not squared. The new field `pen` of [`ErrorWeightFinaliser`](@ref) picks the form:
+
+- [`LimitPenaltyPlacement`](@ref), the default, gives the exact limit of the programme. The penalty comes before the deviation of the assets of zero risk. Its size has no effect, unless a level between has the order of the penalty and shares its stage.
 - [`LevelZeroPenaltyPlacement`](@ref) adds the penalty to the deviation of these assets. The weights then move smoothly with the size of the penalty.
 
 Take a book that holds `[0.7, 0.3]` in two assets of zero risk. Two other assets have inverse risks in the ratio 1 to 2. A slot holds the first two assets at 0.4 together, and the block has an L2 penalty of 0.5. The default gives `[0.2, 0.2, 0.12, 0.48]`, and the second form gives `[0.19384, 0.20616, 0.12, 0.48]`:

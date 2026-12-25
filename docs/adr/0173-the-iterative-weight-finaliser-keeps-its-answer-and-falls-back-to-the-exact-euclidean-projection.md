@@ -123,14 +123,29 @@ on one of the other assets it did not reach the fallback: that asset took the wh
    A penalty of the block belongs to level zero, except under a norm that is not squared. The small
    risk gives it a level of its own there, `K (p - 1) / p` (`penalty_level`), with a stage before
    level zero, as in the second stage of a `DiagonalProjection`. That is the exact limit, and its
-   answer does not read the size of the penalty. The maintainer ruled on 2026-12-25 that it is the
+   answer reads the size of the penalty only when a level shares the stage. A floor can hold a weight
+   above the active level. Each level under the penalty is then free in the stage of the penalty
+   (`release_penalty_stages!`), and under an L-infinity norm so is the level of the floor, up to the
+   norm that the floors set. The maintainer ruled on 2026-12-25 that it is the
    default, and that the smooth form is a second type. The field `pen` of `ErrorWeightFinaliser`
    holds the choice, `LimitPenaltyPlacement` or `LevelZeroPenaltyPlacement`, two real procedures and
    so two types (ADR 0222). The field sits there because only a relative deviation reads it.
-   The stage of a strictly convex penalty, L2 or Lp, ends the sequence, because its book is unique.
+   A solver can fail on a level that can hold the budget, and the place of the penalty then has the
+   wrong level. When the last stage leaves no more than a rounding weight, the stage under it is solved
+   again (`settle_active_stage!`). A stated infeasibility keeps the stage, and another failure is a
+   failure of the finaliser. A fixed tolerance on the weights alone gave a wrong book with loose solver
+   tolerances.
+   The stage of a strictly convex penalty, L2 or Lp, ends the sequence, because its book is unique
+   when each free asset is released.
    No row holds that penalty, so no slack moves the weights: a row that held it moved them by
    `1.5e-4`. An integer variable can tie two books, and a custom term has no known curvature, so a
    row holds the penalty in these two cases.
+   With an integer variable the sequence is not always the limit. An asset above level zero that a
+   binary excludes has a relative deviation of one, a holding of the size of its target has none, and
+   that holding takes weight from the other levels. Under the L1 norm and a cardinality slot that cuts
+   level zero, the sequence gave the limit in 24 of 90 random books. A count of the excluded assets in
+   the last stage gave 74 of 90. The exact choice needs the dual values of a mixed-integer stage. The
+   docstring states the limit of the method.
 3. **The loop gives the exact limit under a floor.** At a small positive risk the loop pins an asset
    at a floor under its share and never frees it, so it has no sharp limit there. The exact limit
    gives the asset its share.

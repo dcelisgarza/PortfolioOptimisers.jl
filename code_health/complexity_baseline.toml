@@ -5,7 +5,7 @@
 julia = "1.13.5"
 code_complexity = "0.2.0"
 julia_syntax = "1.0.2"
-commit = "db06a40cdf"
+commit = "160792c269"
 
 [file]
 "ext/PortfolioOptimisersCovarianceEstimationExt.jl" = { cyc = 7, cog = 6, arg = 5, macros = [] }
@@ -481,7 +481,7 @@ commit = "db06a40cdf"
 "src/17_Optimisation/13_Blend/01_Blend.jl" = { cyc = 5, cog = 5, arg = 13, macros = ["@propagatable"] }
 "src/17_Optimisation/13_Blend/02_BlendCandidates.jl" = { cyc = 5, cog = 8, arg = 4, macros = [] }
 "src/17_Optimisation/13_Blend/03_BlendPredictions.jl" = { cyc = 6, cog = 10, arg = 7, macros = [] }
-"src/17_Optimisation/14_LevelledWeightProgramme.jl" = { cyc = 9, cog = 12, arg = 10, macros = [] }
+"src/17_Optimisation/14_LevelledWeightProgramme.jl" = { cyc = 9, cog = 11, arg = 10, macros = [] }
 "src/18_ExpectedReturns/01_ExpectedReturns.jl" = { cyc = 3, cog = 4, arg = 9, macros = ["@propagatable"] }
 "src/18_ExpectedReturns/02_BrinsonAttribution.jl" = { cyc = 2, cog = 1, arg = 7, macros = [] }
 "src/18_ExpectedReturns/03_PerformanceSummary.jl" = { cyc = 8, cog = 10, arg = 30, macros = [] }

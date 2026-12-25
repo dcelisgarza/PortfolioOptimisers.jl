@@ -227,7 +227,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Puts the Objective Penalty where the limit of the programme at a risk of zero has it.
 
-This is the default, and it is the exact limit. Under a norm that is not squared, the deviation of the assets of zero risk can vanish faster than the penalty. The penalty then comes before that deviation. The deviation decides only among the books of least penalty, and the size of the penalty has no effect on the book.
+This is the default, and it is the exact limit. Under a norm that is not squared, the deviation of the assets of zero risk can vanish faster than the penalty. The penalty then comes before that deviation. The deviation decides only among the books of least penalty. The size of the penalty then has no effect on the book. The exception is a level between that has the order of the penalty, because it shares the stage.
 
 [`solve_finaliser_programme!`](@ref) states the order of the solves, and [`penalty_level`](@ref) states the place.
 

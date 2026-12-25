@@ -398,6 +398,118 @@ end
         @test !PO.strictly_convex_term([L2Regularisation(; val = 0.0)])
     end
 
+    @testset "A floor above the active level" begin
+        # The penalty comes before the levels under its own, so their assets are free when a
+        # solve minimises it. Each expected book minimises half the sum of the squares over the
+        # weights that the floors and the caps leave.
+        l2 = L2Regularisation(; val = 0.5, alg = QuadraticRiskExpression())
+        c = [0.7, 0.3, 1, 2]
+        l2n, l3n, linf = L2Norm(), LpNorm(; p = 3), LInfNorm()
+        for (n, k, lb, x) in
+            ((linf, [0, 0, 1, 1], [0, 0, 0.1, 0.1], [0.35, 0.35, 0.1, 0.2]),
+             (linf, [0, 0, 1, 1], fill(0.05, 4), [0.425, 0.425, 0.05, 0.1]),
+             # Level one ties with the penalty: `w1 = 21 w3`.
+             (l2n, [0, 0, 1, 2], [0, 0, 0, 0.1], [18.9 / 43, 18.9 / 43, 0.9 / 43, 0.1]),
+             (l2n, [0, 0, 1, 3], [0, 0, 0, 0.1], [0.3, 0.3, 0.3, 0.1]),
+             (l3n, [0, 0, 1, 2], [0, 0, 0, 0.1], [0.3, 0.3, 0.3, 0.1]))
+            rc, w = fin(rel(n), c, k, free(4; lb = lb); l2 = l2)
+            @test solved(rc)
+            @test w ≈ x atol = 1e-5
+            # The smooth form leaves the assets of positive risk at their floors.
+            rc, w = fin(rel(n; pen = LevelZeroPenaltyPlacement()), c, k, free(4; lb = lb);
+                        l2 = l2)
+            @test solved(rc)
+            @test w[3:4] == lb[3:4]
+        end
+        # A linear penalty, the largest weight.
+        for slv in (clarabel, highs)
+            rc, w = fin(rel(linf), c, [0, 0, 1, 1], free(4; lb = [0, 0, 0.1, 0.1]);
+                        slv = slv, linf = 0.5)
+            @test solved(rc)
+            @test w ≈ [0.35, 0.35, 0.1, 0.2] atol = 1e-5
+        end
+        # True zeros have a level above each other one.
+        rc, w = fin(rel(l2n), [0.7, 0.3, 1, 0], [0, 0, 1, 0], free(4; lb = [0, 0, 0, 0.1]);
+                    l2 = l2)
+        @test solved(rc)
+        @test w ≈ [0.3, 0.3, 0.3, 0.1] atol = 1e-5
+        rc, w = fin(rel(linf), [0.5, 0.5, 0, 0], zeros(Int, 4),
+                    free(4; lb = [0, 0, 0.1, 0]); l2 = l2)
+        @test solved(rc)
+        @test w ≈ [0.4, 0.4, 0.1, 0.1] atol = 1e-5
+        # The active level shares the stage of the penalty: `81 w2 = (1 + 20 / 2.25) w3`.
+        c = [1.0, 0.5, 1.5, 2]
+        rc, w = fin(rel(l2n), c, [0, 1, 1, 2], free(4; lb = [0, 0, 0, 0.1]);
+                    lcse = rows([1.0 0 0 0], [0.1]), l2 = l2)
+        a2, a3 = 81, 1 + 20 / 2.25
+        @test solved(rc)
+        @test w ≈ [0.1, 0.8 * a3 / (a2 + a3), 0.8 * a2 / (a2 + a3), 0.1] atol = 1e-4
+        # The active level is above the penalty, so its term comes first.
+        rc, w = fin(rel(l2n), ones(4), [0, 1, 2, 3], free(4; lb = [0, 0, 0, 0.1]);
+                    lcse = rows([1.0 1 0 0], [0.4]), l2 = l2)
+        @test solved(rc)
+        @test w ≈ [0.2, 0.2, 0.5, 0.1] atol = 1e-5
+    end
+
+    @testset "A solve that fails on a stage that can hold the budget" begin
+        l2 = L2Regularisation(; val = 0.05, alg = QuadraticRiskExpression())
+        c = [0.7, 0.3, 1, 2]
+        slot = rows([1.0 0 0 0], [0.6])
+        # The solver raises on the calls `bad`, and it solves each other one.
+        function fails(solver, bad)
+            n = Ref(0)
+            make() =
+                if (n[] += 1) in bad
+                    error("the test stops the solver")
+                else
+                    solver.solver()
+                end
+            return Solver(; name = :fails, solver = make, settings = solver.settings,
+                          check_sol = solver.check_sol)
+        end
+        # A solver with loose tolerances leaves weights near 1e-6 on the stages above zero.
+        loose = Solver(; name = :loose, solver = Clarabel.Optimizer,
+                       settings = Dict("verbose" => false, "tol_gap_abs" => 1e-5,
+                                       "tol_gap_rel" => 1e-5, "tol_feas" => 1e-6),
+                       check_sol = (; allow_local = true, allow_almost = true))
+        for n in (L2Norm(), LpNorm(; p = 3), LInfNorm()),
+            (k, bad) in (([0, 0, 1, 1], 1:1), ([0, 0, 1, 2], 1:2)), slv in
+                                                                    (clarabel, loose)
+
+            rc, w = fin(rel(n), c, k, free(4); slv = fails(slv, bad), lcse = slot, l2 = l2)
+            @test solved(rc)
+            @test w ≈ [0.6, 0.4, 0, 0] atol = 1e-3
+            @test all(iszero, w[3:4])
+        end
+        # A second failure on the same stage is a failure of the finaliser.
+        rc, _ = fin(rel(L2Norm()), c, [0, 0, 1, 1], free(4); slv = fails(clarabel, (1, 3)),
+                    lcse = slot, l2 = l2)
+        @test isa(rc, OptimisationFailure)
+        # A slot that leaves a very small weight to level one. The solver states that level
+        # zero cannot hold the budget, so the penalty comes first.
+        rc, w = fin(rel(LInfNorm()), c, [0, 0, 1, 1], free(4);
+                    lcse = rows([1.0 1 0 0], [0.99995]), l2 = l2)
+        @test solved(rc)
+        @test w[1:2] ≈ [0.499975, 0.499975] atol = 1e-4
+        # A solver with no cone for the norm is a failure, and it raises nothing.
+        rc, _ = fin(rel(L2Norm()), c, [0, 0, 1, 1], free(4); slv = highs,
+                    lcse = rows([1.0 1 0 0], [0.4]))
+        @test isa(rc, OptimisationFailure)
+        status(s) = Dict(:a => Dict(:termination_status => s))
+        @test PO.states_infeasible(status(JuMP.MOI.INFEASIBLE))
+        @test !PO.states_infeasible(status(JuMP.MOI.TIME_LIMIT))
+        @test !PO.states_infeasible(Dict(:a => Dict(:optimize! => ErrorException("x"))))
+    end
+
+    @testset "A log-barrier stage fixes the assets that it leaves at zero" begin
+        c, k = [0.6, 0.4, 3, 2, 1, 0.5], [0, 0, 1, 1, 1, 2]
+        rc, w = fin(LogBarrierProjection(), c, k, free(6; ub = [1, 1, 0.5, 1, 1, 1]);
+                    lcse = rows([1.0 1 0 0 0 0], [0.4]))
+        @test solved(rc)
+        @test w[3:4] ≈ [0.5, 0.1] atol = 1e-5
+        @test all(iszero, w[5:6])
+    end
+
     @testset "Two sets of assets that share the least term" begin
         # One asset of level zero holds 0.8, and each of the two gives the same penalty. The
         # deviation of level zero then decides, so the answer is the larger target.

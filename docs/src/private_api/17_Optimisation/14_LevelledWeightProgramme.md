@@ -1,5 +1,5 @@
 ```@meta
-Description = "Levelled weight programme, private API of PortfolioOptimisers.jl: solve_finaliser_programme!, solve_level_stages!, release_level_stages!, solve_least_term!, …"
+Description = "Levelled weight programme, private API of PortfolioOptimisers.jl: solve_finaliser_programme!, solve_level_stages!, release_level_stages!, …"
 ```
 
 # Levelled weight programme: private API
@@ -8,6 +8,11 @@ Description = "Levelled weight programme, private API of PortfolioOptimisers.jl:
 solve_finaliser_programme!
 solve_level_stages!
 release_level_stages!
+settle_active_stage!
+states_infeasible
+held_stage
+place_penalty_stage!
+release_penalty_stages!
 solve_least_term!
 level_stages
 level_rates
