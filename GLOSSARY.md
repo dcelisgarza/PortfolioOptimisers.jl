@@ -390,7 +390,7 @@ The field `form` of `QuadratureSumDraws` is the rule for the weighted sum of the
 
 **Constant Series Rule**
 The rule (`AbstractConstantSeriesRule`, the keyword `constant`) that decides when a return series is constant to round-off. Such a series has a volatility of zero, so it has no Sharpe ratio and no correlation. The rule reads the largest deviation from the mean `d`, the number of entries `n`, the largest absolute entry `a` and the size `c` of the terms whose difference is an entry, which is one for a return, through `is_round_off_spread`.
-`PriceRatioRoundOff`, the default, tests `d <= eps * (n * a + 3c)`. The error of the mean grows with the number of entries, and the round-off of a price ratio does not. `EntryCountRoundOff` tests `d <= eps * n * (a + c)`. It also reads a book that multiplies a cash account as constant over a long series, and in `Float32` it reaches ordinary series.
+`PriceRatioRoundOff`, the default, tests `d <= min(n * eps, 1/2) * a + 3 * eps * c`. The error of the mean grows with the number of entries, and the round-off of a price ratio does not. `EntryCountRoundOff` tests `d <= min(n * eps, 1/2) * (a + c)`. It also reads a book that multiplies a cash account as constant over a long series, and in `Float32` it reaches ordinary series.
 A series that is no difference of terms, such as an information coefficient, has `c = 0`. The two rules then give one bound, the bound of a Mean Test, so a function that reads coefficients alone takes no rule (#3071).
 *Avoid*: confusing it with the Constant Choice Rule and the Constant View Rule, whose keyword or field is `constant` too.
 

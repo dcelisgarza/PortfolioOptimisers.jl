@@ -1524,7 +1524,7 @@ Return the mean of the finite entries of a series, their count, the series centr
 
 A missing entry is zero in the centred series, so it adds nothing to a sum of products. The centred series starts and stops at a finite entry. The span rule sets the span that the bandwidth and the history rule read.
 
-A series whose spread is round-off of its mean is constant: every entry of `d` is zero, so the long-run variance is not positive and the test answers `NaN`. The sum of a constant series over its count can miss its value, as `sum(fill(0.03, 100)) / 100` does, and two entries one unit in the last place apart, such as `0.3` and `0.1 + 0.2`, have a spread of the same size. The computed mean of ``n`` entries misses the exact mean by at most about ``n \\epsilon / 2`` times the largest absolute entry, the bound of a recursive sum, with ``\\epsilon`` the [`round_off_unit`](@ref) of the type of the mean. A largest absolute deviation of at most ``n \\epsilon`` times the largest absolute entry cannot be told apart from that error, and its t-statistic is of the order of ``1 / \\epsilon``. An exact number type has ``\\epsilon = 0``, so only an exactly constant series is constant.
+A series whose spread is round-off of its mean is constant: every entry of `d` is zero, so the long-run variance is not positive and the test answers `NaN`. The sum of a constant series over its count can miss its value, as `sum(fill(0.03, 100)) / 100` does, and two entries one unit in the last place apart, such as `0.3` and `0.1 + 0.2`, have a spread of the same size. The computed mean of ``n`` entries misses the exact mean by at most about ``n \\epsilon / 2`` times the largest absolute entry, the bound of a recursive sum, with ``\\epsilon`` the [`round_off_unit`](@ref) of the type of the mean. A largest absolute deviation of at most ``n \\epsilon`` times the largest absolute entry cannot be told apart from that error, and its t-statistic is of the order of ``1 / \\epsilon``. The factor ``n \\epsilon`` stops at one half, as [`is_round_off_spread`](@ref) states. An exact number type has ``\\epsilon = 0``, so only an exactly constant series is constant.
 
 # Arguments
 
@@ -1672,7 +1672,7 @@ Two rounded prices and one division make a return. Three errors of the size of t
 
 ```math
 \\begin{align}
-d &\\leq \\epsilon \\left(n a + 3 c\\right)\\,.
+d &\\leq \\min\\left(n \\epsilon, \\tfrac{1}{2}\\right) a + 3 \\epsilon c\\,.
 \\end{align}
 ```
 
@@ -1719,7 +1719,7 @@ The bound of this rule grows with the number of entries, in both of its errors. 
 
 ```math
 \\begin{align}
-d &\\leq n \\epsilon \\left(a + c\\right)\\,.
+d &\\leq \\min\\left(n \\epsilon, \\tfrac{1}{2}\\right) \\left(a + c\\right)\\,.
 \\end{align}
 ```
 
@@ -1779,19 +1779,23 @@ The three methods test, in order:
 
 ```math
 \\begin{align}
-d &\\leq n \\epsilon c\\,,\\\\
-d &\\leq \\epsilon \\left(n a + 3 c\\right)\\,,\\\\
-d &\\leq n \\epsilon \\left(a + c\\right)\\,.
+d &\\leq h c\\,,\\\\
+d &\\leq h a + 3 \\epsilon c\\,,\\\\
+d &\\leq h \\left(a + c\\right)\\,,\\\\
+h &= \\min\\left(n \\epsilon, \\tfrac{1}{2}\\right)\\,.
 \\end{align}
 ```
 
 Where:
 
   - ``d``: Largest absolute deviation of an entry from the mean of the series.
+  - ``h``: Share of the largest entry that the error of the mean can reach.
   - ``n``: Number of entries.
   - ``\\epsilon``: The [`round_off_unit`](@ref) of the type of ``d``.
   - ``a``: Largest absolute entry.
   - ``c``: Size of the numbers that the round-off of the series comes from. It is the largest absolute entry in the first line. In the last two it is the size of the terms whose difference is an entry.
+
+The term ``n \\epsilon`` is a bound for the worst order of a sum. At ``1 / \\epsilon`` entries it is one. The deviations of an ordinary series are about ``a`` at most. With no limit, each such series is constant. The share ``h`` thus stops at one half. This limit starts at ``1 / (2 \\epsilon)`` entries: about 4.2 million in `Float32`, and 512 in `Float16`.
 
 A bound comes from the data and from their number type. A `NaN` deviation gives `false`. The bound reads the type of the series alone. Returns that were computed in `Float32` and converted to `Float64` keep the round-off of `Float32`, and no rule of the library sees it. The same is true of the product of `Float32` returns with `Float64` weights.
 
@@ -1816,15 +1820,17 @@ A bound comes from the data and from their number type. A `NaN` deviation gives 
   - [`round_off_unit`](@ref)
 """
 function is_round_off_spread(d::Number, c::Number, n::Integer)
-    return d <= n * round_off_unit(typeof(d)) * c
+    u = round_off_unit(typeof(d))
+    return d <= min(n * u, one(u) / 2) * c
 end
 function is_round_off_spread(::PriceRatioRoundOff, d::Number, a::Number, c::Number,
                              n::Integer)
-    return d <= round_off_unit(typeof(d)) * (n * a + 3 * c)
+    u = round_off_unit(typeof(d))
+    return d <= min(n * u, one(u) / 2) * a + 3 * u * c
 end
 function is_round_off_spread(::EntryCountRoundOff, d::Number, a::Number, c::Number,
                              n::Integer)
-    return d <= n * round_off_unit(typeof(d)) * (a + c)
+    return is_round_off_spread(d, a + c, n)
 end
 """
     sample_mean_std(x::Union{VecNum, Iterators.Filter}, c::Number = zero(eltype(x)),

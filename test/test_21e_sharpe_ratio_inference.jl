@@ -295,7 +295,25 @@ end
             @test !PO.is_round_off_spread(r, nextfloat(b0), a, zero(T), n)
         end
         @test PO.is_round_off_spread(n * eps(T) * a, a, n)
+        # The share of the largest entry stops at one half, from `1 / (2 eps)` entries on.
+        k = Int(inv(2 * eps(T)))
+        @test k * eps(T) == 1 // 2
+        for m in (k, k + 1, 2k, 100k)
+            for (r, b) in
+                ((PriceRatioRoundOff(), a / 2 + 3 * eps(T)), (count, (a + c) / 2))
+                @test PO.is_round_off_spread(r, b, a, c, m)
+                @test !PO.is_round_off_spread(r, nextfloat(b), a, c, m)
+            end
+            @test PO.is_round_off_spread(a / 2, a, m)
+            @test !PO.is_round_off_spread(nextfloat(a / 2), a, m)
+        end
     end
+    # A long series in a short type keeps its volatility. At 2000 entries the share of `Float16`
+    # would be 1.95, and no entry is so far from the mean.
+    x = Float16.(1e-2 .* randn(rng, 2000))
+    m, s = PO.sample_mean_std(x, one(Float16))
+    @test s == std(x; mean = m) > 0
+    @test any(!iszero, PO.zero_round_off_spread!(x .- m, trues(2000), m, 2000))
     # An exact number type has no round-off, so only an exactly constant series is constant.
     @test !PO.is_round_off_spread(PriceRatioRoundOff(), 1 // 1000, 1 // 1, 1 // 1, 10)
     @test !PO.is_round_off_spread(count, 1 // 1000, 1 // 1, 1 // 1, 10)

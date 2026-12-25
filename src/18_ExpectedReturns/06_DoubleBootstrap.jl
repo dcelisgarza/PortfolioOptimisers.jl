@@ -531,15 +531,12 @@ function StandardisedTrials(R::MatNum, rf::Number, constant::AbstractConstantSer
             # A column that is not tested leaves its place to the next one.
             z = view(Z, :, M + 1)
             z .= ifelse.(f, r .- m, zero(m))
-            # The bound of the rounding error of a mean grows with the count. It stops here at
-            # half of the largest return, so a long sample keeps its trials in a short type.
             u = round_off_unit(typeof(m))
-            k = floor(Int, min(n, inv(2 * u)))
             # `Z` can be in a wider type than the returns, whose round-off is that of `m`.
             d = oftype(m, maximum(abs, z))
             a = maximum(abs, x)
             s = sqrt(sum(abs2, z) / (n - 1))
-            if s > zero(s) && !is_round_off_spread(constant, d, a, one(m), k)
+            if s > zero(s) && !is_round_off_spread(constant, d, a, one(m), n)
                 M += 1
                 z ./= s
                 sr[M] = (m - rf) / s
