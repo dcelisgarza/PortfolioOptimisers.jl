@@ -495,7 +495,7 @@ Builds a factor model that maps factor returns to asset returns. Factor priors u
 
 **Penalised Regression Target**
 A regression target whose fit adds a penalty on the size of its coefficients, such as the elastic net. Its fit has no valid p-values, and it has fewer effective degrees of freedom than coefficients. The column of ones that an estimator adds for the intercept is not penalised. ADR 0223.
-In code it subtypes `AbstractPenalisedRegressionTarget`, and `ElasticNet` is the library member. `Lasso` is a preset of `ElasticNet`, with the penalty on the absolute values alone. An algorithm of the target, `CoordinateDescent`, solves the fit. An estimator names its column of ones with `factory(tgt, InterceptColumn(k))` before the fit, and an unpenalised target ignores the call.
+In code it subtypes `AbstractPenalisedRegressionTarget`, and `ElasticNet` is the library member. `Lasso` is a preset of `ElasticNet`, with the penalty on the absolute values alone. An algorithm of the target solves the fit: `CoordinateDescent` for every elastic net, or `LeastAngleRegression`, which is exact for a lasso and is the default of `Lasso`. An estimator names its column of ones with `factory(tgt, InterceptColumn(k))` before the fit, and an unpenalised target ignores the call.
 *Avoid*: Objective Penalty and regularisation penalty, which penalise the portfolio weights, not the coefficients of a fit.
 
 **Penalty Strength**
@@ -523,6 +523,11 @@ The inverse of a covariance matrix. In code it is the field `theta` of a `Graphi
 **Penalty Scale**
 The size that divides each asset before a Graphical Lasso applies its penalty. On the standard deviations the penalty reads correlations, and with no scale it reads covariances. ADR 0258.
 In code it is the `scale` field of `GraphicalLassoCovariance`: `CorrelationScale()`, the default, or `nothing`. A rule of the user subtypes `AbstractPenaltyScale`.
+
+**Strength Path**
+The fits of a lasso at every Penalty Strength, from the smallest strength at which each penalised coefficient is zero down to zero. The coefficients are linear in the strength between two knots, and a knot is a strength at which a coefficient becomes zero or leaves zero. The fits at the knots thus give every fit. ADR 0223.
+In code `strength_path` returns the fit at each knot, in decreasing order of the strength.
+*Avoid*: regularisation path for a grid of strengths, which holds no knot.
 
 **Duality Gap**
 An upper bound on the distance between the objective of a Penalised Regression Target or a Graphical Lasso at the answer of a fit and its minimum. It reads the answer alone, so it holds for every algorithm. ADR 0223, ADR 0258.
