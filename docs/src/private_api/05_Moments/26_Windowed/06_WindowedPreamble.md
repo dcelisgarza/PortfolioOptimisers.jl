@@ -26,7 +26,7 @@ reads_me_beside_mean
 part_fits
 expanding_panel_series
 coverage_variance_series
-reads_panel_fields
+reads_panel_fields(::Any)
 reduces_each_window
 variance_series(est, w::Option{<:ObsWeights}, window::Option{<:Int_VecInt}, X::MatNum, pnl::Option{<:AssetPanel})
 SeedWindowed
