@@ -229,6 +229,23 @@ end
     # At a zero threshold the prior reads no correlation, so the step takes `ce`.
     @test partial_fit!(csfp(; ce = ce), rd) isa CrossSectionalFactorPrior
     @test PO.folds_correlation_rows(Covariance()) && !PO.folds_correlation_rows(ce)
+    # The regression target of a Return Forecast is fitted again over the matured samples.
+    seed_ve = WindowedVariance(; window = 10, rule = SeedWindow())
+    vol = ExpWeightedVolatility(; ce = seed_ve)
+    forecast(d; kw...) = TargetReturnForecast(;
+                                              scores = DescriptorScores(;
+                                                                        descriptors = [d]),
+                                              kw...)
+    @test refused(csfp(;
+                       rfe = forecast(Passthrough(; field = "a");
+                                      tgt = ElasticNet(; ve = seed_ve))), "rfe.tgt.ve.rule",
+                  rd)
+    # The window of a Descriptor belongs to each observation, so the step takes it.
+    for tgt in (LinearModel(), ElasticNet())
+        pe = csfp(; rfe = forecast(vol; tgt = tgt))
+        @test PO.seed_window_path(pe) == "rfe.scores.descriptors[1].ce.rule"
+        @test isnothing(PO.assert_carry_members(pe, nothing))
+    end
     # A rolling window stays legal, and equals the batch fit.
     roll = EmpiricalPrior(;
                           me = PriorExpectedReturns(;
@@ -245,4 +262,40 @@ end
     g = partial_fit!(partial_fit!(seeded, X[1:30, :]), X[31:60, :])
     @test isapprox(prior(f).mu, prior(g).mu; rtol = 1e-10)
     @test !isapprox(prior(f).mu, prior(roll, X).mu; rtol = 1e-6)
+end
+
+@testset "A block with no observation does not spend a seed window (#3072)" begin
+    PO = PortfolioOptimisers
+    X = 0.01 .* randn(StableRNG(30_723), 60, 4)
+    ew = ExpWeightedExpectedReturns(; decay = 0.95, min_obs = 5)
+    seeded(; kw...) = (; window = 40, rule = SeedWindow(), kw...)
+    # A step of no rows. The window of the co-moment then cuts the next step.
+    host = HighOrderPriorEstimator(;
+                                   pe = PO.update_online_estimator(Online(EmpiricalPrior())),
+                                   kte = WindowedCokurtosis(;
+                                                            seeded(; kte = Cokurtosis())...),
+                                   ske = WindowedCoskewness(;
+                                                            seeded(; ske = Coskewness())...))
+    e = partial_fit!(host, X[1:0, :])
+    @test e.kte.window == 40 && e.ske.window == 40
+    e = partial_fit!(e, X)
+    @test isnothing(e.kte.window) && isnothing(e.ske.window)
+    a, b = prior(e), prior(partial_fit!(host, X))
+    @test isapprox(a.kt, b.kt; rtol = 1e-10) && isapprox(a.sk, b.sk; rtol = 1e-10)
+    @test isapprox(a.kt, cokurtosis(Cokurtosis(), X[21:60, :]); rtol = 1e-10)
+    @test !isapprox(a.kt, cokurtosis(Cokurtosis(), X); rtol = 1e-3)
+    # A first step whose every observation has a gap of a Shared Series.
+    pe = EmpiricalPrior(; me = WindowedExpectedReturns(; seeded(; me = ew)...),
+                        ce = WindowedCovariance(; seeded(; ce = Covariance())...))
+    g = partial_fit!(pe, X[1:2, :]; gaps = trues(2))
+    @test g.me.window == 40 && g.ce.window == 40
+    a = prior(partial_fit!(g, X[3:60, :]))
+    @test isapprox(a.mu, vec(mean(ew, X[21:60, :])); rtol = 1e-10)
+    @test isapprox(a.sigma, cov(Covariance(), X[21:60, :]); rtol = 1e-10)
+    # The block has its observations on the columns too, and a spent window stays spent.
+    me = WindowedExpectedReturns(; seeded(; me = ew)...)
+    @test partial_fit!(me, zeros(4, 0); dims = 2).window == 40
+    me = partial_fit!(me, X)
+    @test isnothing(partial_fit!(me, X[1:0, :]).window)
+    @test isapprox(mean(partial_fit!(me, X[1:0, :])), mean(me); rtol = 1e-12)
 end

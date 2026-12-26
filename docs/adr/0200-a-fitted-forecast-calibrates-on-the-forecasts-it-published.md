@@ -318,7 +318,9 @@ reads the estimate. So the choice goes to the caller, behind a type.
   construction where a constructor can know the place (#3074, 2026-12-25). So `assert_fold_rule_place`
   refuses `FoldOnStep()` by name in the constructor of each of the seven priors that hold a moment
   estimator or a regression. The step made no check in four of them, where the rule had no effect. The
-  type of the member answers, so a prior with no such rule pays nothing. A constructor never refuses the direct `me` of an
+  type of the member answers, so a prior with no such rule pays nothing. The exception is a vector whose
+  elements have different types, such as `factors`, because the check reads each element. A constructor
+  never refuses the direct `me` of an
   `EmpiricalPrior`, at any depth of priors. Whether an outer estimator fits that prior again is a fact
   of the outer step, so the first step keeps its own refusal for it. The other form was a check in each
   of the 13 moment estimators that hold a `me`. It gives the error one constructor earlier, and each

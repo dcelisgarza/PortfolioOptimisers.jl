@@ -47,6 +47,11 @@ function PortfolioOptimisers.prior(pe::HostProbe, X::PortfolioOptimisers.MatNum,
     return prior(pe.pe, X, F, pnl; kwargs...)
 end
 
+# A weights algorithm of a caller that holds an estimator. No algorithm of the library holds one.
+struct WeightsProbe{T} <: PortfolioOptimisers.AbstractCrossSectionalWeightsAlgorithm
+    ve::T
+end
+
 @testset "A prior in the expected returns takes a step rule (#3074)" begin
     PO = PortfolioOptimisers
     T, N = 120, 12
@@ -345,7 +350,12 @@ end
                               ImpliedVolatilityRegression(; ve = SimpleVariance(; me = seed)))
             @test PO.seed_window_path(x) == path
         end
-        for x in ((1, 2), (;), (; a = 1), Dict("a" => 1), ImpliedVolatilityRegression())
+        # The type of a named tuple answers, also when its elements have different types.
+        mixed = (; maxiter = 100, name = "a", tol = 1e-3)
+        @test Base.infer_return_type(PO.fold_rule_path, Tuple{typeof(mixed), Bool}) ===
+              Nothing
+        for x in
+            ((1, 2), (;), (; a = 1), mixed, Dict("a" => 1), ImpliedVolatilityRegression())
             @test isnothing(PO.fold_rule_path(x)) && isnothing(PO.seed_window_path(x))
         end
         # The positional constructor makes the check too, and the default rule passes it.
@@ -381,6 +391,23 @@ end
                                                                     ce = Covariance(;
                                                                                     alg = SemiMoment()))),
                       "pe.me.rule")
+        # A prior that is right by itself, inside an estimator that a member of a
+        # Cross-Sectional Factor Prior holds. The constructor takes it, and the step does not.
+        ve = SimpleVariance(; me = PriorExpectedReturns(; pe = EmpiricalPrior(; me = fold)))
+        vol = ExpWeightedVolatility(; ce = ve)
+        target = ElasticNet(; ve = ve)
+        scores = DescriptorScores(; descriptors = [Passthrough(; field = "a")])
+        for (path, kw) in ("factors[1].ce" => (; factors = ["vol" => vol]),
+                           "neutralise[1].ce" =>
+                               (; factors = csfp.factors, neutralise = ["market" => vol]),
+                           "cre.tgt.ve" => (; factors = csfp.factors,
+                                            cre = CrossSectionalTargetRegression(; alg = UncheckedSolve(), tgt = target)),
+                           "wa.ve" => (; factors = csfp.factors, wa = WeightsProbe(ve)),
+                           "rfe.tgt.ve" => (; factors = csfp.factors,
+                                            rfe = TargetReturnForecast(; scores = scores, tgt = target)))
+            @test refused(CrossSectionalFactorPrior(; minra = 5, kw...),
+                          "$path.me.pe.me.rule")
+        end
         # The walk reads a vector and a Pair, and the default rule is not a match.
         @test PO.fold_rule_path([1, "a" => me]) == "[2].rule"
         @test isnothing(PO.fold_rule_path(PriorExpectedReturns()))

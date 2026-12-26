@@ -4,7 +4,7 @@ Description = "Two estimators have one more field for the online step of a prior
 
 # [The online step of a prior](@id migration-next-online-step-of-a-prior)
 
-Two estimators have a new field. This breaks their positional constructors, as below. Every call of their keyword constructors stays as it is, and each default keeps the numbers of the release before. Four results can move, and three cases raise a new error, as the paragraphs below state.
+Two estimators have a new field. This breaks their positional constructors, as below. Every call of their keyword constructors stays as it is, and each default keeps the numbers of the release before. Five results can move, and three cases raise a new error, as the paragraphs below state.
 
 Before, `PriorExpectedReturns` took 1 positional argument and `EmpiricalPrior` took 7:
 
@@ -27,7 +27,11 @@ EmpiricalPrior(ce, me, horizon, fill_limit, max_scenarios, cache, x_src, nothing
 
 **A choice of the first fit stays.** A [`CrossSectionalFactorPrior`](@ref) under [`PinnedChoice`](@ref) now keeps the dropped members of its first fit when another prior holds it and fits it again. Examples are `Online(EntropyPoolingPrior(; pe))` and an [`EmpiricalPrior`](@ref) whose expected returns read it. Before, each call with no data chose again, as [`BatchChoice`](@ref) does. Write `choice = BatchChoice()` for the numbers of the release before.
 
-**A seed window that the step cannot keep raises an error.** A prior that folds its observations fits some members again at each call with no data. A [`SeedWindow`](@ref) in such a member read the last rows, as [`RollingWindow`](@ref) does, with no message. The first step now raises an `ArgumentError` that names the field. The same holds for a window that an algorithm of a member holds, such as the variance estimator of an [`ImpliedVolatilityRegression`](@ref), which [`Online`](@ref) refuses too. A co-moment beside a prior under `Online(pe; max_history = n)` is such a member too, because the step does not fold it. Write `RollingWindow()` for the numbers of the release before. For a prior in the expected returns, `rule = FoldOnStep()` keeps the window of the first fit.
+**A seed window that the step cannot keep raises an error.** A prior that folds its observations fits some members again at each call with no data. A [`SeedWindow`](@ref) in such a member read the last rows, as [`RollingWindow`](@ref) does, with no message. The first step now raises an `ArgumentError` that names the field. Write `RollingWindow()` for the numbers of the release before. For a prior in the expected returns, `rule = FoldOnStep()` keeps the window of the first fit.
+
+The same rule holds for a window that an algorithm of a member holds, such as the variance estimator of an [`ImpliedVolatilityRegression`](@ref), which [`Online`](@ref) refuses too. A co-moment beside a prior under `Online(pe; max_history = n)` is such a member too, because the step does not fold it. So is the regression target of a [`TargetReturnForecast`](@ref) in a [`CrossSectionalFactorPrior`](@ref), such as an [`ElasticNet`](@ref) whose variance estimator holds the window. The first step still takes a window in a Descriptor, and `Online` still takes one in the forecaster that an [`OnlinePortfolioSelection`](@ref) folds.
+
+**A step with no observation keeps a seed window.** The first step can hold no observation that a member reads, because each of its observations has a gap in a shared series, such as the benchmark of an [`ExcessSource`](@ref). Before, such a step spent the window of each [`SeedWindow`](@ref), and the next step read all its rows. The window now cuts the first step that holds an observation, so the estimate can move. No setting gives the old numbers back.
 
 **A co-moment with a state raises beside an empty buffer.** [`Online`](@ref) seeds the buffer of a prior before its first step. A [`HighOrderPriorEstimator`](@ref) over such a buffer took a co-moment that already held a state, and folded the new rows onto the rows of that state, with no message. The first step now raises an `ArgumentError`, as it does beside a prior with no buffer. Give the co-moment with its `cache` at `nothing`.
 

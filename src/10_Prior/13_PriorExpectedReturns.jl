@@ -603,7 +603,7 @@ end
 
 Name the first field of an estimator tree that holds a [`FoldOnStep`](@ref), or answer `nothing`.
 
-The walk reads every field of an estimator or an algorithm. It also reads the elements of a container and the value of a Pair, as [`seed_window_path`](@ref) does. The type of an estimator decides the answer of a tree with no such rule, so the walk then costs nothing at run time.
+The walk reads every field of an estimator or an algorithm. It also reads the elements of a container and the value of a Pair, as [`seed_window_path`](@ref) does. The type of an estimator decides the answer of a tree with no such rule, so the walk then costs nothing at run time. The exception is a vector or a dictionary whose elements have different types, such as the `factors` of a [`CrossSectionalFactorPrior`](@ref). The walk reads each element of it, see [`element_path`](@ref).
 
 # Algorithm
 
@@ -716,9 +716,11 @@ The method that Julia selects is the algorithm.
 
  1. `cache` is not `nothing`: return, because the first step made the check.
  2. An [`EmpiricalPrior`](@ref): check `ce` with [`assert_member_rules`](@ref). Check `me` in the same way, unless it is a [`PriorExpectedReturns`](@ref) that [`folds_on_step`](@ref). The fold of its prior makes its own check.
- 3. A [`HighOrderPriorEstimator`](@ref): check `kte` and `ske`.
+ 3. A [`HighOrderPriorEstimator`](@ref): check `kte` and `ske` with [`assert_member_rules`](@ref).
  4. A [`HighOrderPriorEstimator`](@ref) over a state: check them only when [`Online`](@ref) seeded the buffer and no step filled it, see [`awaits_first_step`](@ref). A co-moment folds there when [`folds_comoment`](@ref) answers `true`. Also refuse a co-moment that holds a state other than an empty buffer, with [`assert_cold_carry_entry`](@ref), because no observation reached the prior.
- 5. A [`CrossSectionalFactorPrior`](@ref): refuse a [`FoldOnStep`](@ref) in `factors`, `neutralise`, `cre`, `wa` and `rfe` with [`assert_fold_rule_place`](@ref). Check `ve` and `ce`, and `pe` when [`carry_folds`](@ref) answers `false` for it.
+ 5. A [`CrossSectionalFactorPrior`](@ref): refuse a [`FoldOnStep`](@ref) in `factors`, `neutralise`, `cre` and `wa` with [`assert_fold_rule_place`](@ref). Check `ve`, `ce` and `rfe` with [`assert_member_rules`](@ref), and `pe` when [`carry_folds`](@ref) answers `false` for it. A `rfe` folds when [`folds_forecast_rows`](@ref) answers `true`.
+
+A [`SeedWindow`](@ref) in `factors`, `neutralise` or `cre` passes. The fit of an observation reads the panel rows of that observation again. The window of a Descriptor and of a cross-sectional regression thus belongs to the observation and not to the stream.
 
 # Arguments
 
@@ -727,7 +729,9 @@ The method that Julia selects is the algorithm.
 
 # Validation
 
-  - The rules of [`assert_member_rules`](@ref) for each member that the method checks.
+  - The rules of [`assert_member_rules`](@ref) for each member that step 2, 3, 4 or 5 checks with it. An `ArgumentError` is thrown otherwise.
+  - Beside an empty buffer that [`Online`](@ref) seeded, a co-moment holds no state other than an empty buffer, see [`assert_cold_carry_entry`](@ref). An `ArgumentError` that names the path of the state is thrown otherwise.
+  - No [`FoldOnStep`](@ref) is in `factors`, `neutralise`, `cre` or `wa` of a [`CrossSectionalFactorPrior`](@ref), at any depth, see [`assert_fold_rule_place`](@ref). An `ArgumentError` that names the path of the rule is thrown otherwise.
 
 # Returns
 
@@ -735,6 +739,7 @@ The method that Julia selects is the algorithm.
 
 # Related
 
+  - [`assert_member_rules`](@ref)
   - [`assert_cold_carry_entry`](@ref)
   - [`fold_prior_step`](@ref)
   - [`partial_fit!`](@ref)
@@ -774,7 +779,7 @@ function assert_carry_members(pe::HighOrderPriorEstimator, ::AbstractString)::No
 end
 function assert_carry_members(pe::CrossSectionalFactorPrior, ::Nothing)::Nothing
     name = "CrossSectionalFactorPrior"
-    for f in (:factors, :neutralise, :cre, :wa, :rfe)
+    for f in (:factors, :neutralise, :cre, :wa)
         assert_fold_rule_place(getfield(pe, f), f, name, true)
     end
     assert_member_rules(pe.ve, :ve, name, supports_partial_fit(pe.ve))
@@ -783,7 +788,7 @@ function assert_carry_members(pe::CrossSectionalFactorPrior, ::Nothing)::Nothing
     if !carry_folds(pe.pe)
         assert_member_rules(pe.pe, :pe, name, false)
     end
-    return nothing
+    return assert_member_rules(pe.rfe, :rfe, name, folds_forecast_rows(pe.rfe))
 end
 """
     awaits_first_step(est) -> Bool
@@ -813,6 +818,47 @@ function awaits_first_step(pe::Union{HighOrderPriorEstimator, BlackLittermanPrio
     return awaits_first_step(pe.pe)
 end
 """
+    refit_window_path(est) -> Option{String}
+    refit_window_path(rfe::AbstractReturnForecastEstimator) -> Option{String}
+
+Name the first field of a member that holds a [`SeedWindow`](@ref) which a new fit cannot keep, or answer `nothing`.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. Any member: the answer of [`seed_window_path`](@ref).
+ 2. A Return Forecast Estimator: walk each field with [`seed_window_path`](@ref), but not a field that holds the [`DescriptorScores`](@ref). The scores of an observation read the panel rows of that observation again, so a window there belongs to the observation. Answer the first path found, with the field name before it.
+
+# Arguments
+
+  - `est`: The member.
+  - `rfe`: The Return Forecast Estimator of a [`CrossSectionalFactorPrior`](@ref).
+
+# Returns
+
+  - `path::Option{<:String}`: The path of the first such window, for example `"tgt.ve.rule"`, or `nothing`.
+
+# Related
+
+  - [`assert_member_rules`](@ref)
+  - [`seed_window_path`](@ref)
+  - [`tree_path`](@ref)
+"""
+function refit_window_path(est)
+    return seed_window_path(est)
+end
+function refit_window_path(rfe::AbstractReturnForecastEstimator)
+    for f in fieldnames(typeof(rfe))
+        x = getfield(rfe, f)
+        path = isa(x, DescriptorScores) ? nothing : seed_window_path(x)
+        if !isnothing(path)
+            return tree_path(f, path)
+        end
+    end
+    return nothing
+end
+"""
     assert_member_rules(est, field::Symbol, name::AbstractString, folds::Bool) -> nothing
 
 Refuse a rule in a member of a prior that the online step of the prior cannot keep.
@@ -827,7 +873,7 @@ Refuse a rule in a member of a prior that the online step of the prior cannot ke
 # Validation
 
   - No estimator in the tree of `est` holds a [`FoldOnStep`](@ref), see [`assert_fold_rule_place`](@ref). The step folds only the prior that the `me` of an [`EmpiricalPrior`](@ref) holds directly. An `ArgumentError` that names the path is thrown otherwise.
-  - When `folds` is `false`, no windowed estimator in the tree of `est` holds a [`SeedWindow`](@ref), see [`seed_window_path`](@ref). The step records no start of the window, so a new fit reads the last rows and not the window of the first fit. An `ArgumentError` that names the path is thrown otherwise. [`Online`](@ref) refuses such a tree too.
+  - When `folds` is `false`, no windowed estimator in the tree of `est` holds a [`SeedWindow`](@ref), see [`refit_window_path`](@ref). The step records no start of the window, so a new fit reads the last rows and not the window of the first fit. An `ArgumentError` that names the path is thrown otherwise. [`Online`](@ref) refuses such a tree too.
 
 # Returns
 
@@ -837,14 +883,14 @@ Refuse a rule in a member of a prior that the online step of the prior cannot ke
 
   - [`assert_carry_members`](@ref)
   - [`assert_fold_rule_place`](@ref)
-  - [`seed_window_path`](@ref)
+  - [`refit_window_path`](@ref)
 """
 function assert_member_rules(est, field::Symbol, name::AbstractString, folds::Bool)::Nothing
     assert_fold_rule_place(est, field, name, true)
     if folds
         return nothing
     end
-    path = seed_window_path(est)
+    path = refit_window_path(est)
     @argcheck(isnothing(path),
               ArgumentError("`$name` holds a `SeedWindow` at `$(tree_path(field, path))`, and each call with no data fits that member again over the rows. The step records no start of the window, so the refit cannot keep the window of the first fit. Set the rule to `RollingWindow()`. For a prior that a `PriorExpectedReturns` holds in the `me` of an `EmpiricalPrior`, `rule = FoldOnStep()` keeps the window."))
     return nothing
