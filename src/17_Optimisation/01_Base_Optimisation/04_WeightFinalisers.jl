@@ -1063,10 +1063,11 @@ A head that allocates by the inverse of a risk calls it on its raw weights. The 
   - [`hrp_levels`](@ref)
   - [`schur_complement_levels`](@ref)
 """
-function zero_weight_levels(w::VecNum, levels::Function, args...)
+function zero_weight_levels(w::VecNum, levels::Function, args::Vararg{Any, N}) where {N}
     return any(iszero, w) ? stated_weight_levels(levels(args...)) : nothing
 end
-function zero_weight_levels(w::VecNum, wb::WeightBounds, levels::Function, args...)
+function zero_weight_levels(w::VecNum, wb::WeightBounds, levels::Function,
+                            args::Vararg{Any, N}) where {N}
     ratio = any(i -> iszero(w[i]) && !iszero(wb.ub[i]), eachindex(w, wb.ub))
     return ratio ? stated_weight_levels(levels(args...)) : nothing
 end
@@ -1128,11 +1129,12 @@ Each head and each mix of books that can hold a level calls it in place of [`fin
   - [`mixed_weight_levels`](@ref)
 """
 function finalise_levelled_weights(wf::WeightFinaliser, wb::WeightBounds, w::VecNum,
-                                   ::Nothing, ctx...)
+                                   ::Nothing, ctx::Vararg{Any, N}) where {N}
+    # A bare `ctx...` is not specialised when it is only passed on, and then allocates.
     return finalise_weight_bounds(wf, wb, w, ctx...)..., nothing
 end
 function finalise_levelled_weights(wf::WeightFinaliser, wb::WeightBounds, w::VecNum,
-                                   wl::WeightLevels, ctx...)
+                                   wl::WeightLevels, ctx::Vararg{Any, N}) where {N}
     moves = finaliser_moves_weights(wf, wb, w)
     retcode, wn = if moves
         finalise_start_weights(wf, wb, w, wl, ctx...)
@@ -1169,7 +1171,7 @@ The method for a [`JuMPWeightFinaliser`](@ref) also gives the levels to its prog
   - [`finalise_levelled_weights`](@ref)
 """
 function finalise_start_weights(wf::WeightFinaliser, wb::WeightBounds, w::VecNum,
-                                wl::WeightLevels, ctx...)
+                                wl::WeightLevels, ctx::Vararg{Any, N}) where {N}
     return finalise_weight_bounds(wf, wb, level_weights(wf, wb, w, wl), ctx...)
 end
 """
@@ -1410,7 +1412,8 @@ Each optimiser that mixes books calls it in place of [`finalise_weight_bounds`](
   - [`mixed_weight_levels`](@ref)
 """
 function finalise_mixed_weights(wf::WeightFinaliser, wb::WeightBounds, w::VecNum, v,
-                                vl::Option{<:WeightLevels}, books, ctx...)
+                                vl::Option{<:WeightLevels}, books,
+                                ctx::Vararg{Any, N}) where {N}
     ml = mixed_weight_levels(w, v, vl, books)
     wl = exact_mix_levels(wf, wb, w, ml)
     retcode, w, wl = finalise_levelled_weights(wf, wb, w, wl, ctx...)

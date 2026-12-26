@@ -81,7 +81,7 @@ function level_weights(wf::JuMPWeightFinaliser, wb::WeightBounds, w::VecNum,
     return m > 0 || ml === wl && p !== lo ? p : w
 end
 function finalise_start_weights(wf::JuMPWeightFinaliser, wb::WeightBounds, w::VecNum,
-                                wl::WeightLevels, ctx...)
+                                wl::WeightLevels, ctx::Vararg{Any, N}) where {N}
     w0 = level_weights(wf, wb, w, wl)
     wl = isnothing(minimiser_levels(wf.alg, wl)) ? nothing : wl
     return finalise_weight_bounds(wf, wb, w0, ctx...; wl = wl)
