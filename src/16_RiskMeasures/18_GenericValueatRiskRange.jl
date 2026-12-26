@@ -30,7 +30,7 @@ Measures the spread of the returns as the sum of a tail measure of the losses an
 
 The two tails can be of different kinds and can have different parameters. Each tail is a member of [`ValueatRiskRMs`](@ref). A range measure, a drawdown measure and a dispersion measure are not members, so the constructor does not accept them as a tail. With the two tails that a specific range measure builds, such as two [`ConditionalValueatRisk`](@ref) tails at the levels of a [`ConditionalValueatRiskRange`](@ref), the range has the value of that specific measure. The construction is the library's own.
 
-A [`WorstRealisation`](@ref) in a tail and a separate [`WorstRealisation`](@ref) in the vector each keep their bound.
+A [`WorstRealisation`](@ref) in a tail and a separate [`WorstRealisation`](@ref) in the vector each keep their bound, and the separate one keeps its risk term.
 
 # Mathematical definition
 

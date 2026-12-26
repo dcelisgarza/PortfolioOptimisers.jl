@@ -1085,6 +1085,12 @@ end
     for head in heads[2:3]
         @test_throws ArgumentError optimise(head(swept), rd_ui)
     end
+    # The two variants of the centring sweep a later measure.
+    for head in heads[4:5]
+        res = optimise(head(swept), rd_ui)
+        @test all(x -> isa(x, OptimisationSuccess), res.retcode)
+        @test length(res.w) == 3
+    end
     # The two sides of the barrier of the centring hold the same number of measures, so a
     # second equal measure does not move the weights.
     ws = [optimise(noc(UnconstrainedNearOptimalCentering())(r), rd_ui).w

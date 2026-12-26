@@ -535,7 +535,7 @@ Where:
   - `opt`: The owner of the constraint, a [`RiskConstraintOwner`](@ref).
   - `r_expr::JuMP.AbstractJuMPScalar`: The risk expression to bound.
   - `ub`: The bound. It is `nothing`, a number, a [`TrackedRiskBound`](@ref), or a [`Front_NumVec`](@ref), which is a vector of bounds or a [`Frontier`](@ref).
-  - `key::Symbol`: The Model State key of the risk expression. The row and the frontier entry take their keys from it.
+  - `key::Symbol`: The Model State key that the row and the frontier entry take their keys from. It is the key of the risk expression, except for a measure whose instances share one expression.
   - `flag::Bool`: `true` for an upper bound and `false` for a lower bound (default: `true`).
 
 # Validation
@@ -715,7 +715,7 @@ Every risk measure builder ends with this call, or with a sibling that takes a s
   - `opt`: The owner of the constraint, a [`RiskConstraintOwner`](@ref).
   - `r_expr::JuMP.AbstractJuMPScalar`: The risk expression.
   - `settings::RiskMeasureSettings`: The settings of the measure, which give the bound, the weight and `rke`.
-  - `name::Symbol`: The Model State name of the risk expression. The bound keys `<name>_ub` and `<name>_ub_var` derive from it.
+  - `name::Symbol`: The Model State name that the bound keys start with. The keys are `<name>_ub` and `<name>_ub_var`. In the index method they are `<name><i>_ub` and `<name><i>_ub_var`.
   - `i`: The index of the measure, in the index method.
   - `flag::Bool`: `true` for an upper bound and `false` for a lower bound (default: `true`).
 
