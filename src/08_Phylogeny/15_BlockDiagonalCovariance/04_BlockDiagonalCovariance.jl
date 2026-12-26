@@ -570,7 +570,7 @@ julia> X = 0.01 * [sin.(1:60) cos.(1:60) sin.(2:61)];
 julia> ce = BlockDiagonalCovariance(; links = nothing, weak = nothing);
 
 julia> iszero.(cov(ce, X; groups = [7, 0, 7]))
-3×3 Matrix{Bool}:
+3×3 BitMatrix:
  0  1  0
  1  0  1
  0  1  0
