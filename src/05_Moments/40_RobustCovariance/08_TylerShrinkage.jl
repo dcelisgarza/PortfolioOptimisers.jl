@@ -1375,7 +1375,7 @@ The [`TylerShrinkage`](@ref) method does these steps:
 
  1. Take the pilot centre: the coordinatewise weighted median, or `centre`. Take the robust scale of each centred column with [`quantile_scale`](@ref), and its square as the robust variance. An asset with no robust scale has the variance zero.
  2. Build the pilot covariance from these variances and from the correlations of the [`spatial_sign_scatter`](@ref) of the scaled data. Build the target with [`robust_target`](@ref).
- 3. Multiply the centred data by the inverse of the symmetric root of the target, so that the target is the identity matrix.
+ 3. Multiply the centred data by the inverse of the symmetric root of the target, so that the target is the identity matrix. Keep observations equal when more than half of the sample are, see [`merge_majority`](@ref).
  4. Find the intensity with [`joint_fit_floor`](@ref), which reads [`tyler_intensity`](@ref). With no fixed centre, it raises the intensity to the smallest one at which the fit with the joint location converges. For [`ConditionNumberIntensity`](@ref), the rule of its field `joint_fit` gives the intensity, see [`joint_rule_fit`](@ref). That step can also return the fit at the intensity.
  5. When step 4 returned no fit, refuse an intensity at which the shape does not exist, with [`assert_tyler_intensity`](@ref). It reads the bounds of [`tyler_intensity_bound`](@ref) at the centre of the fit, with `off_hull`, or the bound of `test`. Then solve the shape and the location in these coordinates with [`tyler_fixed_point`](@ref). Map both back.
  6. Scale the shape with [`tyler_scale`](@ref) and the robust variances. Under [`FixPilotCentre`](@ref), a fit at the pilot centre has that centre as its location.
@@ -1427,7 +1427,8 @@ function tyler_fit(shr::TylerShrinkage, ve::Option{<:StatsBase.CovarianceEstimat
     R = spatial_sign_scatter(D ./ transpose(ifelse.(iszero.(s), one(eltype(s)), s)), wt)
     root = symmetric_root(robust_target(shr.tgt,
                                         StatsBase.cor2cov(StatsBase.cov2cor(R), s)))
-    W = D / root
+    # The product can give equal observations another last bit each (#3135).
+    W = merge_majority(D / root, X, 0)
     z = isnothing(centre) ? nothing : zeros(eltype(W), size(W, 2))
     counts = TylerCounts(iters, shr.n_steps)
     rho, fit = joint_fit_floor(shr.intensity, shr.alg, W, w, z, counts)
