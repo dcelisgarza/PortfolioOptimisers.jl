@@ -244,6 +244,7 @@ unique_key_dict!(arg_dict, :arg_dict,
                  :wfalg => "`alg`: Weight finaliser error formulation algorithm.",#
                  :wfnorm => "`alg`: Norm of the deviation from the target weights. The programme bounds the norm itself and does not divide it, so the `ddof` of the norm has no effect.",#
                  :wfdev => "`dev`: Whether the deviation is relative to the target weights or absolute.",#
+                 :wfpen => "`pen`: Place of the Objective Penalty in the limit at a risk of exactly zero. The default gives the exact limit.",#
                  :res_retcode => "`res`: Optional result or message from the solver.",#
                  :N_msc => "`N`: Number of evenly spaced values of `gamma` the monotonic Schur complement scans for its turning point, both ends included.",#
                  :alpha_dirichlet => "`alpha`: Dirichlet concentration parameter.",#

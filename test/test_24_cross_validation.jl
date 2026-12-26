@@ -2599,17 +2599,17 @@
         end
         @testset "the meta results rebuild themselves" begin
             st = StackingResult(nothing, nothing, nothing, [resj], resj, nothing, nothing,
-                                OptimisationSuccess(), resj.w, nothing, nothing)
+                                OptimisationSuccess(), resj.w, nothing, nothing, nothing)
             @test PO.set_retcode(st, rcf).retcode === rcf
             @test PO.set_retcode(st, rcf).w == resj.w
             nc = NestedClusteredResult(nothing, nothing, nothing, nothing, [resj], resj,
                                        nothing, nothing, OptimisationSuccess(), resj.w,
-                                       nothing, nothing)
+                                       nothing, nothing, nothing)
             @test PO.set_retcode(nc, rcf).retcode === rcf
             sr = SubsetResamplingResult(nothing, nothing, nothing, [resj],
                                         reshape(collect(1.0:length(resj.w)), length(resj.w),
                                                 1), OptimisationSuccess(), resj.w, nothing,
-                                        nothing)
+                                        nothing, nothing)
             @test PO.set_retcode(sr, rcf).retcode === rcf
         end
         @testset "mark_ruined_members fails the members that were dropped" begin

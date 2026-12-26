@@ -61,6 +61,9 @@ function blend_member_output(mws::AbstractWeightsSource, res::PipelineResult)
     src = weights_source_result(mws, res)
     return src.retcode, src.w, getfield(res, :ctx).returns.nx
 end
+function blend_member_levels(mws::AbstractWeightsSource, res::PipelineResult)
+    return blend_member_levels(mws, weights_source_result(mws, res))
+end
 """
     fit_blend_pipelines(bl::Blend, ctx::PipelineContext)
     fit_blend_pipelines(p::Pipeline, ctx::PipelineContext)

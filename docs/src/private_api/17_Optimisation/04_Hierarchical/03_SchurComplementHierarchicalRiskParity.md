@@ -17,4 +17,7 @@ repair_augmented_blocks!(pdm::Option{<:AbstractPositiveDefiniteEstimator}, A_aug
 assert_schur_weights(w::Option{<:VecNum}, gamma::Number)
 schur_complement_binary_search(objective::Function, lgamma::Number, hgamma::Number, lrisk::Number, lw::Option{<:VecNum}, tol::Number, iter::Option{<:Integer}, strict::Bool)
 schur_complement_hrp_td_defaults
+schur_split_weights
+schur_complement_levels
+schur_books
 ```

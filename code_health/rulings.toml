@@ -1409,6 +1409,15 @@ message = "invalid builtin function call: getfield"
 count = 2
 rationale = "a-form-its-package-recommends"
 
+# The two families of cone rows of `set_level_barrier!`, `JuMP.@constraint(model, level_curve[i = 1:P], ...)`,
+# one row for each asset of the Tsallis and of the log-barrier divergence.
+[[dismissal]]
+file = "src/17_Optimisation/14_LevelledWeightProgramme.jl"
+kind = "BuiltinErrorReport"
+message = "invalid builtin function call: getfield"
+count = 4
+rationale = "a-form-its-package-recommends"
+
 # The inner constructor of `PanelFieldScorer` takes `bib::Option{<:Bool}` and builds
 # `new{…, typeof(bib), …}(…, bib, …)`, the form of every struct of the library. JET splits
 # `typeof(bib)` and `bib` apart, and reports the pair of the type `Bool` with the value `nothing`.
@@ -1456,18 +1465,6 @@ rationale = "an-allocation-the-loop-keeps"
 file = "src/17_Optimisation/02_CrossValidation/03_Combinatorial.jl"
 rule = "loop_allocation"
 definition = "split"
-rationale = "an-allocation-the-loop-keeps"
-
-[[perf_dismissal]]
-file = "src/17_Optimisation/04_Hierarchical/02_HierarchicalRiskParity.jl"
-rule = "loop_allocation"
-definition = "_optimise"
-rationale = "an-allocation-the-loop-keeps"
-
-[[perf_dismissal]]
-file = "src/17_Optimisation/04_Hierarchical/03_SchurComplementHierarchicalRiskParity.jl"
-rule = "loop_allocation"
-definition = "schur_complement_weights"
 rationale = "an-allocation-the-loop-keeps"
 
 [[perf_dismissal]]

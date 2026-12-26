@@ -168,6 +168,7 @@ $(DocStringExtensions.FIELDS)
         fees::Option{<:Fees},
         retcode::OptimisationReturnCode,
         w::Option{<:VecNum},
+        wl::Option{<:WeightLevels} = nothing,
         imsk::Option{<:BitVector} = nothing
     ) -> HierarchicalResult
 
@@ -205,23 +206,27 @@ The keyword constructor expands `w` from the investable assets to the full unive
     """
     w
     """
+    $(field_dict[:wl])
+    """
+    wl::Option{WeightLevels}
+    """
     $(field_dict[:imsk])
     """
     imsk
     function HierarchicalResult(pr::Option{<:AbstractPriorResult},
                                 wb::Option{<:WeightBounds}, fees::Option{<:Fees},
                                 retcode::OptimisationReturnCode, w::Option{<:VecNum},
-                                imsk::Option{<:BitVector})
+                                wl::Option{<:WeightLevels}, imsk::Option{<:BitVector})
         return new{typeof(pr), typeof(wb), typeof(fees), typeof(retcode), typeof(w),
-                   typeof(imsk)}(pr, wb, fees, retcode, w, imsk)
+                   typeof(imsk)}(pr, wb, fees, retcode, w, wl, imsk)
     end
 end
 function HierarchicalResult(; pr::Option{<:AbstractPriorResult}, wb::Option{<:WeightBounds},
                             fees::Option{<:Fees}, retcode::OptimisationReturnCode,
-                            w::Option{<:VecNum},
+                            w::Option{<:VecNum}, wl::Option{<:WeightLevels} = nothing,
                             imsk::Option{<:BitVector} = nothing)::HierarchicalResult
     return HierarchicalResult(pr, wb, fees, retcode, expand_investable_weights(imsk, w),
-                              imsk)
+                              expand_investable_weights(imsk, wl), imsk)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -951,6 +956,55 @@ function normalise_inverse_risks!(v::VecNum, rk::VecNum)
     m = minimum(abs, rk)
     v .= ifelse.(iszero.(rk), one(m), m ./ rk)
     return v ./= sum(v)
+end
+"""
+    inverse_risk_levels(rk::VecNum) -> WeightLevels
+
+Gives the coefficient and the level of each inverse-risk weight of a group of assets.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+\\left(c_{i},\\, k_{i}\\right) &= \\begin{cases}
+\\left(w_{i},\\, 0\\right) & Z = \\varnothing\\,,\\\\
+\\left(\\dfrac{1}{\\lvert Z \\rvert},\\, 0\\right) & Z \\neq \\varnothing,\\, i \\in Z\\,,\\\\
+\\left(\\dfrac{1}{\\lvert Z \\rvert \\rho_{i}},\\, 1\\right) & Z \\neq \\varnothing,\\, i \\notin Z\\,.
+\\end{cases}
+\\end{align}
+```
+
+Where:
+
+  - ``c_{i}``, ``k_{i}``: The coefficient and the level of asset ``i``. A risk ``e`` in place of each risk of zero gives the weight ``c_{i} e^{k_{i}}`` to leading order.
+  - ``\\rho_{i}``: Risk of asset ``i`` of the group held alone.
+  - ``Z``: Assets of the group with a risk of exactly zero, and ``\\lvert Z \\rvert`` their number.
+  - ``w_{i}``: Weight of asset ``i`` from [`normalise_inverse_risks!`](@ref).
+
+The inverse of a risk under about `6e-309` in `Float64`, or `3e-39` in `Float32`, overflows. Beside a risk of zero, the finaliser then reports a failure. A wider type of the returns gives the weights.
+
+# Arguments
+
+  - `rk`: Risk of each asset of the group held alone.
+
+# Returns
+
+  - `wl::WeightLevels`: The levels, in the order of `rk`.
+
+# Related
+
+  - [`WeightLevels`](@ref)
+  - [`normalise_inverse_risks!`](@ref)
+  - [`InverseVolatility`](@ref)
+  - [`herc_share_levels`](@ref)
+"""
+function inverse_risk_levels(rk::VecNum)
+    z = iszero.(rk)
+    n = count(z)
+    if iszero(n)
+        return WeightLevels(normalise_inverse_risks!(inv.(rk), rk), zeros(Int, length(rk)))
+    end
+    return WeightLevels(ifelse.(z, one(eltype(rk)), inv.(rk)) ./ n, Int.(.!z))
 end
 """
     risk_split_factor(lrisk::Number, rrisk::Number) -> Number

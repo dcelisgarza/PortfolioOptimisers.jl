@@ -1,5 +1,5 @@
 ```@meta
-Description = "Weight finalisers, public API of PortfolioOptimisers.jl: ErrorWeightFinaliser, RelativeWeightDeviation, AbsoluteWeightDeviation, WeightDeviation, …"
+Description = "Weight finalisers, public API of PortfolioOptimisers.jl: ErrorWeightFinaliser, RelativeWeightDeviation, AbsoluteWeightDeviation, LimitPenaltyPlacement, …"
 ```
 
 # Weight finalisers
@@ -8,6 +8,9 @@ Description = "Weight finalisers, public API of PortfolioOptimisers.jl: ErrorWei
 ErrorWeightFinaliser
 RelativeWeightDeviation
 AbsoluteWeightDeviation
+LimitPenaltyPlacement
+LevelZeroPenaltyPlacement
+AbstractPenaltyPlacement
 WeightDeviation
 weight_deviation
 deviation_error_term
@@ -15,4 +18,11 @@ IterativeWeightFinaliser
 JuMPWeightFinaliserFormulation
 WeightFinaliser
 opt_weight_bounds
+finaliser_moves_weights
+level_weights
+active_level_weights
+tail_level_weights
+moved_weight_levels
+bounded_weight_levels
+weight_levels
 ```
