@@ -284,6 +284,7 @@ unique_key_dict!(math_dict, :math_dict,
                  # The Schur complement augmentation of `SchurComplementHierarchicalRiskParity`.
                  :gamma_sch => "``\\gamma``: Schur complement parameter, in ``[0, 1]``. At ``\\gamma = 0`` every augmented block equals the plain block.",#
                  :Sigma_blocks_sch => "``\\mathbf{\\Sigma}_{11}``, ``\\mathbf{\\Sigma}_{12}``, ``\\mathbf{\\Sigma}_{21}``, ``\\mathbf{\\Sigma}_{22}``: Blocks of the covariance matrix of a part, with the rows and the columns of ``C_1`` first and those of ``C_2`` second.",#
+                 :Sigma22_pinv_sch => "``\\mathbf{\\Sigma}_{22}^{+}``: Moore-Penrose inverse of ``\\mathbf{\\Sigma}_{22}``. It is the inverse when no asset of ``C_2`` has a variance of zero.",#
                  :M_step_up_sch => "``\\mathbf{M}``: Symmetric step-up matrix of size ``|C_1| \\times |C_2|``, see [`symmetric_step_up_matrix`](@ref).",#
                  :A_sch => "``\\mathbf{A}``: Scaled Schur complement of ``\\mathbf{\\Sigma}_{22}``. At ``\\gamma = 1`` it is the Schur complement of ``\\mathbf{\\Sigma}_{22}`` in the covariance matrix of the part.",#
                  :R_sch => "``\\mathbf{R}``: Step-up correction, the matrix that carries the augmentation back to the size of ``C_1``.",#

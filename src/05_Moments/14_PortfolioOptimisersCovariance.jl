@@ -139,7 +139,7 @@ The composite does not change a gap. It passes `X` and `active_mask` to `ce.ce` 
 
 # Algorithm
 
- 1. Check `dims`, and orient `X` and `active_mask` to `observations × assets`. Transpose them when `dims == 2`.
+ 1. Check `dims`, and orient `X` and the keywords to `observations × assets`. Transpose them when `dims == 2`.
  2. Refuse a gapped sample with [`assert_finite_sample`](@ref) when [`gap_fill_value`](@ref) on `ce` is finite, because then `ce.ce` is a plain estimator that cannot use a gapped sample.
  3. Compute `sigma` with `Statistics.cov(library_covariance_estimator(ce.ce), X; kwargs...)`. Pass `active_mask` too if it is given.
  4. When `sigma` is immutable, copy it into a `Matrix`, because step 5 writes in place.
@@ -159,7 +159,7 @@ A weighted `ce.ce` is worth fewer observations than `X` has rows. So the denoisi
   - $(arg_dict[:X])
   - $(arg_dict[:dims])
   - `active_mask`: The optional boolean matrix with the same size as `X`. The method passes it to `ce.ce` if it is given.
-  - `kwargs...`: More keyword arguments for the inner covariance estimator and for the matrix processing step.
+  - `kwargs...`: More keyword arguments for the inner covariance estimator and for the matrix processing step. A mask, `iv` and a matrix `groups` have the orientation of `X`.
 
 # Validation
 
@@ -185,7 +185,8 @@ function Statistics.cov(ce::PortfolioOptimisersCovariance, X::MatNum; dims = 1,
     end
     # The fit and the count read one set of keywords, so a count that reads the data reads the
     # values of the fit (#1915).
-    kw = isnothing(amsk) ? (; kwargs...) : (; active_mask = amsk, kwargs...)
+    okw = dims_oriented_keywords(dims; kwargs...)
+    kw = isnothing(amsk) ? okw : (; active_mask = amsk, okw...)
     sigma = Statistics.cov(library_covariance_estimator(ce.ce), X; kw...)
     if !ismutable(sigma)
         sigma = Matrix(sigma)
@@ -195,10 +196,10 @@ function Statistics.cov(ce::PortfolioOptimisersCovariance, X::MatNum; dims = 1,
         # A window of one row has no finite variance, so it has nothing to repair, and the
         # estimate stays `NaN`, as the block form and the fit from a state return it (#2551).
         if any(isfinite, LinearAlgebra.diag(sigma))
-            sample_matrix_processing!(ce.mp, sigma, X, T; kwargs...)
+            sample_matrix_processing!(ce.mp, sigma, X, T; okw...)
         end
     else
-        matrix_processing_block!(ce.mp, sigma, X, T; kwargs...)
+        matrix_processing_block!(ce.mp, sigma, X, T; okw...)
     end
     return sigma
 end
@@ -269,7 +270,7 @@ This method is the override of the composite for the reduce-and-expand root. The
 
 # Algorithm
 
- 1. Check `dims` and orient `X` to `observations × assets`.
+ 1. Check `dims`, and orient `X` and the keywords to `observations × assets`.
  2. Compute the matrix with the inner estimator. Pass `pnl` as its third positional argument.
  3. When the matrix is immutable, copy it into a `Matrix`, because step 4 writes in place.
  4. Repair its finite block with [`matrix_processing_block!`](@ref), with `ce.mp`, the columns of `X` that the block names, and the count `T` of [`processing_observation_count`](@ref).
@@ -281,7 +282,7 @@ This method is the override of the composite for the reduce-and-expand root. The
   - $(arg_dict[:X])
   - $(arg_dict[:pnl_moment])
   - $(arg_dict[:dims])
-  - `kwargs...`: More keyword arguments for the inner estimator and for the matrix processing step.
+  - `kwargs...`: More keyword arguments for the inner estimator and for the matrix processing step. A mask, `iv` and a matrix `groups` have the orientation of `X`.
 
 # Validation
 
@@ -300,23 +301,25 @@ This method is the override of the composite for the reduce-and-expand root. The
 function Statistics.cov(ce::PortfolioOptimisersCovariance, X::MatNum,
                         pnl::Option{<:AssetPanel}; dims = 1, kwargs...)
     X = dims_oriented(dims, X)
-    sigma = Statistics.cov(library_covariance_estimator(ce.ce), X, pnl; dims = 1, kwargs...)
+    kw = dims_oriented_keywords(dims; kwargs...)
+    sigma = Statistics.cov(library_covariance_estimator(ce.ce), X, pnl; dims = 1, kw...)
     if !ismutable(sigma)
         sigma = Matrix(sigma)
     end
-    matrix_processing_block!(ce.mp, sigma, X,
-                             processing_observation_count(ce, X; kwargs...); kwargs...)
+    matrix_processing_block!(ce.mp, sigma, X, processing_observation_count(ce, X; kw...);
+                             kw...)
     return sigma
 end
 function Statistics.cor(ce::PortfolioOptimisersCovariance, X::MatNum,
                         pnl::Option{<:AssetPanel}; dims = 1, kwargs...)
     X = dims_oriented(dims, X)
-    rho = Statistics.cor(library_covariance_estimator(ce.ce), X, pnl; dims = 1, kwargs...)
+    kw = dims_oriented_keywords(dims; kwargs...)
+    rho = Statistics.cor(library_covariance_estimator(ce.ce), X, pnl; dims = 1, kw...)
     if !ismutable(rho)
         rho = Matrix(rho)
     end
-    matrix_processing_block!(ce.mp, rho, X, processing_observation_count(ce, X; kwargs...);
-                             kwargs...)
+    matrix_processing_block!(ce.mp, rho, X, processing_observation_count(ce, X; kw...);
+                             kw...)
     return rho
 end
 """
@@ -341,7 +344,7 @@ The variance of the composite is the diagonal of its processed covariance, as th
   - $(arg_dict[:X])
   - $(arg_dict[:pnl_moment])
   - $(arg_dict[:dims])
-  - `kwargs...`: More keyword arguments for the inner estimator and for the matrix processing step.
+  - `kwargs...`: More keyword arguments for the inner estimator and for the matrix processing step. A mask, `iv` and a matrix `groups` have the orientation of `X`.
 
 # Validation
 
@@ -414,10 +417,13 @@ Compute the variance series of a [`PortfolioOptimisersCovariance`](@ref) in one 
 
 # Algorithm
 
- 1. Allocate the series with the element type of `X`.
- 2. For each observation `t`, fold row `t` of `X` into the composite, with row `t` of the masks that [`fold_mask_keywords`](@ref) gives for the inner estimator.
- 3. Read the processed covariance with `Statistics.cov` of the folded composite, and write its diagonal into row `t`.
- 4. Return the series.
+ 1. Check that each mask has the size of `X`.
+ 2. When the caller gives a `mean`, fit the inner estimator with it on the first observation, and discard the result. The fit runs only for its errors. An available-case estimator refuses a `mean`, and the other estimators that fold ignore it.
+ 3. Keep the keyword `strict` for the read of step 6. No estimator that folds reads another keyword, and its batch fit ignores it, so the series is the same with and without that keyword. Examples are `iv` and the codes `groups` of Known Groups.
+ 4. Allocate the series with the element type of `X`.
+ 5. For each observation `t`, fold row `t` of `X` into the composite, with row `t` of the masks that [`fold_mask_keywords`](@ref) gives for the inner estimator.
+ 6. Read the processed covariance with `Statistics.cov` of the folded composite, and write its diagonal into row `t`.
+ 7. Return the series.
 
 # Arguments
 
@@ -425,7 +431,12 @@ Compute the variance series of a [`PortfolioOptimisersCovariance`](@ref) in one 
   - `X`: The data matrix, oriented to `observations × assets`.
   - `amsk`: The active mask, `observations × assets`, or `nothing`.
   - `emsk`: The estimation mask, `observations × assets`, or `nothing`.
-  - `kwargs...`: More keyword arguments for the fold of the inner estimator.
+  - `kwargs...`: The other keyword arguments of the batch fit, which steps 2 and 3 read.
+
+# Validation
+
+  - Each mask must have the size of `X`. A `DimensionMismatch` is thrown otherwise.
+  - Each check of the inner estimator on a `mean`.
 
 # Returns
 
@@ -440,14 +451,24 @@ Compute the variance series of a [`PortfolioOptimisersCovariance`](@ref) in one 
 function fold_variance_series(ce::PortfolioOptimisersCovariance, X::MatNum,
                               amsk::Option{<:AbstractMatrix{<:Bool}},
                               emsk::Option{<:AbstractMatrix{<:Bool}}; kwargs...)
+    for msk in (amsk, emsk)
+        @argcheck(isnothing(msk) || size(msk) == size(X),
+                  DimensionMismatch("a variance series pairs row t of a mask with row t of the returns matrix, so the two must be the same size, got $(size(X)) for X, oriented to observations × assets, against $(isnothing(msk) ? nothing : size(msk)) for the mask"))
+    end
+    kw = values(kwargs)
+    if !isnothing(get(kw, :mean, nothing))
+        # The fit is discarded. It runs so that the series refuses a centre that `var` refuses.
+        Statistics.cov(library_covariance_estimator(ce.ce), view(X, 1:1, :); mean = kw.mean)
+    end
+    kw = kw[filter(==(:strict), keys(kw))]
     val = Matrix{eltype(X)}(undef, size(X)...)
     est = ce
     for t in axes(X, 1)
         rows = t:t
         est = partial_fit!(est, view(X, rows, :); dims = 1,
                            fold_mask_keywords(ce.ce, windowed_rows(amsk, rows, 1),
-                                              windowed_rows(emsk, rows, 1))..., kwargs...)
-        val[t, :] = LinearAlgebra.diag(Statistics.cov(est))
+                                              windowed_rows(emsk, rows, 1))...)
+        val[t, :] = LinearAlgebra.diag(Statistics.cov(est; kw...))
     end
     return val
 end
@@ -502,9 +523,9 @@ The reduce-and-expand series of [`variance_series(ce::AbstractCovarianceEstimato
 
 # Algorithm
 
- 1. Orient `X`, and the masks, to `observations × assets` with [`dims_oriented`](@ref). The panel method allocates the `NaN` frame with [`coverage_series_frame`](@ref), which checks the size of the active mask.
+ 1. For a series that folds, orient `X` to `observations × assets` with [`dims_oriented`](@ref). The matrix method orients the two masks with it too. The panel method turns the keywords with [`dims_oriented_keywords`](@ref). The keywords `active_mask` and `estimation_mask` take the place of the masks of `pnl` when the caller gives them, as they do in its panel method of `var`. That method also allocates the `NaN` frame with [`coverage_series_frame`](@ref), which checks the size of the active mask.
  2. If [`series_folds`](@ref) answers `true`, compute the series with [`fold_variance_series`](@ref).
- 3. Otherwise refit. The matrix method returns the expanding windowed series. The panel method returns the series of [`coverage_variance_series`](@ref) when [`reduces_each_window`](@ref) answers `true` for the inner estimator, and otherwise it writes the row of [`panel_series_row`](@ref) on the rows `1` to `t` into each row `t`.
+ 3. Otherwise refit. The matrix method returns the expanding windowed series. The panel method returns the series of [`coverage_variance_series`](@ref) when [`reduces_each_window`](@ref) answers `true` for the inner estimator, and the series of [`expanding_panel_series`](@ref) otherwise.
  4. Return the series, transposed when `dims == 2`.
 
 # Arguments
@@ -513,12 +534,14 @@ The reduce-and-expand series of [`variance_series(ce::AbstractCovarianceEstimato
   - $(arg_dict[:X])
   - $(arg_dict[:pnl_moment])
   - $(arg_dict[:dims])
-  - `kwargs...`: More keyword arguments for the inner estimator, which can carry `active_mask` and `estimation_mask` in the matrix method.
+  - `kwargs...`: More keyword arguments for the inner estimator, which can carry `active_mask` and `estimation_mask`, and the codes `groups` of a [`BlockDiagonalCovariance`](@ref). The series accepts each keyword that `var` accepts, and it ignores each one that `var` ignores, except for the size of a mask. A mask, `iv` and a matrix `groups` have the orientation of `X`.
 
 # Validation
 
   - $(val_dict[:dims])
-  - The active mask of `pnl` must have the size of the oriented `X`.
+  - In the panel method, the active mask in use must have the size of the oriented `X`. It is the keyword `active_mask` when the caller gives it, and `pnl.amsk` otherwise.
+  - In a series that folds, each mask in use must have the size of the oriented `X`, the estimation mask too.
+  - The inner estimator refuses a `mean` that its `var` refuses.
 
 # Returns
 
@@ -528,7 +551,7 @@ The reduce-and-expand series of [`variance_series(ce::AbstractCovarianceEstimato
 
   - [`series_folds`](@ref)
   - [`fold_variance_series`](@ref)
-  - [`panel_series_row`](@ref)
+  - [`expanding_panel_series`](@ref)
   - [`Statistics.var(ce::PortfolioOptimisersCovariance, X::MatNum, pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)`](@ref)
 """
 function variance_series(ce::PortfolioOptimisersCovariance, X::MatNum; dims::Int = 1,
@@ -546,18 +569,22 @@ function variance_series(ce::PortfolioOptimisersCovariance, X::MatNum; dims::Int
 end
 function variance_series(ce::PortfolioOptimisersCovariance, X::MatNum,
                          pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)
-    if !series_folds(ce) && reduces_each_window(ce.ce)
-        return coverage_variance_series(ce, X, pnl; dims = dims, kwargs...)
-    end
-    X = dims_oriented(dims, X)
-    val, _ = coverage_series_frame(X, pnl)
-    if series_folds(ce)
-        val = fold_variance_series(ce, X, panel_moment_masks(pnl)...; kwargs...)
-    else
-        for t in axes(X, 1)
-            val[t, :] = panel_series_row(ce, nothing, 1:t, X, pnl; dims = 1, kwargs...)
+    if !series_folds(ce)
+        return if reduces_each_window(ce.ce)
+            coverage_variance_series(ce, X, pnl; dims = dims, kwargs...)
+        else
+            expanding_panel_series(ce, X, pnl; dims = dims, kwargs...)
         end
     end
+    X = dims_oriented(dims, X)
+    kw = dims_oriented_keywords(dims; kwargs...)
+    # The frame checks the size of the active mask and the element type.
+    coverage_series_frame(X, pnl, get(kw, :active_mask, nothing))
+    amsk, emsk = panel_moment_masks(pnl)
+    val = fold_variance_series(ce, X, get(kw, :active_mask, amsk),
+                               get(kw, :estimation_mask, emsk);
+                               Base.structdiff(kw,
+                                               NamedTuple{(:active_mask, :estimation_mask)})...)
     return isone(dims) ? val : permutedims(val)
 end
 """
@@ -570,7 +597,7 @@ The method computes the correlation matrix of `X` with the inner estimator `ce.c
 
 # Algorithm
 
- 1. Check `dims` and orient `X` to `observations × assets`. Transpose it when `dims == 2`.
+ 1. Check `dims`, and orient `X` and the keywords to `observations × assets`. Transpose them when `dims == 2`.
  2. Compute `rho` with `Statistics.cor(library_covariance_estimator(ce.ce), X; kwargs...)`.
  3. When `rho` is immutable, copy it into a `Matrix`, because step 4 writes in place.
  4. Apply [`matrix_processing_block!`](@ref) with `ce.mp`, `X` and the count `T` of [`processing_observation_count`](@ref) to `rho`, in place. When every diagonal entry of `rho` is finite, it applies [`sample_matrix_processing!`](@ref) to the whole matrix. A gap-aware `ce.ce` gives a `NaN` row for an asset outside the Coverage Universe, and an estimator that rescales a covariance, or that ranks, gives one for an asset with a zero variance, see [`cov2cor_nan!`](@ref). The processing then runs on the other assets, and the `NaN` row stays for the distance reader to refuse, see [`assert_distance_reader_rows`](@ref).
@@ -586,7 +613,7 @@ them takes its own `dims`.
   - $(arg_dict[:X])
   - $(arg_dict[:dims])
   - `active_mask`: The optional boolean matrix with the same size as `X`. The method passes it to `ce.ce` if it is given.
-  - `kwargs...`: More keyword arguments for the inner covariance estimator and for the matrix processing step.
+  - `kwargs...`: More keyword arguments for the inner covariance estimator and for the matrix processing step. A mask, `iv` and a matrix `groups` have the orientation of `X`.
 
 # Validation
 
@@ -609,13 +636,14 @@ function Statistics.cor(ce::PortfolioOptimisersCovariance, X::MatNum; dims = 1,
     if plain
         assert_finite_sample(X)
     end
-    kw = isnothing(amsk) ? (; kwargs...) : (; active_mask = amsk, kwargs...)
+    okw = dims_oriented_keywords(dims; kwargs...)
+    kw = isnothing(amsk) ? okw : (; active_mask = amsk, okw...)
     rho = Statistics.cor(library_covariance_estimator(ce.ce), X; kw...)
     if !ismutable(rho)
         rho = Matrix(rho)
     end
     T = processing_observation_count(ce, X; kw...)
-    matrix_processing_block!(ce.mp, rho, X, T; kwargs...)
+    matrix_processing_block!(ce.mp, rho, X, T; okw...)
     return rho
 end
 """

@@ -1,11 +1,12 @@
 ```@meta
-Description = "Online optimisation (a), private API of PortfolioOptimisers.jl: step_active_mask, prior_step_returns, fold_prior, fold_context, fold_returns, …"
+Description = "Online optimisation (a), private API of PortfolioOptimisers.jl: step_active_mask, step_panel_kwargs, prior_step_returns, fold_prior, fold_context, …"
 ```
 
 # Online optimisation (a): private API
 
 ```@docs
 PortfolioOptimisers.step_active_mask
+PortfolioOptimisers.step_panel_kwargs
 PortfolioOptimisers.prior_step_returns
 PortfolioOptimisers.fold_prior
 PortfolioOptimisers.fold_context

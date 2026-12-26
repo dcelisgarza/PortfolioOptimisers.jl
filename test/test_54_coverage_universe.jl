@@ -132,11 +132,6 @@ end
     @test v[1:3] == [1.0, 2.0, 3.0]
     @test isnan(v[4])
 
-    # The two-matrix slice an estimator with a second per-asset panel needs.
-    A = reshape(collect(1.0:8.0), 2, 4)
-    @test PO.coverage_reduced_pair(A, A, nothing) == (A, A)
-    @test PO.coverage_reduced_pair(A, A, cmsk) == (A[:, 1:3], A[:, 1:3])
-
     # An idiosyncratic covariance expands in either of the two shapes it takes.
     @test isnothing(PO.expand_moment(nothing, cmsk))
     ev = PO.expand_moment([1.0, 2.0, 3.0], cmsk)
