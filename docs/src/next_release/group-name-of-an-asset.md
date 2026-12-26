@@ -14,9 +14,11 @@ With these sets, the weight bound `"A" => 0.3` capped `A`, and the linear constr
 
 ```julia
 sets = UniverseSets(; dict = Dict("nx" => ["A", "B", "C"], "A_group" => ["B", "C"]))
-LinearConstraintEstimator(; val = "A_group <= 0.3")  # B + C <= 0.3
-LinearConstraintEstimator(; val = "A <= 0.3")        # A <= 0.3, which before was B + C <= 0.3
+LinearConstraintEstimator(; val = "A_group <= 0.3")
+LinearConstraintEstimator(; val = "A <= 0.3")
 ```
+
+The first constraint caps `B + C`, and the second one now caps `A`.
 
 A group that holds only the asset of its own name, `"A" => ["A"]`, stays valid.
 
@@ -58,4 +60,4 @@ sgmtx = AssetSetsMatrixEstimator(; val = "nx_sector")
 
 The outer optimiser of a [`NestedClustered`](@ref) sees one synthetic asset for each cluster, with the names `"_1"`, `"_2"` and so on. The fit writes these names into the sets of the outer optimiser. A group with such a name, unless it is `"_1" => ["_1"]`, raises there, after the inner optimisers ran. Give the group another name.
 
-[`cross_sectional_factor_sets`](@ref) follows the same rule, because it writes one group for each Factor Family. Rename a Factor Family that has the name of an asset, or a group that has the name of a factor.
+[`cross_sectional_factor_sets`](@ref) follows the same rule, because it writes one group for each family of factors. Rename a family that has the name of an asset, or a group that has the name of a factor.

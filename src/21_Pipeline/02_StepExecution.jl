@@ -271,12 +271,12 @@ Constraint estimators referencing groups beyond the plain universe names cannot 
 function pipeline_asset_sets(ctx::PipelineContext, est)::UniverseSets
     require_slot(ctx, :returns, est)
     (; nx, nf, G) = ctx.returns
-    names = isnothing(nf) ? nx : vcat(nx, nf)
-    if !isnothing(G) && holds_node_reader(est)
-        names = vcat(names,
-                     String[n for g in G for (_, s) in graph_snapshot_list(g)
-                            for n in s.nodes])
+    nodes = if isnothing(G) || !holds_node_reader(est)
+        String[]
+    else
+        String[n for g in G for (_, s) in graph_snapshot_list(g) for n in s.nodes]
     end
+    names = vcat(nx, something(nf, String[]), nodes)
     ks = map(k -> free_sets_key(k, names), SETS_KEY_DEFAULTS)
     dict = isnothing(nf) ? Dict(ks.xkey => nx) : Dict(ks.xkey => nx, ks.tfkey => nf)
     return UniverseSets(; ks..., dict = dict)
