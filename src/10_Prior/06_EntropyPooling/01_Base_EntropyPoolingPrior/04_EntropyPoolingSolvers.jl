@@ -54,7 +54,7 @@ The value at risk at the level ``\\alpha`` is the smallest loss beyond which the
 
 The three are linear in ``\\boldsymbol{p}``, so both [`OptimEntropyPooling`](@ref) and [`JuMPEntropyPooling`](@ref) accept this view. An upper bound counts only the losses above the target, because a loss at the target meets the bound. So the view `prior(A) >= A` keeps the prior.
 
-A view of the form `a * A >= c` states the view of `A` against ``\\bar{v} = c / a``. The division by a negative coefficient reverses the inequality. The parser accepts `>=` and not `<=`, so `c >= A` and `-A >= -c` are the two forms of the upper bound.
+A view of the form `a * A >= c` states the view of `A` against ``\\bar{v} = c / a``. The division by a negative coefficient reverses the inequality. The parser accepts `>=` and not `<=`, so `c >= A` and `-A >= -c` are the two forms of the upper bound. The division rounds, so a reference with a coefficient, such as `0.1*prior(A) >= 0.1*A`, can give a target one last bit below the prior value at risk. The loss at the target then counts, and the posterior moves. State such a view with a coefficient of one.
 
 Where:
 
