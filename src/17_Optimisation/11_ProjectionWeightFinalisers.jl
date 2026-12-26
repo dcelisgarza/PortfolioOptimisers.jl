@@ -1694,7 +1694,7 @@ function level_weights(wf::ThresholdWeightFinaliser, ::WeightBounds, w::VecNum,
         return w
     end
     # The rule reads ratios alone, so the levels can be as far apart as the type holds.
-    T = float(eltype(w))
+    T = typeof(sqrt(one(eltype(w))))
     d = max(eps(T), floatmin(T)^(one(T) / (maximum(wl.k) + 1)))
     return tail_level_weights(w, wl, d)
 end

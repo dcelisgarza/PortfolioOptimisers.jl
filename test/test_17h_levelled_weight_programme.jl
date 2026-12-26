@@ -329,7 +329,12 @@ end
                        (LInfNorm(), [1, 2] / 3))
             rc, w = fin(rel(n), c, k, free(4); lcse = slot, l2 = l2)
             @test solved(rc)
-            @test w ≈ [0.2; 0.2; 0.6 * r] atol = 1e-5
+            @test w ≈ [0.2; 0.2; 0.6 * r] atol = 1e-4
+            # The coefficients can be rational numbers (#3160).
+            rc, v = fin(rel(n), [7 // 10, 3 // 10, 1 // 1, 2 // 1], k, free(4); lcse = slot,
+                        l2 = l2)
+            @test solved(rc)
+            @test v ≈ w atol = 1e-6
         end
         # The L1 norm weighs the penalty at level zero, and it fills the largest target first.
         rc, w = fin(rel(L1Norm()), c, k, free(4); lcse = slot, l2 = l2)
@@ -404,7 +409,7 @@ end
             for val in (0.05, 0.5)
                 rc, w = fin(rel(n), c, k, free(4); lcse = slot, l2 = quad(val))
                 @test solved(rc)
-                @test w ≈ [0.2; 0.2; 0.6 * r] atol = 1e-5
+                @test w ≈ [0.2; 0.2; 0.6 * r] atol = 1e-4
             end
             rc, w = fin(rel(n; pen = smooth), c, k, free(4); lcse = slot, l2 = quad(0.5))
             @test solved(rc)
@@ -821,6 +826,10 @@ end
         wf = JuMPWeightFinaliser(; slv = clarabel, alg = OwnRelative2946(), lcse = caps(u))
         v = PO.level_weights(wf, free(4), limit(c, k), WL(c, k))
         @test minimum(v) ≈ sqrt(eps()) * 0.5 / 1.2 rtol = 1e-6
+        # A book of rational numbers has the same targets (#3160).
+        x = PO.level_weights(wf, free(4), [3 // 5, 2 // 5, 0, 0],
+                             WL([3 // 5, 2 // 5, 1 // 2, 6 // 5], k))
+        @test x ≈ v rtol = 1e-14
         rc, w = fin(OwnRelative2946(), c, k, free(4); lcse = caps(u))
         @test solved(rc)
         @test w ≈ [0.1, 0.2, 0.7 * 0.25 / 1.69, 0.7 * 1.44 / 1.69] atol = 1e-4

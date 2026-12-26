@@ -3758,7 +3758,7 @@ NaiveOptimisationResult(pr, wb, fees, retcode, w, wl, imsk, fb)
 
 **A result that you saved with an earlier release does not load**, because its type now has one field more. Run the optimisation again, or save the weights and not the result.
 
-## From v0.77.3 to v0.78.0
+## From v0.77.4 to v0.78.0
 
 ### [The online step of a prior](@id migration-next-online-step-of-a-prior)
 
