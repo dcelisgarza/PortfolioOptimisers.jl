@@ -63,9 +63,11 @@ In a cross-section of 40 assets with `lambda = 0.5`, asset 40 was alone in its i
 
 The industry keeps its return at each `lambda`. This holds too at the first observation of an asset that lists alone in its industry. Before, `lambda = 1` gave the industry no weight there, because the asset had no variance.
 
-When another asset of the industry lists or comes back, the asset keeps its capitalisation weight for one more observation. The two then share the industry, and at `lambda = 0` their weights are the capitalisation weights. A delisting ends the mark when the variance estimator `ve` drops the history of the asset, as the exponentially weighted estimators do. The asset then lists again as a new asset. A [`SimpleVariance`](@ref) or a [`Covariance`](@ref) with `cvg = CoveragePolicy()` keeps the history. The variance after the new listing then comes from the residuals before the delisting, and the asset keeps its mark until its next residual.
+When another asset of the industry lists or comes back, the asset keeps its capitalisation weight for one more observation. The two then share the industry, and at `lambda = 0` their weights are the capitalisation weights. A delisting ends the mark when the variance estimator `ve` drops the history of the asset, as the exponentially weighted estimators do. The asset then lists again as a new asset. A [`SimpleVariance`](@ref) or a [`Covariance`](@ref) with `cvg = CoveragePolicy()` keeps the history. The variance after the new listing then comes from the residuals before the delisting, and the asset keeps its mark until its next residual. The asset can have a finite return while it is inactive, such as that of the day of the delisting. No variance reads that return, so it ends no mark.
 
 The mark comes from the leverage check of the regression, so `CrossSectionalLinearRegression(; leverage = false)` keeps the results of before.
+
+**The block of a [`CrossSectionalFactorPrior`](@ref) holds the active mask of its observations on every fit.** The field `amr` of the [`CrossSectionalFactorModel`](@ref) was `nothing` unless you passed `cache_reg = true`. The keyword now adds the history of the return forecast alone. When you build a block yourself and an inactive asset has a finite residual, pass `amr` too. Without it, each asset counts as active.
 
 **A weight policy of your own that needs a second pass takes one more keyword.** The prior now gives the mask of the first pass to [`cs_weights_refine`](@ref) as `h1`. A method that passes its `kwargs...` to [`variance_series`](@ref) must name `h1`:
 

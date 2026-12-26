@@ -205,6 +205,20 @@ before the delisting, and so is its mark. A rule that ends the mark at each vari
 finite is wrong there: it gave an asset with a capitalisation share of 0.25 a weight of 0.73 at
 `lambda = 1`.
 
+A variance reads a residual where it is finite and the asset is active. The return of the day of a
+delisting can be finite, and a feed can write zeros after it. Such a residual ends no mark, because
+no variance read it. So every reader of a mark takes the active mask as an argument, and the block
+of the prior holds it (ADR 0219, amendment of 2026-12-26). A rule that reads the finite residuals
+alone gave the asset above a weight of 0.75 at `lambda = 1`. Two other rules were refused. A rule
+that reads whether the variance is finite in place of the active mask is wrong while
+`ExpireCoverage` holds the last variance of an inactive asset. An argument that the caller can leave
+out makes the wrong rule the easy one, so the internal readers have no default for it.
+
+The rule does not hold for a window that is a vector of indices. Its variance reads the residuals at
+those indices alone, and the mark follows the last residual of the asset. The mark then ends at a
+residual that the variance does not read. The rule for such a window needs the rows of the window,
+which the readers of a block do not hold.
+
 An asset with no variance that is alone in its level at an observation takes the rule at that
 observation. So an asset that lists for the first time alone in its level takes its capitalisation
 weight at once. The maintainer ruled this on 2026-12-26 as the only rule, with no second option. The

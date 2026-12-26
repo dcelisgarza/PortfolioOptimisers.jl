@@ -1025,9 +1025,11 @@ function idio_calibration_summary(csfm::CrossSectionalFactorModel; threshold::Re
 end
 """
     idio_diagnostic_data(csfm::CrossSectionalFactorModel)
-    idio_diagnostic_data(csr::Nothing, vs::Option{<:MatNum})
-    idio_diagnostic_data(csr::CrossSectionalRegression, vs::Nothing)
-    idio_diagnostic_data(csr::CrossSectionalRegression, vs::MatNum)
+    idio_diagnostic_data(csr::Nothing, vs::Option{<:MatNum}, am::Option{<:AbstractMatrix{Bool}})
+    idio_diagnostic_data(csr::CrossSectionalRegression, vs::Nothing,
+                         am::Option{<:AbstractMatrix{Bool}})
+    idio_diagnostic_data(csr::CrossSectionalRegression, vs::MatNum,
+                         am::Option{<:AbstractMatrix{Bool}})
 
 Return the idiosyncratic return history and the idiosyncratic variance history that an idiosyncratic diagnostic reads off a factor model block.
 
@@ -1040,6 +1042,7 @@ A pair that the `h1` field of the regression marks has a leverage of one: the de
   - `csfm`: A cross-sectional factor model block.
   - `csr`: The `csr` field of the block, or `nothing`.
   - `vs`: The `vs` field of the block, or `nothing`.
+  - `am`: The `amr` field of the block, or `nothing` when every asset is active.
 
 # Validation
 
@@ -1061,16 +1064,19 @@ A pair that the `h1` field of the regression marks has a leverage of one: the de
   - [`idio_vol_ic`](@ref)
 """
 function idio_diagnostic_data(csfm::CrossSectionalFactorModel)
-    return idio_diagnostic_data(csfm.csr, csfm.vs)
+    return idio_diagnostic_data(csfm.csr, csfm.vs, csfm.amr)
 end
-function idio_diagnostic_data(::Nothing, ::Option{<:MatNum})
+function idio_diagnostic_data(::Nothing, ::Option{<:MatNum},
+                              ::Option{<:AbstractMatrix{Bool}})
     return throw(IsNothingError("csr cannot be nothing: an idiosyncratic diagnostic reads the idiosyncratic returns of the block"))
 end
-function idio_diagnostic_data(::CrossSectionalRegression, ::Nothing)
+function idio_diagnostic_data(::CrossSectionalRegression, ::Nothing,
+                              ::Option{<:AbstractMatrix{Bool}})
     return throw(IsNothingError("vs cannot be nothing: an idiosyncratic diagnostic reads the idiosyncratic variance history of the block"))
 end
-function idio_diagnostic_data(csr::CrossSectionalRegression, vs::MatNum)
-    return leverage_one_nan(csr.h1, csr.eps), leverage_one_variances(csr, vs)
+function idio_diagnostic_data(csr::CrossSectionalRegression, vs::MatNum,
+                              am::Option{<:AbstractMatrix{Bool}})
+    return leverage_one_nan(csr.h1, csr.eps), leverage_one_variances(csr, vs, am)
 end
 
 export standardised_idio_returns, idio_calibration, idio_tail_rate, idio_kurtosis,

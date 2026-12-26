@@ -82,6 +82,15 @@ struct BasisBoundTarget <: PortfolioOptimisers.AbstractUnpenalisedRegressionTarg
 function PortfolioOptimisers.factory(::BasisBoundTarget, w::PortfolioOptimisers.ObsWeights)
     return factory(LinearModel(), w)
 end
+# A test-local forecast that computes no history and reads the idiosyncratic variances of its
+# block, so a fit of its history reads them from a block that is cut to an observation.
+struct VarianceReadForecast <: PortfolioOptimisers.AbstractReturnForecastEstimator end
+function PortfolioOptimisers.return_forecast(::VarianceReadForecast, ::ReturnsResult,
+                                             csfm::CrossSectionalFactorModel, cre = nothing)
+    v = PortfolioOptimisers.forecast_idiosyncratic_variances(csfm)
+    mu = [isfinite(x) ? sqrt(x) : 0.0 for x in view(v, size(v, 1), :)]
+    return PortfolioOptimisers.CustomValueReturnForecastResult(; mu = mu)
+end
 
 @testset "The carry fold of the Cross-Sectional Factor Prior (#1471)" begin
     po = PortfolioOptimisers
@@ -311,15 +320,20 @@ end
         # exposures of row `t`, so it is the first observation of an asset that lists at `t`. The
         # row before it has an active asset with no residual. `ewv` drops the history of asset 2
         # at the delisting. The available-case variance goes on with it, so it has a value there
-        # that read the residuals of the asset alone, and the mark holds.
+        # that read the residuals of the asset alone, and the mark holds. The return of row 80 can
+        # be finite, as that of a delisting is, and no variance reads it.
         amsk = trues(T, n)
         amsk[80:89, 2] .= false
         amsk[1:69, 4] .= false
-        X = ifelse.(amsk, 0.01 .* randn(rng, T, n), NaN)
+        Xn = ifelse.(amsk, 0.01 .* randn(rng, T, n), NaN)
         mcap = repeat(exp.(20 .+ randn(rng, 1, n)), T)
         e = (0, 60, 70, 71, 72, 90, 91, 92, T)
         available = SimpleVariance(; cvg = CoveragePolicy())
-        for ve in (ewv, available), beside in (true, false), lambda in (0.5, 1.0)
+        for ve in (ewv, available), beside in (true, false), lambda in (0.5, 1.0),
+            gone in (NaN, 0.013)
+
+            X = copy(Xn)
+            X[80, 2] = gone
             lvl = repeat(permutedims([a == 1 ? "A" : (a <= 3 ? "B" : "C") for a in 1:n]), T)
             lvl[61:(beside ? 89 : T), 3] .= "C"
             lvl[:, 4] .= "D"
@@ -340,12 +354,111 @@ end
             @test totals_one(rr)
             ends = beside && ve === ewv
             @test isnan(rr.vs[89, 2]) == (ve === ewv)
+            @test isfinite(rr.csr.eps[79, 2]) == isfinite(gone)
+            @test !rr.csr.h1[79, 2] && !rr.amr[79, 2]
             for x in (rr, last(steps).pr.rr)
                 @test x.rw[90, 2] ≈ (ends ? 1 - lambda : 1) * g[90, 2] atol = 1e-15
             end
             @test iszero(rr.csr.eps[90, 2]) == !beside
             @test rr.rw[70, 4] ≈ g[70, 4] rtol = 1e-13
             @test iszero(rr.csr.eps[70, 4])
+        end
+    end
+
+    @testset "A finite return of an inactive asset ends no mark (#3121, #3122, #3128)" begin
+        # Asset 1 is alone in "A" at rows 1 to 79, and it is delisted at rows 80 to 89. At row 90
+        # it is active with no residual, and asset 3 joins "A". The available-case variance goes
+        # on with the history, so the variance after row 90 is the zero of the rows before the
+        # delisting. The return of row 80 is that of a delisting, or a feed writes zeros at each
+        # inactive row. No variance reads them, so the variance keeps its mark: the forecast fit
+        # and the metric accept the zero, and the blend gives the asset its capitalisation weight.
+        T, n = 110, 12
+        rng = StableRNG(3121)
+        lvl = repeat(permutedims([a == 1 ? "A" : (a <= 3 ? "B" : "C") for a in 1:n]), T)
+        lvl[90:T, 3] .= "A"
+        amsk = trues(T, n)
+        amsk[80:89, 1] .= false
+        Xn = 0.01 .* randn(rng, T, n)
+        mcap = repeat(exp.(20 .+ randn(rng, 1, n)), T)
+        s1 = randn(rng, T, n)
+        e = (0, 60, 79, 80, 81, 90, 91, 92, T)
+        metric = InverseIdiosyncraticVarianceMetric()
+        function estimator(wa)
+            return CrossSectionalFactorPrior(; lambda = 0.4, c = 0.6, minra = 5,
+                                             pe = GRID_PE, wa = wa,
+                                             ve = SimpleVariance(; cvg = CoveragePolicy()),
+                                             families = ["industry" => nothing],
+                                             factors = ["market" => ConstantExposure(),
+                                                        "industry" => OneHotExposure(;
+                                                                                     field = "industry",
+                                                                                     family = "industry")],
+                                             rfe = ExpWeightedReturnForecast(;
+                                                                             scores = DescriptorScores(;
+                                                                                                       descriptors = [Passthrough(;
+                                                                                                                                  field = "s1")]),
+                                                                             half_life = 10,
+                                                                             horizon = 1,
+                                                                             lag = 1))
+        end
+        function panel(gone)
+            X = copy(Xn)
+            X[80:89, 1] = gone
+            return ReturnsResult(; nx = ["a$a" for a in 1:n], X = X,
+                                 pnl = asset_panel([NumericPanelInput(; name = "market_cap",
+                                                                      vals = mcap),
+                                                    NumericPanelInput(; name = "s1",
+                                                                      vals = s1),
+                                                    CategoricalPanelInput(;
+                                                                          name = "industry",
+                                                                          vals = lvl)];
+                                                   amsk = amsk))
+        end
+        lambda = 0.5
+        pe = estimator(BlendedInverseVarianceWeights(; lambda = lambda))
+        none = panel(fill(NaN, 10))
+        ref = prior(pe, none).rr
+        g = prior(estimator(MarketCapWeights()), none).rr.rw
+        g = g ./ sum(g; dims = 2)
+        for gone in ([0.013; fill(NaN, 9)], zeros(10))
+            lp = panel(gone)
+            for (k, x) in enumerate(stream(pe, lp, e))
+                b = batch(pe, k, lp, e)
+                @test near(x.pr, b; tol = 1e-11)
+                @test relerr(x.pr.mu, b.mu) < 1e-11
+                @test x.pr.rr.amr == b.rr.amr == amsk[2:e[k + 1], :]
+                for rr in (b.rr, x.pr.rr)
+                    v = po.forecast_idiosyncratic_variances(rr)
+                    @test all(isnan, view(v, 1:min(89, size(v, 1)), 1))
+                    if e[k + 1] == 90
+                        @test isfinite(rr.csr.eps[79, 1]) && !rr.csr.h1[79, 1]
+                        @test iszero(rr.vs[89, 1]) && isnan(rr.csr.eps[89, 1])
+                        @test orthogonality_weights(metric, rr)[1] == Inf
+                        @test isnan(po.cs_diagnostic_weights(metric, rr)[89, 1])
+                        @test isnan(po.idio_diagnostic_data(rr)[2][89, 1])
+                    elseif e[k + 1] > 90
+                        # Asset 3 has the exposure of the level too, so the marked asset is not
+                        # alone, and its weight matters.
+                        @test !rr.csr.h1[90, 1]
+                        @test rr.rw[90, 1] ≈ g[90, 1] rtol = 1e-12
+                    end
+                end
+            end
+            # The return of an inactive asset moves no weight and no factor return.
+            rr = prior(pe, lp).rr
+            @test close_to(rr.rw, ref.rw) && close_to(rr.csr.f, ref.csr.f)
+            @test close_to(rr.vs, ref.vs)
+            # A slot that reads the history of a forecast that computes none: each row of it
+            # is a fit on a block that is cut to an observation, in the batch and in the step.
+            rl, bl = CarryHistoryShrinkage(), CarryHistoryShrinkage()
+            hist(l) = po.rebuild_struct(pe, (; lambda = l, rfe = VarianceReadForecast()))
+            for (k, x) in enumerate(stream(hist(rl), lp, e))
+                b = batch(hist(bl), k, lp, e)
+                @test near(x.pr, b; tol = 1e-11)
+                @test relerr(rl.seen[k], bl.seen[k]) < 1e-11
+                if e[k + 1] >= 90
+                    @test iszero(rl.seen[k][89, 1]) && iszero(bl.seen[k][89, 1])
+                end
+            end
         end
     end
 

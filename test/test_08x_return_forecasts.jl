@@ -831,6 +831,17 @@ end
                                          csr = csrg, vs = [0.1 0.2; 0.3 0.0; 0.2 0.0])
         @test isequal(PO.forecast_idiosyncratic_variances(blkg),
                       [0.1 0.2; 0.3 NaN; 0.2 NaN])
+        # A finite return of an inactive asset is no residual of its variance, so the kept zero
+        # keeps its mark. With no active mask the block states that the variance read it.
+        csri = CrossSectionalRegression(; f = zeros(3, 1),
+                                        eps = [0.1 0.2; 0.3 0.0; 0.1 0.013], n = [2, 2, 1],
+                                        h1 = BitMatrix([0 0; 0 1; 0 0]))
+        blki(amr) = CrossSectionalFactorModel(; M = reshape([1.0, 1.0], 2, 1), b = zeros(2),
+                                              csr = csri, vs = [0.1 0.2; 0.3 0.0; 0.2 0.0],
+                                              amr = amr)
+        @test isequal(PO.forecast_idiosyncratic_variances(blki(BitMatrix([1 1; 1 1; 1 0]))),
+                      [0.1 0.2; 0.3 NaN; 0.2 NaN])
+        @test_throws DomainError PO.forecast_idiosyncratic_variances(blki(nothing))
         # A mask that marks no pair gives the history back as it is.
         csr0 = CrossSectionalRegression(; f = zeros(2, 1), eps = [0.1 0.2; 0.3 0.4],
                                         n = [2, 2], h1 = falses(2, 2))

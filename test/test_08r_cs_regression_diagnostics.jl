@@ -2095,6 +2095,7 @@ using Statistics
             @test_throws PortfolioOptimisers.IsNothingError f(no_vs)
         end
         @test_throws PortfolioOptimisers.IsNothingError PortfolioOptimisers.idio_diagnostic_data(nothing,
+                                                                                                 nothing,
                                                                                                  nothing)
     end
 end
@@ -2779,35 +2780,49 @@ end
     @test isequal(e, ifelse.(h1, NaN, csr.eps))
     # The block does not change, and a block with no mark or no fit gives its own history.
     @test iszero(vs[89, 1])
-    @test PO.leverage_one_variances(nothing, vs) === vs
+    @test PO.leverage_one_variances(nothing, vs, nothing) === vs
     for h in (nothing, falses(Tf, N))
         plain = CrossSectionalRegression(; f = csr.f, eps = csr.eps, n = csr.n, h1 = h)
-        @test PO.leverage_one_variances(plain, vs) === vs
+        @test PO.leverage_one_variances(plain, vs, csfm.amr) === vs
     end
     # The mask of a range of rows reads the marks before the range, and a cut of the residuals
     # loses them.
-    @test isnothing(PO.leverage_one_variance_mask(nothing, csr.eps, vs, 1:2))
-    @test PO.leverage_one_variance_mask(h1, csr.eps, vs, 89:Tf)[:, 1:2] ==
+    @test isnothing(PO.leverage_one_variance_mask(nothing, csr.eps, vs, nothing, 1:2))
+    @test PO.leverage_one_variance_mask(h1, csr.eps, vs, csfm.amr, 89:Tf)[:, 1:2] ==
           .!keep[89:Tf, 1:2]
     @test !PO.leverage_one_variance_mask(h1[89:Tf, :], csr.eps[89:Tf, :], vs[89:Tf, :],
-                                         1:1)[1, 1]
+                                         nothing, 1:1)[1, 1]
     @test_throws DimensionMismatch PO.leverage_one_variance_mask(h1, csr.eps, vs[2:Tf, :],
-                                                                 1:2)
+                                                                 nothing, 1:2)
+    @test_throws DimensionMismatch PO.leverage_one_variance_mask(h1, csr.eps, vs,
+                                                                 trues(2, N), 1:2)
     # A block of the cut rows holds that mask, as an online step builds it. Each reader takes
     # the mask of the variances again there, and the marks before the cut stay.
-    batch = PO.leverage_one_variances(csr, vs)
+    @test all(csfm.amr) && size(csfm.amr) == size(vs)
+    batch = PO.leverage_one_variances(csr, vs, csfm.amr)
     for a in (89, 90, 94, 95)
         r = a:Tf
-        mask = PO.leverage_one_variance_mask(h1, csr.eps, vs, r)
+        mask = PO.leverage_one_variance_mask(h1, csr.eps, vs, csfm.amr, r)
         cut = CrossSectionalRegression(; f = csr.f[r, :], eps = csr.eps[r, :], n = csr.n[r],
                                        h1 = mask)
-        @test isequal(PO.leverage_one_variances(cut, vs[r, :]), batch[r, :])
-        @test PO.leverage_one_variance_mask(mask, cut.eps, vs[r, :], axes(mask, 1)) == mask
+        @test isequal(PO.leverage_one_variances(cut, vs[r, :], csfm.amr[r, :]), batch[r, :])
+        @test PO.leverage_one_variance_mask(mask, cut.eps, vs[r, :], nothing,
+                                            axes(mask, 1)) == mask
     end
     # A mark at a gap goes no further than the next residual.
-    @test [PO.last_residual_leverage_one(BitMatrix([1; 0; 0;;]), [NaN; 0.1; NaN;;], t, 1)
-           for t in 1:3] == [true, false, false]
-    @test !PO.last_residual_leverage_one(falses(2, 1), fill(NaN, 2, 1), 2, 1)
+    @test [PO.last_residual_leverage_one(BitMatrix([1; 0; 0;;]), [NaN; 0.1; NaN;;], nothing,
+                                         t, 1) for t in 1:3] == [true, false, false]
+    @test !PO.last_residual_leverage_one(falses(2, 1), fill(NaN, 2, 1), nothing, 2, 1)
+    # A variance does not read the finite residual of an inactive asset, so the mark goes on.
+    am = BitMatrix([1; 0; 1; 1;;])
+    e4, h4 = [0.0; 0.013; NaN; 0.2;;], BitMatrix([1; 0; 0; 0;;])
+    @test [PO.last_residual_leverage_one(h4, e4, am, t, 1) for t in 1:4] ==
+          [true, true, true, false]
+    # The variance that a policy holds at the inactive observation has the mark too.
+    @test PO.leverage_one_variance_mask(h4, e4, [0.0; 0.0; 0.0; 0.1;;], am, 1:4) ==
+          BitMatrix([1; 1; 1; 0;;])
+    @test PO.leverage_one_variance_mask(h4, e4, [0.0; NaN; 0.0; 0.1;;], am, 3:4) ==
+          BitMatrix([1; 0;;])
 
     # Each diagnostic leaves the asset out, as it does for a weight of zero.
     w0 = ifelse.(isfinite.(u), u, 0.0)

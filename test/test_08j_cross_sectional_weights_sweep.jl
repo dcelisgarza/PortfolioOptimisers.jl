@@ -137,20 +137,25 @@ end
         m0 = [true, true]
         lagged = PO.leverage_one_lagged_mask
         E = [NaN 0.1; 0.2 0.3]
-        @test lagged(falses(2, 2), E, ones(2, 2), m0, ones(2)) == [1 1; 1 0; 0 0]
-        @test isnothing(lagged(nothing, ones(2, 2), ones(2, 2), nothing, nothing))
+        @test lagged(falses(2, 2), E, ones(2, 2), nothing, m0, ones(2)) == [1 1; 1 0; 0 0]
+        # A finite residual of an inactive asset does not end the mark.
+        @test lagged(falses(2, 2), E, ones(2, 2), BitMatrix([1 0; 0 1]), m0, ones(2)) ==
+              [1 1; 1 1; 1 0]
+        @test isnothing(lagged(nothing, ones(2, 2), ones(2, 2), nothing, nothing, nothing))
         # No mark in the block and none before it: no row to pay for, and a state of one type.
         for m in (nothing, falses(2))
-            @test isnothing(lagged(falses(2, 2), E, ones(2, 2), m, ones(2)))
+            @test isnothing(lagged(falses(2, 2), E, ones(2, 2), nothing, m, ones(2)))
         end
         last_mark = PO.leverage_one_last_mark
         @test last_mark(falses(2, 3), nothing) == falses(3)
         @test last_mark(trues(2, 2), trues(3, 2)) == trues(2)
         @test isnothing(last_mark(nothing, nothing))
         @test_throws DimensionMismatch lagged(falses(2, 3), ones(2, 2), ones(2, 2), nothing,
-                                              nothing)
+                                              nothing, nothing)
         @test_throws DimensionMismatch lagged(falses(2, 2), ones(2, 2), ones(1, 2), nothing,
-                                              nothing)
+                                              nothing, nothing)
+        @test_throws DimensionMismatch lagged(falses(2, 2), ones(2, 2), ones(2, 2),
+                                              trues(1, 2), nothing, nothing)
     end
 
     @testset "A mark ends with the variance that it marks (#3128)" begin
@@ -202,7 +207,8 @@ end
         # Asset 7 is alone at rows 4 and 5, delisted at rows 6 and 7, active with no residual at
         # row 8, and fitted again at row 9. An estimator that keeps the history has a variance
         # after row 8 that read the residuals before the delisting alone, so its mark holds. An
-        # estimator that drops the history has none.
+        # estimator that drops the history has none. The return of the day of the delisting can be
+        # finite, and a feed can write zeros after it. No estimator reads such a residual.
         T, N = size(CSWS_EPS)
         i, o = 7, setdiff(1:N, 7)
         mask, active = copy(CSWS_MASK), trues(T, N)
@@ -210,7 +216,8 @@ end
         mask[6:8, i] .= false
         active[6:7, i] .= false
         eps = copy(CSWS_EPS)
-        eps[6:8, i] .= NaN
+        eps[8, i] = NaN
+        gones = ([NaN, NaN], [0.013, NaN], [0.0, 0.0])
         simple(alg) = SimpleVariance(; cvg = CoveragePolicy(; alg = alg))
         cases = ((simple(DecayCoverage()), true),
                  (simple(ExpireCoverage(; after = 1)), true),
@@ -220,11 +227,14 @@ end
                  (WindowedVariance(; ve = simple(DecayCoverage()), window = 3), false),
                  (ExpWeightedVariance(; decay = 0.9, min_obs = 2), false),
                  (RegimeAdjustedExpWeightedVariance(; min_obs = 2), false))
-        for (ve, keeps) in cases, lambda in (0.0, 0.5, 1.0), alone in (true, false)
+        for (ve, keeps) in cases, lambda in (0.0, 0.5, 1.0), alone in (true, false),
+            gone in gones
+
             rows = alone ? [4, 5, 9] : [4, 5]
             h1 = falses(T, N)
             h1[rows, i] .= true
             E = copy(eps)
+            E[6:7, i] = gone
             E[rows, i] .= 0
             @test isfinite(PO.variance_series(ve, E; active_mask = active)[8, i]) == keeps
             alg = BlendedInverseVarianceWeights(; lambda = lambda)

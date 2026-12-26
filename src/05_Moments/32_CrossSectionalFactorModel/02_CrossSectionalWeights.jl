@@ -644,6 +644,7 @@ end
     cs_weights_refine(alg::BlendedInverseVarianceWeights, W0::MatNum, eps::MatNum,
                       ve::StatsBase.CovarianceEstimator, mask::AbstractMatrix{Bool};
                       h1::Option{<:AbstractMatrix{Bool}} = nothing,
+                      active_mask::Option{<:AbstractMatrix{Bool}} = nothing,
                       kwargs...) -> Matrix{<:Number}
 
 Return the second-pass cross-sectional regression weights of a weight policy.
@@ -664,6 +665,7 @@ The verb takes the first-pass weights and residuals as arguments rather than rea
   - `ve`: Variance estimator.
   - `mask::AbstractMatrix{Bool}`: Eligibility mask `observations × assets`.
   - `h1`: The leverage-one mask of the first pass, `observations × assets`, or `nothing` when no pair is marked.
+  - `active_mask`: The active mask of the observations, `observations × assets`, or `nothing` when every asset is active. The variance series and the marks read it.
   - `kwargs...`: Additional keyword arguments passed to [`variance_series`](@ref).
 
 # Validation
@@ -706,15 +708,17 @@ julia> PortfolioOptimisers.cs_weights_refine(alg, W0, eps, SimpleVariance(), tru
 """
 function cs_weights_refine(alg::BlendedInverseVarianceWeights, W0::MatNum, eps::MatNum,
                            ve::StatsBase.CovarianceEstimator, mask::AbstractMatrix{Bool};
-                           h1::Option{<:AbstractMatrix{Bool}} = nothing, kwargs...)::MatNum
+                           h1::Option{<:AbstractMatrix{Bool}} = nothing,
+                           active_mask::Option{<:AbstractMatrix{Bool}} = nothing,
+                           kwargs...)::MatNum
     @argcheck(!isempty(eps), IsEmptyError("eps cannot be empty"))
     @argcheck(size(W0) == size(eps),
               DimensionMismatch("W0 ($(size(W0, 1))×$(size(W0, 2))) must match eps ($(size(eps, 1))×$(size(eps, 2)))"))
     @argcheck(all(isfinite, W0), IsNonFiniteError("all entries of W0 must be finite"))
     @argcheck(all(x -> x >= zero(x), W0), DomainError(W0, "all entries of W0 must be >= 0"))
-    V = variance_series(ve, eps; dims = 1, kwargs...)
+    V = variance_series(ve, eps; dims = 1, active_mask = active_mask, kwargs...)
     IV = cross_sectional_lagged_inverse(V, mask, nothing)
-    marks = leverage_one_lagged_mask(h1, eps, V, nothing, nothing)
+    marks = leverage_one_lagged_mask(h1, eps, V, active_mask, nothing, nothing)
     return cs_weights_blend(alg, W0, IV, mask, marks)
 end
 """

@@ -180,7 +180,7 @@ Return the assets of a loadings block whose latest idiosyncratic variance states
 # Algorithm
 
  1. Return `nothing` for a block that carries no cross-sectional fit, or whose fit states no leverage-one mask.
- 2. Mark each asset that [`last_residual_leverage_one`](@ref) answers `true` for at the latest observation.
+ 2. Mark each asset that [`last_residual_leverage_one`](@ref) answers `true` for at the latest observation, under the active mask of the block.
  3. Return the marks, or `nothing` when no asset has one.
 
 # Arguments
@@ -207,7 +207,7 @@ function leverage_one_assets(rr::CrossSectionalFactorModel)::Option{<:AbstractVe
         return nothing
     end
     t = size(h1, 1)
-    marks = [last_residual_leverage_one(h1, csr.eps, t, i) for i in axes(h1, 2)]
+    marks = [last_residual_leverage_one(h1, csr.eps, rr.amr, t, i) for i in axes(h1, 2)]
     return any(marks) ? marks : nothing
 end
 """
@@ -1137,7 +1137,7 @@ function cs_diagnostic_weights(::InverseIdiosyncraticVarianceMetric,
     vs = csfm.vs
     @argcheck(!isnothing(vs),
               IsNothingError("vs cannot be nothing: an exposure diagnostic reads the idiosyncratic variance history of the block"))
-    return one(real(eltype(vs))) ./ leverage_one_variances(csfm.csr, vs)
+    return one(real(eltype(vs))) ./ leverage_one_variances(csfm.csr, vs, csfm.amr)
 end
 
 export IdiosyncraticVarianceScaling, OrthogonalUncertaintySet, MeanLeverageOneVariance,

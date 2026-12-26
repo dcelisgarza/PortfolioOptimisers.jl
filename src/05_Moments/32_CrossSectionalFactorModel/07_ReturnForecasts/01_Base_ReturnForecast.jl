@@ -527,7 +527,7 @@ The function refuses a finite variance that is not strictly positive at every ot
 function forecast_idiosyncratic_variances(csfm::CrossSectionalFactorModel)::MatNum
     @argcheck(!isnothing(csfm.vs),
               IsNothingError("a fitted Return Forecast weighs its fit by the idiosyncratic variance, and the factor model block carries no variance history in vs"))
-    vs = leverage_one_variances(csfm.csr, csfm.vs)
+    vs = leverage_one_variances(csfm.csr, csfm.vs, csfm.amr)
     for idx in CartesianIndices(vs)
         v = vs[idx]
         @argcheck(!isfinite(v) || v > zero(v),

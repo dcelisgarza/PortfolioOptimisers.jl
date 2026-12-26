@@ -1495,10 +1495,11 @@ struct ProbeMatrixProcessing1955 <: PortfolioOptimisers.AbstractMatrixProcessing
         marks = falses(T, N)
         marks[:, 3] .= true
         sg = Bl * transpose(Bl) .* 1e-2 + Diagonal([i == 3 ? 0.0 : d[i] for i in 1:N])
-        function lone(dv; h1 = marks, eps = e0, M = Bl)
+        function lone(dv; h1 = marks, eps = e0, M = Bl, amr = nothing)
             csr = CrossSectionalRegression(; f = zeros(T, 4), eps = eps, n = fill(N, T),
                                            h1 = h1)
-            rr = CrossSectionalFactorModel(; M = M, b = zeros(N), esigma = dv, csr = csr)
+            rr = CrossSectionalFactorModel(; M = M, b = zeros(N), esigma = dv, csr = csr,
+                                           amr = amr)
             fpr = LowOrderPrior(; X = zeros(T, 4), mu = zeros(4),
                                 sigma = Matrix(1e-2I, 4, 4))
             return LowOrderPrior(; X = zeros(T, N), mu = zeros(N), sigma = sg, rr = rr,
@@ -1522,6 +1523,16 @@ struct ProbeMatrixProcessing1955 <: PortfolioOptimisers.AbstractMatrixProcessing
         hgap = copy(marks)
         hgap[T, 3] = false
         @test weights(lone(with3(0.0); h1 = hgap, eps = gap)) == w
+        # So does an asset that was delisted at the observation before with a finite return,
+        # which its variance does not read.
+        active = trues(T, N)
+        active[T - 1, 3] = false
+        hgap[T - 1, 3] = false
+        for x in (0.013, 0.0)
+            gap[T - 1, 3] = x
+            @test weights(lone(with3(0.0); h1 = hgap, eps = gap, amr = active)) == w
+            @test_throws DomainError weights(lone(with3(0.0); h1 = hgap, eps = gap))
+        end
         # No variance is stated at all, so the metric weighs every asset equally.
         none = lone(zeros(N); h1 = trues(T, N), eps = zeros(T, N))
         @test weights(none) == ones(N)
