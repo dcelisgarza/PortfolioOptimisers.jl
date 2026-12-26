@@ -397,7 +397,9 @@ end
         vol = ExpWeightedVolatility(; ce = ve)
         target = ElasticNet(; ve = ve)
         scores = DescriptorScores(; descriptors = [Passthrough(; field = "a")])
-        for (path, kw) in ("factors[1].ce" => (; factors = ["vol" => vol]),
+        for (path, kw) in ("factors[1].descriptors[1].ce" => (;
+                                                              factors = ["vol" =>
+                                                                             CompositeExposure(; descriptors = [vol], family = "style")]),
                            "neutralise[1].ce" =>
                                (; factors = csfp.factors, neutralise = ["market" => vol]),
                            "cre.tgt.ve" => (; factors = csfp.factors,
