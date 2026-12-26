@@ -3584,3 +3584,85 @@ distance(Distance(), GerberCovariance(), X)
 - The radius of a [`NormalKUncertaintyAlgorithm`](@ref) in a [`NormalUncertaintySet`](@ref) gets smaller. The radius for the mean went from 5.32 to 4.77 in the sample. The simulated bounds of a box set for the covariance move too.
 
 **A deviation below `eps` that is not zero also gives a smaller variance.** The returns of a cash account that come from rounded prices are an example. The variance is now the square of the deviation, and not the square of `eps`: `1.1e-32` in place of `4.9e-32` for one such account. It is small and not zero, so a reader that tests for a zero variance does not see the asset. For `Float32` returns the bound is `1.2e-7`, and for `Float16` returns `9.8e-4`. Convert such returns to `Float64`.
+
+## From v0.76.6 to v0.77.0
+
+### [Two instances of a measure that shares its risk expression](@id migration-next-shared-risk-expression)
+
+This change is for you when one vector of risk measures holds two or more [`MaximumDrawdown`](@ref), two or more [`WorstRealisation`](@ref), two or more [`Range`](@ref) or two or more [`NoRisk`](@ref) measures. Every JuMP optimiser that takes a vector of risk measures reads such a vector, and so do the risk ceilings of a [`ProgrammeAllocationSet`](@ref). A vector with one instance of each type keeps its rows and its results. It is also for you when your code reads the key of the bound of one of these measures from the model, because that key changes for one instance too.
+
+**Each instance keeps its bound and its risk term.** Before, the model applied the settings of the first instance only, and it logged a warning for each later one. Now it builds the shared risk expression once, and each instance adds its own `ub`, `scale` and `rke`. The warning is gone.
+
+You can thus write the bound and the objective as two measures:
+
+```julia
+bound = MaximumDrawdown(; settings = RiskMeasureSettings(; rke = false, ub = 0.1))
+MeanRisk(; r = [bound, MaximumDrawdown(), StandardDeviation()], opt = opt)
+```
+
+**One instance can hold both.** `MaximumDrawdown(; settings = RiskMeasureSettings(; ub = 0.1))` bounds the drawdown and adds it to the risk, so you seldom need a second instance.
+
+**These results move.**
+
+| Vector of measures | Before | Now |
+| --- | --- | --- |
+| `[bound, MaximumDrawdown()]` | An `ArgumentError`, because the model had no risk | The minimum of the drawdown under the bound |
+| `[bound, MaximumDrawdown(), StandardDeviation()]` | The risk was the standard deviation alone | The risk is the drawdown plus the standard deviation |
+| `[MaximumDrawdown(), bound]` | The bound was not in the model | The bound holds |
+| Two bounds | The first bound held | The smaller bound holds |
+| Two instances with `rke = true` | The first instance counted | Each one counts, times its `scale` |
+| A [`Frontier`](@ref) or a vector of bounds on a later instance | The sweep was not in the model | [`MeanRisk`](@ref) and [`NearOptimalCentering`](@ref) sweep it. Every other JuMP optimiser throws an `ArgumentError`, as it does for a sweep on the first instance |
+
+A sweep on a later instance changes the shape of the result. `[MaximumDrawdown(), swept]`, where `swept` has `ub = Frontier(; N = 3)`, gave one portfolio and now gives three. Two instances with three points each give nine, one for each pair of bounds. Give the later instance one number for one portfolio.
+
+To keep the risk of the last release, remove the instances that the warning named. The one exception is a [`NearOptimalCentering`](@ref) whose later instance has `rke = true`.
+
+The weights of such a [`NearOptimalCentering`](@ref) move too. Its risk targets already held each instance with `rke = true`, but its model held the first instance alone. The model now holds the same measures as the targets. No vector of measures gives the old weights back, because the old targets and the old model held different measures.
+
+**A [`WorstRealisation`](@ref) in a tail counts too.** A [`WorstRealisation`](@ref) in a tail of a [`GenericValueatRiskRange`](@ref) and a separate one each keep their bound. The separate one also keeps its risk term, so the objective moves when the range comes first and its loss tail has a bound. The bounds in the tails of two ranges both hold too.
+
+**The key of a bound holds the position of its measure.** The position counts from 1 in the vector of risk measures, and a single measure has the position 1. The keys of an indexed measure, such as `model[:cvar_risk_1_ub]`, already had this form. A frontier adds a parameter under the same key with `_var` at its end.
+
+**These names change.**
+
+| Before | Now |
+| --- | --- |
+| `model[:mdd_risk_ub]` | `model[:mdd_risk_1_ub]`, with the position of the measure |
+| `model[:wr_risk_ub]` | `model[:wr_risk_1_ub]` |
+| `model[:wr_risk_ub]` of a measure in the loss tail of a range | `model[:wr_risk_loss_1_ub]`, with the side of the tail and the position of the range |
+| `model[:wr_risk_gain_ub]` of a measure in the gain tail of a range | `model[:wr_risk_gain_gain_1_ub]`, in the same form |
+| `model[:range_risk_ub]` | `model[:range_risk_1_ub]` |
+| `model[:nr_risk_ub]` | `model[:nr_risk_1_ub]` |
+| `model[:mdd_risk_ub_var]` and the same entry of each other type | `model[:mdd_risk_1_ub_var]`, with the same index |
+| `model[:mdd_risk_settings]` and the same entry of each other type | Gone |
+
+A range type of your own can hold a [`NoRisk`](@ref) or a [`Range`](@ref) in a tail. Its bound key takes the side and the position in the same way, such as `model[:nr_risk_loss_1_ub]` and `model[:range_risk_gain_1_ub]`.
+
+The risk expression keeps its name, such as `model[:mdd_risk]`, because the instances share it.
+
+**This internal function is gone.** `PortfolioOptimisers.set_unindexed_risk_bounds_and_expression!` had one job that `PortfolioOptimisers.set_risk_bounds_and_expression!` now does, with the name `:mdd_risk_` and the index of the measure.
+
+## From v0.77.0 to v0.77.1
+
+### [A constant asset adds nothing to the others](@id migration-next-zero-variance-rule)
+
+A constant asset, such as cash at a constant return, has a variance of exactly zero. Its row of the covariance matrix is zero, so the matrix has no inverse. The readers below take the generalised inverse, which leaves the constant asset out. One reader does not do so yet: the evaluation of a covariance forecast, `covariance_forecast_evaluation`, scores no step whose forecast holds a constant asset.
+
+**The chi-squared radius of an uncertainty set gets smaller with a constant asset.** The estimation error of such an asset is zero, so its axis is not a degree of freedom. Before, the radius of `ChiSquaredKUncertaintyAlgorithm` counted it. Cash then made the set of the other assets wider, and the sampled radius of `NormalKUncertaintyAlgorithm` did not do so. Now the radius is the one of the universe without cash. With four assets and cash at `q = 0.05`, the radius of the mean set is 3.08, where it was 3.33. This changes the mean set and the covariance set of:
+
+- an ellipsoid of `NormalUncertaintySet` or `ARCHUncertaintySet`,
+- a norm ball of `NormalUncertaintySet`.
+
+**The ambiguity radius of `ConcentrationRadius` and `DimensionalRateRadius` changes with a constant asset.** Both counted the asset as a dimension of the ball, and averaged its dispersion of zero into the scale. Now both read the assets that move, so the radius is the one of the universe without cash. With four assets of one dispersion and cash, the radius of `ConcentrationRadius` at its defaults was 14 % too small. With a stated `scale`, it was 8 % too large. In `DimensionalRateRadius` the exponent goes from 1/5 to 1/4. For a drawdown measure, an asset whose drawdown is always zero counts as constant. A constant loss, such as cash at a negative rate, counts as constant too, also in `DualNormRadius`, which read a dispersion from its drawdown. When every asset is constant, both give a radius of zero. A stated `scale` gave a positive radius there.
+
+A universe with no constant asset keeps its numbers.
+
+**The means of `BayesStein` and `BodnarOkhrinParolya` do not depend on the number of constant assets.** Both read the number of assets, and counted every constant asset. A further constant asset with the same mean then made the shrinkage of the other assets stronger. Now all the constant assets count as one. With 10 assets that move, 60 observations and 10 halted assets, the median weight of `BayesStein` on the target is 0.50, where it was 0.63. The number of observations that `BodnarOkhrinParolya` needs uses the same count. A shorter window then gives an estimate, when the covariance estimator gives a constant asset a variance of zero, as the default does. A universe with one constant asset, or with none, keeps its numbers.
+
+**The `HillTailDecay` and `RadialTailDecay` rules of a drawdown measure leave out a constant loss.** The drawdown of cash at a negative rate falls on a fixed path. The rules read that path as an asset that moves, and the path has no tail. With five assets, 500 days and cash at -0.0003 a day, the tail index at `alpha = 0.05` changed by a factor between 0.40 and 2.13 for `RadialTailDecay`, and between 0.63 and 1.25, with a median near 0.95, for `HillTailDecay`, over 200 samples. Now the deformation parameter is the one of the universe without cash. A universe whose assets are all constant, with a constant loss among them, had an estimate in both rules. Both now raise a `SingularFitError`, and a solve falls back.
+
+**A constant factor has a loading of zero in `DimensionReductionRegression`.** Before, its loading was rounding noise divided by `eps()`, which could be as large as a true loading. The fitted returns were the same, because the factor does not move. The intercept can change with the loading. A pinned choice, `PinnedChoice`, stores a row of zeros for the factor.
+
+**Correction: the weights of `SchurComplementHierarchicalRiskParity` are not a limit.** The section [An asset of zero risk gets a weight](@ref migration-next-zero-risk-split) says that the weights take the limit of the rule. That is not correct for this optimiser at a `gamma` above zero. As the variance of an asset goes to zero, the limit depends on the path of its correlations, so there is no single limit. The rule is the generalised Schur complement, `A - gamma * B * pinv(C) * B'`. At every split, a constant asset adds nothing to the other half. The weights do not change in this release, only the statement does.
+
+**Correction: some estimates at a zero variance are not a limit.** The section [The variance of a constant asset is exactly zero](@ref migration-next-constant-column-mean) says that a list of estimates takes the limit of a zero variance. For the `VolatilityWeighted` target, that is correct for one constant asset. With more than one, the limit depends on the ratio of the variances, and the equal shares are the rule. For `BayesStein` and `BodnarOkhrinParolya`, the limit depends on the path of the correlations when the constant asset has its mean at the target. The value is that of the generalised inverse. No number moves here.

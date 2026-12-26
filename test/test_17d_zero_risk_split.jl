@@ -8,6 +8,7 @@
         0.01 .* hcat(repeat(randn(rng, 200), 1, 4), repeat(randn(rng, 200), 1, 4))
     names = ["a$i" for i in 1:N]
     returns(Y) = ReturnsResult(; nx = names, X = Y)
+    returns_of(Y) = ReturnsResult(; nx = ["b$i" for i in axes(Y, 2)], X = Y)
     # `never(z)`: the assets `z` never fall below zero, so their lower partial moment is zero.
     never(z) = (Y = copy(X); Y[:, z] .= abs.(Y[:, z]); returns(Y))
     # `constant(z)`: the assets `z` are constant, so their variance is exactly zero.
@@ -157,7 +158,7 @@
             @test all(0.02 - 1e-12 .<= w .<= 0.2 + 1e-12)
             @test w[[3, 6]] ≈ [0.2, 0.2]
         end
-        # The augmentation of one split is the limit too, in both halves.
+        # On the path of zero covariances, the first split tends to the same block.
         for (l, r) in ((1:4, 5:8), (5:8, 1:4), (1:4, 5:7), (5:7, 1:4))
             aug(S) = PO.schur_augmentation(S[l, l], S[l, r], S[r, r], 0.5)
             @test aug(S0) ≈ aug(small(1e-14)) rtol = 1e-8
@@ -177,5 +178,88 @@
         # A zero variance beside a covariance that is not zero is not positive semidefinite.
         @test !ispd([0.0 0.1; 0.1 1.0])
         @test !ispd([0.0 0.0 0.0; 0.0 1.0 2.0; 0.0 2.0 1.0])
+    end
+
+    @testset "The Schur recursion reads the generalised inverse at every split (#3123)" begin
+        # Thirteen assets give halves of six and seven, so the step-up matrix is not the
+        # identity, and the second split augments blocks of three and of four assets.
+        M = 13
+        rng2 = StableRNG(3123)
+        # The common factor is weak, so each augmented block stays positive definite, and
+        # `flag` changes nothing.
+        Y0 = 0.01 .* randn(rng2, 300, M) .+ 0.004 .* randn(rng2, 300)
+        wb = WeightBounds(; lb = fill(0.01, M), ub = fill(0.12, M))
+        nm = NonMonotonicSchurComplement()
+        # The recursion of the definition, with `pinv` in place of each inverse of a block and
+        # the full solve against `R`. `blocks` holds the pair of augmented blocks of each split.
+        function pinv_recursion(S0, g)
+            S, v = copy(S0), ones(M)
+            blocks = Vector{Matrix{Float64}}[]
+            parts = [collect(1:M)]
+            function augment(A, B, C)
+                m = PO.symmetric_step_up_matrix(size(A, 1), size(C, 1))
+                Q = (I - g * B * pinv(C) * transpose(m)) \
+                    (A - g * B * pinv(C) * transpose(B))
+                return (Q + transpose(Q)) / 2
+            end
+            # The variance of the inverse-variance weights. A zero variance takes them all.
+            function naive(A)
+                d = diag(A)
+                u = any(iszero, d) ? float.(iszero.(d)) : inv.(d)
+                u ./= sum(u)
+                return dot(u, A, u)
+            end
+            while !isempty(parts)
+                parts = [p[k] for p in parts if length(p) > 1
+                         for k in (1:div(length(p), 2), (div(length(p), 2) + 1):length(p))]
+                for i in 1:2:length(parts)
+                    lc, rc = parts[i], parts[i + 1]
+                    A, B, C = S[lc, lc], S[lc, rc], S[rc, rc]
+                    if length(lc) > 1
+                        S[lc, lc] = augment(A, B, C)
+                        S[rc, rc] = augment(C, transpose(B), A)
+                        push!(blocks, [S[lc, lc], S[rc, rc]])
+                    end
+                    a, b = naive(S[lc, lc]), naive(S[rc, rc])
+                    al = iszero(a + b) ? 0.5 : b / (a + b)
+                    wl, wr = PO.split_factor_weight_constraints(al, wb, v, lc, rc)
+                    v[lc] .= wl
+                    v[rc] .= wr
+                end
+            end
+            return v, blocks
+        end
+        weights(S, g; kwargs...) = PO.schur_complement_weights(LowOrderPrior(; X = Y0,
+                                                                             mu = zeros(M),
+                                                                             sigma = S),
+                                                               [collect(1:M)], wb,
+                                                               SchurComplementParameters(;
+                                                                                         gamma = g,
+                                                                                         alg = nm,
+                                                                                         kwargs...))[1]
+        # No constant, one in each half of each split, two in one half, and two in both.
+        for z in (Int[], [1], [5], [8], [13], [2, 5], [8, 13], [5, 13]),
+            g in (0.25, 0.5, 0.9)
+
+            Yc = copy(Y0)
+            Yc[:, z] .= 0.0003
+            S0 = prior(EmpiricalPrior(), returns_of(Yc)).sigma
+            @test all(iszero, S0[z, :]) && count(iszero, diag(S0)) == length(z)
+            wr, blocks = pinv_recursion(S0, g)
+            # The constants keep an exact zero row in the augmented blocks of every split.
+            @test sum(b -> count(iszero, diag(b)), blocks[1]) == length(z)
+            @test weights(S0, g; flag = false) ≈ wr rtol = 1e-9
+            @test weights(S0, g; flag = true) ≈ wr rtol = 1e-9
+            # A constant adds nothing to the blocks of the other assets at the first split.
+            A, B, C = S0[1:6, 1:6], S0[1:6, 7:M], S0[7:M, 7:M]
+            @test PO.schur_augmentation(A, B, C, g) ≈ blocks[1][1] rtol = 1e-9
+            @test PO.schur_augmentation(C, transpose(B), A, g) ≈ blocks[1][2] rtol = 1e-9
+            # The second split of each half, on the augmented blocks of the first.
+            for (D, l, r, E) in
+                ((blocks[1][1], 1:3, 4:6, blocks[2]), (blocks[1][2], 1:3, 4:7, blocks[3]))
+                @test PO.schur_augmentation(D[l, l], D[l, r], D[r, r], g) ≈ E[1] rtol = 1e-9
+                @test PO.schur_augmentation(D[r, r], D[r, l], D[l, l], g) ≈ E[2] rtol = 1e-9
+            end
+        end
     end
 end

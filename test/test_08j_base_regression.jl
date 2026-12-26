@@ -1361,6 +1361,30 @@ end
         _, _, _, sigmac = PO.prep_dim_red_reg(re, Fc)
         @test sigmac[2] == eps(eltype(sigmac))
         @test all(isfinite, PO.prep_dim_red_reg(re, Fc)[1])
+
+        # The loading of a constant factor is zero. The decomposition gives its row of the
+        # projection as round-off, and the floor turned that into a loading (#3123).
+        Fk = hcat(F[:, 1:2], fill(0.0003, T), F[:, 3:N])
+        kc = [1:2; 4:(N + 1)]
+        Yk = F * reshape(range(-1.0, 1.0; length = 3N), N, 3) .+ y
+        for rk in (re, DimensionReductionRegression(; drtgt = PPCA()),
+                   DimensionReductionRegression(; retgt = ElasticNet()))
+            _, Vk, _, sk = PO.prep_dim_red_reg(rk, Fk)
+            @test sk[3] == eps(eltype(sk))
+            @test all(iszero, Vk[3, :]) && !any(iszero, Vk[kc, 1])
+            rc, r0 = regression(rk, Yk, Fk), regression(rk, Yk, F)
+            @test all(iszero, rc.M[:, 3])
+            @test all(isfinite, rc.L)
+            if rk.drtgt isa PCA
+                @test rc.M[:, kc] ≈ r0.M rtol = 1e-8
+                @test rc.b ≈ r0.b rtol = 1e-8
+            end
+        end
+        # A pinned choice stores the same row of zeros.
+        pin = PO.pin_regression_choice(DimensionReductionRegression(;
+                                                                    choice = PinnedChoice()),
+                                       Yk, Fk)
+        @test all(iszero, pin.proj[3, :])
     end
 
     @testset "The round trip" begin

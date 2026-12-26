@@ -333,7 +333,8 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/11_UncertaintySets/03_NormalUncertaintySets.jl" = { raw = 0, reviewed = 0 }
 "src/11_UncertaintySets/04_BootstrapUncertaintySets.jl" = { raw = 0, reviewed = 0 }
 "src/11_UncertaintySets/05_L1UncertaintySets.jl" = { raw = 0, reviewed = 0 }
-"src/11_UncertaintySets/06_CalibrationRules.jl" = { raw = 1, reviewed = 1 }
+"src/11_UncertaintySets/06_CalibrationRules_a.jl" = { raw = 0, reviewed = 0 }
+"src/11_UncertaintySets/06_CalibrationRules_b.jl" = { raw = 0, reviewed = 0 }
 "src/11_UncertaintySets/07_CompactUncertaintySets.jl" = { raw = 0, reviewed = 0 }
 "src/11_UncertaintySets/08_NormBallUncertaintySets.jl" = { raw = 0, reviewed = 0 }
 "src/11_UncertaintySets/09_OrthogonalUncertaintySets.jl" = { raw = 0, reviewed = 0 }
@@ -848,7 +849,8 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/11_UncertaintySets/03_NormalUncertaintySets.jl" = { raw = 0, reviewed = 0 }
 "src/11_UncertaintySets/04_BootstrapUncertaintySets.jl" = { raw = 0, reviewed = 0 }
 "src/11_UncertaintySets/05_L1UncertaintySets.jl" = { raw = 0, reviewed = 0 }
-"src/11_UncertaintySets/06_CalibrationRules.jl" = { raw = 0, reviewed = 0 }
+"src/11_UncertaintySets/06_CalibrationRules_a.jl" = { raw = 0, reviewed = 0 }
+"src/11_UncertaintySets/06_CalibrationRules_b.jl" = { raw = 0, reviewed = 0 }
 "src/11_UncertaintySets/07_CompactUncertaintySets.jl" = { raw = 0, reviewed = 0 }
 "src/11_UncertaintySets/08_NormBallUncertaintySets.jl" = { raw = 0, reviewed = 0 }
 "src/11_UncertaintySets/09_OrthogonalUncertaintySets.jl" = { raw = 0, reviewed = 0 }
@@ -1363,7 +1365,8 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/11_UncertaintySets/03_NormalUncertaintySets.jl" = { raw = 0, reviewed = 0 }
 "src/11_UncertaintySets/04_BootstrapUncertaintySets.jl" = { raw = 0, reviewed = 0 }
 "src/11_UncertaintySets/05_L1UncertaintySets.jl" = { raw = 0, reviewed = 0 }
-"src/11_UncertaintySets/06_CalibrationRules.jl" = { raw = 0, reviewed = 0 }
+"src/11_UncertaintySets/06_CalibrationRules_a.jl" = { raw = 0, reviewed = 0 }
+"src/11_UncertaintySets/06_CalibrationRules_b.jl" = { raw = 0, reviewed = 0 }
 "src/11_UncertaintySets/07_CompactUncertaintySets.jl" = { raw = 0, reviewed = 0 }
 "src/11_UncertaintySets/08_NormBallUncertaintySets.jl" = { raw = 0, reviewed = 0 }
 "src/11_UncertaintySets/09_OrthogonalUncertaintySets.jl" = { raw = 0, reviewed = 0 }
@@ -1878,7 +1881,8 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/11_UncertaintySets/03_NormalUncertaintySets.jl" = { raw = 0, reviewed = 0 }
 "src/11_UncertaintySets/04_BootstrapUncertaintySets.jl" = { raw = 0, reviewed = 0 }
 "src/11_UncertaintySets/05_L1UncertaintySets.jl" = { raw = 0, reviewed = 0 }
-"src/11_UncertaintySets/06_CalibrationRules.jl" = { raw = 0, reviewed = 0 }
+"src/11_UncertaintySets/06_CalibrationRules_a.jl" = { raw = 0, reviewed = 0 }
+"src/11_UncertaintySets/06_CalibrationRules_b.jl" = { raw = 0, reviewed = 0 }
 "src/11_UncertaintySets/07_CompactUncertaintySets.jl" = { raw = 0, reviewed = 0 }
 "src/11_UncertaintySets/08_NormBallUncertaintySets.jl" = { raw = 0, reviewed = 0 }
 "src/11_UncertaintySets/09_OrthogonalUncertaintySets.jl" = { raw = 0, reviewed = 0 }
