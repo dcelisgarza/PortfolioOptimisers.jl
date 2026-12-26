@@ -206,8 +206,11 @@ finite is wrong there: it gave an asset with a capitalisation share of 0.25 a we
 `lambda = 1`.
 
 An asset with no variance that is alone in its level at an observation takes the rule at that
-observation. Without this, `lambda = 1` gives its level no weight, and the listing moves the blend of
-the other assets.
+observation. So an asset that lists for the first time alone in its level takes its capitalisation
+weight at once. The maintainer ruled this on 2026-12-26 as the only rule, with no second option. The
+reason is the limit of the return of the level as `lambda` goes to one. At each `lambda` below one
+the asset has a positive weight, so its level has a return. With no weight at `lambda = 1` the level
+has none, and the capitalisation weight gives the limit.
 
 Where an observation reads a mark, the ratios of the other assets are those of a universe without the
 asset, so no factor return but that of the level of the asset depends on it. The level keeps a
