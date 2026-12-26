@@ -1232,6 +1232,26 @@ Weights a risk measure inside an aggregate, and bounds its risk expression from 
 
 This is the settings type of every measure the optimiser minimises. `ub` is the maximum level of risk the solution may reach. Page 82 of [markowitz1952](@cite) states this bound for the variance, as the maximum expected return for a given variance or less. Equation 8.10 of [cajas2025](@cite) states it for a general convex risk measure as ``\\bar{\\phi}``, and a sweep of it builds an efficient frontier, which is what a [`Frontier`](@ref) in that slot does. `scale` weights the measure against its siblings when several are given, and `rke` decides whether it reaches the aggregate at all.
 
+# JuMP formulation
+
+## Repeated measures
+
+A vector of risk measures can hold two or more instances of one measure. Each instance applies its own `ub`, `scale` and `rke`.
+
+  - Each `ub` adds a bound of its own. When two instances bound the same quantity, the smaller bound holds.
+  - Each instance with `rke = true`, which is the default, adds one entry to the risk vector, times its `scale`. The scalariser of the optimiser reads all the entries.
+  - Under the [`SumScalariser`](@ref), the risk of `[MaximumDrawdown(), MaximumDrawdown()]` is thus two times the drawdown.
+  - Under the [`MaximumScalariser`](@ref), the risk of that vector is one time the drawdown, because the two entries are equal.
+  - Under the [`LogSumExpScalariser`](@ref), the risk of that vector is the drawdown plus ``\\ln(2) / \\gamma``.
+
+One instance holds both the bound and the risk term, so a second one is seldom necessary.
+
+```julia
+MaximumDrawdown(; settings = RiskMeasureSettings(; ub = 0.1))
+```
+
+The key of a bound in the model holds the position of the measure in the vector, which counts from 1. A single measure has the position 1. For example, `model[:mdd_risk_1_ub]` is the bound of a [`MaximumDrawdown`](@ref) at the position 1.
+
 # Fields
 
 $(DocStringExtensions.FIELDS)

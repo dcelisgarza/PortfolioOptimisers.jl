@@ -5,6 +5,8 @@ Measures the Worst Realisation, the largest loss of the sample, which is the neg
 
 It is the limit of [`ValueatRisk`](@ref) and of [`ConditionalValueatRisk`](@ref) as `alpha` falls to zero, and the [`OrderedWeightsArray`](@ref) with the weights of [`owa_wr`](@ref) gives the same value. When every return is positive, the measure is negative: the worst outcome is then the smallest gain. [`MaximumDrawdown`](@ref) is the Worst Realisation of the drawdown series.
 
+A vector of risk measures can repeat `WorstRealisation`, and each instance applies its own settings. The section "Repeated measures" of [`RiskMeasureSettings`](@ref) states the rule.
+
 # Mathematical definition
 
 ```math
