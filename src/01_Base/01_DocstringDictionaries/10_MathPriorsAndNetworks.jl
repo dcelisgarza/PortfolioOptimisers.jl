@@ -74,7 +74,7 @@ unique_key_dict!(math_dict, :math_dict,
                  :ell_lag_cs => "``\\ell``: Exposure lag, the count of observations by which the exposures lag the returns.",#
                  :e_ti_pnl => "``e_{ti}``: Estimation flag of asset ``i`` at observation ``t``, ``1`` when the estimation mask of the Asset Panel holds the asset and ``0`` when it does not.",#
                  :ztilde_ti_idio => "``\\tilde{z}_{ti}``: Filled standardised idiosyncratic return of asset ``i`` at observation ``t``. It is ``z_{ti}`` where that is finite. Elsewhere, also before the listing of the asset, it is the value ``\\phi_{t}`` of the rule `residual_fill` of the prior.",#
-                 :phi_t_idio => "``\\phi_{t}``: Value that the rule `residual_fill` of the prior states for each missing standardised idiosyncratic return of observation ``t``.",#
+                 :phi_t_idio => "``\\phi_{t}``: Residual fill value of observation ``t``, which the rule `residual_fill` of the prior states for each missing standardised idiosyncratic return.",#
                  :R_idio => "``\\mathbf{R}``: Idiosyncratic square root, lower triangular, with ``\\mathbf{R} \\mathbf{R}^{\\intercal} = \\mathbf{D}_{\\mathcal{I}\\mathcal{I}}``.",#
                  :zbar_t_idio => "``\\bar{z}_{t}``: Mean standardised idiosyncratic return of observation ``t``, the average of ``z_{ti}`` over ``\\mathcal{F}_{t}``, and ``0`` when ``\\mathcal{F}_{t}`` is empty.",#
                  :B_T_cs => "``\\mathbf{B}_{T}``: Latest Factor Exposures, ``N \\times K``, with entry ``B_{Tik}`` for asset ``i`` and factor ``k``.",#

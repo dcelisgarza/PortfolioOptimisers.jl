@@ -100,9 +100,13 @@ function scenario_check(pr, amsk, nm::AbstractString)
     am = amsk[(end - T + 1):end, :]
     eps = PO.leverage_one_residuals(MaskedLeverageOne(), rr.csr.h1, rr.csr.eps)
     Z = [am[t, j] ? eps[t, j] / sqrt(rr.vs[t, j]) : NaN for t in rows, j in axes(eps, 2)]
-    # A missing residual takes the mean of the other assets of its observation (#3116).
-    S = [isfinite(Z[t, j]) ? Z[t, j] : mean(filter(isfinite, Z[t, :]))
-         for t in axes(Z, 1), j in axes(Z, 2)]
+    # A missing residual takes the mean of the other assets of its observation (#3116). In the
+    # warm-up of the variance an observation has no residual at all, and its mean is zero.
+    function fill_value(t)
+        z = filter(isfinite, Z[t, :])
+        return isempty(z) ? 0.0 : mean(z)
+    end
+    S = [isfinite(Z[t, j]) ? Z[t, j] : fill_value(t) for t in axes(Z, 1), j in axes(Z, 2)]
     ex = F * transpose(rr.L) .+ S .* transpose(sqrt.(rr.vs[end, :]))
     @test parity_compare(pr.X[rows, :], ex; scale = :array, name = "$(nm) X").ok
     # Each asset that the prior prices has a finite scenario at every observation.

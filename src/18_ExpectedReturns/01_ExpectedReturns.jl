@@ -210,7 +210,7 @@ end
 """
     reduced_risk_ret_ratio(sca::Option{<:Scalariser}, r::BaseRM_VecBaseRM, ret::JRE_VecJRE,
                            w::VecNum, pr::AbstractPriorResult, fees::Option{<:Fees},
-                           rf::Number; kwargs...) -> Tuple{<:Number, <:Number, <:Number}
+                           rf::Number; kwargs...) -> Tuple{Number, Number, Number}
 
 Compute the risk, the return and their ratio on a prior that is reduced already.
 

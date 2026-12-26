@@ -783,7 +783,9 @@ const RULED_SELF_FORWARDS = Dict{Symbol, Tuple{String, String}}(#
                                                                      "a dispatch problem: the inner optimiser of a meta-optimiser, `OptE_TD`, holds an optimiser or a `TimeDependent` schedule, which resolves to its `default` as `optimise(td::TD_OptE_Opt)` resolves it. A caller that reset the slot first would reset an optimiser twice, because `batch_optimise` resets every schedule in its tree (#2823)"),
                                                                 :field_frames =>
                                                                     ("keep (b)",
-                                                                     "a problem of specialisation: the walk of four arguments takes `@nospecialize(x)`, so it boxes a head once. A default of `names` would put the method of three arguments under the same `@nospecialize`, and `fieldnames(typeof(x))` would run at run time: the walk of a `JuMPOptimiser` took 7.5 us against 5.0 us. The method of three arguments specialises and folds `fieldnames` (#2834)"))
+                                                                     "a problem of specialisation: the walk of four arguments takes `@nospecialize(x)`, so it boxes a head once. A default of `names` would put the method of three arguments under the same `@nospecialize`, and `fieldnames(typeof(x))` would run at run time: the walk of a `JuMPOptimiser` took 7.5 us against 5.0 us. The method of three arguments specialises and folds `fieldnames` (#2834)"),
+                                                                :all_finite => ("keep (b)",
+                                                                                "a dispatch problem: the matrix of a caller can be a `Transpose` or an `Adjoint`, whose entries are in the order of its parent, so the method scans the parent, whose own type selects the fast or the general scan. The caller holds any matrix, so it cannot pass the canonical form (#3116)"))
 
 """
     self_verdict(t::Tree, d, call) -> Tuple{String, String}

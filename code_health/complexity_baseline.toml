@@ -5,7 +5,7 @@
 julia = "1.13.5"
 code_complexity = "0.2.0"
 julia_syntax = "1.0.2"
-commit = "485e581b86"
+commit = "f94e85a12c"
 
 [file]
 "ext/PortfolioOptimisersCovarianceEstimationExt.jl" = { cyc = 7, cog = 6, arg = 5, macros = [] }
@@ -307,7 +307,7 @@ commit = "485e581b86"
 "src/10_Prior/07_OpinionPoolingPrior.jl" = { cyc = 5, cog = 5, arg = 9, macros = ["@propagatable"] }
 "src/10_Prior/08_HighOrderFactorPriorEstimator.jl" = { cyc = 29, cog = 48, arg = 7, macros = ["@forward_properties", "@propagatable"] }
 "src/10_Prior/09_AssetPanelEstimators.jl" = { cyc = 5, cog = 7, arg = 8, macros = ["@propagatable"] }
-"src/10_Prior/10_Base_CrossSectionalFactorPrior.jl" = { cyc = 8, cog = 14, arg = 11, macros = [] }
+"src/10_Prior/10_Base_CrossSectionalFactorPrior.jl" = { cyc = 8, cog = 11, arg = 11, macros = [] }
 "src/10_Prior/11_CrossSectionalFactorPrior_a.jl" = { cyc = 9, cog = 11, arg = 35, macros = ["@propagatable"] }
 "src/10_Prior/11_CrossSectionalFactorPrior_b.jl" = { cyc = 7, cog = 11, arg = 8, macros = [] }
 "src/10_Prior/12_PriorPartialFit_a.jl" = { cyc = 3, cog = 3, arg = 8, macros = [] }

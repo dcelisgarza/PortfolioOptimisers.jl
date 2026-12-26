@@ -1390,20 +1390,22 @@ A zero variance gives ``0 / 0`` or ``\\pm\\infty``, and a variance still in warm
   - [`CrossSectionalFactorPrior`](@ref)
 """
 function cross_sectional_standardised_residuals(eps::MatNum, vs::MatNum,
-                                                amsk::AbstractMatrix{Bool},
-                                                fill::Option{<:AbstractResidualFillRule})
+                                                amsk::AbstractMatrix{Bool}, ::Nothing)
     Tf = promote_type(real(eltype(eps)), real(eltype(vs)))
     S = Matrix{Tf}(undef, size(eps))
     for k in CartesianIndices(S)
         z = amsk[k] ? Tf(eps[k]) / sqrt(Tf(vs[k])) : Tf(NaN)
         S[k] = isfinite(z) ? z : Tf(NaN)
     end
-    if isnothing(fill)
-        return S
-    end
+    return S
+end
+function cross_sectional_standardised_residuals(eps::MatNum, vs::MatNum,
+                                                amsk::AbstractMatrix{Bool},
+                                                fill::AbstractResidualFillRule)
+    S = cross_sectional_standardised_residuals(eps, vs, amsk, nothing)
     for t in axes(S, 1)
         # The rule reads the row before the fill, so its value reads no filled cell.
-        z = convert(Tf, residual_fill_value(fill, S, t))
+        z = convert(eltype(S), residual_fill_value(fill, S, t))
         for i in axes(S, 2)
             if isnan(S[t, i])
                 S[t, i] = z

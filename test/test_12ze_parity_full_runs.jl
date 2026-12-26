@@ -336,9 +336,12 @@ end
                                                                                         i)),
                                       ser = HierarchicalSeriation(; cle = cleh))
         @test optimise(hrpv).w ≈ full.w[i]
-        # Each fold weighs every asset that its own prior can price.
-        for p in cross_val_predict(hrp, fx.rd, wf).pred
-            @test findall(!iszero, p.res.w) == findall(PO.investable_mask(p.res.pr))
+        # Each fold weighs every asset that a prior of its train rows can price.
+        train = split(wf, fx.rd).train_idx
+        for (idx, p) in zip(train, cross_val_predict(hrp, fx.rd, wf).pred)
+            m = PO.investable_mask(prior(est(), PO.port_opt_view(fx.rd, idx, :)))
+            @test findall(!iszero, p.res.w) ==
+                  (isnothing(m) ? collect(axes(fx.rd.X, 2)) : findall(m))
         end
     end
 
