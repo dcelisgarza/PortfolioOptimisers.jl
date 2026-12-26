@@ -276,7 +276,8 @@ commit = "b0bd54d7d67"
 "src/11_UncertaintySets/03_NormalUncertaintySets.jl" = { long_sentence = 4, long_paragraph = 1, so_opener = 50, rationale = 1, private_word = 29, words = 9184 }
 "src/11_UncertaintySets/04_BootstrapUncertaintySets.jl" = { long_sentence = 6, so_opener = 20, private_word = 10, bold_label = 1, summary_long = 3, words = 7341 }
 "src/11_UncertaintySets/05_L1UncertaintySets.jl" = { long_sentence = 5, long_paragraph = 4, so_opener = 11, rationale = 1, private_word = 3, words = 4603 }
-"src/11_UncertaintySets/06_CalibrationRules.jl" = { long_sentence = 63, long_paragraph = 10, so_opener = 79, rationale = 9, private_word = 134, notjust = 2, bold_label = 30, summary_link = 3, summary_long = 3, unknown_section = 3, words = 18389 }
+"src/11_UncertaintySets/06_CalibrationRules_a.jl" = { long_sentence = 30, long_paragraph = 5, so_opener = 50, rationale = 4, private_word = 78, notjust = 1, bold_label = 16, summary_link = 3, summary_long = 1, words = 11736 }
+"src/11_UncertaintySets/06_CalibrationRules_b.jl" = { long_sentence = 33, long_paragraph = 5, so_opener = 28, rationale = 5, private_word = 56, notjust = 1, bold_label = 14, summary_long = 2, unknown_section = 3, words = 7437 }
 "src/11_UncertaintySets/07_CompactUncertaintySets.jl" = { long_sentence = 3, modal = 1, so_opener = 5, summary_long = 1, words = 1236 }
 "src/11_UncertaintySets/08_NormBallUncertaintySets.jl" = { long_sentence = 28, long_paragraph = 1, modal = 8, so_opener = 1, private_word = 4, bold_label = 5, summary_long = 1, words = 3266 }
 "src/11_UncertaintySets/09_OrthogonalUncertaintySets.jl" = { long_sentence = 18, modal = 2, private_word = 1, summary_long = 1, words = 3293 }

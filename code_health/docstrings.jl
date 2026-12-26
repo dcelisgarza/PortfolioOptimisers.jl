@@ -2,7 +2,7 @@
 #
 # The census of the docstring standard.
 #
-#     julia --project=code_health code_health/docstrings.jl scan src/11_UncertaintySets/06_CalibrationRules.jl
+#     julia --project=code_health code_health/docstrings.jl scan src/11_UncertaintySets/06_CalibrationRules_a.jl
 #     julia --project=code_health code_health/docstrings.jl scan
 #     julia --project=code_health code_health/docstrings.jl refresh
 #

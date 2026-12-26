@@ -2938,6 +2938,72 @@ end
     @test ConcentrationRadius().confidence == 0.95
 end
 
+@testset "A constant asset is no dimension of an ambiguity ball (#3123)" begin
+    # Cash holds one value in every scenario, so it is not a dimension of the ball. Both rules
+    # counted it, and averaged its dispersion of zero into the scale.
+    ctx = CalibrationContext()
+    Xk = PR60_H.X
+    cash(c) = [Xk[:, 1:2] fill(c, 60) Xk[:, 3:4]]
+    rules = (ConcentrationRadius(), ConcentrationRadius(; scale = 0.5),
+             DimensionalRateRadius(), DimensionalRateRadius(; scale = 0.5))
+    for c in (0.0, 0.0003, 0.03), rule in rules
+        pk = prior(EmpiricalPrior(), cash(c))
+        @test iszero(pk.sigma[3, 3])
+        @test rule(:r, pk, nothing, nothing, ctx) ≈ rule(:r, PR60_H, nothing, nothing, ctx) rtol = 1e-12
+        # The weights change the count of the sample alone.
+        @test rule(:r, pk, WTS, nothing, ctx) ≈ rule(:r, PR60_H, WTS, nothing, ctx) rtol = 1e-12
+    end
+    # The two numbers by hand, over four assets that move and not over five.
+    pk = prior(EmpiricalPrior(), cash(0.0003))
+    s = sum(sqrt, diag(pk.sigma)) / 4
+    @test ConcentrationRadius()(:r, pk, nothing, nothing, ctx) ≈
+          s * sqrt(Distributions.cquantile(Distributions.Chisq(4), 0.05) / 60)
+    @test DimensionalRateRadius()(:r, pk, nothing, nothing, ctx) ≈
+          s * (log(1 / 0.05) / 60)^(1 / 4)
+    # Each rule that sums the assets reads the same number with cash.
+    for key in (:l1, :linf, :l2reg_val)
+        @test DualNormRadius()(key, pk, nothing, nothing, ctx) ≈
+              DualNormRadius()(key, PR60_H, nothing, nothing, ctx)
+    end
+
+    # A drawdown owner reads the columns of its own series. The drawdown of an asset that
+    # never falls is constant, although the returns of the asset move.
+    Xs = 0.01 .* Xk
+    ps = prior(EmpiricalPrior(), Xs)
+    for series in (AbsoluteDrawdownSeries(), RelativeDrawdownSeries())
+        cd = CalibrationContext(; series = series)
+        pu = prior(EmpiricalPrior(), [Xs abs.(Xs[:, 1])])
+        @test pu.sigma[5, 5] > 0
+        for rule in rules
+            @test rule(:r, pu, nothing, nothing, cd) ≈ rule(:r, ps, nothing, nothing, cd) rtol = 1e-12
+        end
+        # Cash at a negative rate has a drawdown that falls on a fixed path. The return is
+        # constant, so the path has no sampling error.
+        for c in (0.0003, -0.0003)
+            pl = prior(EmpiricalPrior(), [Xs fill(c, 60)])
+            @test iszero(PO.calibration_series_dispersion(series, pl)[5])
+            for rule in (rules..., DualNormRadius())
+                @test rule(:r, pl, nothing, nothing, cd) ≈
+                      rule(:r, ps, nothing, nothing, cd) rtol = 1e-12
+            end
+        end
+    end
+
+    # Every asset constant: the sample supports one measure, so the ball has no width, also
+    # for a stated scale. The slot accepts the zero.
+    for Xc in (zeros(60, 3), repeat([0.01 -0.0003 0.02], 60)), rule in rules
+        pc = LowOrderPrior(; X = Xc, mu = Xc[1, :], sigma = zeros(3, 3))
+        for series in (ReturnsSeries(), AbsoluteDrawdownSeries(), RelativeDrawdownSeries())
+            cs = CalibrationContext(; series = series)
+            @test rule(:r, pc, nothing, nothing, cs) === 0.0
+        end
+        @test iszero(PO.resolve_calibration_slot(rule, :r, pc, nothing))
+    end
+    @test PO.moving_radius_scale(nothing, ReturnsSeries(), PR60_H) ==
+          (4, mean(sqrt.(diag(PR60_H.sigma))))
+    @test PO.moving_radius_scale(0.5, ReturnsSeries(), pk) == (4, 0.5)
+end
+
 @testset "RateRadius: the square-root rate" begin
     alg = RateRadius(; c = 0.2)
     @test alg(:r, PR60_H, nothing, nothing, CalibrationContext()) ≈ 0.2 / sqrt(60)
