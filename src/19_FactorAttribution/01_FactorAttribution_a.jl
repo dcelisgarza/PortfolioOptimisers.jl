@@ -1455,7 +1455,7 @@ The method on a net series `ret` is the canonical form of the realised side. It 
   - `0 <= ddof < T` over the observations of the realised series or the window, else a `DomainError` is raised.
   - `2 <= window <= T`, else a `DomainError` is raised. A window of one observation has no sample volatility.
   - `step >= 1`, else a `DomainError` is raised.
-  - `se = true` needs the regression weight history and the idiosyncratic variance history, else an `IsNothingError` names the field.
+  - `se = true` needs the regression weight history and the idiosyncratic variance history, else an `IsNothingError` names the field. No variance that it reads is negative, else a `DomainError` names the observation and the asset.
 
 # Returns
 

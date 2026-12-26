@@ -244,7 +244,12 @@ cancels terms of the order of the inverse square of the smallest singular value.
 are collinear up to their storage precision, such as a market column beside shares rounded to 8
 decimals, it lost every digit of the systematic error and of the error of a family that holds the
 collinear factors, and a negative sum read as zero. The error of a single factor was right. The
-root form has a relative error of 2e-9 on the same panels, for the same time and memory.
+root form has a relative error of 2e-9 on the same panels. The error pass takes up to about a tenth
+more time on small panels, which the rule that the exact form wins accepts.
+
+**A negative idiosyncratic variance that a standard error reads is refused.** The old form summed
+it, and read a negative total as zero. The refusal names the observation and the asset. A pair that
+is not in the regression, or whose variance the model does not state, is not refused.
 
 **The test of a Leverage-One Pair keeps its rule and its threshold.** Its scale for the systematic
 error had the same defect. A scale that cancelled to zero gave `NaN` to a portfolio that holds no

@@ -1719,6 +1719,52 @@ end
         w[[7, 8]] .= 0.5
         @test isnan(errors(w, B, rw, vs; h1 = h1).sys.mu_se)
     end
+    @testset "A negative variance that an error reads is refused by its pair" begin
+        T, N = 6, 8
+        rng = StableRNG(31410)
+        B = repeat(hcat(ones(N), sin.(1:N)), 1, 1, T)
+        f, eps = randn(rng, T, 2) ./ 100, randn(rng, T, N) ./ 100
+        rw, vs, w = ones(T, N), fill(4e-4, T, N), fill(1 / N, N)
+        # The series starts two observations before the block, so block row 5 is observation 7.
+        ret = randn(rng, T + 2) ./ 100
+        run(vs, args...; lag = 1, rw = rw, eps = eps, se = true, kw...) = factor_attribution(w,
+                                                                                             B,
+                                                                                             f,
+                                                                                             eps,
+                                                                                             ret,
+                                                                                             args...;
+                                                                                             lag = lag,
+                                                                                             rw = rw,
+                                                                                             vs = vs,
+                                                                                             se = se,
+                                                                                             kw...)
+        vn = copy(vs)
+        vn[5, 3] = -1e-8
+        for lag in (0, 1), args in ((), (3,))
+            @test_throws DomainError run(vn, args...; lag = lag)
+            @test_throws ["observation 7", "asset 3"] run(vn, args...; lag = lag)
+        end
+        @test_throws ["observation 7", "asset 3"] run(vn; unknown = ZeroUnknown())
+        # No error reads the variance without `se`.
+        @test isnothing(run(vn; se = false).sys.mu_se)
+        # A pair of weight zero, or an inactive pair, is not read.
+        rw0 = copy(rw)
+        rw0[5, 3] = 0
+        @test run(vn; rw = rw0).sys.mu_se == run(vs; rw = rw0).sys.mu_se
+        epsn = copy(eps)
+        epsn[5, 3] = NaN
+        @test run(vn; eps = epsn).sys.mu_se == run(vs; eps = epsn).sys.mu_se
+        # The first observation has no exposures under a lag of one.
+        v1 = copy(vs)
+        v1[1, 3] = -1e-8
+        @test run(v1).sys.mu_se == run(vs).sys.mu_se
+        # A variance of zero is a variance, and `NaN` states none.
+        vz = copy(vs)
+        vz[5, 3] = 0
+        @test 0 < run(vz).sys.mu_se < run(vs).sys.mu_se
+        vz[5, 3] = NaN
+        @test isnan(run(vz).sys.mu_se)
+    end
     @testset "An unknown variance reaches each error, and an unestimated factor has none" begin
         R = [1.0 2.0; 3.0 4.0]
         @test PO.attribution_raw_root(nothing, R, [1, 2], 2, 1) === R

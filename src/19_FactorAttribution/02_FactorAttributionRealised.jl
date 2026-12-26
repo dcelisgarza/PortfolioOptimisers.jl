@@ -404,7 +404,7 @@ The alignment runs once over the whole history, and a window is a slice of the a
 
 # Returns
 
-  - `al::AlignedAttributionBlock`: The aligned history over the window.
+  - `al::AlignedAttributionBlock`: The aligned history over the window. Its `rows` are the rows of the caller's series that the window describes.
 
 # Related
 
@@ -416,8 +416,8 @@ function attribution_window(al::AlignedAttributionBlock, rows)
                                    al.eps[rows, :], al.act[rows, :],
                                    attribution_trim_rows(al.rw, rows),
                                    attribution_trim_rows(al.vs, rows),
-                                   factor_basis_slice(al.fcb, rows), al.unseen, rows, al.no,
-                                   attribution_trim_rows(al.h1, rows),
+                                   factor_basis_slice(al.fcb, rows), al.unseen,
+                                   al.rows[rows], al.no, attribution_trim_rows(al.h1, rows),
                                    attribution_trim_rows(al.dc, rows))
 end
 """
@@ -1063,6 +1063,7 @@ Where:
 # Validation
 
   - `al.rw` and `al.vs` are not `nothing`, else an `IsNothingError` names the field.
+  - No idiosyncratic variance that the sandwich reads is negative, through [`assert_attribution_variances`](@ref), else a `DomainError` names the observation and the asset.
 
 # Returns
 
@@ -1075,6 +1076,7 @@ Where:
   - [`attribution_observed_indices`](@ref)
   - [`attribution_error_pass`](@ref)
   - [`attribution_leverage_errors`](@ref)
+  - [`assert_attribution_variances`](@ref)
 """
 function attribution_standard_errors(g::MatNum, al::AlignedAttributionBlock,
                                      fam::Option{<:VecStr}, s1::Number, T::Integer,
@@ -1083,6 +1085,7 @@ function attribution_standard_errors(g::MatNum, al::AlignedAttributionBlock,
     vs = attribution_standalone(kinds.unstated, assert_attribution_field(al.vs, :vs))
     red = attribution_reduce_for_errors(al.fcb, al.unseen, al.B, rw, g, al.no, T)
     reg = al.act .& .!iszero.(rw)
+    assert_attribution_variances(vs, reg, rw, al.rows)
     pass(s2) = attribution_error_pass(s2, g, al, red, fam, s1)
     # An active pair of the regression reads its variance after the rule of the `unstated` kind;
     # any other pair reads none, so its `NaN` must not reach the product `0 * NaN`.

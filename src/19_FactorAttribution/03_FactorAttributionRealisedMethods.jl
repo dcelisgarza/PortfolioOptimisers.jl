@@ -664,6 +664,45 @@ function attribution_mask_nan(A::AbstractArray, m::AbstractArray{Bool})
     return map((x, b) -> b ? oftype(x, NaN) : x, A, m)
 end
 """
+    assert_attribution_variances(vs::AbstractMatrix, reg::AbstractMatrix{Bool},
+                                 rw::AbstractMatrix, rows::AbstractVector{<:Integer}) -> nothing
+
+Refuse a negative idiosyncratic variance that a standard error of a realised attribution reads.
+
+A variance is not negative, so such an entry is a defect of the model that states it. The sandwich reads the variance of a pair of the regression whose weight is positive. Any other pair reads none, and a variance that the model does not state is `NaN`, so neither is refused.
+
+# Arguments
+
+  - `vs`: The aligned idiosyncratic variances, after the rule of the `unstated` kind.
+  - `reg`: Whether each pair is in the regression: active, with a regression weight that is not zero.
+  - `rw`: The aligned regression weights.
+  - `rows`: The rows of the caller's return series that the aligned observations describe.
+
+# Validation
+
+  - `vs[t, i] >= 0` or `vs[t, i]` is `NaN` at every pair that the sandwich reads, else a `DomainError` names the observation of the return series and the asset.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`attribution_standard_errors`](@ref)
+  - [`attribution_error_pass`](@ref)
+"""
+function assert_attribution_variances(vs::AbstractMatrix, reg::AbstractMatrix{Bool},
+                                      rw::AbstractMatrix,
+                                      rows::AbstractVector{<:Integer})::Nothing
+    for k in eachindex(IndexCartesian(), vs, reg, rw)
+        v = vs[k]
+        @argcheck(!(v < zero(v) && reg[k] && rw[k] > zero(rw[k])),
+                  DomainError(v,
+                              "the idiosyncratic variance at observation $(rows[k[1]]) of the return series and asset $(k[2]) is negative, and a standard error reads it. A variance is not negative: correct the entry, or state `NaN` where the variance is unknown."))
+    end
+    return nothing
+end
+"""
     attribution_error_pass(s2::AbstractMatrix, g::MatNum, al::AlignedAttributionBlock,
                            red::ErrorRegressionBasis, fam::Option{<:VecStr}, s1::Number)
         -> AttributionErrorsResult
