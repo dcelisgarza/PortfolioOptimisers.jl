@@ -347,3 +347,33 @@ tails in the same build. That builder is now the method of `set_risk_constraints
 `RangeRiskMeasure` (ADR [0057](0057-a-range-risk-measure-is-its-base-measure-applied-twice.md),
 amendment of 2026-11-14). The parts still separate by `nested_index(:loss_, i)` and
 `nested_index(:gain_, i)`, so this ADR does not change.
+
+## Amendment (2026-12-25) — from [#3100](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/3100): the settings of a measure belong to the instance, also when the expression does not
+
+`MaximumDrawdown`, `WorstRealisation`, `Range` and `NoRisk` have no parameter that sets two
+instances apart. Their builders register one expression for each `prefix`, under a key with no
+index. [#1810](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/1810) found that the
+memo of the expression also covered the settings, so the second instance lost its bound. It chose a
+warning in place of a second row, because one key cannot hold two rows. One presence flag then
+covered the bound and the risk term, so `[bound, MaximumDrawdown()]` lost its objective, and the
+targets of `NearOptimalCentering` counted a measure that `:risk` did not hold.
+
+This amendment replaces the rule of #1810.
+
+- **The expression has no index, and the settings have one.** Two instances share the expression,
+  because they state the same function of the weights. The bound, the `scale` and the `rke` are not
+  part of that function. So each builder calls `set_risk_bounds_and_expression!` once for each
+  instance, with the index `i`, as the builder of an indexed measure does. The function
+  `set_unindexed_risk_bounds_and_expression!` and the presence flag `<name>_settings` are gone.
+- **Two instances with `rke = true` give two entries of `risk_vec`.** Two equal instances of an
+  indexed measure do the same, and so does `expected_risk` of the vector.
+- **The key of a bound always holds the position of the measure, `<name>_<i>_ub`.** The maintainer
+  ruled this on 2026-12-25. A single measure has the position 1, so `model[:mdd_risk_ub]` is now
+  `model[:mdd_risk_1_ub]`, as `model[:cvar_risk_1_ub]` is. The other choice kept the bare key for
+  the first instance. It was rejected, because the key of a bound then depended on which instances
+  came before it, and it needed a presence flag.
+- **There is no warning**, because no setting is lost.
+
+`BrownianDistanceVariance` left this group with #2987 (ADR
+[0202](0202-a-tail-measure-reaches-its-worst-weighted-loss-at-level-zero-and-a-risk-measure-checks-its-weights-against-the-data.md)).
+Its weights set two instances apart, so its expression has an index.
