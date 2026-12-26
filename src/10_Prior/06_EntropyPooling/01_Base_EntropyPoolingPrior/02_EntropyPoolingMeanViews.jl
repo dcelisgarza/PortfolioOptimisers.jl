@@ -283,7 +283,7 @@ It is the call of [`announce_non_investable`](@ref) for the entropy pooling fami
 
 The fit calls it at its end, not at the reduction. A staged algorithm runs its view builders between its solves, so the Departure Ledger is complete only after the last stage states its views. An earlier report misses the departures of the later stages, and a report for each stage gives three messages for one departure.
 
-`viewless` makes the message a warning. If the departures removed each view that has a row, the fit has no row, and the posterior is the prior probabilities. That is not the result that the caller asked for. A view that every posterior meets has no row, such as an upper bound on the value at risk above the worst loss, so the message names that case too. Every other departure removes only a part of the view set, and its message is an `@info`.
+`viewless` makes the message a warning. If the departures removed each view that has a row, the fit has no row, and the posterior is the prior probabilities. That is not the result that the caller asked for. A view that every posterior meets has no row, such as an upper bound on the value at risk above the worst loss. The message names that case too. Every other departure removes only a part of the view set, and its message is an `@info`.
 
 # Arguments
 
