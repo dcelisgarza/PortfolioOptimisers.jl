@@ -1334,7 +1334,8 @@ end
                   (; kw...) -> factor_attribution(held, pr, rdr; kw...),
                   (; kw...) -> factor_attribution(held, pr, rdr, 30; kw...))
             @test occursin(named, text(f))
-            @test_throws named f(; strict = true)
+            # The refusal of the net returns can come before the one of the prior.
+            @test_throws Regex("Assets \\[$(k)\\]") f(; strict = true)
         end
         # A method on weights names the position in the weights, or the entry of `nx`.
         @test occursin(named, text(() -> factor_attribution(bad, pr)))

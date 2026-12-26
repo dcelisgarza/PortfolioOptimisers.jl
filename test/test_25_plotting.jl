@@ -873,7 +873,7 @@ end
                                           retcode = OptimisationSuccess(), w = v,
                                           fb = nothing)
         vs = [collect(w), fill(1 / N, N)]
-        rv = Variance(; sigma = pr.sigma)
+        rv = Variance(; sigma = cov(X))
         p = plot_efficient_frontier(bare.(vs), rd; x = rv, y = rv, c = rv, factory = false,
                                     min_risk = false, max_score = false)
         xs = reduce(vcat, [s[:x] for s in p.series_list])
