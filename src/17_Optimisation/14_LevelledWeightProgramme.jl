@@ -68,7 +68,7 @@ function level_weights(wf::JuMPWeightFinaliser, wb::WeightBounds, w::VecNum,
     end
     ml = minimiser_levels(alg, wl)
     if isnothing(ml)
-        d = target_level_ratio(float(eltype(w)), maximum(wl.k))
+        d = target_level_ratio(typeof(sqrt(one(eltype(w)))), maximum(wl.k))
         return tail_level_weights(w, wl, d)
     elseif holds_block_slot(wf.cbe)
         return w
@@ -242,7 +242,9 @@ Where:
   - [`active_level_book`](@ref)
 """
 function powered_weight_levels(wl::WeightLevels, q::Number)
-    c, k = float.(wl.c), copy(wl.k)
+    # A power leaves a `Rational`.
+    T = typeof(sqrt(one(eltype(wl.c))))
+    c, k = T.(wl.c), copy(wl.k)
     least = sqrt(floatmin(eltype(c)))
     lead, level, j = zero(eltype(c)), 0, 0
     for i in sort!(findall((k .> 0) .& (c .> zero(eltype(c)))); by = i -> (k[i], -c[i]))
@@ -452,9 +454,9 @@ function hold_level!(model::JuMP.Model, ::Any, j::Integer, ::VecInt, ::VecNum)::
     f = state_get(model, Symbol(""), :level_term_, j)
     sc = get_constraint_scale(model)
     v = JuMP.value(f)
-    v += weights_bound_tolerance(typeof(v)) * (1 + abs(v))
+    b = v + weights_bound_tolerance(typeof(v)) * (1 + abs(v))
     state_set!(model, Symbol(""), :level_hold_, j,
-               JuMP.@constraint(model, sc * (f - v) <= 0))
+               JuMP.@constraint(model, sc * (f - b) <= 0))
     return nothing
 end
 function hold_level!(model::JuMP.Model, alg::Union{L2Norm, SquaredL2Norm, LpNorm},
@@ -465,10 +467,10 @@ function hold_level!(model::JuMP.Model, alg::Union{L2Norm, SquaredL2Norm, LpNorm
     w = get_w(model)[a]
     sc = get_constraint_scale(model)
     r = abs.(JuMP.value.(w))
-    r .+= weights_bound_tolerance(eltype(r)) .* (1 .+ r)
+    b = r .+ weights_bound_tolerance(eltype(r)) .* (1 .+ r)
     state_set!(model, Symbol(""), :level_hold_, j,
-               (JuMP.@constraint(model, sc * (w ⊖ r) <= 0),
-                JuMP.@constraint(model, sc * (w ⊕ r) >= 0)))
+               (JuMP.@constraint(model, sc * (w ⊖ b) <= 0),
+                JuMP.@constraint(model, sc * (w ⊕ b) >= 0)))
     return nothing
 end
 function hold_level!(model::JuMP.Model, ::LogBarrierProjection, j::Integer, a::VecInt,
@@ -819,7 +821,8 @@ When level zero holds the whole budget, the penalty has one place alone, and the
   - [`solve_level_stages!`](@ref)
 """
 function penalty_stage(model::JuMP.Model, alg::WfF_ProjG, top::Integer, wl::WeightLevels)
-    M = top > maximum(wl.k) ? Inf : float(top)
+    T = typeof(sqrt(one(eltype(wl.c))))
+    M = convert(T, top > maximum(wl.k) ? Inf : top)
     x = top > 0 && shared_has(model, :op) ? penalty_level(alg, M) : zero(M)
     @argcheck(x >= zero(x),
               DomainError(x,
@@ -1400,10 +1403,10 @@ function hold_step!(model::JuMP.Model, alg::WfF_ProjG, j::Integer, pen::Bool,
     end
     if pen
         sc = get_constraint_scale(model)
-        v += weights_bound_tolerance(typeof(v)) * (1 + abs(v))
+        b = v + weights_bound_tolerance(typeof(v)) * (1 + abs(v))
         # A solver in the model raises on a row that it refuses. The next solve records it.
         JuMP.MOI.Utilities.drop_optimizer(model)
-        JuMP.@constraint(model, level_penalty_hold, sc * (shared_get(model, :op) - v) <= 0)
+        JuMP.@constraint(model, level_penalty_hold, sc * (shared_get(model, :op) - b) <= 0)
     end
     return nothing
 end

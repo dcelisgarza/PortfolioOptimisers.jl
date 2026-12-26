@@ -127,6 +127,31 @@ end
         @test seen == set(zeros(N), 3 => 1)
     end
 
+    @testset "A book of rational numbers has the levels of its floating-point book" begin
+        # A `Rational` has no `floatmin` and no `eps`, and its book is as valid (#3160).
+        c, k = [1 // 2, 1 // 2, 1 // 4, 3 // 4], [0, 0, 1, 1]
+        w, wl = [1 // 2, 1 // 2, 0 // 1, 0 // 1], PO.WeightLevels(c, k)
+        wf, fl = float.(w), PO.WeightLevels(float.(c), k)
+        box(ub) = WeightBounds(; lb = zero(ub), ub = ub)
+        # No bound cuts the book, so the finaliser reads it at a small risk.
+        rc, v, vl = PO.finalise_levelled_weights(IterativeWeightFinaliser(),
+                                                 box(ones(Rational{Int}, 4)), w, wl,
+                                                 nothing, nothing, nothing, nothing, false)
+        @test isa(rc, OptimisationSuccess)
+        @test v == w && vl === wl
+        # An upper bound of zero removes an asset at a small risk, and its level goes.
+        ub = [1 // 1, 1 // 1, 1 // 1, 0 // 1]
+        @test PO.small_risk_moves_weights(IterativeWeightFinaliser(), box(ub), w, wl)
+        # The start of a threshold finaliser, and the levels of a power.
+        th4 = ThresholdWeightFinaliser(; lt = Threshold(; val = fill(0.1, 4)))
+        ub = [1 // 5, 1 // 5, 1 // 1, 1 // 1]
+        @test PO.level_weights(th4, box(ub), w, wl) ≈
+              PO.level_weights(th4, box(float.(ub)), wf, fl) rtol = 1e-14
+        p = PO.powered_weight_levels(wl, 1.5)
+        @test p.c ≈ PO.powered_weight_levels(fl, 1.5).c rtol = 1e-14
+        @test p.k == PO.powered_weight_levels(fl, 1.5).k
+    end
+
     @testset "A JuMP finaliser that divides by the weights gives its own limit" begin
         wb = bounds(; ub = (3 => 0.2,))
         jw(alg; kwargs...) = JuMPWeightFinaliser(; slv = slv, alg = alg, kwargs...)
