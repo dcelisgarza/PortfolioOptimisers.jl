@@ -5,5 +5,5 @@ Description = "Maximum Drawdown Constraints, public API of PortfolioOptimisers.j
 # [Maximum Drawdown Constraints](@id api-maximum-drawdown-constraints)
 
 ```@docs
-set_risk_constraints!(model::JuMP.Model, ::Any, r::MaximumDrawdown, opt::RiskConstraintOwner, pr::AbstractPriorResult, args...; kwargs...)
+set_risk_constraints!(model::JuMP.Model, i::Any, r::MaximumDrawdown, opt::RiskConstraintOwner, pr::AbstractPriorResult, args...; kwargs...)
 ```

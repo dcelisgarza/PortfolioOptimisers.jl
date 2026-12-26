@@ -425,16 +425,16 @@ A graph reader fits its moment estimator `ce` over the returns that it reads, af
 
 A graph reader is outside the prior. The entry of the fit reads its limit here, on the rows that the reader reads and on the assets that the fit keeps. [`distance_reader_entry_mask`](@ref) and [`allocation_set_entry_mask`](@ref) raise the cause as a [`NoInvestableAssetError`](@ref). A solve of [`optimise`](@ref) catches it, and its fallback chain runs. A direct call of a graph verb keeps the named error of the estimator.
 
-A limit reads the rows, the gaps and the observation weights of the window, and not its values. A solve drops the rows at which the benchmark has a gap before it fits, see [`shared_series_solve`](@ref). The returns in excess of the benchmark then have the rows and the gaps of the returns data. The function reads the returns data for a reader at `ExcessSource()`, with no subtraction.
+A limit reads the rows, the gaps and the observation weights of the window. The limit of the [`BodnarOkhrinParolya`](@ref) form of [`ShrunkExpectedReturns`](@ref) also reads values, to count the constant assets, see [`bop_window_asset_count`](@ref). A solve drops the rows at which the benchmark has a gap before it fits, see [`shared_series_solve`](@ref). The returns in excess of the benchmark then have the rows and the gaps of the returns data. An asset that is constant in the returns data can move in them. A reader at `ExcessSource()` whose walk can give a cause therefore reads the excess returns, with [`returns_matrix_picker`](@ref).
 
-A reader whose estimators have no row limit reads no entry of the matrix. The walk of [`fields_rows_message`](@ref) gives `nothing` for it from the types of its fields alone. That walk infers the type `Nothing`, and the function then takes no view at the mask. A view at a mask allocates its indices. A reader whose walk infers a wider type takes the view.
+A reader whose estimators have no row limit reads no entry of the matrix. The walk of [`fields_rows_message`](@ref) gives `nothing` for it from the types of its fields alone. That walk infers the type `Nothing`, and the function then takes no view at the mask. A view at a mask allocates its indices. A reader whose walk infers a wider type takes the view. A reader with no limit pays no subtraction and no view.
 
 # Algorithm
 
 The method that Julia selects is the algorithm.
 
  1. A `Tuple` or a vector: the first cause of its entries, or `nothing`. A `Tuple` reads each entry at its own type.
- 2. A clustering, network, seriation, centrality or phylogeny estimator: take the returns of the prior when the source of the reader, [`returns_source`](@ref), is `PriorSource()`. Otherwise take the returns data, or the returns of the prior when `rd` holds none, with [`returns_matrix_picker`](@ref). Keep the columns of `imsk` when the walk of the reader can give a cause, and return [`fit_rows_message`](@ref) of the reader over them.
+ 2. A clustering, network, seriation, centrality or phylogeny estimator: take the returns of the prior when the source of the reader, [`returns_source`](@ref), is `PriorSource()`. Otherwise take the returns data, or the returns of the prior when `rd` holds none, with [`returns_matrix_picker`](@ref). When the walk of the reader can give a cause, take the excess returns for a source of `ExcessSource()` and keep the columns of `imsk`. Return [`fit_rows_message`](@ref) of the reader over them.
  3. Any other value, a precomputed result and `nothing` among them: `nothing`.
 
 # Arguments
@@ -462,21 +462,21 @@ function graph_reader_rows_message(x::Union{AbstractPhylogenyEstimator,
                                             CentralityConstraint},
                                    imsk::Option{<:BitVector}, pr::Pr_RR,
                                    rd::Option{<:ReturnsResult})
-    # The benchmark of an `ExcessSource` moves values only: a solve drops its gaps first
-    # (`shared_series_solve`). So the rows of the source need no subtraction here.
-    X = if reads_prior_returns(returns_source(x))
+    src = returns_source(x)
+    X = if reads_prior_returns(src)
         pr.X
     else
         returns_matrix_picker(pr, rd, nothing)
     end
-    # A view at a mask collects the indices of the mask. A walk that infers `Nothing` holds
-    # no limit, so it needs no view. The type decides the cost alone: a wider type takes the
-    # view and the same answer.
-    if isnothing(imsk) ||
-       Base.promote_op(fit_rows_message, typeof(x), typeof(X)) === Nothing
+    # A walk that infers `Nothing` holds no limit, so it needs no view and no subtraction.
+    # The type decides the cost alone: a wider type gets the same answer.
+    if Base.promote_op(fit_rows_message, typeof(x), typeof(X)) === Nothing
         return fit_rows_message(x, X)
     end
-    return fit_rows_message(x, view(X, :, imsk))
+    # A limit can read values, and an asset that is constant in the returns data can move in
+    # excess of the benchmark. So the check reads what the reader reads.
+    Xr = isa(src, ExcessSource) ? returns_matrix_picker(pr, rd, src) : X
+    return fit_rows_message(x, isnothing(imsk) ? Xr : view(Xr, :, imsk))
 end
 function graph_reader_rows_message(::Any, ::Option{<:BitVector}, ::Pr_RR,
                                    ::Option{<:ReturnsResult})
