@@ -891,7 +891,8 @@ function (alg::DualNormRadius)(key::Symbol, pr::AbstractPriorResult, w, ::Any,
                                ctx::CalibrationContext)
     T = isnothing(ctx.n) ? effective_sample_size(pr, w) : ctx.n
     e = calibration_series_dispersion(ctx.series, pr) ./ sqrt(T)
-    z = Distributions.quantile(Distributions.Normal(), alg.confidence)
+    # The field has no declared type, and `Real` leaves the method of the distribution alone.
+    z = Distributions.quantile(Distributions.Normal(), alg.confidence::Real)
     return z * dual_norm_radius_scale(key, ctx.p, e)
 end
 """

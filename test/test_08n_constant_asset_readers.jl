@@ -109,6 +109,7 @@ end
     for s in (ReturnsSeries(), AbsoluteDrawdownSeries(), RelativeDrawdownSeries())
         @test_throws CAR.SingularFitError kappa(p0, s)
     end
+    @test_throws r"has a constant return" kappa(p0, AbsoluteDrawdownSeries())
 end
 
 @testset "A regression fits a constant asset exactly (#2975)" begin

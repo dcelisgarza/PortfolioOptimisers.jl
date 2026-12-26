@@ -1720,6 +1720,7 @@ A column that does not move, such as cash at a constant return, has a variance o
 
 # Validation
 
+  - For a drawdown series, the return of at least one asset must move. A failed check raises a [`SingularFitError`](@ref).
   - The covariance matrix of the columns of the drawdown sample that move must be positive definite. Two columns with the same path fail this check. A failed check of the window raises a [`SingularFitError`](@ref), so a solve over the rule falls back.
 
 # Returns
@@ -1746,6 +1747,8 @@ function radial_series_inputs(series::AbstractDrawdownSeries, pr::AbstractPriorR
     # The drawdown of a constant loss moves on a fixed path, so its column leaves the sample
     # before the drawdown is made (#3136).
     p = moving_return_mask(pr.X)
+    @argcheck(isnothing(p) || any(p),
+              SingularFitError("Every asset of the sample has a constant return, so no $(nameof(typeof(series))) has a tail to read. State a number in the slot, or give a sample in which one asset moves."))
     Y = calibration_series_matrix(series, isnothing(p) ? pr.X : pr.X[:, p])
     mu = vec(Statistics.mean(Y; dims = 1))
     # A prior result states the moments of the RETURNS, so the moments of the drawdown
