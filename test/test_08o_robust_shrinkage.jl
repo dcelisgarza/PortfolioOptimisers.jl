@@ -2853,10 +2853,9 @@ end
                                                                                [x
                                                                                 x .+ 1e-6
                                                                                 Y])
-            # Twenty observations that a rounding error alone separates. Some of these windows
-            # have no fit at all.
+            # Twenty observations that a rounding error alone separates.
             X = [x .+ 1e-17 .* randn(r, 20, 5); Y]
-            @test_throws SingularFitError cov(TylerCovariance(), X)
+            @test_throws zero_scale cov(TylerCovariance(), X)
         end
         # The scale of a cluster is its own. The rule needs `p` observations or fewer there.
         r = StableRNG(1)
@@ -2880,7 +2879,7 @@ end
         # They fit as one observation of their total weight. The median distance is then their
         # own, so they did not read as near the location, and the shape kept them.
         moved = 0
-        for seed in 1:12, c in (0.5, 0.3), reg in (nothing, POR.ShapeShrinkage(tn, 0.5))
+        for seed in 1:40, c in (0.5, 0.3), reg in (nothing, POR.ShapeShrinkage(tn, 0.5))
             r = StableRNG(seed)
             x = 0.2 .* randn(r, 1, 3)
             Y = randn(r, 19, 3) .+ 0.3
@@ -2902,6 +2901,71 @@ end
         d2, wt = collect(1.0:9), ones(9)
         POR.near_scale(d2, wt, 5.0)
         @test iszero(@allocated POR.near_scale(d2, wt, 5.0))
+    end
+    @testset "Observations that a rounding error separates are one observation (#3135)" begin
+        # More than half of the window. The median distance is then the rounding error, so the
+        # fit kept their directions, and the BLAS kernel decided the answer.
+        zero_scale = "the scale of the Tyler covariance is zero"
+        # A target that is not diagonal, so its root mixes the assets.
+        tgt = fill(0.3, 5, 5) + 0.7I
+        ve = SimpleVariance()
+        shr(alg) = TylerShrinkage(; tgt, alg, intensity = 0.5)
+        fits = (TylerCovariance(; ve), TylerCovariance(; ve, me = MedianExpectedReturns()),
+                TylerCovariance(; ve, shr = shr(tn)), TylerCovariance(; ve, shr = shr(pn)))
+        for seed in 1:20, noise in (1e-17, 1e-16)
+            r = StableRNG(seed)
+            x = 0.2 .* randn(r, 1, 5)
+            Y = randn(r, 19, 5) .+ 0.3
+            E = noise .* randn(r, 20, 5)
+            X = [x .+ E; Y]
+            @test_throws zero_scale cov(TylerCovariance(), X)
+            @test_throws zero_scale cov(TylerCovariance(; me = MedianExpectedReturns()), X)
+            for ce in fits
+                @test cov(ce, X) ≈ cov(ce, [repeat(x, 20); Y]) rtol = 1e-6
+            end
+        end
+        # Two points in turn, and observations of the weight zero.
+        r = StableRNG(1)
+        Y = randn(r, 16, 2)
+        X = [repeat([0.1 0.2], 20); repeat([0.3 -0.1], 12); Y[1:7, :]]
+        w = [fill(0.05, 20); fill(0.1, 12); ones(7)]
+        a = POR.tyler_steps(X, aweights(w), nothing, nothing, 1000)
+        b = POR.tyler_steps(X[[1; 21; 33:39], :], aweights([1; 1.2; ones(7)]), nothing,
+                            nothing, 1000)
+        @test a[3] && b[3] && isapprox(a[2], b[2]; rtol = 1e-6)
+        a = POR.tyler_steps([zeros(20, 2); Y], aweights([zeros(20); ones(16)]), nothing,
+                            nothing, 1000)
+        @test a[2] ≈ POR.tyler_steps(Y, nothing, nothing, nothing, 1000)[2] rtol = 1e-6
+        # The sum of small integers does not overflow, and the weights keep their median.
+        X = [repeat([0.1 0.2], 20); Y]
+        a = POR.tyler_steps(X, fweights([fill(Int8(9), 20); fill(Int8(40), 16)]), nothing,
+                            nothing, 1000)
+        b = POR.tyler_steps(X, fweights([fill(9, 20); fill(40, 16)]), nothing, nothing,
+                            1000)
+        @test a[2] == b[2]
+        @test POR.merged_weights(nothing, [2, 1]) isa FrequencyWeights
+        @test POR.merged_weights(fweights([1, 1]), [2, 1]) isa FrequencyWeights
+        @test POR.merged_weights(aweights([1, 1]), [2, 1]) isa Weights
+        # Exactly half of the observations are no majority, and one observation is none.
+        @test POR.majority_row([1 2; 1 2; 3 4], 0) in (1, 2)
+        @test isnothing(POR.majority_row([1 2; 1 2; 3 4; 5 6], 0))
+        @test isnothing(POR.majority_row([1 2], 0))
+        # An observation that differs in the last asset alone, and an outlier of any size.
+        X = [1.0 2; 1 2; 1 2+1e-15; 1e200 0; 3 4]
+        @test isnothing(POR.majority_row(X, 0))
+        tol = POR.rounding_share(X)
+        @test tol == 7 * eps()
+        @test POR.same_rows(X, 1, tol) == [1, 1, 1, 0, 0]
+        @test POR.merge_majority(X, X, tol)[1:3, :] ==
+              repeat(X[POR.majority_row(X, tol), :]', 3)
+        # A window with no such run, and a cluster with a scale of its own, stay as they are.
+        @test POR.merge_majority(Y, Y, POR.rounding_share(Y)) === Y
+        X = [0.1 .+ 1e-12 .* randn(r, 30, 2); Y]
+        @test POR.merge_majority(X, X, tol) === X
+        # In a function, because a global value has a box.
+        spent(X, tol) = @allocated POR.merge_majority(X, X, tol)
+        spent(X, tol)
+        @test iszero(spent(X, tol))
     end
     @testset "A shrunk joint location on an observation is that observation (#3051)" begin
         # Half of the observations are equal, and they hold less than half of the weight. The
