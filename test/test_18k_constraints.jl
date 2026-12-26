@@ -448,11 +448,12 @@ end
     grp = ["g2", "g1", "g3", "g1", "g2", "g3"]
     ord_sets(ux) = UniverseSets(; dict = Dict("nx" => nxc, "nx_grp" => grp, "ux_grp" => ux))
     s_sort, s_use = ord_sets(["g1", "g2", "g3"]), ord_sets(["g2", "g1", "g3"])
-    for i in (1:6, [2, 3, 4, 6], 2:6)
+    for (i, whole) in ((1:6, true), ([2, 3, 4, 6], false), (2:6, false))
         rdi = ReturnsResult(; nx = nxc[i], X = Xc[:, i])
         for g in ("g1", "g3")
             ws = map((s_sort, s_use)) do s
-                res = solve_c(rdi; sets = PortfolioOptimisers.port_opt_view(s, i),
+                si = whole ? s : PortfolioOptimisers.port_opt_view(s, i)
+                res = solve_c(rdi; sets = si,
                               sgcarde = LinearConstraintEstimator(; val = "$g == 1",
                                                                   key = "ux_grp"),
                               sglt = ThresholdEstimator(; val = [g => 0.7], key = "ux_grp"),
