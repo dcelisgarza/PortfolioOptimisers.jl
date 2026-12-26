@@ -50,6 +50,17 @@ function Statistics.var(::IvEcho, X::PO.MatNum; dims::Int = 1, iv = nothing, kwa
     @assert size(iv) == size(X)
     return sum(iv; dims = 1)
 end
+# A plain variance estimator that ignores a mask, and answers the sum of each column of its returns.
+struct SumEcho <: PO.AbstractVarianceEstimator end
+function Statistics.var(::SumEcho, X::PO.MatNum; dims::Int = 1, kwargs...)
+    return sum(X; dims = dims)
+end
+# A mean that reads the timestamps, so a test can see that a fit gets those of its own rows.
+struct StampedMean <: PO.AbstractExpectedReturnsEstimator end
+function Statistics.mean(::StampedMean, X::PO.MatNum; dims::Int = 1, ts, kwargs...)
+    @assert length(ts) == size(X, dims)
+    return mean(X; dims = dims)
+end
 # The same answer from an estimator that holds an `ImpliedVolatility`, so the reduce-and-expand
 # route narrows its Coverage Universe by the gaps of `iv`.
 struct IvSurfaceEcho{T} <: PO.AbstractVarianceEstimator
@@ -410,6 +421,128 @@ dropped every asset with one gap. The inner estimator now reads the window.
                        (PortfolioOptimisersCovariance(; ce = ExpWeightedCovariance()), true))
         @test PO.reads_active_mask(ce) == flag
     end
+end
+
+#=
+Issue 3109. A variance series over an Asset Panel gave the keywords of the call to the fit of each
+row with no cut. A mask keyword then had more rows than the returns of the row, so the available-case
+series and the fold of a composite raised a `DimensionMismatch`. The reduce-and-expand series of an
+estimator that ignores a mask read the mask of the panel alone, with no message. The fold of a
+composite gave every other keyword to `partial_fit!`, which a `Covariance` refuses. Row t is now the
+panel method of `var` on the rows 1 to t, with each keyword cut to them.
+=#
+@testset "a series over a panel reads each keyword as the panel method of var does (#3109)" begin
+    # A square sample, so a keyword that is not turned gives a wrong number and not an error.
+    T = 12
+    R = 0.01 .* randn(StableRNG(3109), T, T)
+    R[1:3, 2] .= NaN
+    amsk = trues(T, T)
+    amsk[6:8, 3] .= false
+    pnl = PO.AssetPanel(; amsk = amsk, emsk = amsk)
+    # The mask of the caller turns off other assets than the mask of the panel does.
+    kmsk = trues(T, T)
+    kmsk[4:7, 5] .= false
+    kmsk[9:T, 6] .= false
+    ekey = copy(kmsk)
+    ekey[:, 1] .= false
+    # Row t written out by hand, and `NaN` in a row whose window covers no asset.
+    function reference(ce, kw)
+        return permutedims(reduce(hcat,
+                                  [begin
+                                       k = map(v -> PO.windowed_rows(v, 1:t, 1), kw)
+                                       est, p = PO.obs_weights_view(ce, 1:t),
+                                                PO.windowed_panel(pnl, 1:t)
+                                       if PO.covers_an_asset(est, R[1:t, :], p; k...)
+                                           vec(var(est, R[1:t, :], p; k...))
+                                       else
+                                           fill(NaN, T)
+                                       end
+                                   end
+                                   for t in 1:T]))
+    end
+    pol = CoveragePolicy()
+    w = StatsBase.aweights(collect(range(0.5, 1.5; length = T)))
+    mp = MatrixProcessing(; pdm = nothing)
+    poc(ce) = PortfolioOptimisersCovariance(; ce = ce, mp = mp)
+    lasso(ce) = GraphicalLassoCovariance(; ce = ce)
+    aware = (SimpleVariance(; cvg = pol), Covariance(; cvg = pol),
+             Covariance(; cvg = pol, alg = SemiMoment()), Covariance(; cvg = pol, w = w),
+             ExpWeightedVariance(; min_obs = 2), ExpWeightedCovariance(; min_obs = 2),
+             RegimeAdjustedExpWeightedCovariance(; min_obs = 2),
+             poc(Covariance(; cvg = pol)), poc(poc(Covariance(; cvg = pol))),
+             poc(ExpWeightedCovariance(; min_obs = 2)),
+             poc(RegimeAdjustedExpWeightedCovariance(; min_obs = 2)),
+             poc(Covariance(; cvg = pol, w = w)), lasso(Covariance(; cvg = pol)))
+    plain = (SumEcho(), SimpleVariance(), Covariance(), Covariance(; w = w),
+             poc(Covariance()), lasso(Covariance()), WindowedVariance(; window = 4))
+    turn(k) = map(v -> isa(v, AbstractMatrix) ? permutedims(v) : v, k)
+    for ce in (aware..., plain...)
+        own = PO.variance_series(ce, R, pnl)
+        for kw in ((; active_mask = kmsk), (; active_mask = nothing),
+                   (; active_mask = kmsk, estimation_mask = ekey))
+            V = PO.variance_series(ce, R, pnl; kw...)
+            @test isapprox(V, reference(ce, kw); rtol = 1e-10, nans = true)
+            @test isapprox(PO.variance_series(ce, permutedims(R), pnl; dims = 2,
+                                              turn(kw)...), permutedims(V); rtol = 1e-10,
+                           nans = true)
+            # The mask of the call takes the place of the mask of the panel.
+            if !isnothing(kw.active_mask)
+                @test !isequal(isnan.(V), isnan.(own)) ||
+                      !isapprox(V, own; rtol = 1e-6, nans = true)
+            end
+        end
+        # A mask with more rows than the returns is refused, as one fit refuses it. A window cuts
+        # the mask before the fit, so its fit does not see the extra row.
+        if !isa(ce, WindowedVariance)
+            @test_throws DimensionMismatch PO.variance_series(ce, R, pnl;
+                                                              active_mask = trues(T + 1, T))
+        end
+    end
+    @test_throws DimensionMismatch PO.variance_series(poc(RegimeAdjustedExpWeightedCovariance()),
+                                                      R; estimation_mask = trues(T + 1, T))
+    # An estimator that reads another keyword gets the entries of its own rows and assets.
+    iv = reshape(collect(1.0:(T * T)), T, T)
+    ref = fill(NaN, T, T)
+    for t in 1:T
+        c = vec(all(isfinite, R[1:t, :]; dims = 1) .& all(amsk[1:t, :]; dims = 1))
+        ref[t, c] = vec(sum(iv[1:t, c]; dims = 1))
+    end
+    @test isequal(PO.variance_series(IvEcho(), R, pnl; iv = iv), ref)
+    @test isapprox(PO.variance_series(Covariance(; me = StampedMean()), R, pnl; ts = 1:T),
+                   PO.variance_series(Covariance(), R, pnl); rtol = 1e-10, nans = true)
+    # The fold of a composite ignores each keyword that the batch fit ignores.
+    for ce in (Covariance(; cvg = pol), poc(Covariance(; cvg = pol)),
+               ExpWeightedCovariance(; min_obs = 2),
+               RegimeAdjustedExpWeightedCovariance(; min_obs = 2)), p in ((), (pnl,))
+
+        pm = poc(ce)
+        @test PO.series_folds(pm)
+        V = PO.variance_series(pm, R, p...)
+        for kw in ((; iv = iv), (; ivpa = 1.2), (; E = iv, ts = 1:T), (; mean = nothing),
+                   (; groups = fill(1, T)), (; strict = true), (; other = 1))
+            @test isequal(PO.variance_series(pm, R, p...; kw...), V)
+            @test isapprox(vec(var(pm, R, p...; kw...)), V[T, :]; rtol = 1e-10, nans = true)
+        end
+    end
+    # A centre that the batch fit refuses, the series refuses too. Another fold ignores it.
+    m = zeros(1, T)
+    for pm in (poc(Covariance(; cvg = pol)), poc(poc(Covariance(; cvg = pol)))),
+        p in ((), (pnl,))
+
+        @test_throws "cannot take a centre" var(pm, R, p...; mean = m)
+        @test_throws "cannot take a centre" PO.variance_series(pm, R, p...; mean = m)
+    end
+    pm = poc(ExpWeightedCovariance(; min_obs = 2))
+    @test isequal(PO.variance_series(pm, R; mean = m), PO.variance_series(pm, R))
+    # `strict` reaches the read of each row: two assets with no shared row make a peel.
+    Q = copy(R)
+    Q[1:6, 1] .= NaN
+    Q[7:T, 4] .= NaN
+    pm = poc(Covariance(; cvg = pol))
+    @test_throws "peeled the assets" var(pm, Q; strict = true)
+    @test_throws "peeled the assets" PO.variance_series(pm, Q; strict = true)
+    @test size(@test_logs((:warn, r"peeled the assets"), match_mode = :any,
+                          PO.variance_series(pm, Q))) == (T, T)
 end
 
 #=

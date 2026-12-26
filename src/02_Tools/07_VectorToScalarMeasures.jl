@@ -694,6 +694,56 @@ function StandardisedValue(; mv::MeanValue = MeanValue(),
     return StandardisedValue(mv, sv)
 end
 """
+    measure_weights(w::StatsBase.AbstractWeights, val::VecNum) -> StatsBase.AbstractWeights
+    measure_weights(w::DynamicAbstractWeights, val::VecNum) -> StatsBase.AbstractWeights
+
+Return the weights that a weighted [`VectorToScalarMeasure`](@ref) reads, with the rule of its constructor.
+
+The constructor of a weighted measure refuses fixed weights that are negative or not finite. It cannot check a [`DynamicAbstractWeights`](@ref), which gives its weights from `val`. This function checks them, so each weighted measure has one rule for its weights. A negative weight can move a mean out of the range of `val`. For example, the values 0.2, 0.6 and 0.7 under the weights -1, 1 and 1 have a mean of 1.1.
+
+# Algorithm
+
+The method that Julia selects on the type of `w` is the algorithm.
+
+ 1. Return a `StatsBase.AbstractWeights` itself, with no check, because the constructor made it.
+ 2. Resolve a [`DynamicAbstractWeights`](@ref) on `val` with [`get_observation_weights`](@ref), then check each weight.
+
+# Arguments
+
+  - `w`: The weights of the measure.
+  - `val`: The values that the measure reduces.
+
+# Validation
+
+  - The rules of [`get_observation_weights`](@ref).
+  - Each weight of a [`DynamicAbstractWeights`](@ref) is zero or more. Otherwise, the function raises a `DomainError` that names the type, the position and the weight.
+  - Each weight of a [`DynamicAbstractWeights`](@ref) is finite, through [`assert_finite`](@ref).
+
+# Returns
+
+  - `w::StatsBase.AbstractWeights`: The weights, one for each entry of `val`.
+
+# Related
+
+  - [`vec_to_real_measure`](@ref)
+  - [`get_observation_weights`](@ref)
+  - [`assert_nonempty_nonneg_finite_val`](@ref)
+"""
+function measure_weights(w::StatsBase.AbstractWeights, ::VecNum)
+    return w
+end
+function measure_weights(w::DynamicAbstractWeights, val::VecNum)
+    wv = get_observation_weights(w, val)
+    i = findfirst(x -> x < zero(x), wv)
+    if !isnothing(i)
+        throw(DomainError(wv[i],
+                          "the weights of a measure must be zero or more. $(nameof(typeof(w))) gave a negative weight at position $i of $(length(wv))"))
+    end
+    # An empty sample has no weight, so only the entries are checked.
+    assert_finite(wv, :w)
+    return wv
+end
+"""
     vec_to_real_measure(
         measure::Num_VecToScaM,
         val::Union{VecNum, NTuple{N, <:Number} where {N}};
@@ -712,7 +762,7 @@ The method that Julia selects is the algorithm. `measure` names the reduction. T
  2. `measure` is a `Function`: return `measure(val)`.
  3. `measure` is a [`MinimumValue`](@ref), a [`MaximumValue`](@ref), a [`SumValue`](@ref) or a [`ProductValue`](@ref): return `minimum`, `maximum`, `sum` or `prod` of `val`.
  4. `measure` is a [`ModeValue`](@ref): return `StatsBase.mode` of `val`.
- 5. `measure` is a [`MeanValue`](@ref) or a [`MedianValue`](@ref): return the mean of [`sample_mean`](@ref) or `Statistics.median` of `val`, with weights when the measure holds them. On the weighted branch, `collect` a tuple first, and resolve the weights against `val` with [`get_observation_weights`](@ref). That call returns a `StatsBase.AbstractWeights` itself, and it evaluates a [`DynamicAbstractWeights`](@ref) on `val`. Weights with no entry above zero leave a sample with no value, see [`has_positive_weight`](@ref). The weighted mean and the weighted median are then `NaN`. A view can cut fixed weights to such weights, see [`finite_vec_to_real_measure`](@ref).
+ 5. `measure` is a [`MeanValue`](@ref) or a [`MedianValue`](@ref): return the mean of [`sample_mean`](@ref) or `Statistics.median` of `val`, with weights when the measure holds them. On the weighted branch, `collect` a tuple first, and resolve the weights against `val` with [`measure_weights`](@ref). That call returns a `StatsBase.AbstractWeights` itself. It evaluates a [`DynamicAbstractWeights`](@ref) on `val`, and refuses a weight that is negative or not finite. Weights with no entry above zero leave a sample with no value, see [`has_positive_weight`](@ref). The weighted mean and the weighted median are then `NaN`. A view can cut fixed weights to such weights, see [`finite_vec_to_real_measure`](@ref).
  6. `measure` is a [`StandardDeviationValue`](@ref) or a [`VarianceValue`](@ref): return `Statistics.std` or `Statistics.var` of `val`, with `corrected = measure.corrected`, with weights when the measure holds them, and with `kwargs...`. The centre is the mean of [`sample_mean`](@ref), unless `kwargs` holds `mean`, so a constant `val` gives exactly zero. The weighted branch resolves its weights as step 5 does, and takes the divisor of [`weighted_moment`](@ref). It returns `NaN` when the divisor of the weights is not positive, as the unweighted branch does on one entry.
  7. `measure` is a [`StandardisedValue`](@ref): follow the algorithm of that type, which reduces two times and guards the denominator.
 
@@ -748,6 +798,7 @@ julia> PortfolioOptimisers.vec_to_real_measure(0.9, [1.2, 3.4, 0.7])
 
   - [`VectorToScalarMeasure`](@ref)
   - [`Num_VecToScaM`](@ref)
+  - [`measure_weights`](@ref)
   - [`get_observation_weights`](@ref)
 """
 function vec_to_real_measure(::MinimumValue,
@@ -759,14 +810,14 @@ function vec_to_real_measure(mv::MeanValue{Nothing},
     return sample_mean(val)
 end
 function vec_to_real_measure(mv::MeanValue{<:ObsWeights}, val::VecNum; kwargs...)
-    return sample_mean(val, get_observation_weights(mv.w, val))
+    return sample_mean(val, measure_weights(mv.w, val))
 end
 function vec_to_real_measure(mdv::MedianValue{Nothing},
                              val::Union{VecNum, NTuple{N, <:Number} where {N}}; kwargs...)
     return Statistics.median(val)
 end
 function vec_to_real_measure(mdv::MedianValue{<:ObsWeights}, val::VecNum; kwargs...)
-    w = get_observation_weights(mdv.w, val)
+    w = measure_weights(mdv.w, val)
     # A sample with no positive weight has no median, and `StatsBase` raises on it (ADR 0229).
     return if has_positive_weight(w, length(val))
         Statistics.median(val, w)
@@ -793,7 +844,7 @@ function vec_to_real_measure(sv::StandardDeviationValue{Nothing}, val::VecNum;
 end
 function vec_to_real_measure(sv::StandardDeviationValue{<:ObsWeights}, val::VecNum;
                              mean = nothing, kwargs...)
-    w = get_observation_weights(sv.w, val)
+    w = measure_weights(sv.w, val)
     mu = isnothing(mean) ? sample_mean(val, w) : mean
     # The guard reads the variance, because a divisor below zero gives a variance below zero,
     # which has no square root. `StatsBase` takes the same square root.
@@ -811,7 +862,7 @@ function vec_to_real_measure(vv::VarianceValue{Nothing}, val::VecNum;
 end
 function vec_to_real_measure(vv::VarianceValue{<:ObsWeights}, val::VecNum; mean = nothing,
                              kwargs...)
-    w = get_observation_weights(vv.w, val)
+    w = measure_weights(vv.w, val)
     mu = isnothing(mean) ? sample_mean(val, w) : mean
     return weighted_moment(w, vv.corrected) do c
         return Statistics.var(val, w; corrected = c, mean = mu, kwargs...)

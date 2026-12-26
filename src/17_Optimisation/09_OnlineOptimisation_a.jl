@@ -48,6 +48,57 @@ function step_active_mask(rd::ReturnsResult)
     return pnl.amsk
 end
 """
+    step_panel_kwargs(ce::AbstractCovarianceEstimator, state::SampleBufferState, rd::ReturnsResult) -> NamedTuple
+    step_panel_kwargs(ce::AbstractCovarianceEstimator, state, rd::ReturnsResult) -> NamedTuple
+
+Read the parts of the Asset Panel of a step that the state of a covariance estimator records, as keywords of [`partial_fit!`](@ref).
+
+A [`SampleBufferState`](@ref) records Panel Fields beside its rows, and the call with no data fits the panel of these rows. An estimator that reads a Panel Field, as [`reads_panel_fields`](@ref) answers, thus gives the same estimate from its buffer as from a batch fit. A [`BlockDiagonalCovariance`](@ref) that names a `group` is such an estimator.
+
+The refit takes the panel as the batch fit does, so an estimation mask that differs from the active mask travels too. Any other step carries the active mask alone. The step skips a static panel, so it records none of its Panel Fields. A call with no data of a [`BlockDiagonalCovariance`](@ref) that names a `group` then holds no Asset Panel. The keyword `groups` of that call gives the Known Groups.
+
+# Algorithm
+
+ 1. `state` is a buffer, `ce` reads Panel Fields, and `rd.pnl` holds time-varying Panel Fields: return both masks and the fields.
+ 2. Otherwise, read the active mask with [`step_active_mask`](@ref), and return it, or no keyword when there is none.
+
+# Arguments
+
+  - $(arg_dict[:ce])
+  - `state`: The state that the estimator carries, or `nothing`.
+  - `rd`: The returns data of the step.
+
+# Validation
+
+  - Everything [`step_active_mask`](@ref) refuses, in step 2.
+
+# Returns
+
+  - `kwargs::NamedTuple`: The keywords of the fold.
+
+# Related
+
+  - [`partial_fit!`](@ref)
+  - [`step_active_mask`](@ref)
+  - [`step_implied_volatility_kwargs`](@ref)
+"""
+function step_panel_kwargs(ce::AbstractCovarianceEstimator, ::SampleBufferState,
+                           rd::ReturnsResult)
+    pnl = rd.pnl
+    return if reads_panel_fields(ce) &&
+              !isnothing(pnl) &&
+              !panel_is_static(pnl) &&
+              !isnothing(pnl.pf)
+        (; active_mask = pnl.amsk, estimation_mask = pnl.emsk, panel_fields = pnl.pf)
+    else
+        step_panel_kwargs(ce, nothing, rd)
+    end
+end
+function step_panel_kwargs(::AbstractCovarianceEstimator, ::Any, rd::ReturnsResult)
+    amsk = step_active_mask(rd)
+    return isnothing(amsk) ? (;) : (; active_mask = amsk)
+end
+"""
     prior_step_returns(rd::ReturnsResult, x_src::Nothing)
     prior_step_returns(rd::ReturnsResult, x_src::DataSource)
     prior_step_returns(rd::ReturnsResult, x_src::AbstractReturnsSource)

@@ -14,6 +14,7 @@ BetweennessCentrality = { 3 = ["ov"] }
 Blend = { 13 = ["cache"] }
 BoxUncertaintySet = { 1 = ["lb"], 2 = ["ub"] }
 CalibrationContext = { 3 = ["p"] }
+CategoricalPanelField = { 3 = ["codes"] }
 CharacteristicUncertaintySet = { 1 = ["pe"], 2 = ["alg"] }
 ClosenessCentrality = { 3 = ["ov"] }
 ClusterNode = { 1 = ["id", "left", "right"], 2 = ["left", "right", "height"] }
@@ -24,6 +25,7 @@ ConditionalValueatRisk = { 3 = ["w"] }
 ConditionalValueatRiskRange = { 4 = ["w"] }
 ConstantRebalancedPortfolio = { 1 = ["w"] }
 CorrelationCovariance = { 2 = ["cache"] }
+CorrelationLinks = { 2 = ["t"] }
 Coskewness = { 3 = ["alg"], 4 = ["w"], 5 = ["cvg"], 6 = ["cache"] }
 Covariance = { 3 = ["alg"], 4 = ["w"], 5 = ["cvg"], 7 = ["cache"] }
 CrossSectionalFactorModel = { 2 = ["L"] }
@@ -33,8 +35,6 @@ DeltaUncertaintySet = { 1 = ["pe"] }
 DimensionReductionRegression = { 4 = ["choice"], 5 = ["proj"] }
 Distance = { 1 = ["power"], 2 = ["alg"] }
 DistanceDistance = { 5 = ["alg"] }
-ExpWeightedResidualVolatility = { 2 = ["ce"] }
-ExpWeightedVolatility = { 1 = ["ce"] }
 EigenvectorCentrality = { 1 = ["ov"] }
 EllipsoidalUncertaintySet = { 1 = ["sigma"], 3 = ["class"], 5 = ["chol"] }
 EllipsoidalUncertaintySetAlgorithm = { 1 = ["method"] }
@@ -43,16 +43,18 @@ EvenMoment = { 3 = ["alg"] }
 ExogenousGraphSeries = { 1 = ["ts"] }
 ExogenousNetwork = { 5 = ["len"] }
 ExpGerberIQDecay = { 1 = ["e"], 2 = ["y"] }
-ExpWeightedCovariance = { 6 = ["cache"] }
+ExpWeightedCovariance = { 3 = ["centring"], 5 = ["pair_variance"], 6 = ["cache"] }
 ExpWeightedExpectedReturns = { 4 = ["cache"] }
+ExpWeightedResidualVolatility = { 2 = ["ce"] }
 ExpWeightedVariance = { 4 = ["cache"] }
+ExpWeightedVolatility = { 1 = ["ce"] }
 ExpertMixture = { 3 = ["eset"], 6 = ["p0"] }
 FactorRiskBudgeting = { 2 = ["rkb"] }
 FactorSpace = { 1 = ["re"] }
 FeatureDistance = { 2 = ["alg"], 4 = ["ape"] }
 FollowTheLeader = { 2 = ["opt"] }
-FractionOf = { 2 = ["rounding"] }
 FourthMoment = { 1 = ["alg"] }
+FractionOf = { 2 = ["rounding"] }
 GeneralCovariance = { 1 = ["ce"], 3 = ["cache"] }
 GenericValueatRiskRange = { 2 = ["loss"], 3 = ["gain"] }
 GeodesicShrinkageCovariance = { 5 = ["cache"] }
@@ -70,15 +72,15 @@ HierarchicalSeriation = { 1 = ["cle"] }
 HighOrderMoment = { 2 = ["w"], 3 = ["mu"], 4 = ["alg"], 5 = ["ve"] }
 HighOrderPrior = { 1 = ["eoc"] }
 HopCount = { 1 = ["n"] }
+JointRows = { 3 = ["unfitted"] }
 JuMPEntropyPooling = { 5 = ["alg"] }
+KnownGroups = { 1 = ["codes"] }
 Kurtosis = { 2 = ["kt"], 3 = ["N"], 4 = ["alg"] }
 L2Regularisation = { 2 = ["alg"] }
 LinearModel = { 1 = ["kwargs"] }
 LogRiskBudgeting = { 1 = ["z"] }
 LowOrderMoment = { 2 = ["w"], 3 = ["mu"], 4 = ["alg"] }
 LowOrderPrior = { 1 = ["eoc"] }
-MinimumCovarianceDeterminant = { 1 = ["me"] }
-MinimumCovarianceDeterminantShrinkage = { 1 = ["tgt"] }
 MMCovariance = { 1 = ["s"] }
 MahalanobisBiasNodes = { 1 = ["sigma"], 2 = ["bw"], 3 = ["ratio"] }
 MaximumEntropy = { 1 = ["alg"] }
@@ -87,6 +89,8 @@ MeanValue = { 1 = ["w"] }
 MedianAbsoluteDeviation = { 2 = ["w"], 3 = ["mu"] }
 MedianExpectedReturns = { 1 = ["w"] }
 MedianValue = { 1 = ["w"] }
+MinimumCovarianceDeterminant = { 1 = ["me"] }
+MinimumCovarianceDeterminantShrinkage = { 1 = ["tgt"] }
 MinimumSquaredDistance = { 1 = ["alg"] }
 MinimumSumSquares = { 1 = ["alg"] }
 MirrorDescent = { 6 = ["predictor"] }
@@ -106,6 +110,7 @@ OptimEntropyPooling = { 5 = ["alg"] }
 OptimalNumberClusters = { 2 = ["alg"] }
 OrderedWeightsArray = { 4 = ["alg"] }
 OrderedWeightsArrayRange = { 5 = ["alg"] }
+PairwiseRows = { 2 = ["unfitted"] }
 PathLength = { 1 = ["dmax"] }
 PerCandidate = { 1 = ["sca"] }
 PhylogenyResult = { 1 = ["X"] }
@@ -159,8 +164,8 @@ TylerShrinkage = { 2 = ["tgt"] }
 UncertaintySetVariance = { 2 = ["ucs"], 3 = ["sigma"] }
 ValueatRisk = { 4 = ["alg"] }
 ValueatRiskRange = { 5 = ["alg"] }
-VarianceValue = { 1 = ["w"] }
 Variance = { 5 = ["alg"] }
+VarianceValue = { 1 = ["w"] }
 WeightBounds = { 1 = ["lb"], 2 = ["ub"] }
 WindowedCokurtosis = { 4 = ["rule"] }
 WindowedCoskewness = { 4 = ["rule"] }

@@ -121,7 +121,7 @@ commit = "391be5e"
 "src/05_Moments/12_DetoneCovariance.jl" = { lines = 4, misses = 0 }
 "src/05_Moments/13_ProcessedCovariance.jl" = { lines = 4, misses = 0 }
 "src/05_Moments/14_PortfolioOptimisersCovariance.jl" = { lines = 118, misses = 0 }
-"src/05_Moments/15_ShrunkExpectedReturns.jl" = { lines = 97, misses = 0 }
+"src/05_Moments/15_ShrunkExpectedReturns.jl" = { lines = 152, misses = 1 }
 "src/05_Moments/16_EquilibriumExpectedReturns.jl" = { lines = 17, misses = 0 }
 "src/05_Moments/17_ExcessExpectedReturns.jl" = { lines = 9, misses = 0 }
 "src/05_Moments/18_Coskewness.jl" = { lines = 80, misses = 0 }
