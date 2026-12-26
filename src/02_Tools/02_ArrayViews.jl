@@ -837,7 +837,7 @@ function all_finite(X::MatNum)::Bool
 end
 function all_finite(X::Union{DenseMatrix{<:Number},
                              SubArray{<:Number, 2, <:DenseMatrix,
-                                      <:Tuple{AbstractUnitRange, Any}}})::Bool
+                                      <:Tuple{AbstractUnitRange, AbstractVector}}})::Bool
     return all(x -> mapreduce(isfinite, &, x; init = true), eachcol(X))
 end
 function all_finite(X::Union{LinearAlgebra.Transpose{<:Number, <:AbstractMatrix},
