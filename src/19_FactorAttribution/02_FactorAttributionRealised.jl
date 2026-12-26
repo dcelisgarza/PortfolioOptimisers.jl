@@ -1024,7 +1024,7 @@ Under a family re-basis the raw Gram matrix is singular by construction, so the 
 
 The systematic and the idiosyncratic errors are equal. The portfolio return is observed, so the two estimation errors sum to zero.
 
-**An Unseen Member changes the design.** At an observation with an Unseen Member, the fit regressed on the reduced exposures times a change ``\\mathbf{P}_{t}``, and the factor returns are ``\\mathbf{P}_{t}`` times its coefficients. So the sandwich is taken on the changed design, and [`attribution_changed_root`](@ref) maps it to ``\\mathbf{P}_{t} \\mathbf{V}_{t} \\mathbf{P}_{t}^{\\intercal}``. The standard errors then do not depend on the member that the family drops, and an Unseen Member has an error of zero, because the rule states its return.
+**An Unseen Member changes the design.** At an observation with an Unseen Member, the fit regressed on the reduced exposures times a change ``\\mathbf{P}_{t}``, and the factor returns are ``\\mathbf{P}_{t}`` times its coefficients. So the sandwich is taken on the changed design, and [`attribution_changed_map`](@ref) maps it to ``\\mathbf{P}_{t} \\mathbf{V}_{t} \\mathbf{P}_{t}^{\\intercal}``. The standard errors then do not depend on the member that the family drops, and an Unseen Member has an error of zero, because the rule states its return.
 
 **An unknown variance is an unstated entry.** The sandwich of an observation reads the idiosyncratic variance of every active pair with a non-zero regression weight. The block can state no such variance, in the warm-up of the variance estimate for example. The rule of the `unstated` kind then reads the variance through [`attribution_standalone`](@ref). Under [`EntrywiseUnknown`](@ref), ``\\mathbf{V}_{t}`` is unknown, and every answer that sums over the observation is `NaN`. Under [`ZeroUnknown`](@ref), the variance is zero, so every answer is a lower bound of the error. Dropping the pair would give the covariance of a regression the fit did not run, so no rule drops it. A window after the warm-up, or a variance estimate with a shorter warm-up, states every entry. A pair outside the regression, or inactive, reads no variance.
 
@@ -1039,7 +1039,7 @@ The systematic and the idiosyncratic errors are equal. The portfolio return is o
 \\end{align}
 ```
 
-[`attribution_sandwich_root`](@ref) states ``\\mathbf{V}_{t}`` and its root ``\\mathbf{R}_{t}``, with ``\\mathbf{V}_{t} = \\mathbf{R}_{t} \\mathbf{R}_{t}^{\\intercal}``. The errors read the root and not the covariance, as [`attribution_error_pass`](@ref) states. The systematic error ``\\mathrm{SE}`` is the error of the mean of ``s_{t} = \\boldsymbol{g}_{t}^{\\intercal} \\hat{\\boldsymbol{f}}_{t}``, with the estimation errors of two observations taken as independent. An observed factor, a Currency Factor for example, is not estimated, so its row and its column of ``\\mathbf{V}_{t}`` are zero, and ``\\mathrm{SE}_{k}`` of such a factor is `NaN`. The observed factors are the last `al.no` factors of both axes.
+[`attribution_return_map`](@ref) states ``\\mathbf{V}_{t}`` and the return map ``\\mathbf{L}_{t}``, with ``\\mathbf{V}_{t} = \\mathbf{L}_{t} \\boldsymbol{\\Omega}_{t} \\mathbf{L}_{t}^{\\intercal}``. The errors read the map and not the covariance, as [`attribution_error_pass`](@ref) states. The systematic error ``\\mathrm{SE}`` is the error of the mean of ``s_{t} = \\boldsymbol{g}_{t}^{\\intercal} \\hat{\\boldsymbol{f}}_{t}``, with the estimation errors of two observations taken as independent. An observed factor, a Currency Factor for example, is not estimated, so its row and its column of ``\\mathbf{V}_{t}`` are zero, and ``\\mathrm{SE}_{k}`` of such a factor is `NaN`. The observed factors are the last `al.no` factors of both axes.
 
 Where:
 
@@ -1256,14 +1256,14 @@ function attribution_broadcast_exposures(B::Arr3Num, ::Integer)
     return B
 end
 """
-    attribution_sandwich_root(Bt::MatNum, q::VecNum, s2::VecNum,
-                              keep::AbstractVector{<:Integer}) -> MatNum
+    attribution_return_map(Bt::MatNum, q::VecNum, keep::AbstractVector{<:Integer})
+        -> Tuple{MatNum, Vector{Int}}
 
-Return a root of the sandwich covariance of the factor returns of one observation.
+Return the map from the asset returns of one observation to the factor returns that its fit estimates.
 
-The fit of one observation is a weighted least squares across the assets, so the covariance of its coefficients is the sandwich of the Gram matrix around the weighted idiosyncratic variances. A rank-deficient design falls back to the pseudo-inverse, which is the policy [`PseudoInverseFallback`](@ref) states, so the standard errors of a collinear cross-section are the minimum-norm answer rather than an arbitrarily large one.
+The fit of one observation is a weighted least squares across the assets, so its coefficients are a linear map of the asset returns, and the covariance of its coefficients is the sandwich of the Gram matrix around the weighted idiosyncratic variances. A rank-deficient design falls back to the pseudo-inverse, which is the policy [`PseudoInverseFallback`](@ref) states, so the standard errors of a collinear cross-section are the minimum-norm answer rather than an arbitrarily large one.
 
-The function returns the root and not the covariance. When two directions of the design nearly cancel, the entries of the covariance grow with the inverse square of the smallest singular value. The variance of a sum over the factors can still be small. Such a sum over the covariance cancels terms that are far larger than the answer, and it can lose every digit. A sum over the rows of the root cancels them before the square. Its relative error is of the order of the machine epsilon times the condition number of the design.
+The function returns the map and not the covariance. When two directions of the design nearly cancel, the entries of the covariance grow with the inverse square of the smallest singular value. The variance of a sum over the factors can still be small. Such a sum over the covariance cancels terms that are far larger than the answer, and it can lose every digit. A sum over the rows of the map gives the coefficient of the sum on each asset, and it cancels them before the square. Its relative error is of the order of the machine epsilon times the condition number of the design.
 
 The verb reads the weighted design ``\\mathbf{D}_{t}`` of the pairs of positive weight rather than its Gram matrix, and takes its rank with [`cross_sectional_rank`](@ref), the rank test of the fit. A Gram matrix formed in floating point squares the condition number, so on a design whose condition number exceeds about ``10^{8}`` its rank test would drop a direction that the fit kept, and truncate the sandwich of a factor that the fit estimated.
 
@@ -1272,8 +1272,8 @@ The verb reads the weighted design ``\\mathbf{D}_{t}`` of the pairs of positive 
 ```math
 \\begin{align}
 \\mathbf{G}_{t} &= \\mathbf{B}_{t}^{\\intercal} \\mathbf{Q}_{t} \\mathbf{B}_{t} = \\mathbf{D}_{t}^{\\intercal} \\mathbf{D}_{t}\\,, \\quad \\mathbf{D}_{t} = \\mathbf{Q}_{t}^{1/2} \\mathbf{B}_{t}\\,, \\\\
-\\mathbf{V}_{t} &= \\mathbf{G}_{t}^{+} \\mathbf{B}_{t}^{\\intercal} \\mathbf{Q}_{t} \\boldsymbol{\\Omega}_{t} \\mathbf{Q}_{t} \\mathbf{B}_{t} \\mathbf{G}_{t}^{+} = \\mathbf{R}_{t} \\mathbf{R}_{t}^{\\intercal}\\,, \\\\
-\\mathbf{R}_{t} &= \\mathbf{D}_{t}^{+} \\left(\\mathbf{Q}_{t} \\boldsymbol{\\Omega}_{t}\\right)^{1/2}\\,.
+\\mathbf{V}_{t} &= \\mathbf{G}_{t}^{+} \\mathbf{B}_{t}^{\\intercal} \\mathbf{Q}_{t} \\boldsymbol{\\Omega}_{t} \\mathbf{Q}_{t} \\mathbf{B}_{t} \\mathbf{G}_{t}^{+} = \\mathbf{L}_{t} \\boldsymbol{\\Omega}_{t} \\mathbf{L}_{t}^{\\intercal}\\,, \\\\
+\\mathbf{L}_{t} &= \\mathbf{D}_{t}^{+} \\mathbf{Q}_{t}^{1/2}\\,.
 \\end{align}
 ```
 
@@ -1284,7 +1284,7 @@ Where:
   - ``\\mathbf{G}_{t}``: Gram matrix of the weighted cross-sectional fit of observation ``t``.
   - ``\\mathbf{G}_{t}^{+}``: Pseudo-inverse of ``\\mathbf{G}_{t}``.
   - ``\\mathbf{D}_{t}``: Weighted design of observation ``t``, over the pairs of positive weight.
-  - $(math_dict[:R_t_att])
+  - $(math_dict[:L_t_att])
   - $(math_dict[:B_t_att])
   - $(math_dict[:Q_t_att])
   - $(math_dict[:Omega_t_att])
@@ -1294,12 +1294,12 @@ Where:
 
   - `Bt`: The exposures of the observation, `assets × factors`.
   - `q`: The regression weight of each asset at the observation.
-  - `s2`: The idiosyncratic variance of each asset at the observation, not negative.
   - `keep`: The factors the regression estimates.
 
 # Returns
 
-  - `R::MatNum`: The root of the covariance of the estimated factor returns, `estimated factors × assets of positive weight`. It is zero for a design of rank zero.
+  - `L::MatNum`: The return map, `estimated factors × assets`.
+  - `idx::Vector{Int}`: The assets of the columns of `L`, those of positive weight. A design of rank zero reads no asset, so `idx` is empty and `L` has no column.
 
 # Related
 
@@ -1308,52 +1308,51 @@ Where:
   - [`cross_sectional_rank`](@ref)
   - [`PseudoInverseFallback`](@ref)
 """
-function attribution_sandwich_root(Bt::MatNum, q::VecNum, s2::VecNum,
-                                   keep::AbstractVector{<:Integer})
+function attribution_return_map(Bt::MatNum, q::VecNum, keep::AbstractVector{<:Integer})
     idx = findall(x -> x > zero(x), q)
-    # A decomposition leaves a `Rational` type, as a square root does.
-    Tf = typeof(sqrt(one(promote_type(real(eltype(Bt)), real(eltype(q)), real(eltype(s2))))))
-    D = sqrt.(view(q, idx)) .* view(Bt, idx, keep)
+    sq = sqrt.(view(q, idx))
+    D = sq .* view(Bt, idx, keep)
     r = cross_sectional_rank(D)
     if iszero(r)
-        return zeros(Tf, length(keep), length(idx))
+        return zeros(eltype(D), length(keep), 0), Int[]
     end
-    F = LinearAlgebra.svd!(D)
+    # `svd` promotes a type that LAPACK does not take, such as `Float16`, and `svd!` does not.
+    F = LinearAlgebra.svd(D)
     Dp = view(F.V, :, 1:r) *
          LinearAlgebra.Diagonal(inv.(view(F.S, 1:r))) *
          transpose(view(F.U, :, 1:r))
-    return Dp * LinearAlgebra.Diagonal(sqrt.(Tf.(view(q, idx) .* view(s2, idx))))
+    return Dp * LinearAlgebra.Diagonal(sq), idx
 end
 """
-    attribution_changed_root(Pt::Nothing, R::MatNum, keep::AbstractVector{<:Integer})
-    attribution_changed_root(Pt::AbstractMatrix, R::MatNum, keep::AbstractVector{<:Integer})
+    attribution_changed_map(Pt::Nothing, L::MatNum, keep::AbstractVector{<:Integer})
+    attribution_changed_map(Pt::AbstractMatrix, L::MatNum, keep::AbstractVector{<:Integer})
 
-Return the root of the covariance of the factor returns of an observation with an Unseen Member.
+Return the map from the asset returns to the factor returns of an observation with an Unseen Member.
 
-The fit of such an observation regressed on the reduced exposures times ``\\mathbf{P}_{t}``, and its factor returns are ``\\mathbf{P}_{t}`` times the coefficients. [`attribution_sandwich_root`](@ref) states the root ``\\mathbf{R}_{t}`` of the covariance of the coefficients. The root of the covariance of the factor returns is ``\\mathbf{P}_{t} \\mathbf{R}_{t}``, and the covariance is ``\\mathbf{P}_{t} \\mathbf{V}_{t} \\mathbf{P}_{t}^{\\intercal}``. The observed factors are not in a family, so the block of ``\\mathbf{P}_{t}`` on the estimated factors is the whole change. A zero row of ``\\mathbf{P}_{t}``, an Unseen Member, gives a zero row. An observation without a change keeps `R`.
+The fit of such an observation regressed on the reduced exposures times ``\\mathbf{P}_{t}``, and its factor returns are ``\\mathbf{P}_{t}`` times the coefficients. [`attribution_return_map`](@ref) states the map ``\\mathbf{L}_{t}`` to the coefficients. The map to the factor returns is ``\\mathbf{P}_{t} \\mathbf{L}_{t}``, and their covariance is ``\\mathbf{P}_{t} \\mathbf{V}_{t} \\mathbf{P}_{t}^{\\intercal}``. The observed factors are not in a family, so the block of ``\\mathbf{P}_{t}`` on the estimated factors is the whole change. A zero row of ``\\mathbf{P}_{t}``, an Unseen Member, gives a zero row. An observation without a change keeps `L`.
 
 # Arguments
 
   - `Pt`: The change of the observation from [`unseen_member_design`](@ref), or `nothing`.
-  - `R`: The root of the covariance of the coefficients over the estimated factors, from [`attribution_sandwich_root`](@ref).
+  - `L`: The map to the coefficients over the estimated factors, from [`attribution_return_map`](@ref).
   - `keep`: The factors the regression estimates.
 
 # Returns
 
-  - `R::MatNum`: The root of the covariance of the estimated factor returns.
+  - `L::MatNum`: The map to the estimated factor returns.
 
 # Related
 
-  - [`attribution_sandwich_root`](@ref)
+  - [`attribution_return_map`](@ref)
   - [`attribution_error_pass`](@ref)
   - [`unseen_member_design`](@ref)
 """
-function attribution_changed_root(::Nothing, R::MatNum, ::AbstractVector{<:Integer})
-    return R
+function attribution_changed_map(::Nothing, L::MatNum, ::AbstractVector{<:Integer})
+    return L
 end
-function attribution_changed_root(Pt::AbstractMatrix, R::MatNum,
-                                  keep::AbstractVector{<:Integer})
-    return view(Pt, keep, keep) * R
+function attribution_changed_map(Pt::AbstractMatrix, L::MatNum,
+                                 keep::AbstractVector{<:Integer})
+    return view(Pt, keep, keep) * L
 end
 """
     attribution_dropped_observation(dc::Nothing, Bt::MatNum, Pt::Option{<:AbstractMatrix},
@@ -1366,7 +1365,7 @@ end
 
 Return the exposures and the change of one observation after the columns that its fit dropped.
 
-Under [`DependentColumnDrop`](@ref) the fit solved the kept columns and gave each dropped factor a return of zero by the rule. So the function zeroes the dropped columns of the exposures, and composes the change of the observation with the selection of the kept columns through [`cs_dropped_change`](@ref). [`attribution_sandwich_root`](@ref) then reads the kept columns, and [`attribution_changed_root`](@ref) gives a dropped factor a zero row, as it gives an Unseen Member.
+Under [`DependentColumnDrop`](@ref) the fit solved the kept columns and gave each dropped factor a return of zero by the rule. So the function zeroes the dropped columns of the exposures, and composes the change of the observation with the selection of the kept columns through [`cs_dropped_change`](@ref). [`attribution_return_map`](@ref) then reads the kept columns, and [`attribution_changed_map`](@ref) gives a dropped factor a zero row, as it gives an Unseen Member.
 
 # Arguments
 
@@ -1386,7 +1385,7 @@ Under [`DependentColumnDrop`](@ref) the fit solved the kept columns and gave eac
   - [`ChangedDesign`](@ref)
   - [`attribution_error_pass`](@ref)
   - [`cs_dropped_design`](@ref)
-  - [`attribution_changed_root`](@ref)
+  - [`attribution_changed_map`](@ref)
 """
 function attribution_dropped_observation(::Nothing, Bt::MatNum,
                                          Pt::Option{<:AbstractMatrix},
@@ -1408,56 +1407,57 @@ function attribution_dropped_observation(dc::AbstractMatrix{Bool}, Bt::MatNum,
     return ChangedDesign(Bd, cs_dropped_change(Pt, d, keep, nr, Tp))
 end
 """
-    attribution_raw_root(fcb::Nothing, R::MatNum, keep::AbstractVector{<:Integer}, nr::Integer,
-                         t::Integer)
-    attribution_raw_root(fcb::FactorFamilyBasis, R::MatNum, keep::AbstractVector{<:Integer},
-                         nr::Integer, t::Integer)
+    attribution_raw_map(fcb::Nothing, L::MatNum, keep::AbstractVector{<:Integer}, nr::Integer,
+                        t::Integer)
+    attribution_raw_map(fcb::FactorFamilyBasis, L::MatNum, keep::AbstractVector{<:Integer},
+                        nr::Integer, t::Integer)
 
-Return the root of the covariance of the factor returns of one observation, on the raw axis.
+Return the map from the asset returns to the factor returns of one observation, on the raw axis.
 
 A factor the regression does not estimate carries no estimation uncertainty, so its row is zero rather than absent. Under a family re-basis, the return of a dropped factor is a weighted sum of the returns of its family. Its row is the same sum of the rows of its family. [`expand_factor_covariance`](@ref) is the same map on a covariance.
 
 # Arguments
 
   - `fcb`: The family re-basis, or `nothing`.
-  - `R`: The root over the estimated factors, `estimated factors × assets`.
+  - `L`: The map to the estimated factors, `estimated factors × assets`.
   - `keep`: The factors of the regression basis that the regression estimates.
   - `nr`: The number of factors of the regression basis.
   - `t`: The observation.
 
 # Returns
 
-  - `S::MatNum`: The root on the raw axis, `factors × assets`. It is `R` itself when the block constrains no family and every factor is estimated.
+  - `S::MatNum`: The map to the raw axis, `factors × assets`. It is `L` itself when the block constrains no family and every factor is estimated.
 
 # Related
 
   - [`attribution_error_pass`](@ref)
-  - [`attribution_sandwich_root`](@ref)
+  - [`attribution_return_map`](@ref)
   - [`dropped_factor_weights`](@ref)
   - [`expand_factor_covariance`](@ref)
 """
-function attribution_raw_root(::Nothing, R::MatNum, keep::AbstractVector{<:Integer},
-                              nr::Integer, ::Integer)
+function attribution_raw_map(::Nothing, L::MatNum, keep::AbstractVector{<:Integer},
+                             nr::Integer, ::Integer)
     if length(keep) == nr
-        return R
+        return L
     end
-    S = zeros(eltype(R), nr, size(R, 2))
-    S[keep, :] = R
+    S = zeros(eltype(L), nr, size(L, 2))
+    S[keep, :] = L
     return S
 end
-function attribution_raw_root(fcb::FactorFamilyBasis, R::MatNum,
-                              keep::AbstractVector{<:Integer}, ::Integer, t::Integer)
+function attribution_raw_map(fcb::FactorFamilyBasis, L::MatNum,
+                             keep::AbstractVector{<:Integer}, ::Integer, t::Integer)
     W = dropped_factor_weights(fcb, t)
-    S = zeros(promote_type(eltype(R), eltype(W)), fcb.K, size(R, 2))
-    S[view(retained_factor_indices(fcb), keep), :] = R
+    S = zeros(promote_type(eltype(L), eltype(W)), fcb.K, size(L, 2))
+    S[view(retained_factor_indices(fcb), keep), :] = L
     # A dropped factor reads the rows of its own family alone, so a `NaN` of another family
     # must not reach it through a zero weight.
-    S[dropped_factor_indices(fcb), :] = support_product(view(W, :, keep), R)
+    S[dropped_factor_indices(fcb), :] = support_product(view(W, :, keep), L)
     return S
 end
 """
-    attribution_family_terms(fidx::Nothing, gt::VecNum, R::MatNum) -> Nothing
-    attribution_family_terms(fidx::AbstractVector, gt::VecNum, R::MatNum) -> VecNum
+    attribution_family_terms(fidx::Nothing, gt::VecNum, L::MatNum, S2) -> Nothing
+    attribution_family_terms(fidx::AbstractVector, gt::VecNum, L::MatNum,
+                             S2::LinearAlgebra.Diagonal) -> VecNum
 
 Return the variance of each family's return contribution at one observation.
 
@@ -1467,24 +1467,27 @@ A family's contribution sums the contributions of its factors, so its variance r
 
 ```math
 \\begin{align}
-v_{t,\\mathcal{F}} &= \\boldsymbol{g}_{t,\\mathcal{F}}^{\\intercal} \\mathbf{V}_{t,\\mathcal{F}\\mathcal{F}}\\, \\boldsymbol{g}_{t,\\mathcal{F}} = \\left\\lVert \\mathbf{R}_{t,\\mathcal{F}}^{\\intercal}\\, \\boldsymbol{g}_{t,\\mathcal{F}} \\right\\rVert_{2}^{2}\\,.
+v_{t,\\mathcal{F}} &= \\boldsymbol{g}_{t,\\mathcal{F}}^{\\intercal} \\mathbf{V}_{t,\\mathcal{F}\\mathcal{F}}\\, \\boldsymbol{g}_{t,\\mathcal{F}} = \\boldsymbol{c}^{\\intercal} \\boldsymbol{\\Omega}_{t}\\, \\boldsymbol{c}\\,, \\quad \\boldsymbol{c} = \\mathbf{L}_{t,\\mathcal{F}}^{\\intercal}\\, \\boldsymbol{g}_{t,\\mathcal{F}}\\,.
 \\end{align}
 ```
 
 Where:
 
   - ``v_{t,\\mathcal{F}}``: Variance of the return contribution of the family at observation ``t``.
-  - ``\\boldsymbol{g}_{t,\\mathcal{F}}``, ``\\mathbf{V}_{t,\\mathcal{F}\\mathcal{F}}``, ``\\mathbf{R}_{t,\\mathcal{F}}``: The entries of ``\\boldsymbol{g}_{t}``, the block of ``\\mathbf{V}_{t}`` and the rows of ``\\mathbf{R}_{t}`` that the factors of the family index.
+  - ``\\boldsymbol{g}_{t,\\mathcal{F}}``, ``\\mathbf{V}_{t,\\mathcal{F}\\mathcal{F}}``, ``\\mathbf{L}_{t,\\mathcal{F}}``: The entries of ``\\boldsymbol{g}_{t}``, the block of ``\\mathbf{V}_{t}`` and the rows of ``\\mathbf{L}_{t}`` that the factors of the family index.
+  - ``\\boldsymbol{c}``: Coefficient of the return contribution of the family on the return of each asset.
   - $(math_dict[:F_fam_att])
   - $(math_dict[:g_t_att])
   - $(math_dict[:V_t_att])
-  - $(math_dict[:R_t_att])
+  - $(math_dict[:L_t_att])
+  - $(math_dict[:Omega_t_att])
 
 # Arguments
 
   - `fidx`: The raw factors of each family, from [`attribution_family_index`](@ref), or `nothing`.
   - `gt`: The portfolio exposure of the observation on the raw axis.
-  - `R`: The root of the covariance of the factor returns on the raw axis, from [`attribution_raw_root`](@ref).
+  - `L`: The map from the asset returns to the factor returns on the raw axis, from [`attribution_raw_map`](@ref).
+  - `S2`: The idiosyncratic variances of the assets of the columns of `L`, as a diagonal matrix.
 
 # Returns
 
@@ -1496,11 +1499,15 @@ Where:
   - [`attribution_family_errors`](@ref)
   - [`attribution_family_index`](@ref)
 """
-function attribution_family_terms(::Nothing, ::VecNum, ::MatNum)::Nothing
+function attribution_family_terms(::Nothing, ::VecNum, ::MatNum, ::Any)::Nothing
     return nothing
 end
-function attribution_family_terms(fidx::AbstractVector, gt::VecNum, R::MatNum)
-    return [sum(abs2, transpose(view(R, i, :)) * view(gt, i)) for i in fidx]
+function attribution_family_terms(fidx::AbstractVector, gt::VecNum, L::MatNum,
+                                  S2::LinearAlgebra.Diagonal)
+    return map(fidx) do i
+        c = transpose(view(L, i, :)) * view(gt, i)
+        return LinearAlgebra.dot(c, S2, c)
+    end
 end
 """
     attribution_family_errors(fidx::Nothing, v, se, obs::AbstractVector{<:Integer}) -> Nothing

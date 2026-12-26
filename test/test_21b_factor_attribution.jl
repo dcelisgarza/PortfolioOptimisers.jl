@@ -1445,9 +1445,9 @@ end
         keep = findall(!, red.observed)
         V = zeros(red.nr, red.nr, T)
         for t in 1:T
-            R = PO.attribution_sandwich_root(view(red.B, :, :, t), view(al.rw, t, :),
-                                             view(al.vs, t, :), keep)
-            V[keep, keep, t] = R * transpose(R)
+            L, idx = PO.attribution_return_map(view(red.B, :, :, t), view(al.rw, t, :),
+                                               keep)
+            V[keep, keep, t] = L * LinearAlgebra.Diagonal(al.vs[t, idx]) * transpose(L)
         end
         Vf = PO.expand_factor_covariance(al.fcb, V)
         @test fa.sys.mu_se ≈ sqrt(sum(dot(g[t, :], Vf[:, :, t], g[t, :]) for t in 1:T)) / T
@@ -1606,8 +1606,9 @@ end
     Zn[:, 3, :] = Z[:, 1, :] .+ 1e-9 .* transpose(randn(StableRNG(2), T, N))
     q = W[1, :]
     s2 = vs[1, :]
-    R = PO.attribution_sandwich_root(Zn[:, :, 1], q, s2, 1:3)
-    V = R * R'
+    L, idx = PO.attribution_return_map(Zn[:, :, 1], q, 1:3)
+    @test idx == 1:N
+    V = L * LinearAlgebra.Diagonal(s2) * L'
     B = Zn[:, :, 1]
     Dp = LinearAlgebra.pinv(sqrt.(q) .* B; rtol = 0)
     @test V≈Dp * LinearAlgebra.Diagonal(q .* s2) * Dp' rtol=1e-4
@@ -1615,9 +1616,14 @@ end
     # A weight of zero leaves the pair out of the design, as the fit leaves it out.
     q0 = copy(q)
     q0[1] = 0
-    R0 = PO.attribution_sandwich_root(Z[:, :, 1], q0, s2, 1:2)
-    @test R0 ≈ PO.attribution_sandwich_root(Z[2:end, :, 1], q[2:end], s2[2:end], 1:2)
-    @test PO.attribution_sandwich_root(zeros(N, 2), q, s2, 1:2) == zeros(2, N)
+    L0, idx0 = PO.attribution_return_map(Z[:, :, 1], q0, 1:2)
+    @test idx0 == 2:N
+    @test L0 ≈ first(PO.attribution_return_map(Z[2:end, :, 1], q[2:end], 1:2))
+    # A design of rank zero estimates no factor return, so it reads no variance.
+    @test PO.attribution_return_map(zeros(N, 2), q, 1:2) == (zeros(2, 0), Int[])
+    # LAPACK takes no `Float16`, so the decomposition promotes it.
+    L16, _ = PO.attribution_return_map(Float16.(Z[:, :, 1]), Float16.(q), 1:2)
+    @test L16 ≈ first(PO.attribution_return_map(Z[:, :, 1], q, 1:2)) rtol = 1e-2
     @test PO.attribution_dropped_observation(r.dc, Z[:, :, 1], nothing, 1:3, 3, 1).P ==
           LinearAlgebra.Diagonal([1.0, 1.0, 0.0])
     # A mask that drops no column at any observation answers as no mask does, and an
@@ -1632,6 +1638,31 @@ end
     @test 0 < fm.fbd.mu_se[3] < f0.fbd.mu_se[3]
     @test fm.fbd.mu_se[1] > f0.fbd.mu_se[1]
 end
+
+# A number with one derivative, for the errors as a function of the idiosyncratic variances.
+struct VarianceDual3141 <: Real
+    v::Float64
+    d::Float64
+end
+VarianceDual3141(x::Real) = VarianceDual3141(Float64(x), 0.0)
+VarianceDual3141(x::VarianceDual3141) = x
+Base.convert(::Type{VarianceDual3141}, x::Real) = VarianceDual3141(x)
+Base.convert(::Type{VarianceDual3141}, x::VarianceDual3141) = x
+Base.promote_rule(::Type{VarianceDual3141}, ::Type{<:Real}) = VarianceDual3141
+Base.:+(a::VarianceDual3141, b::VarianceDual3141) = VarianceDual3141(a.v + b.v, a.d + b.d)
+Base.:-(a::VarianceDual3141, b::VarianceDual3141) = VarianceDual3141(a.v - b.v, a.d - b.d)
+Base.:-(a::VarianceDual3141) = VarianceDual3141(-a.v, -a.d)
+function Base.:*(a::VarianceDual3141, b::VarianceDual3141)
+    return VarianceDual3141(a.v * b.v, a.d * b.v + a.v * b.d)
+end
+function Base.:/(a::VarianceDual3141, b::VarianceDual3141)
+    return VarianceDual3141(a.v / b.v, (a.d * b.v - a.v * b.d) / b.v^2)
+end
+Base.sqrt(a::VarianceDual3141) = VarianceDual3141(sqrt(a.v), a.d / (2 * sqrt(a.v)))
+Base.:<(a::VarianceDual3141, b::VarianceDual3141) = a.v < b.v
+Base.:(==)(a::VarianceDual3141, b::VarianceDual3141) = a.v == b.v
+Base.isnan(a::VarianceDual3141) = isnan(a.v)
+Base.isfinite(a::VarianceDual3141) = isfinite(a.v)
 
 # A market column beside shares that add to one, rounded to 8 decimals. The rank test keeps every
 # column, so the covariance of the factor returns holds terms of the order of 1e16, and a sum over
@@ -1690,9 +1721,9 @@ end
         @test fa.fmbd.mu_se ≈ [fa.sys.mu_se] rtol = 1e-6
         # The dropped factor is a multiple of its family, so its error is the same multiple.
         g = transpose(B) * w
-        r = PO.attribution_sandwich_root(hcat(B[:, 1:4], B[:, 5] .- 0.5 .* B[:, 6]),
-                                         rw[1, :], vs[1, :], 1:5)
-        raw = PO.attribution_raw_root(fcb, r, 1:5, 5, 1)
+        r, _ = PO.attribution_return_map(hcat(B[:, 1:4], B[:, 5] .- 0.5 .* B[:, 6]),
+                                         rw[1, :], 1:5)
+        raw = PO.attribution_raw_map(fcb, r, 1:5, 5, 1)
         @test raw[1:5, :] == r
         @test raw[6, :] ≈ -0.5 .* r[5, :]
         @test all(isfinite, fa.fbd.mu_se) && fa.fbd.mu_se[6] > 0 && g[6] > 0
@@ -1766,20 +1797,45 @@ end
         @test isnan(run(vz).sys.mu_se)
     end
     @testset "An unknown variance reaches each error, and an unestimated factor has none" begin
-        R = [1.0 2.0; 3.0 4.0]
-        @test PO.attribution_raw_root(nothing, R, [1, 2], 2, 1) === R
-        @test PO.attribution_raw_root(nothing, R, [1, 3], 3, 1) ==
+        L = [1.0 2.0; 3.0 4.0]
+        @test PO.attribution_raw_map(nothing, L, [1, 2], 2, 1) === L
+        @test PO.attribution_raw_map(nothing, L, [1, 3], 3, 1) ==
               [1.0 2.0; 0.0 0.0; 3.0 4.0]
         N = 8
         B = hcat(ones(N), sin.(1:N))
         q, s2 = ones(N), fill(4e-4, N)
         s2[3] = NaN
-        Rn = PO.attribution_sandwich_root(B, q, s2, 1:2)
-        @test all(isnan, Rn[:, 3]) && count(isnan, Rn) == 2
-        @test all(isnan, PO.attribution_family_terms([[1], [1, 2]], [0.5, 0.2], Rn))
+        function terms(q)
+            L, idx = PO.attribution_return_map(B, q, 1:2)
+            return PO.attribution_family_terms([[1], [1, 2]], [0.5, 0.2], L,
+                                               LinearAlgebra.Diagonal(s2[idx]))
+        end
+        @test all(isnan, terms(q))
         # A weight of zero keeps the unknown variance out.
         q[3] = 0
-        @test all(isfinite, PO.attribution_sandwich_root(B, q, s2, 1:2))
+        @test all(isfinite, terms(q))
+    end
+    @testset "An error has a derivative at a variance of zero" begin
+        # The variance of an answer is linear in the idiosyncratic variances, so its
+        # derivative is a number where one of them is zero. The root of a zero has none.
+        T, N = 3, 8
+        w = fill(1 / N, N)
+        B = hcat(ones(N), sin.(1:N))
+        v = fill(4e-4, T, N)
+        v[2, 3] = 0
+        at(d) = VarianceDual3141.(v, d)
+        fam = ["m", "s"]
+        plain = errors(w, B, ones(T, N), v; fam = fam)
+        fa = errors(w, B, ones(T, N), at(1.0); fam = fam)
+        # A step `h` in each variance moves an error by `h` times its derivative.
+        h = 1e-9
+        fd = errors(w, B, ones(T, N), v .+ h; fam = fam)
+        for (x, y, z) in ((fa.sys.mu_se, plain.sys.mu_se, fd.sys.mu_se),
+                          zip(fa.fbd.mu_se, plain.fbd.mu_se, fd.fbd.mu_se)...,
+                          zip(fa.fmbd.mu_se, plain.fmbd.mu_se, fd.fmbd.mu_se)...)
+            @test x.v ≈ y
+            @test x.d ≈ (z - y) / h rtol = 1e-4
+        end
     end
 end
 

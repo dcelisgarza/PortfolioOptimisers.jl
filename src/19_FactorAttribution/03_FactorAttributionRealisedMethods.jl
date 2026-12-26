@@ -709,25 +709,27 @@ end
 
 Return the standard errors of the mean return contributions for one matrix of idiosyncratic variances.
 
-The sandwich of each observation reads `s2`, and the function sums it over the observations through the portfolio exposure. It reads the root ``\\mathbf{R}_{t}`` of the sandwich covariance from [`attribution_sandwich_root`](@ref), applies the exposure to the root, and squares last. No variance is negative, and a sum over two factors that nearly cancel keeps its digits. It reduces each observation in turn, so it holds the root of one observation alone.
+The sandwich of each observation reads `s2`, and the function sums it over the observations through the portfolio exposure. It reads the return map ``\\mathbf{L}_{t}`` from [`attribution_return_map`](@ref) and applies the exposure to it, which gives the coefficient of the answer on each asset. The variance of the answer is the sum of the squared coefficients times the variances. A sum over two factors that nearly cancel keeps its digits, and the answer is not negative. The function takes no root of an entry of `s2`, because a root has no derivative at a variance of zero. It reduces each observation in turn, so it holds the map of one observation alone.
 
-[`attribution_standard_errors`](@ref) calls it with the variances of the regression pairs. [`attribution_leverage_errors`](@ref) calls it with an indicator in place of the variances, so one reduction gives the answer and the weight that each output puts on a set of pairs. At an observation with an Unseen Member, [`attribution_changed_root`](@ref) maps the root of the changed design to the root of the factor returns. At an observation where [`DependentColumnDrop`](@ref) dropped a column, [`attribution_dropped_observation`](@ref) takes the sandwich on the kept columns, so a dropped factor has no estimation error.
+[`attribution_standard_errors`](@ref) calls it with the variances of the regression pairs. [`attribution_leverage_errors`](@ref) calls it with an indicator in place of the variances, so one reduction gives the answer and the weight that each output puts on a set of pairs. At an observation with an Unseen Member, [`attribution_changed_map`](@ref) carries the map of the changed design to the factor returns. At an observation where [`DependentColumnDrop`](@ref) dropped a column, [`attribution_dropped_observation`](@ref) takes the sandwich on the kept columns, so a dropped factor has no estimation error.
 
 # Mathematical definition
 
 ```math
 \\begin{align}
-\\boldsymbol{g}_{t}^{\\intercal} \\mathbf{V}_{t} \\boldsymbol{g}_{t} &= \\left\\lVert \\mathbf{R}_{t}^{\\intercal} \\boldsymbol{g}_{t} \\right\\rVert_{2}^{2}\\,, \\\\
-g_{tk}^{2}\\, V_{t,kk} &= g_{tk}^{2} \\sum_{i} R_{t,ki}^{2}\\,.
+\\boldsymbol{g}_{t}^{\\intercal} \\mathbf{V}_{t} \\boldsymbol{g}_{t} &= \\sum_{i} c_{ti}^{2}\\, \\Omega_{t,ii}\\,, \\quad \\boldsymbol{c}_{t} = \\mathbf{L}_{t}^{\\intercal} \\boldsymbol{g}_{t}\\,, \\\\
+g_{tk}^{2}\\, V_{t,kk} &= g_{tk}^{2} \\sum_{i} L_{t,ki}^{2}\\, \\Omega_{t,ii}\\,.
 \\end{align}
 ```
 
 Where:
 
-  - ``V_{t,kk}``, ``R_{t,ki}``: Entries of ``\\mathbf{V}_{t}`` and of ``\\mathbf{R}_{t}``, for factors ``k`` and assets ``i``.
+  - ``V_{t,kk}``, ``L_{t,ki}``, ``\\Omega_{t,ii}``: Entries of ``\\mathbf{V}_{t}``, ``\\mathbf{L}_{t}`` and ``\\boldsymbol{\\Omega}_{t}``, for factors ``k`` and assets ``i``.
+  - ``\\boldsymbol{c}_{t}``: Coefficient of the systematic return on the return of each asset, one entry ``c_{ti}`` per asset.
   - $(math_dict[:g_t_att])
   - $(math_dict[:V_t_att])
-  - $(math_dict[:R_t_att])
+  - $(math_dict[:L_t_att])
+  - $(math_dict[:Omega_t_att])
 
 # Arguments
 
@@ -745,8 +747,8 @@ Where:
 # Related
 
   - [`attribution_standard_errors`](@ref)
-  - [`attribution_sandwich_root`](@ref)
-  - [`attribution_raw_root`](@ref)
+  - [`attribution_return_map`](@ref)
+  - [`attribution_raw_map`](@ref)
   - [`attribution_family_terms`](@ref)
   - [`attribution_family_errors`](@ref)
 """
@@ -763,14 +765,16 @@ function attribution_error_pass(s2::AbstractMatrix, g::MatNum, al::AlignedAttrib
         ob = attribution_dropped_observation(al.dc, view(red.B, :, :, t),
                                              unseen_member_change_at(red.P, t), keep,
                                              red.nr, t)
-        R = attribution_changed_root(ob.P,
-                                     attribution_sandwich_root(ob.B, view(al.rw, t, :),
-                                                               view(s2, t, :), keep), keep)
-        Rf = attribution_raw_root(al.fcb, R, keep, red.nr, t)
+        Lc, idx = attribution_return_map(ob.B, view(al.rw, t, :), keep)
+        L = attribution_changed_map(ob.P, Lc, keep)
+        Lf = attribution_raw_map(al.fcb, L, keep, red.nr, t)
+        S2 = LinearAlgebra.Diagonal(view(s2, t, idx))
         gt = view(g, t, :)
-        return sum(abs2, transpose(R) * view(red.g, t, keep)),
-               [abs2(gt[k]) * sum(abs2, view(Rf, k, :)) for k in 1:K],
-               attribution_family_terms(fidx, gt, Rf)
+        # The variance of a return with the coefficient `c` on each asset.
+        variance(c) = LinearAlgebra.dot(c, S2, c)
+        return variance(transpose(L) * view(red.g, t, keep)),
+               [abs2(gt[k]) * variance(view(Lf, k, :)) for k in 1:K],
+               attribution_family_terms(fidx, gt, Lf, S2)
     end
     terms = [obs_terms(t) for t in 1:T]
     sys = se(sum(first, terms))
@@ -818,7 +822,7 @@ Where:
   - ``\\ell``, ``S``: Leverage index and scale of the output.
   - ``h_{ti}``: Whether pair ``(t, i)`` is a Leverage-One Pair in the regression.
   - ``a_{ti}``: Whether pair ``(t, i)`` is in the regression: active, with a regression weight that is not zero.
-  - ``\\mathbf{G}_{t}^{+}``: Inverse of the Gram matrix of observation ``t``, or its pseudo-inverse, as [`attribution_sandwich_root`](@ref) states it.
+  - ``\\mathbf{G}_{t}^{+}``: Inverse of the Gram matrix of observation ``t``, or its pseudo-inverse, as [`attribution_return_map`](@ref) states it.
   - $(math_dict[:Q_t_att])
   - $(math_dict[:B_t_att])
   - $(math_dict[:g_t_att])
