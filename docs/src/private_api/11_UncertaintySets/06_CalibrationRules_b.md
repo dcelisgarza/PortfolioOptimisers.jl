@@ -12,10 +12,3 @@ Num_AmbRadNormCeilCal
 effective_asset_floor
 dual_norm_radius_scale
 ```
-
-## References
-
-```@bibliography
-Pages = [@__FILE__]
-Canonical = false
-```

@@ -526,8 +526,7 @@ end
         msk[1] = false
         @test occursin("got T = 20, N = 21",
                        CCM.graph_reader_rows_message(ser, msk, pr1, rd))
-        opt = HierarchicalRiskParity(; opt = HierarchicalOptimiser(; cle = cle),
-                                     fb = EqualWeighted())
+        opt = HierarchicalRiskParity(; ser = ser, fb = EqualWeighted())
         res = @test_logs((:warn, r"got T = 20, N = 22"), match_mode = :any,
                          optimise(opt, rd))
         @test res.w ≈ fill(1 / 22, 22)
