@@ -40,6 +40,13 @@ function Statistics.cov(::DomainColumnCovariance, ::PortfolioOptimisers.MatNum; 
     return throw(DomainError(0, "no covariance"))
 end
 
+# A covariance estimator whose fit the user interrupts.
+struct InterruptedColumnCovariance <: PortfolioOptimisers.AbstractCovarianceEstimator end
+function Statistics.cov(::InterruptedColumnCovariance, ::PortfolioOptimisers.MatNum;
+                        kwargs...)
+    return throw(InterruptException())
+end
+
 # A covariance estimator that counts its fits.
 struct CountedColumnCovariance <: PortfolioOptimisers.AbstractCovarianceEstimator
     fits::Base.RefValue{Int}
@@ -455,6 +462,10 @@ end
             est = ShrunkExpectedReturns(; alg = BodnarOkhrinParolya(), ce = ce)
             @test endswith(CCM.fit_rows_message(est, Xt[1:20, :]), "got T = 20, N = 22")
         end
+        # The check raises an interrupt again.
+        stop = ShrunkExpectedReturns(; alg = BodnarOkhrinParolya(),
+                                     ce = InterruptedColumnCovariance())
+        @test_throws InterruptException CCM.fit_rows_message(stop, Xt[1:20, :])
         # The default covariance gives them a zero variance, so they count as one.
         for pr1 in both(EmpiricalPrior(; me = halted), Xt[1:20, :])
             @test all(isfinite, pr1.mu)
