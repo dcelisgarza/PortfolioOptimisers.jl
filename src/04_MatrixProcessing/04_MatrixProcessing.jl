@@ -975,8 +975,8 @@ A state whose window covers no asset, or holds one row, gives a matrix with no f
 # Algorithm
 
  1. Read the finite rows from the diagonal of `sigma`. When no asset is finite, return `sigma`.
- 2. Refuse a non-finite entry inside the finite rows with an `IsNonFiniteError`, as the matrix method does.
- 3. Set the rows and columns of the zero variances to zero with [`zero_variance_rows!`](@ref), and take the block as the finite rows whose variance is not zero. A zero variance has no correlation, so no step reads it.
+ 2. Set the rows and columns of the zero variances to zero with [`zero_variance_rows!`](@ref), and take the block as the finite rows whose variance is not zero. A zero variance has no correlation, so no step reads it.
+ 3. Refuse a non-finite entry inside the block with an `IsNonFiniteError`, as the matrix method does.
  4. When every asset is in the block, run the plain method and return. When no asset is in the block, return `sigma`.
  5. Otherwise, process the block with the number of assets that [`block_assets`](@ref) gives, and write it back.
 
@@ -1007,8 +1007,9 @@ function matrix_processing_block!(mp::Option{<:AbstractMatrixProcessingEstimator
     if !any(fin)
         return sigma
     end
-    assert_finite_block(view(sigma, fin, fin))
+    # The zero rows are cleared before the check, as in the matrix method (#3103).
     blk = zero_variance_rows!(sigma, fin)
+    assert_finite_block(view(sigma, blk, blk))
     if all(blk)
         matrix_processing!(mp, sigma, T, N; kwargs...)
         return sigma
@@ -1112,8 +1113,8 @@ The plain [`matrix_processing!`](@ref) and [`posdef!`](@ref) do not change, so t
 
  1. Take the finite rows `fin` as `isfinite.(diag(sigma))`.
  2. When `fin` holds no `true`, return `sigma`. A matrix with no finite diagonal has no block to repair.
- 3. Refuse a non-finite entry inside the finite rows with an `IsNonFiniteError`.
- 4. Set the rows and columns of the zero variances to zero with [`zero_variance_rows!`](@ref), and take the block `blk` as the rows of `fin` whose variance is not zero.
+ 3. Set the rows and columns of the zero variances to zero with [`zero_variance_rows!`](@ref), and take the block `blk` as the rows of `fin` whose variance is not zero.
+ 4. Refuse a non-finite entry inside the block with an `IsNonFiniteError`. A cell of a zero variance is zero by now, also where the estimator wrote `NaN` in it.
  5. When `blk` holds no `false`, run the plain repair on `sigma` itself and return. A complete matrix has no frame to keep.
  6. When `blk` holds no `true`, return `sigma`. Every finite variance is zero, so nothing is left to repair.
  7. Copy the block out, repair the copy with [`sample_matrix_processing!`](@ref) under `T` and the columns of `X` of the assets of the block, write it back into `sigma`, and return `sigma`. [`block_assets`](@ref) gives those assets. A cokurtosis matrix has an axis of asset pairs, so its assets are the assets whose own pair is in the block. The repair then reads the same sample as the batch verb over the columns that the block covers. [`asset_names_at`](@ref) cuts the names of the call, `nx`, to the same assets.
@@ -1152,9 +1153,11 @@ function matrix_processing_block!(mp::Option{<:AbstractMatrixProcessingEstimator
     if !any(fin)
         return sigma
     end
-    assert_finite_block(view(sigma, fin, fin))
     # A zero variance has a zero row and column and no correlation, so it leaves the block.
+    # Its row and column are cleared before the check: the correlation of a constant asset
+    # can be `NaN`, and the covariance then holds `0 * NaN` where it is zero (#3103).
     blk = zero_variance_rows!(sigma, fin)
+    assert_finite_block(view(sigma, blk, blk))
     # A complete matrix has no frame to leave alone, so the repair runs on it whole. The
     # refusal above has already covered its block, which is the matrix itself.
     if all(blk)
