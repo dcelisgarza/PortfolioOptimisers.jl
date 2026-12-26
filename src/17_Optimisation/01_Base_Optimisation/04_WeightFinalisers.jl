@@ -1351,7 +1351,7 @@ The outer weights can be negative. A sum ``C_{i}`` can then be negative, or its 
   - `w`: The mix, before its bounds.
   - `v`: The outer weights, in the order of `books`.
   - `vl`: The levels of the outer weights, or `nothing`.
-  - `books`: One entry `(idx, u, l)` for each book: the positions of its assets in `w`, its weights, and its levels or `nothing`. A caller that finds no weight of zero in `w` gives `nothing` for `books`.
+  - `books`: One entry `(idx, u, l)` for each book: the positions of its assets in `w`, its weights, and its levels or `nothing`. A caller that finds no weight of zero in `w` gives `nothing` for `books`, and `v` is then not read.
 
 # Returns
 
@@ -1373,7 +1373,8 @@ function mixed_weight_levels(w::VecNum, v, vl::Option{<:WeightLevels}, books)
         return nothing
     end
     wl = WeightLevels(zeros(eltype(w), length(w)), fill(typemax(Int), length(w)))
-    outer = isnothing(vl) ? zip(v, Iterators.repeated(0)) : zip(vl.c, vl.k)
+    # Books come with their outer weights, so `v` is present here.
+    outer = isnothing(vl) ? zip(something(v), Iterators.repeated(0)) : zip(vl.c, vl.k)
     for ((d, m), (idx, u, l)) in zip(outer, books)
         add_book_levels!(wl, idx, u, l, d, m)
     end
@@ -1387,7 +1388,7 @@ end
 
 Finalises a mix of books that can hold [`WeightLevels`](@ref), and gives the levels of the final book.
 
-Each optimiser that mixes books calls it in place of [`finalise_weight_bounds`](@ref). A mix with no weight of zero has no levels, so the optimiser builds no book for it and gives `nothing` for `books`.
+Each optimiser that mixes books calls it in place of [`finalise_weight_bounds`](@ref). A mix with no weight of zero has no levels, so the optimiser builds no book for it and gives `nothing` for `v` and `books`.
 
 # Algorithm
 
