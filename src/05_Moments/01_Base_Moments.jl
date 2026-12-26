@@ -1018,6 +1018,32 @@ function moment_window_and_weights(X::VecNum, w::Option{<:ObsWeights}, window::V
     return X, w
 end
 """
+    asset_axis_mean(mu::Option{<:Num_ArrNum}, dims::Int) -> Option{<:Num_ArrNum}
+
+Shape a mean that is a vector along the axis of the assets, so that a broadcast subtracts it from the returns.
+
+A vector holds one value for each asset. Most expected returns estimators return a matrix with one row or one column. [`ExpWeightedExpectedReturns`](@ref), [`EquilibriumExpectedReturns`](@ref) and an estimator of a user can return a vector for both values of `dims`. A broadcast reads a vector as a column. Under `dims = 1`, it then subtracts the value of one asset from one observation of every asset. The sizes agree when the sample has as many observations as assets, so the result is wrong with no error.
+
+# Arguments
+
+  - `mu`: The mean, an array or a number. It is `nothing` when a caller gives no mean.
+  - $(arg_dict[:dims])
+
+# Returns
+
+  - `mu::Option{<:Num_ArrNum}`: A `(1, N)` matrix if `mu` is a vector and `dims == 1`, and an `(N, 1)` matrix if `mu` is a vector and `dims == 2`. Every other `mu` is the input without change.
+
+# Related
+
+  - [`weighted_centre`](@ref)
+  - [`GeneralCovariance`](@ref)
+  - [`ShrunkExpectedReturns`](@ref)
+  - [`AbstractExpectedReturnsEstimator`](@ref)
+"""
+function asset_axis_mean(mu::Option{<:Num_ArrNum}, dims::Int)
+    return isa(mu, AbstractVector) ? insertdims(mu; dims = dims) : mu
+end
+"""
     weighted_centre(X::MatNum, me::AbstractExpectedReturnsEstimator,
                     w::Option{<:ObsWeights}; dims::Int = 1, mean = nothing,
                     kwargs...) -> Union{Number, ArrNum}
@@ -1028,9 +1054,10 @@ The observation weights of a moment estimator apply to its centre, and not only 
 
 # Algorithm
 
- 1. When `mean` is not `nothing`, return it unchanged. Use the keyword for a centre that `w` does not describe.
- 2. When `w` is `nothing`, return `Statistics.mean(me, X; dims = dims, kwargs...)`.
- 3. Otherwise, rebuild `me` with `w` through [`factory`](@ref), so that the centre has the weights of the deviations. Return the mean of the rebuilt estimator.
+ 1. When `mean` is not `nothing`, take it as the centre. Use the keyword for a centre that `w` does not describe.
+ 2. When `w` is `nothing`, take `Statistics.mean(me, X; dims = dims, kwargs...)`.
+ 3. Otherwise, rebuild `me` with `w` through [`factory`](@ref), so that the centre has the weights of the deviations. Take the mean of the rebuilt estimator.
+ 4. Shape a centre that is a vector along the axis of the assets with [`asset_axis_mean`](@ref), and return it. Every other centre keeps its shape.
 
 Step 2 makes the function faster and does not change the value. `w` comes from a field, so its type selects the branch. Without step 2, a windowed loop rebuilds the estimator tree of `me` once for each window.
 
@@ -1045,24 +1072,26 @@ Step 2 makes the function faster and does not change the value. `w` comes from a
 
 # Returns
 
-  - `mu::Union{Number, ArrNum}`: The centre, weighted by `w` when `w` is not `nothing`.
+  - `mu::Union{Number, ArrNum}`: The centre, weighted by `w` when `w` is not `nothing`. A broadcast subtracts it from `X`.
 
 # Related
 
   - [`AbstractExpectedReturnsEstimator`](@ref)
+  - [`asset_axis_mean`](@ref)
   - [`demean_returns`](@ref)
   - [`covariance_centre_and_estimator`](@ref)
   - [`factory`](@ref)
 """
 function weighted_centre(X::MatNum, me::AbstractExpectedReturnsEstimator,
                          w::Option{<:ObsWeights}; dims::Int = 1, mean = nothing, kwargs...)
-    return if !isnothing(mean)
+    mu = if !isnothing(mean)
         mean
     elseif isnothing(w)
         Statistics.mean(me, X; dims = dims, kwargs...)
     else
         Statistics.mean(factory(me, w), X; dims = dims, kwargs...)
     end
+    return asset_axis_mean(mu, dims)
 end
 """
     covariance_centre(ce::StatsBase.SimpleCovariance, X::MatNum,
@@ -1112,7 +1141,7 @@ The expected returns estimator `me` computes the mean, unless the caller gives `
 # Algorithm
 
  1. Resolve the centre `mu` with [`weighted_centre`](@ref). When `mean` is `nothing`, the estimator computes `mu`. Otherwise `mu` is `mean`. The estimator uses its own weights, and this function adds no weights.
- 2. Subtract `mu` from `X` by broadcast, and return the result. `dims` is the axis of the observations, and the estimator shapes `mu` along the other axis. The broadcast then subtracts one value for each asset from every observation of that asset.
+ 2. Subtract `mu` from `X` by broadcast, and return the result. `dims` is the axis of the observations, and [`weighted_centre`](@ref) gives `mu` along the other axis. The broadcast then subtracts one value for each asset from every observation of that asset.
 
 # Arguments
 

@@ -25,6 +25,13 @@ PortfolioOptimisers.joint_weights_suffice
 PortfolioOptimisers.run_weights
 PortfolioOptimisers.vardi_zhang_holds
 PortfolioOptimisers.direction_sum_length
+PortfolioOptimisers.rounding_share
+PortfolioOptimisers.is_same_row
+PortfolioOptimisers.majority_row
+PortfolioOptimisers.same_rows
+PortfolioOptimisers.merge_majority
+PortfolioOptimisers.merged_row_steps
+PortfolioOptimisers.merged_weights
 ```
 
 ## References
