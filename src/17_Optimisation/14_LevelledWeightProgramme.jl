@@ -68,7 +68,7 @@ function level_weights(wf::JuMPWeightFinaliser, wb::WeightBounds, w::VecNum,
     end
     ml = minimiser_levels(alg, wl)
     if isnothing(ml)
-        d = target_level_ratio(eltype(w), maximum(wl.k))
+        d = target_level_ratio(typeof(sqrt(one(eltype(w)))), maximum(wl.k))
         return tail_level_weights(w, wl, d)
     elseif holds_block_slot(wf.cbe)
         return w
@@ -242,7 +242,9 @@ Where:
   - [`active_level_book`](@ref)
 """
 function powered_weight_levels(wl::WeightLevels, q::Number)
-    c, k = copy(wl.c), copy(wl.k)
+    # A power leaves a `Rational`.
+    T = typeof(sqrt(one(eltype(wl.c))))
+    c, k = T.(wl.c), copy(wl.k)
     least = sqrt(floatmin(eltype(c)))
     lead, level, j = zero(eltype(c)), 0, 0
     for i in sort!(findall((k .> 0) .& (c .> zero(eltype(c)))); by = i -> (k[i], -c[i]))
@@ -819,7 +821,8 @@ When level zero holds the whole budget, the penalty has one place alone, and the
   - [`solve_level_stages!`](@ref)
 """
 function penalty_stage(model::JuMP.Model, alg::WfF_ProjG, top::Integer, wl::WeightLevels)
-    M = convert(eltype(wl.c), top > maximum(wl.k) ? Inf : top)
+    T = typeof(sqrt(one(eltype(wl.c))))
+    M = convert(T, top > maximum(wl.k) ? Inf : top)
     x = top > 0 && shared_has(model, :op) ? penalty_level(alg, M) : zero(M)
     @argcheck(x >= zero(x),
               DomainError(x,
