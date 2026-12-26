@@ -28,6 +28,12 @@ function Statistics.std(ve::StoredDeviation, ::PortfolioOptimisers.MatNum; kwarg
     return ve.sd
 end
 
+# A covariance estimator that cannot fit any values.
+struct SingularColumnCovariance <: PortfolioOptimisers.AbstractCovarianceEstimator end
+function Statistics.cov(::SingularColumnCovariance, ::PortfolioOptimisers.MatNum; kwargs...)
+    return throw(PortfolioOptimisers.SingularFitError("no covariance"))
+end
+
 # A value whose plain and weighted means miss it, over every count and weight of `cases`.
 function rounding_constant(T::Integer, ws...)
     return first(c
@@ -419,6 +425,12 @@ end
             prs = @test_logs((:warn, Regex(cause)), match_mode = :any,
                              both(EmpiricalPrior(; me = est), W))
             @test all(CCM.prices_no_asset, prs)
+        end
+        # The check does not fit a covariance with a row limit of its own, and it does not
+        # raise the cause of a fit that cannot read the values. Each constant then counts.
+        for ce in (MinimumCovarianceDeterminant(), SingularColumnCovariance())
+            est = ShrunkExpectedReturns(; alg = BodnarOkhrinParolya(), ce = ce)
+            @test endswith(CCM.fit_rows_message(est, Xt[1:20, :]), "got T = 20, N = 22")
         end
         # The default covariance gives them a zero variance, so they count as one.
         for pr1 in both(EmpiricalPrior(; me = halted), Xt[1:20, :])

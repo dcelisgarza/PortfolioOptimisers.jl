@@ -1290,7 +1290,7 @@ Return the number of assets that the row check of the [`BodnarOkhrinParolya`](@r
 
 The count comes from the covariance matrix that the mean method reads, the one of `me.ce` over the covered assets. A constant column is not enough to tell. A shrinkage covariance estimator can give a constant asset a positive variance, and that asset then counts by itself.
 
-The count stays `p` in two cases, and the check then gives its cause. In the first, `me.me` or `me.ce` has a cause of its own, so its fit must not run. In the second, no variance is positive and all the sample means are equal. The mean method then has no estimate, and the cause lets a prior give its `NaN` estimate instead.
+The count stays `p` in two cases, and the check then gives its cause. In the first, `me.me` or `me.ce` has a cause of its own, or the fit of `me.ce` raises a [`SingularFitError`](@ref). In the second, no variance is positive and all the sample means are equal. The mean method then has no estimate, and the cause lets a prior give its `NaN` estimate instead.
 
 # Arguments
 
@@ -1317,7 +1317,17 @@ function bop_window_asset_count(me::ShrunkExpectedReturns, X::MatNum,
     end
     cvg = coverage_flags(X, coverage_mask_source(pnl, active_mask, 1))
     Xc = X[:, findall(cvg)]
-    msk = positive_variance_mask(Statistics.cov(library_covariance_estimator(me.ce), Xc))
+    # A fit that cannot read the values raises a cause that no row limit states (#2647). The
+    # check gives its own cause then, because the prior calls it outside its `try`.
+    sigma = try
+        Statistics.cov(library_covariance_estimator(me.ce), Xc)
+    catch err
+        if !(err isa SingularFitError)
+            rethrow()
+        end
+        return p
+    end
+    msk = positive_variance_mask(sigma)
     return if !isnothing(msk) && !any(msk) && allequal(Statistics.mean(me.me, Xc))
         p
     else
