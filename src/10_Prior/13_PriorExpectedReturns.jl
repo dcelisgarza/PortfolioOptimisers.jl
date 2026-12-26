@@ -61,7 +61,7 @@ The rule has these limits.
 
 A [`PinnedChoice`](@ref) or a [`SeedWindow`](@ref) in the inner prior keeps its first value, because the inner prior holds its own state.
 
-An `ArgumentError` refuses the rule at any other place in a member of a prior, or in the forecaster of an [`OnlinePortfolioSelection`](@ref), and names the path to it. Three checks make the refusal.
+An `ArgumentError` refuses the rule at any other place in a member of a prior, and names the path to it. The forecaster of an [`OnlinePortfolioSelection`](@ref) takes the same refusal. Three checks make it.
 
   - The constructor of a prior refuses the rule in a moment estimator or a regression that the prior holds, at any depth, see [`assert_fold_rule_place`](@ref). The refusal holds for a batch fit too.
   - The constructor of a forecast rule of an [`OnlinePortfolioSelection`](@ref) refuses it in its forecaster.
@@ -69,7 +69,7 @@ An `ArgumentError` refuses the rule at any other place in a member of a prior, o
 
 Nothing refuses the rule in two other cases, and it has no effect in them:
 
-  - A moment estimator outside a prior, such as a [`Covariance`](@ref) of its own that a batch `cov` call reads, or the `ce` of a [`ClustersEstimator`](@ref).
+  - A moment estimator outside a prior. Examples are a [`Covariance`](@ref) that a batch `cov` call reads, and the `ce` of a [`ClustersEstimator`](@ref).
   - A prior under [`Online`](@ref), which fits the whole prior again at each call with no data.
 
 # Constructors
@@ -603,12 +603,12 @@ end
 
 Name the first field of an estimator tree that holds a [`FoldOnStep`](@ref), or answer `nothing`.
 
-The walk reads every field of an estimator or an algorithm, the elements of a container and the value of a Pair, as [`seed_window_path`](@ref) does. The type of an estimator decides the answer of a tree with no such rule, so the walk then costs nothing at run time.
+The walk reads every field of an estimator or an algorithm. It also reads the elements of a container and the value of a Pair, as [`seed_window_path`](@ref) does. The type of an estimator decides the answer of a tree with no such rule, so the walk then costs nothing at run time.
 
 # Algorithm
 
  1. A rule: answer the empty path when [`folds_on_step`](@ref) answers `true`, and `nothing` otherwise.
- 2. An estimator or an algorithm: walk its fields in order, and answer the first path found, with the field name before it, as [`tree_path`](@ref) joins them.
+ 2. An estimator or an algorithm: walk its fields in order. Answer the first path found, with the field name before it, as [`tree_path`](@ref) joins them.
  3. A prior: answer `nothing` when `enter` is `false`, and walk its fields otherwise.
  4. A vector, a tuple, a named tuple or a dictionary: walk its elements with [`element_path`](@ref). A Pair: walk its value.
  5. Any other value: answer `nothing`.

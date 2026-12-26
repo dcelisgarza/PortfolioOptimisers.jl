@@ -316,7 +316,7 @@ end
                                                                                                                  me = me))]),
                               "cre.tgt.ve.me.rule" =>
                                   () -> host(;
-                                             cre = CrossSectionalTargetRegression(;
+                                             cre = CrossSectionalTargetRegression(; alg = UncheckedSolve(),
                                                                                   tgt = ElasticNet(;
                                                                                                    ve = SimpleVariance(;
                                                                                                                        me = me)))),
