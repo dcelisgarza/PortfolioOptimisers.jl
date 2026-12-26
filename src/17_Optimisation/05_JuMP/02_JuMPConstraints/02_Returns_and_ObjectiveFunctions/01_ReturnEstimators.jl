@@ -764,7 +764,7 @@ function resolved_expected_return(rt::VecJRE, wd::VecNum, w::VecNum, X::MatNum,
 end
 function resolved_expected_return(rt::JRE_VecJRE, wd::VecVecNum, w::VecVecNum, X::MatNum,
                                   fees::Option{<:Fees})
-    return [resolved_expected_return(rt, wdi, wi, X, fees) for (wdi, wi) in zip(wd, w)]
+    return [resolved_expected_return(rt, wd[i], w[i], X, fees) for i in eachindex(wd, w)]
 end
 """
     ucs_expected_return(ucs, mu::Num_VecNum, w::VecNum,

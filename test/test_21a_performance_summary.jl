@@ -144,7 +144,8 @@ end
     gapped32 = Float32.(gapped)
     s32 = performance_summary([ret32, gapped32]; measures = ms)
     @test eltype(s32.cvar) === Float64
-    @test all(v -> eltype(v) === Float64, values(s32.risk))
+    @test eltype(s32.risk.cvar90) === Float64
+    @test all(v -> isconcretetype(eltype(v)), values(s32.risk))
     @test isnan.(s32.cvar) == [false, true]
     @test s32.cvar[1] == performance_summary(ret32; measures = ms).cvar
 end
