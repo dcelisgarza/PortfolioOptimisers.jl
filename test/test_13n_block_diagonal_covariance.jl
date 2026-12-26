@@ -1559,13 +1559,10 @@ end
             # The codes separate the first two assets, and the turned codes join them.
             @test abs(S[1, 2]) < 1e-12
         end
-        # The series of a `Covariance`, to which this lasso forwards, takes no mask keyword
-        # beside a panel (#3109).
-        skw = isa(est, GraphicalLassoCovariance) ? (; groups = kw.groups) : kw
-        V = BDC.variance_series(est, Z, on; skw...)
-        @test isapprox(BDC.variance_series(est, permutedims(Z), on; dims = 2, turn(skw)...),
+        V = BDC.variance_series(est, Z, on; kw...)
+        @test isapprox(BDC.variance_series(est, permutedims(Z), on; dims = 2, turn(kw)...),
                        permutedims(V); nans = true)
-        @test isapprox(V[T, :], vec(var(est, Z, on; skw...)); nans = true)
+        @test isapprox(V[T, :], vec(var(est, Z, on; kw...)); nans = true)
     end
     # A centre that is not the mean of the sample, so the result reads it.
     m = randn(rng, 1, T) ./ 50

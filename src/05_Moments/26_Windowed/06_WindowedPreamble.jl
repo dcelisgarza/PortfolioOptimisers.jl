@@ -196,14 +196,14 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Cut the keywords of a windowed moment call that have one entry for each observation to the observations of a resolved window.
 
-A mask-aware estimator, such as [`ExpWeightedCovariance`](@ref), takes an `active_mask` keyword. A regime-adjusted estimator also takes an `estimation_mask` keyword. Each mask has the size of the returns. A [`PriorExpectedReturns`](@ref) gives the Exogenous Series `E` and the timestamps `ts` to its prior, and both have one entry for each observation. A [`BlockDiagonalCovariance`](@ref) takes a `groups` keyword, which has one entry for each observation when it holds one code for each observation and asset.
+A mask-aware estimator, such as [`ExpWeightedCovariance`](@ref), takes an `active_mask` keyword. A regime-adjusted estimator also takes an `estimation_mask` keyword. An [`ImpliedVolatility`](@ref) takes an `iv` keyword. Each of them has the size of the returns. A [`PriorExpectedReturns`](@ref) gives the Exogenous Series `E` and the timestamps `ts` to its prior, and both have one entry for each observation. A [`BlockDiagonalCovariance`](@ref) takes a `groups` keyword, which has one entry for each observation when it holds one code for each observation and asset.
 
 The windowed estimator cuts the returns to the window, so the function cuts these keywords with them. It passes every other keyword unchanged, and it adds no keyword that the caller did not give.
 
 # Algorithm
 
  1. Read the keywords as the `NamedTuple` `kw`.
- 2. Cut the entries `active_mask`, `estimation_mask`, `E` and `ts`, and a matrix `groups`, with [`windowed_rows`](@ref). Keep every other entry.
+ 2. Cut the entries `active_mask`, `estimation_mask`, `iv`, `E` and `ts`, and a matrix `groups`, with [`windowed_rows`](@ref). Keep every other entry.
  3. Return the entries under the names of `kw`.
 
 # Arguments
@@ -224,7 +224,7 @@ The windowed estimator cuts the returns to the window, so the function cuts thes
 function windowed_keywords(win, dims::Int; kwargs...)
     kw = values(kwargs)
     cut = map(keys(kw), values(kw)) do k, v
-        return if k in (:active_mask, :estimation_mask, :E, :ts) ||
+        return if k in (:active_mask, :estimation_mask, :iv, :E, :ts) ||
                   (k === :groups && isa(v, AbstractMatrix))
             windowed_rows(v, win, dims)
         else
@@ -660,7 +660,7 @@ It is the series of an estimator, or of a call, that the reduce-and-expand serie
 # Algorithm
 
  1. Orient `X` to `observations × assets` with [`dims_oriented`](@ref), and the keywords with [`dims_oriented_keywords`](@ref).
- 2. Allocate the `NaN` frame with [`coverage_series_frame`](@ref).
+ 2. Allocate the `NaN` frame with [`coverage_series_frame`](@ref), which checks the size of the active mask.
  3. Write the row of [`panel_series_row`](@ref) on the rows `1` to `t` into each row `t`.
  4. Return the series, transposed when `dims == 2`.
 
@@ -686,7 +686,7 @@ function expanding_panel_series(est, X::MatNum, pnl::Option{<:AssetPanel}; dims:
                                 kwargs...)
     X = dims_oriented(dims, X)
     kw = dims_oriented_keywords(dims; kwargs...)
-    val, _ = coverage_series_frame(X, pnl)
+    val, _ = coverage_series_frame(X, pnl, get(kw, :active_mask, nothing))
     for t in axes(val, 1)
         val[t, :] = panel_series_row(est, nothing, 1:t, X, pnl; dims = 1, kw...)
     end

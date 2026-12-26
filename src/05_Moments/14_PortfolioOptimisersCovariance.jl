@@ -417,11 +417,13 @@ Compute the variance series of a [`PortfolioOptimisersCovariance`](@ref) in one 
 
 # Algorithm
 
- 1. Drop the keyword `groups`, the codes of Known Groups. No estimator that folds reads it, and the batch fit of such an estimator ignores it, so the series is the same with and without it.
- 2. Allocate the series with the element type of `X`.
- 3. For each observation `t`, fold row `t` of `X` into the composite, with row `t` of the masks that [`fold_mask_keywords`](@ref) gives for the inner estimator.
- 4. Read the processed covariance with `Statistics.cov` of the folded composite, and write its diagonal into row `t`.
- 5. Return the series.
+ 1. Check that each mask has the size of `X`.
+ 2. When the caller gives a `mean`, fit the inner estimator with it on the first observation, and discard the result. The fit runs only for its errors. An available-case estimator refuses a `mean`, and the other estimators that fold ignore it.
+ 3. Keep the keyword `strict` for the read of step 6. No estimator that folds reads another keyword, and its batch fit ignores it, so the series is the same with and without that keyword. Examples are `iv` and the codes `groups` of Known Groups.
+ 4. Allocate the series with the element type of `X`.
+ 5. For each observation `t`, fold row `t` of `X` into the composite, with row `t` of the masks that [`fold_mask_keywords`](@ref) gives for the inner estimator.
+ 6. Read the processed covariance with `Statistics.cov` of the folded composite, and write its diagonal into row `t`.
+ 7. Return the series.
 
 # Arguments
 
@@ -429,7 +431,12 @@ Compute the variance series of a [`PortfolioOptimisersCovariance`](@ref) in one 
   - `X`: The data matrix, oriented to `observations × assets`.
   - `amsk`: The active mask, `observations × assets`, or `nothing`.
   - `emsk`: The estimation mask, `observations × assets`, or `nothing`.
-  - `kwargs...`: More keyword arguments for the fold of the inner estimator.
+  - `kwargs...`: The other keyword arguments of the batch fit, which steps 2 and 3 read.
+
+# Validation
+
+  - Each mask must have the size of `X`. A `DimensionMismatch` is thrown otherwise.
+  - Each check of the inner estimator on a `mean`.
 
 # Returns
 
@@ -444,15 +451,24 @@ Compute the variance series of a [`PortfolioOptimisersCovariance`](@ref) in one 
 function fold_variance_series(ce::PortfolioOptimisersCovariance, X::MatNum,
                               amsk::Option{<:AbstractMatrix{<:Bool}},
                               emsk::Option{<:AbstractMatrix{<:Bool}}; kwargs...)
-    kw = Base.structdiff(values(kwargs), NamedTuple{(:groups,)})
+    for msk in (amsk, emsk)
+        @argcheck(isnothing(msk) || size(msk) == size(X),
+                  DimensionMismatch("a variance series pairs row t of a mask with row t of the returns matrix, so the two must be the same size, got $(size(X)) for X, oriented to observations × assets, against $(isnothing(msk) ? nothing : size(msk)) for the mask"))
+    end
+    kw = values(kwargs)
+    if !isnothing(get(kw, :mean, nothing))
+        # The fit is discarded. It runs so that the series refuses a centre that `var` refuses.
+        Statistics.cov(library_covariance_estimator(ce.ce), view(X, 1:1, :); mean = kw.mean)
+    end
+    kw = kw[filter(==(:strict), keys(kw))]
     val = Matrix{eltype(X)}(undef, size(X)...)
     est = ce
     for t in axes(X, 1)
         rows = t:t
         est = partial_fit!(est, view(X, rows, :); dims = 1,
                            fold_mask_keywords(ce.ce, windowed_rows(amsk, rows, 1),
-                                              windowed_rows(emsk, rows, 1))..., kw...)
-        val[t, :] = LinearAlgebra.diag(Statistics.cov(est))
+                                              windowed_rows(emsk, rows, 1))...)
+        val[t, :] = LinearAlgebra.diag(Statistics.cov(est; kw...))
     end
     return val
 end
@@ -507,7 +523,7 @@ The reduce-and-expand series of [`variance_series(ce::AbstractCovarianceEstimato
 
 # Algorithm
 
- 1. Orient `X`, and the masks, to `observations × assets` with [`dims_oriented`](@ref). The panel method allocates the `NaN` frame with [`coverage_series_frame`](@ref), which checks the size of the active mask.
+ 1. Orient `X`, and the masks, to `observations × assets` with [`dims_oriented`](@ref). In the panel method, the keywords `active_mask` and `estimation_mask` take the place of the masks of `pnl` when the caller gives them, as they do in its panel method of `var`. That method also allocates the `NaN` frame with [`coverage_series_frame`](@ref), which checks the size of the active mask.
  2. If [`series_folds`](@ref) answers `true`, compute the series with [`fold_variance_series`](@ref).
  3. Otherwise refit. The matrix method returns the expanding windowed series. The panel method returns the series of [`coverage_variance_series`](@ref) when [`reduces_each_window`](@ref) answers `true` for the inner estimator, and the series of [`expanding_panel_series`](@ref) otherwise.
  4. Return the series, transposed when `dims == 2`.
@@ -518,7 +534,7 @@ The reduce-and-expand series of [`variance_series(ce::AbstractCovarianceEstimato
   - $(arg_dict[:X])
   - $(arg_dict[:pnl_moment])
   - $(arg_dict[:dims])
-  - `kwargs...`: More keyword arguments for the inner estimator, which can carry `active_mask` and `estimation_mask` in the matrix method, and the codes `groups` of a [`BlockDiagonalCovariance`](@ref). An inner estimator that reads no codes ignores them. A mask, `iv` and a matrix `groups` have the orientation of `X`.
+  - `kwargs...`: More keyword arguments for the inner estimator, which can carry `active_mask` and `estimation_mask`, and the codes `groups` of a [`BlockDiagonalCovariance`](@ref). The series accepts each keyword that `var` accepts, and it ignores each one that `var` ignores. A mask, `iv` and a matrix `groups` have the orientation of `X`.
 
 # Validation
 
@@ -559,9 +575,14 @@ function variance_series(ce::PortfolioOptimisersCovariance, X::MatNum,
         end
     end
     X = dims_oriented(dims, X)
+    kw = dims_oriented_keywords(dims; kwargs...)
     # The frame checks the size of the active mask and the element type.
-    coverage_series_frame(X, pnl)
-    val = fold_variance_series(ce, X, panel_moment_masks(pnl)...; kwargs...)
+    coverage_series_frame(X, pnl, get(kw, :active_mask, nothing))
+    amsk, emsk = panel_moment_masks(pnl)
+    val = fold_variance_series(ce, X, get(kw, :active_mask, amsk),
+                               get(kw, :estimation_mask, emsk);
+                               Base.structdiff(kw,
+                                               NamedTuple{(:active_mask, :estimation_mask)})...)
     return isone(dims) ? val : permutedims(val)
 end
 """
