@@ -872,3 +872,218 @@ function direction_sum_length(D::MatNum, wk::VecNum, C::Option{<:LinearAlgebra.C
     a = ifelse.(iszero.(wk) .| iszero.(u), zero(eltype(u)), wk ./ u)
     return LinearAlgebra.norm(transpose(Z) * a)
 end
+"""
+    rounding_share(X::MatNum) -> Number
+
+Returns the relative rounding error to which a Tyler fit reads one observation of `X`.
+
+The location is a weighted mean of the `n` observations, so its rounding error is at most `n * eps` times their size. The product with the inverse factor of the shape adds one of `p * eps`. The value is thus `(n + p) * eps`, the one of [`scatter_cholesky`](@ref). The fit cannot read the direction of an observation that is nearer to the location than that.
+
+# Arguments
+
+  - `X`: The data matrix, `observations × assets`.
+
+# Returns
+
+  - `tol::Number`: The relative error, in the element type of `X`.
+
+# Related
+
+  - [`merge_majority`](@ref)
+  - [`scale_at_location`](@ref)
+"""
+function rounding_share(X::MatNum)
+    return sum(size(X)) * eps(real(eltype(X)))
+end
+"""
+    is_same_row(X::MatNum, i::Integer, k::Integer, tol::Number, lim::Number) -> Bool
+
+Answer whether the observations `i` and `k` of `X` differ by at most `tol` times their largest entry.
+
+# Arguments
+
+  - `X`: The data matrix, `observations × assets`.
+  - `i`, `k`: The two observations.
+  - `tol`: The relative tolerance. With zero, the two observations must be equal.
+  - `lim`: The product of `tol` and the largest entry of `X`. A larger difference ends the read at its asset.
+
+# Returns
+
+  - `flag::Bool`: `true` when the two observations are the same one.
+
+# Related
+
+  - [`majority_row`](@ref)
+  - [`same_rows`](@ref)
+"""
+function is_same_row(X::MatNum, i::Integer, k::Integer, tol::Number, lim::Number)
+    big = zero(lim)
+    for j in axes(X, 2)
+        # Most observations differ in the first asset, so the read ends there.
+        if abs(X[i, j] - X[k, j]) > lim
+            return false
+        end
+        big = max(big, abs(X[i, j]), abs(X[k, j]))
+    end
+    # A new name, because a closure boxes a variable that the loop assigns.
+    rnd = tol * big
+    return iszero(tol) || all(j -> abs(X[i, j] - X[k, j]) <= rnd, axes(X, 2))
+end
+"""
+    majority_row(X::MatNum, tol::Number) -> Option{Int}
+
+Returns an observation that more than half of the observations equal, or `nothing`.
+
+The median of the squared distances of a fit is the scale to which it compares the distance of an observation at the location. When more than half of the observations are at one point, that median is their own distance from the location. The scale is then a rounding error.
+
+The function takes the majority vote of Boyer and Moore, and it then counts the observations that equal the candidate. It reads the observations twice, and it allocates nothing. It compares entries of `X` alone. The answer thus does not depend on the computer, as the result of a matrix product does.
+
+# Arguments
+
+  - `X`: The data matrix, `observations × assets`.
+  - `tol`: The relative tolerance of [`is_same_row`](@ref).
+
+# Returns
+
+  - `k::Option{Int}`: The index of the observation. `nothing` when no point holds more than half of the observations, or when `X` holds one observation.
+
+# Related
+
+  - [`same_rows`](@ref)
+  - [`merge_majority`](@ref)
+  - [`merged_row_steps`](@ref)
+"""
+function majority_row(X::MatNum, tol::Number)
+    lim = iszero(tol) ? zero(real(eltype(X))) : tol * maximum(abs, X)
+    k, _ = foldl(axes(X, 1); init = (1, 0)) do (k, votes), i
+        return if iszero(votes)
+            (i, 1)
+        else
+            (k, votes + (is_same_row(X, i, k, tol, lim) ? 1 : -1))
+        end
+    end
+    m = count(i -> is_same_row(X, i, k, tol, lim), axes(X, 1))
+    return m > max(1, size(X, 1) ÷ 2) ? k : nothing
+end
+"""
+    same_rows(X::MatNum, k::Integer, tol::Number) -> BitVector
+
+Marks the observations of `X` that equal the observation `k`.
+
+# Arguments
+
+  - `X`: The data matrix, `observations × assets`.
+  - `k`: The observation.
+  - `tol`: The relative tolerance of [`is_same_row`](@ref).
+
+# Returns
+
+  - `run::BitVector`: The observations, `k` included.
+
+# Related
+
+  - [`majority_row`](@ref)
+"""
+function same_rows(X::MatNum, k::Integer, tol::Number)
+    lim = tol * maximum(abs, X)
+    return BitVector(is_same_row(X, i, k, tol, lim) for i in axes(X, 1))
+end
+"""
+    merge_majority(W::MatNum, X::MatNum, tol::Number) -> MatNum
+
+Returns `W` with the observations at one point of `X` made equal, when they are more than half of the sample.
+
+The fit calls it with the data as `W` and `X`, and with the tolerance of [`rounding_share`](@ref). A rounding error alone then separates these observations. Without the merge, each of them has a direction from the location, which is the one of its rounding error. The last bit of a matrix product then decides the shape, the scale and whether the fit exists. That bit depends on the computer. [`tyler_steps`](@ref) reads equal observations as one.
+
+A product of `X` with a matrix can give equal observations another last bit each. The fit thus calls the function again on that product, with `tol = 0`.
+
+With half of the observations or fewer at one point, the median distance is the one of the other observations. The fit then reads the ones at the location as [`away_from_centre`](@ref) states, and the function returns `W` itself.
+
+# Arguments
+
+  - `W`: The matrix to write, `observations × assets`.
+  - `X`: The data matrix, `observations × assets`.
+  - `tol`: The relative tolerance of [`is_same_row`](@ref).
+
+# Returns
+
+  - `W::MatNum`: The matrix. A copy when the function changes an observation.
+
+# Related
+
+  - [`majority_row`](@ref)
+  - [`merged_row_steps`](@ref)
+"""
+function merge_majority(W::MatNum, X::MatNum, tol::Number)
+    k = majority_row(X, tol)
+    if isnothing(k)
+        return W
+    end
+    Y = copy(W)
+    Y[same_rows(X, k, tol), :] .= transpose(view(W, k, :))
+    return Y
+end
+"""
+    merged_row_steps(X::MatNum, w::Option{<:StatsBase.AbstractWeights}, wt::VecNum,
+                     k::Integer, centre::Option{<:VecNum}, reg::Option{<:ShapeShrinkage},
+                     iters::Integer) -> Option{Tuple{VecNum, MatNum, Bool}}
+
+Returns the result of [`tyler_steps`](@ref) with the observations that equal `k` as one observation of their total weight.
+
+Equal observations have one direction from every location, so the equations of the two samples are the same. [`majority_row`](@ref) finds `k`. The median distance of the new sample is thus not the one of the observations at `k`, unless other observations are at one point too. The iterations of the new sample then merge these.
+
+# Arguments
+
+  - `X`: The data matrix, `observations × assets`.
+  - `w`: The observation weights, or `nothing`.
+  - `wt`: The weight of each observation, see [`observation_weight_vector`](@ref).
+  - `k`: The observation that more than half of the observations equal.
+  - `centre`: The fixed centre, or `nothing`.
+  - `reg`: The shrinkage of the shape, or `nothing`.
+  - `iters`: The largest number of iterations.
+
+# Returns
+
+  - `fit::Option{Tuple{VecNum, MatNum, Bool}}`: The result of [`tyler_steps`](@ref).
+
+# Related
+
+  - [`merged_weights`](@ref)
+  - [`merge_majority`](@ref)
+"""
+function merged_row_steps(X::MatNum, w::Option{<:StatsBase.AbstractWeights}, wt::VecNum,
+                          k::Integer, centre::Option{<:VecNum},
+                          reg::Option{<:ShapeShrinkage}, iters::Integer)
+    off = .!same_rows(X, k, 0)
+    v = [wt[off]; sum(widen_if_integer, wt[.!off])]
+    return tyler_steps([X[off, :]; transpose(view(X, k, :))], merged_weights(w, v), centre,
+                       reg, iters)
+end
+"""
+    merged_weights(w::Option{<:StatsBase.FrequencyWeights}, v::VecNum)
+        -> StatsBase.FrequencyWeights
+    merged_weights(w::StatsBase.AbstractWeights, v::VecNum) -> StatsBase.Weights
+
+Returns the weights `v` of the sample of [`merged_row_steps`](@ref), with the weighted median of `w`.
+
+With no weights, or with frequency weights, the median is the one of the sample that repeats each observation. `StatsBase` has one other weighted median, which every other type of weights has in common.
+
+# Arguments
+
+  - `w`: The observation weights of the sample before the merge, or `nothing`.
+  - `v`: The weight of each observation after the merge.
+
+# Returns
+
+  - `w::StatsBase.AbstractWeights`: The weights.
+
+# Related
+
+  - [`observation_median`](@ref)
+"""
+function merged_weights(::Option{<:StatsBase.FrequencyWeights}, v::VecNum)
+    return StatsBase.FrequencyWeights(v)
+end
+function merged_weights(::StatsBase.AbstractWeights, v::VecNum)
+    return StatsBase.Weights(v)
+end

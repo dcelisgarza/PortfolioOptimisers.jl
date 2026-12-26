@@ -225,7 +225,7 @@ Fits the location and the covariance of [`TylerCovariance`](@ref) to the data.
  2. Orient `X` with [`dims_oriented`](@ref), and refuse a gapped sample with [`assert_finite_sample`](@ref).
  3. Resolve the observation weights with [`get_observation_weights`](@ref), and refuse a vector of another length.
  4. Refuse a sample with too few observations of positive weight, or a fixed intensity below its bound, with the cause of [`tyler_fit_message`](@ref). The fit reads each limit of the rows before the centre, in the order of [`fit_rows_message`](@ref). Take the fixed centre with [`robust_centre`](@ref), or `nothing` for the joint location.
- 5. Find the location and the covariance with [`tyler_fit`](@ref).
+ 5. Make the observations at one point equal with [`merge_majority`](@ref), when they are more than half of the sample and a rounding error alone separates them. Find the location and the covariance with [`tyler_fit`](@ref).
  6. Compute the squared distance of each observation in the metric of the covariance with [`squared_distances`](@ref). The weight of an observation is `p / d2`, and zero for an observation that [`away_from_centre`](@ref) excludes.
  7. Flag the outliers with [`robust_outliers`](@ref).
 
@@ -277,6 +277,8 @@ function StatsAPI.fit(ce::TylerCovariance, X::MatNum; dims::Int = 1, mean = noth
         throw(DomainError((n, p), msg))
     end
     centre = robust_centre(ce.me, X; mean = mean, kwargs...)
+    # A rounding error of the data has no direction and no scale (#3135).
+    X = merge_majority(X, X, rounding_share(X))
     mu, sigma, rho = tyler_fit(ce.shr, ce.ve, X, w, wt, centre, off_hull, ce.share_test,
                                ce.iters; kwargs...)
     d2 = squared_distances(X, mu, sigma)
@@ -724,6 +726,46 @@ end
     return vertex_fit(X, mu, V, d2, wt, m, reg, iters, true)
 end
 """
+    tyler_start(X::MatNum, w::Option{<:StatsBase.AbstractWeights}, centre::Option{<:VecNum})
+        -> Tuple{VecNum, MatNum, MatNum, Number}
+
+Returns the iterate from which [`tyler_steps`](@ref) starts, and the scale of its test of convergence.
+
+# Arguments
+
+  - `X`: The data matrix, `observations × assets`.
+  - `w`: The observation weights, or `nothing`.
+  - `centre`: The fixed centre, or `nothing`.
+
+# Returns
+
+  - `mu::VecNum`: The coordinatewise weighted median, or `centre`.
+  - `D::MatNum`: The observations less `mu`.
+  - `V::MatNum`: The diagonal matrix of the squares of the robust scales of the columns of `D`, with the trace `p`.
+  - `s0::Number`: The mean of the squared robust scales, weighted when `w` is.
+
+# Related
+
+  - [`robust_column_scale`](@ref)
+  - [`quantile_scale`](@ref)
+  - [`shape_converged`](@ref)
+"""
+function tyler_start(X::MatNum, w::Option{<:StatsBase.AbstractWeights},
+                     centre::Option{<:VecNum})
+    mu = if isnothing(centre)
+        [observation_median(view(X, :, j), w) for j in axes(X, 2)]
+    else
+        centre
+    end
+    D = X .- transpose(mu)
+    s = map(robust_column_scale, eachcol(D))
+    V = trace_normalise!(Matrix(LinearAlgebra.Diagonal(abs2.(s))))
+    # The start scatter is the diagonal of the robust variances, `s0` times the start shape.
+    # With weights, the scales of the weighted observations, which `tyler_fit` whitens with.
+    sw = isnothing(w) ? s : map(x -> quantile_scale(x, w), eachcol(D))
+    return mu, D, V, sum(abs2, sw) / size(X, 2)
+end
+"""
     tyler_steps(X::MatNum, w::Option{<:StatsBase.AbstractWeights}, centre::Option{<:VecNum},
                 reg::Option{<:ShapeShrinkage}, iters::Integer)
         -> Option{Tuple{VecNum, MatNum, Bool}}
@@ -734,7 +776,7 @@ A search over the shrinkage intensity reads the result, so the function does not
 
 # Algorithm
 
- 1. Start the location at the coordinatewise weighted median, or at `centre`. Start the shape at the diagonal matrix of the squares of the robust scales of the centred columns, from [`robust_column_scale`](@ref), scaled to the trace `p`. The start does not move the fixed point, and an outlier of any size does not make it singular.
+ 1. When more than half of the observations are equal, take them as one observation of their total weight, see [`merged_row_steps`](@ref). Start the location at the coordinatewise weighted median, or at `centre`. Start the shape at the diagonal matrix of the squares of the robust scales of the centred columns, from [`robust_column_scale`](@ref), scaled to the trace `p`. The start does not move the fixed point, and an outlier of any size does not make it singular.
  2. Repeat at most `iters` times:
      1. Factor the shape with [`scatter_cholesky`](@ref). When the shape is not positive definite, return `nothing`. Compute the squared distances `d2` in the metric of the shape, as [`squared_distances`](@ref) does. An observation that [`away_from_centre`](@ref) does not mark leaves both sums.
      2. Update the shape with [`tyler_shape_step`](@ref), and scale it to the trace `p`, or shrink it with [`shrink_shape!`](@ref).
@@ -773,19 +815,13 @@ A search over the shrinkage intensity reads the result, so the function does not
     # Inlined, so that the `nothing` or the tuple of the result is not boxed on the path of
     # `tyler_fixed_point`, which is the path of every fit (32 bytes a fit, measured).
     wt = observation_weight_vector(X, w)
-    mu = if isnothing(centre)
-        [observation_median(view(X, :, j), w) for j in axes(X, 2)]
-    else
-        centre
+    k = majority_row(X, 0)
+    if !isnothing(k)
+        # The median distance would be the one of these equal observations alone (#3135).
+        return @noinline merged_row_steps(X, w, wt, k, centre, reg, iters)
     end
-    D = X .- transpose(mu)
-    s = map(robust_column_scale, eachcol(D))
-    V = trace_normalise!(Matrix(LinearAlgebra.Diagonal(abs2.(s))))
+    mu, D, V, s0 = tyler_start(X, w, centre)
     tol = sqrt(eps(real(eltype(V))))
-    # The start scatter is the diagonal of the robust variances, `s0` times the start shape.
-    # With weights, the scales of the weighted observations, which `tyler_fit` whitens with.
-    sw = isnothing(w) ? s : map(x -> quantile_scale(x, w), eachcol(D))
-    s0 = sum(abs2, sw) / size(X, 2)
     for _ in 1:iters
         C = scatter_cholesky(V, size(X, 1))
         if isnothing(C)
@@ -1109,7 +1145,7 @@ Answer whether the scale of [`tyler_scale`](@ref) is the distance of observation
 
 The median `md` of the squared distances is zero when half of the weight lies on the location to the bit. Two more cases give a value near zero that is no scale:
 
- 1. The nearer half of the weight differs from the location by a rounding error of the data alone. That error has the size of the entries of the nearer half, so an outlier of any size does not enter it.
+ 1. The nearer half of the weight differs from the location by a rounding error alone, see [`rounding_share`](@ref). That error has the size of the entries of the nearer half, so an outlier of any size does not enter it.
  2. The nearer half of the weight lies on `p` different observations or fewer, and they are at the location by the rule of the fit. That rule reads a squared distance to `sqrt(eps)` times the median for the joint location, see [`vertex_fit`](@ref). It reads a squared distance to `eps` times the median for a fixed centre, see [`away_from_centre`](@ref). The median here is over the different observations, because a heavy one does not add a direction.
 
 With more than `p` different observations there, the data hold a cluster with a shape of its own, and `md` is its scale.
@@ -1130,6 +1166,7 @@ With more than `p` different observations there, the data hold a cluster with a 
 # Related
 
   - [`tyler_scale`](@ref)
+  - [`rounding_share`](@ref)
   - [`run_weights`](@ref)
 """
 function scale_at_location(md::Number, d2::VecNum, X::MatNum, mu::VecNum,
@@ -1139,10 +1176,10 @@ function scale_at_location(md::Number, d2::VecNum, X::MatNum, mu::VecNum,
     if iszero(md) || md > tol * maximum(d2)
         return iszero(md)
     end
-    # The nearer half of the weight differs from the location by a rounding error of the data.
+    # The nearer half of the weight differs from the location by a rounding error alone.
     # An outlier is not in that half, so it does not set the size of the error.
     half = d2 .<= md
-    rnd = 2 * eps(eltype(X)) * maximum(abs, view(X, half, :))
+    rnd = rounding_share(X) * maximum(abs, view(X, half, :))
     if all(i -> !half[i] || all(j -> abs(X[i, j] - mu[j]) <= rnd, axes(X, 2)), axes(X, 1))
         return true
     end

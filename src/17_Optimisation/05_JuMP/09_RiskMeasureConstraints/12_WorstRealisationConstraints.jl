@@ -59,14 +59,14 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 Add worst-realisation risk constraints to `model`.
 
 Delegates to [`set_wr_risk_expression!`](@ref) to create `wr_risk`, then calls
-[`set_unindexed_risk_bounds_and_expression!`](@ref). [`set_wr_risk_expression!`](@ref) builds
-`wr_risk` once for each `prefix`, and [`Range`](@ref) reads the same variable. The settings of
-the first [`WorstRealisation`](@ref) take effect, and a second measure logs a warning, because
-its bound and its scale have no effect.
+[`set_risk_bounds_and_expression!`](@ref). [`set_wr_risk_expression!`](@ref) builds
+`wr_risk` once for each `prefix`, and [`Range`](@ref) reads the same variable. Each
+[`WorstRealisation`](@ref) adds its own bound and its own risk term on that variable.
 
 # Arguments
 
   - $(arg_dict[:model])
+  - $(arg_dict[:ci])
   - `r::WorstRealisation`: Worst-realisation risk measure instance.
   - $(arg_dict[:opt_rjumpe])
   - $(arg_dict[:pr_X])
@@ -78,13 +78,14 @@ its bound and its scale have no effect.
 # Related
 
   - [`set_wr_risk_expression!`](@ref)
-  - [`set_unindexed_risk_bounds_and_expression!`](@ref)
+  - [`set_risk_bounds_and_expression!`](@ref)
 """
-function set_risk_constraints!(model::JuMP.Model, ::Any, r::WorstRealisation,
+function set_risk_constraints!(model::JuMP.Model, i::Any, r::WorstRealisation,
                                opt::RiskConstraintOwner, pr::AbstractPriorResult, args...;
                                loss::Bool = true, prefix::Symbol = Symbol(""), kwargs...)
-    key = ifelse(loss, :wr_risk, :wr_risk_gain)
+    name = ifelse(loss, :wr_risk_, :wr_risk_gain_)
     wr_risk = set_wr_risk_expression!(model, pr.X; loss = loss, prefix = prefix)
-    set_unindexed_risk_bounds_and_expression!(model, opt, wr_risk, r, key; prefix = prefix)
+    set_risk_bounds_and_expression!(model, opt, wr_risk, r.settings, name, i;
+                                    prefix = prefix)
     return wr_risk
 end

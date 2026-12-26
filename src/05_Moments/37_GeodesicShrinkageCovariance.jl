@@ -775,11 +775,12 @@ An inner estimator that reads the gaps of a sample returns `NaN` for an asset it
 # Algorithm
 
  1. Take the block `blk` as the assets whose variance on the diagonal of `sigma` is finite. Return `sigma` when `blk` holds no asset.
- 2. Refuse a non-finite entry inside the block with [`assert_finite_block`](@ref).
- 3. Copy the block out as `block`, or take `sigma` itself when `blk` holds every asset.
- 4. Repair `block` with [`posdef!`](@ref) under `ce.pdm`.
- 5. When `ce.alpha` is positive, write the point at `ce.alpha` on the geodesic into `block`, with [`geodesic_point`](@ref).
- 6. Write `block` back into `sigma`, and return `sigma`.
+ 2. When a variance is zero, set its row and column in the block to zero with [`zero_variance_rows!`](@ref). The correlation of a constant asset can be `NaN`, and the covariance then holds `0 * NaN` where it is zero.
+ 3. Refuse a non-finite entry inside the block with [`assert_finite_block`](@ref).
+ 4. Copy the block out as `block`, or take `sigma` itself when `blk` holds every asset.
+ 5. Repair `block` with [`posdef!`](@ref) under `ce.pdm`.
+ 6. When `ce.alpha` is positive, write the point at `ce.alpha` on the geodesic into `block`, with [`geodesic_point`](@ref).
+ 7. Write `block` back into `sigma`, and return `sigma`.
 
 # Arguments
 
@@ -788,7 +789,7 @@ An inner estimator that reads the gaps of a sample returns `NaN` for an asset it
 
 # Validation
 
-  - The block of `sigma` is finite. The function throws an `IsNonFiniteError` otherwise.
+  - The block of `sigma` is finite, once the rows and columns of its zero variances are zero. The function throws an `IsNonFiniteError` otherwise.
   - Every check of [`geodesic_point`](@ref) applies to the block.
 
 # Returns
@@ -799,12 +800,18 @@ An inner estimator that reads the gaps of a sample returns `NaN` for an asset it
 
   - [`GeodesicShrinkageCovariance`](@ref)
   - [`geodesic_point`](@ref)
+  - [`zero_variance_rows!`](@ref)
   - [`matrix_processing_block!`](@ref): the same rule for a matrix processing estimator.
 """
 function geodesic_shrinkage!(ce::GeodesicShrinkageCovariance, sigma::MatNum)
     blk = isfinite.(LinearAlgebra.diag(sigma))
     if !any(blk)
         return sigma
+    end
+    # The correlation of a constant asset can be `NaN`, so its cells are cleared before the
+    # check. The guard keeps a sample with no zero variance free of the masks (#3103).
+    if any(iszero, view(sigma, LinearAlgebra.diagind(sigma)))
+        zero_variance_rows!(sigma, blk)
     end
     assert_finite_block(view(sigma, blk, blk))
     whole = all(blk)

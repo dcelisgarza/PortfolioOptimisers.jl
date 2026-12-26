@@ -17,7 +17,6 @@ set_risk_frontier_owner!
 set_risk_upper_bound!
 set_tracked_risk_bound!
 set_risk_expression!
-set_unindexed_risk_bounds_and_expression!
 reads_risk_term
 risk_bound_level
 set_risk_epigraphs!

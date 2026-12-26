@@ -6,9 +6,8 @@ Add range risk constraints to `model`.
 Calls [`set_wr_risk_expression!`](@ref) to obtain the worst-realisation variable, then
 introduces a best-realisation variable `br_risk` with constraint
 `sc * (br_risk .+ net_X) <= 0`, and defines `range_risk = wr_risk - br_risk`. A second call
-with the same `prefix` uses the registered expression and builds no rows. The settings of the
-first [`Range`](@ref) take effect, and a second measure logs a warning, because its bound and
-its scale have no effect.
+with the same `prefix` uses the registered expression and does not build these rows again.
+Each [`Range`](@ref) adds its own bound and its own risk term on that expression.
 
 # Mathematical definition
 
@@ -32,6 +31,7 @@ The method reads no side from its keywords. The range of the negated returns is 
 # Arguments
 
   - $(arg_dict[:model])
+  - $(arg_dict[:ci])
   - `r::Range`: Range risk measure instance.
   - $(arg_dict[:opt_rjumpe])
   - $(arg_dict[:pr_X])
@@ -43,10 +43,10 @@ The method reads no side from its keywords. The range of the negated returns is 
 # Related
 
   - [`set_wr_risk_expression!`](@ref)
-  - [`set_unindexed_risk_bounds_and_expression!`](@ref)
+  - [`set_risk_bounds_and_expression!`](@ref)
 """
-function set_risk_constraints!(model::JuMP.Model, ::Any, r::Range, opt::RiskConstraintOwner,
-                               pr::AbstractPriorResult, args...;
+function set_risk_constraints!(model::JuMP.Model, i::Any, r::Range,
+                               opt::RiskConstraintOwner, pr::AbstractPriorResult, args...;
                                prefix::Symbol = Symbol(""), kwargs...)
     range_risk = state_build!(model, prefix, :range_risk) do
         sc = get_constraint_scale(model)
@@ -58,7 +58,7 @@ function set_risk_constraints!(model::JuMP.Model, ::Any, r::Range, opt::RiskCons
                    JuMP.@constraint(model, sc * (br_risk .+ net_X) <= 0))
         return rng
     end
-    set_unindexed_risk_bounds_and_expression!(model, opt, range_risk, r, :range_risk;
-                                              prefix = prefix)
+    set_risk_bounds_and_expression!(model, opt, range_risk, r.settings, :range_risk_, i;
+                                    prefix = prefix)
     return range_risk
 end

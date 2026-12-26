@@ -5,5 +5,5 @@ Description = "No Risk Constraints, public API of PortfolioOptimisers.jl: set_ri
 # [No Risk Constraints](@id api-no-risk-constraints)
 
 ```@docs
-set_risk_constraints!(model::JuMP.Model, ::Any, r::NoRisk, opt::RiskConstraintOwner, pr::AbstractPriorResult, args...; kwargs...)
+set_risk_constraints!(model::JuMP.Model, i::Any, r::NoRisk, opt::RiskConstraintOwner, pr::AbstractPriorResult, args...; kwargs...)
 ```

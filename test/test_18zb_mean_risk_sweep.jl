@@ -1003,11 +1003,11 @@ end
     cvar = ConditionalValueatRisk(; settings = off(), alpha = 0.2)
     a, b = size_of(range_of(cvar, :loss)), size_of(range_of(cvar, :loss; ub = 1.0))
     @test b == a .+ (0, 1)
-    # A measure with no index takes its request before the rule for the first measure, so a
-    # tail does not take the place of a later measure.
+    # A `Range` in a tail takes the request of the outer range, and a later `Range` keeps
+    # the row of its own bound.
     m = rb([range_of(Range(; settings = off()), :loss; ub = 1.0),
             Range(; settings = off(; ub = 2.0))]).model
-    @test haskey(m, :mrs_range_risk_1_ub) && haskey(m, :range_risk_ub)
+    @test haskey(m, :mrs_range_risk_1_ub) && haskey(m, :range_risk_2_ub)
     # A sweep on a tail of a range with a bound keeps its entry, its owner and its units.
     swept = range_of(var(off(; ub = Frontier(; N = 2))), :loss; ub = 1.0)
     res = mr(swept, MaximumReturn())
