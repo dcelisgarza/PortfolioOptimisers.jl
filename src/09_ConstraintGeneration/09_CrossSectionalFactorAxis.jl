@@ -173,7 +173,7 @@ Declare the cross-sectional factor axis and its Factor Family groups on a [`Univ
   - The constructor of [`UniverseSets`](@ref) refuses a Factor Family label that equals a factor name or an asset name, because one name then names two different lists. A label with the name of the one factor of its family is valid. It also refuses a factor with the name of a group that `sets` declares.
   - A Factor Family label that starts with `xkey`, `uxkey`, `tfkey`, `utfkey`, `cfkey` or `ucfkey` of the universe, or equals its `nikey`, is refused. [`UniverseSets`](@ref) reads such a key as an axis, as a partition of an axis, or as the Non-Investable Axis, and not as a group of names. A label that only starts with `nikey`, such as `"nikkei"` against the default `"ni"`, is a plain group.
   - A widened universe that already declares the cross-sectional axis, or a group under a Factor Family label, must declare the same list. [`cross_sectional_sets_write!`](@ref) refuses a different list and does not replace it.
-  - The rules of [`UniverseSets`](@ref).
+  - The rules of [`UniverseSets`](@ref). A new sets takes the default keys, so it refuses an asset or a factor with the name of one, such as `"ni"`. Pass a `sets` with another key, for example `UniverseSets(; nikey = "non_investable", dict = Dict("nx" => rd.nx))`.
 
 # Returns
 

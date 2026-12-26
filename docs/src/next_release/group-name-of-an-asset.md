@@ -1,5 +1,5 @@
 ```@meta
-Description = "Migration: UniverseSets refuses a group with the name of an asset or of a factor, which meant the asset in a weight bound and the group in a linear constraint."
+Description = "Migration: UniverseSets refuses a group with the name of an asset or of a factor, and a unique-entry group that differs from the unique entries of its partition."
 ```
 
 # [A group of a UniverseSets does not have the name of an asset](@id migration-next-group-name-of-an-asset)
@@ -32,6 +32,21 @@ Pass another key. The name `"ni"` is then valid, and `"non_investable"` is reser
 UniverseSets(; nikey = "non_investable", dict = Dict("nx" => ["ni", "B"]))
 ```
 
-If the key is one that `dict` holds, such as `xkey`, write the entry under the new key too. A name that only starts with a key, such as `"nxt"`, is valid. A constraint step of a [`Pipeline`](@ref) that builds its own sets picks keys that no name of the returns has, so it needs no change.
+Each entry of `dict` that starts with the old key takes the new key too. With an asset `"nx"`, both the asset universe and its partition move:
+
+```julia
+UniverseSets(; xkey = "assets", dict = Dict("assets" => ["nx", "B"], "assets_sector" => ["Tech", "Energy"]))
+```
+
+Under the old key `"nx_sector"`, the partition is a plain group, and a view does not cut it. A name that only starts with a key, such as `"nxt"`, is valid. A constraint step of a [`Pipeline`](@ref) that builds its own sets picks keys that no asset, factor or node of the returns has, so it needs no change.
+
+A key that starts with `uxkey`, `utfkey` or `ucfkey` must list the unique entries of its partition, in the order of their first use. Before, any list was valid. A view wrote the asset group again from its partition, so a constraint on it changed its meaning, and a list in another order gave the constraint of one group to another. Write the list with `unique`:
+
+```julia
+sectors = ["Tech", "Energy", "Tech"]
+UniverseSets(; dict = Dict("nx" => ["A", "B", "C"], "nx_sector" => sectors, "ux_sector" => unique(sectors)))
+```
+
+The outer optimiser of a [`NestedClustered`](@ref) sees one synthetic asset for each cluster, with the names `"_1"`, `"_2"` and so on. The fit writes these names into the sets of the outer optimiser. A group with such a name, unless it is `"_1" => ["_1"]`, raises there, after the inner optimisers ran. Give the group another name.
 
 [`cross_sectional_factor_sets`](@ref) follows the same rule, because it writes one group for each Factor Family. Rename a Factor Family that has the name of an asset, or a group that has the name of a factor.

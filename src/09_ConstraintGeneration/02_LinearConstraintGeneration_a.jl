@@ -578,9 +578,9 @@ The two factor families name different things, so there are two factor axes. A t
 
 A key of `dict` that starts with `xkey` is a partition of the asset universe, so its group must have the length of `dict[xkey]`. [`asset_sets_matrix`](@ref) with [`NestedClustered`](@ref) reads such partitions.
 
-A key that starts with `uxkey` is a unique-entry group. Its `xkey`-prefixed partition must exist in `dict` and have the length of the asset universe, and that partition maps each asset to one entry of the unique-entry group. Constraint generation can then write constraints over the unique entries, also inside a [`NestedClustered`](@ref) optimisation.
+A key that starts with `uxkey` is a unique-entry group. Its `xkey`-prefixed partition must exist in `dict` and have the length of the asset universe, and that partition maps each asset to one entry of the unique-entry group. The group is `unique` of the partition, in the same order, because a view writes it again in that form. Constraint generation can then write constraints over the unique entries, also inside a [`NestedClustered`](@ref) optimisation.
 
-The `tfkey` and `utfkey` prefixes mean the same on the time-series factor axis, and `cfkey` and `ucfkey` mean the same on the cross-sectional axis. On the asset axis the prefixes let a view slice the partitions. An asset index never slices a factor axis, so on a factor axis the prefixes give only the length checks at construction. The constructor checks the two factor axes alike and never checks one against the other, so a problem can declare one, both or neither.
+The `tfkey` and `utfkey` prefixes mean the same on the time-series factor axis, and `cfkey` and `ucfkey` mean the same on the cross-sectional axis. On the asset axis the prefixes let a view slice the partitions. An asset index never slices a factor axis, so on a factor axis the prefixes give only the checks at construction. The constructor checks the two factor axes alike and never checks one against the other, so a problem can declare one, both or neither.
 
 A taxonomy reaches the Asset Panel through [`panel_input`](@ref), which reads one `xkey`-prefixed key as one Panel Field. The panel names its own columns, so no key declares a feature axis.
 
@@ -591,6 +591,10 @@ A taxonomy reaches the Asset Panel through [`panel_input`](@ref), which reads on
   - It has no prefixed partition and no unique-entry group, because its entries are unique by construction and a plain group already reaches it.
 
 A key that matches none of the seven prefixes is a plain group. It expands by name on any axis, so a factor group and a group on the Non-Investable Axis need no code of their own.
+
+!!! warning
+
+    The `key` field of an estimator, such as [`LinearConstraintEstimator`](@ref) or [`ThresholdEstimator`](@ref), can name a group as the list that the names resolve against. The nodes of a [`DependencySpace`](@ref) are such a list too. The constructor does not check the names of such a list against the keys of `dict`. With `"nodes" => ["P", "Q"]` and `"P" => ["Q"]`, a threshold on `P` reads the entry `P`, and a linear constraint on `P` reads `Q`. Give no group the name of an entry of such a list.
 
 # Fields
 
@@ -628,6 +632,7 @@ This form is for a view, and it runs no check. It keeps the seven keys of `sets`
   - If a key in `dict` starts with the same value as `ucfkey`, there must be a corresponding key in `dict` where the `ucfkey` prefix is replaced by the `cfkey` prefix, and its length must equal `length(dict[cfkey])`.
   - If `dict` carries `nikey`, its entries are unique, and none of them is also in `dict[xkey]`. An asset is investable or it is not, and a name on both axes is priced twice, once as a holding and once as a forced exit.
   - No key of `dict` is a name on an axis that `dict` declares. A group that holds only the entry of its own name, `"A" => ["A"]`, is valid. [`assert_sets_names`](@ref) holds the rule and its reason.
+  - A key that starts with `uxkey`, `utfkey` or `ucfkey` lists the unique entries of its partition, in the order of their first use. [`assert_unique_entry_groups`](@ref) holds the rule and its reason.
   - The values of the seven key fields are reserved, also when `dict` does not hold them. No asset, factor or label of a partition is equal to one of them. With `nikey = "gone"`, the name `"gone"` is refused and the name `"ni"` is valid.
 
 ## View parameters

@@ -2948,10 +2948,58 @@ using Accessors: Accessors
         end
         @test step_sets(["ni_", "ni"]; nf = ["ni__", "F"]).nikey == "ni___"
         @test keys_of(step_sets(collect(values(defaults)))) == map(k -> k * "_", defaults)
+        # A step over the nodes of a graph also names the nodes. A row on the node `nx` caps
+        # the reach of that node, and not the whole universe.
+        graph = ExogenousGraph(; edges = [("A", "nx", 1.0), ("B", "ni", 1.0)])
+        rdg = ReturnsResult(; nx = ["A", "B", "C"], X = zeros(2, 3), ng = ["g"],
+                            G = [graph])
+        ctx = PO.PipelineContext(; returns = rdg)
+        node_row(nm) = ExposureConstraintEstimator(;
+                                                   lce = LinearConstraintEstimator(;
+                                                                                   val = "$nm <= 0.3"),
+                                                   space = DependencySpace())
+        for (nm, row) in (("nx", [1.0 0.0 0.0]), ("ni", [0.0 1.0 0.0]))
+            ece = node_row(nm)
+            @test keys_of(PO.pipeline_asset_sets(ctx, ece)) ==
+                  merge(defaults, (; xkey = "nx_", nikey = "ni_"))
+            @test PO.constraint_step_value(ece, ctx).ineq.A == row
+        end
+        # Another step reads no node, so its keys do not move.
+        @test keys_of(PO.pipeline_asset_sets(ctx,
+                                             LinearConstraintEstimator(; val = "A <= 1"))) ==
+              defaults
         # A new axis that brings a clash is refused, as the names of the synthetic assets of
         # a `NestedClustered` are.
         outer = UniverseSets(; dict = Dict("nx" => ["X", "Y"], "_1" => ["_1", "_2"]))
         @test_throws ArgumentError PO.sets_with_entry(outer, "nx", ["_1", "_2"])
+    end
+    @testset "A unique-entry group is the unique list of its partition (#3139)" begin
+        PO = PortfolioOptimisers
+        base = Dict("nx" => ["A", "B", "C"], "nx_s" => ["x", "y", "x"],
+                    "nf" => ["F1", "F2", "F3"], "nf_s" => ["x", "y", "x"],
+                    "ncf" => ["S1", "S2", "S3"], "ncf_s" => ["x", "y", "x"])
+        us(prs...) = UniverseSets(; dict = merge(base, Dict(prs...)))
+        for (u, p) in ("ux" => "nx", "uf" => "nf", "ucf" => "ncf")
+            @test us(u * "_s" => ["x", "y"]).dict[u * "_s"] == ["x", "y"]
+            @test us(u => base[p]).dict[u] == base[p]
+            # An entry that is missing, one too many, one twice, and another order.
+            for v in (["x"], ["x", "y", "z"], ["x", "y", "x"], ["y", "x"], String[])
+                e = @test_throws ArgumentError us(u * "_s" => v)
+                @test occursin("`$(u)_s` does not list the unique entries of its partition `$(p)_s`",
+                               e.value.msg)
+            end
+            @test_throws ArgumentError us(u => base[p][2:2])
+        end
+        # A row on the group of all assets has one meaning, before a view and after it.
+        ux_row(s) = linear_constraints(LinearConstraintEstimator(; val = "ux <= 0.3"), s).ineq.A
+        sets = us("ux" => base["nx"])
+        @test ux_row(sets) == [1.0 1.0 1.0]
+        @test ux_row(PO.port_opt_view(sets, [1, 2])) == [1.0 1.0]
+        # The labels can be of any type, and a tuple is a list too.
+        @test isa(UniverseSets(;
+                               dict = Dict{String, Any}("nx" => ["A", "B"],
+                                                        "nx_c" => [2, 1], "ux_c" => (2, 1))),
+                  UniverseSets)
     end
     @testset "factor_axis_key" begin
         sets = UniverseSets(;

@@ -284,7 +284,7 @@ end
 
 Resolve one name against an axis. An entry of the axis resolves to itself, a key of `sdict` resolves to its members, and an unknown name gives `nothing`.
 
-Weight bounds, fees and the other inputs of [`estimator_to_val`](@ref) use this order, asset first and then group. A linear constraint and a view read the dictionary first, in [`replace_group_by_assets`](@ref). The two orders agree on a [`UniverseSets`](@ref), because [`assert_sets_names`](@ref) refuses a group with the name of an asset.
+Weight bounds, fees and the other inputs of [`estimator_to_val`](@ref) use this order, asset first and then group. A linear constraint and a view read the dictionary first, in [`replace_group_by_assets`](@ref). The two orders agree on each axis that a [`UniverseSets`](@ref) declares, because [`assert_sets_names`](@ref) refuses a group with the name of an asset.
 
 The caller diagnoses `nothing`, because each caller suggests names from a different pool. The member vector is a copy. `sdict` is the dictionary of the [`UniverseSets`](@ref) of the caller. The removal of duplicates must not change it, because folds and optimisers reuse it as configuration.
 
@@ -405,6 +405,7 @@ A weight bound reads the axis first, and a linear constraint or a view reads the
 
  1. For each key of `dict` that names an axis, a partition or a unique-entry group, check its entries with [`assert_names_not_reserved`](@ref).
  2. For each axis that `dict` declares, check its names with [`assert_axis_names_free`](@ref).
+ 3. Check the unique-entry groups of each axis with [`assert_unique_entry_groups`](@ref).
 
 # Arguments
 
@@ -413,7 +414,7 @@ A weight bound reads the axis first, and a linear constraint or a view reads the
 
 # Validation
 
-  - The rules of [`assert_names_not_reserved`](@ref) and [`assert_axis_names_free`](@ref).
+  - The rules of [`assert_names_not_reserved`](@ref), [`assert_axis_names_free`](@ref) and [`assert_unique_entry_groups`](@ref).
 
 # Returns
 
@@ -435,6 +436,7 @@ function assert_sets_names(dict::AbstractDict, ks::NamedTuple)::Nothing
     for k in Iterators.filter(in(keys(dict)), (ks.xkey, ks.tfkey, ks.cfkey, ks.nikey))
         assert_axis_names_free(dict, dict[k], k)
     end
+    assert_unique_entry_groups(dict, ks)
     return nothing
 end
 """
@@ -520,6 +522,63 @@ function assert_axis_names_free(dict::AbstractDict, names, key::AbstractString):
     for nm in names
         @argcheck(!haskey(dict, nm) || dict[nm] == [nm],
                   ArgumentError("`$nm` is a name on the axis `$key` of the UniverseSets, and it is also a key of `dict`. One name would then have two meanings: a weight bound would read the entry of the axis, and a linear constraint or a view would read the list under the key. Give the group another name, for example `$(nm)_group`. If `$nm` is the label of a Factor Family, rename the family."))
+    end
+    return nothing
+end
+"""
+    assert_unique_entry_groups(dict::AbstractDict, ks::NamedTuple) -> Nothing
+
+Assert that each unique-entry group lists the unique entries of its partition, in the order of their first use.
+
+A view of a [`UniverseSets`](@ref) writes a unique-entry group of the asset axis again from its partition. A group with another list then has one meaning before the view and another after it. The order is part of the rule. [`asset_sets_matrix`](@ref) gives one row for each unique entry of the partition in that order, and a constraint over the group puts its coefficients in the order of the group.
+
+# Arguments
+
+  - `dict`: The [`UniverseSets`](@ref) dictionary to check. It holds the partition of each unique-entry group.
+  - `ks`: The key fields and their values, as [`assert_sets_names`](@ref) takes them.
+
+# Validation
+
+  - For each key `k` of `dict` that starts with `uxkey`, `dict[k]` equals `unique(dict[xkey * chopprefix(k, uxkey)])`. The same rule holds for `utfkey` with `tfkey`, and for `ucfkey` with `cfkey`. An `ArgumentError` that gives the group, the partition and the list is thrown otherwise.
+
+# Returns
+
+  - `nothing`.
+
+# Examples
+
+```jldoctest
+julia> d = Dict("nx" => ["A", "B"], "nx_s" => ["x", "y"], "ux_s" => ["x", "y"]);
+
+julia> ks = PortfolioOptimisers.SETS_KEY_DEFAULTS;
+
+julia> PortfolioOptimisers.assert_unique_entry_groups(d, ks)
+
+julia> d["ux_s"] = ["y", "x"];
+
+julia> try
+           PortfolioOptimisers.assert_unique_entry_groups(d, ks)
+       catch e
+           println(nameof(typeof(e)))
+       end
+ArgumentError
+```
+
+# Related
+
+  - [`assert_sets_names`](@ref)
+  - [`asset_sets_matrix`](@ref)
+  - [`UniverseSets`](@ref)
+"""
+function assert_unique_entry_groups(dict::AbstractDict, ks::NamedTuple)::Nothing
+    prefixes = (ks.xkey => ks.uxkey, ks.tfkey => ks.utfkey, ks.cfkey => ks.ucfkey)
+    for (p, u) in prefixes, k in Iterators.filter(startswith(u), keys(dict))
+        part = p * chopprefix(k, u)
+        group, entries = dict[k], unique(dict[part])
+        # Entry by entry, so that a tuple is a list too.
+        @argcheck(length(group) == length(entries) &&
+                  all(splat(isequal), zip(group, entries)),
+                  ArgumentError("the unique-entry group `$k` does not list the unique entries of its partition `$part` in the order of their first use. It would name other entries than the partition, or name them in another order. Got\ndict[$k] => $group\nunique(dict[$part]) => $entries\nWrite `$k => unique(dict[\"$part\"])`, or give a plain group a name that does not start with `$u`."))
     end
     return nothing
 end

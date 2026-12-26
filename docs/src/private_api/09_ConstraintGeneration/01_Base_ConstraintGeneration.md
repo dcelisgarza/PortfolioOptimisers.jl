@@ -14,6 +14,7 @@ free_sets_key
 assert_sets_names
 assert_names_not_reserved
 assert_axis_names_free
+assert_unique_entry_groups
 assert_non_investable_axis
 axis_name_indices
 ```

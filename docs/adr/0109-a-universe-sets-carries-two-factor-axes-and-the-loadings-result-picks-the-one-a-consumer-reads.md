@@ -166,7 +166,18 @@ An entry of the dictionary under a key is the axis, as before. A fit writes `nik
 departs, so without the rule the refusal would come in the middle of a fit.
 
 `pipeline_asset_sets` takes its names from the returns data. It starts from the default of each
-key field, and it adds `"_"` to a key until no name equals it.
+key field, and it adds `"_"` to a key until no name equals it. For a step over the nodes of an
+Exogenous Graph, the nodes are names too.
+
+**A unique-entry group is `unique` of its partition.** A view writes a `ux` group again from its
+partition. With `"nx" => ["A", "B", "C"]` and `"ux" => ["B"]`, `"ux <= 0.3"` capped `B`, and in a
+view of `A` and `B` it capped `A + B`. The constructor now refuses a list that differs. The order
+counts, because `asset_sets_matrix` gives its rows in the order of `unique`, and a constraint over
+the group gives its coefficients in the order of the group. The rule is the same on the three axes.
+
+The rule does not reach a list that only a consumer reads as an axis: a plain group under the
+`key` field of an estimator, or the nodes of a graph. The constructor cannot know which group is
+such a list.
 
 The rule replaces the check of `cross_sectional_factor_sets` that a Factor Family label is not
 the name of another factor. Two axes can still share a name, because a consumer reads one axis.
