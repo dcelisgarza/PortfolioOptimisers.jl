@@ -681,6 +681,7 @@ end
     reads_panel_fields(w::VecNum) -> false
     reads_panel_fields(est::Union{AbstractExpectedReturnsEstimator,
                                   AbstractCovarianceEstimator}) -> Bool
+    reads_panel_fields(ce::BlockDiagonalCovariance) -> Bool
     reads_panel_fields(pe::EmpiricalPrior) -> Bool
     reads_panel_fields(pe::CrossSectionalFactorPrior) -> true
     reads_panel_fields(pe::Online)
@@ -690,7 +691,7 @@ end
     reads_panel_fields(pe::AugmentedBlackLittermanPrior)
     reads_panel_fields(pe::OpinionPoolingPrior)
 
-Answers whether the fit of a prior reads the Panel Fields of its Asset Panel, from its estimator tree.
+Answers whether the fit of a prior or of a moment estimator reads the Panel Fields of its Asset Panel, from its estimator tree.
 
 Every prior receives the Asset Panel, but most read its masks alone. A [`CrossSectionalFactorPrior`](@ref) computes its factors from the Panel Fields at each row, so for it a time-varying Panel Field is sample. The online step reads this predicate. It gives the Panel Fields to the buffer of a prior whose tree reads them, and it refuses them for any other prior. The buffer then records them, and the call with no data rebuilds the panel.
 
@@ -698,16 +699,19 @@ Each outer estimator of the library that embeds a prior passes the panel to it, 
 
 A moment estimator can hold a prior, as a [`PriorExpectedReturns`](@ref) does, so it answers for its fields with [`any_member`](@ref). A vector answers `true` when one of its members does. An [`EmpiricalPrior`](@ref) answers for `me` and `ce`. Any other value answers `false`.
 
+A [`BlockDiagonalCovariance`](@ref) that names a `group` reads the labels of its Known Groups from a Panel Field, so it answers `true`. Two more callers read the answer of a covariance estimator. The online step of a covariance, [`partial_fit!`](@ref) over a [`ReturnsResult`](@ref), gives the Panel Fields to the buffer of an estimator that answers `true`. A variance series cuts the masks of the panel alone at each row, because a cut of the fields costs more than the fit. For an estimator that answers `true`, [`panel_series_row`](@ref) cuts the whole panel.
+
 # Arguments
 
   - `est`: A moment estimator of the tree, or one field of an estimator.
   - `ests`: A vector of estimators.
   - `w`: A vector of numbers.
+  - `ce`: The block estimator.
   - `pe`: The prior estimator, or the wrapper around one.
 
 # Returns
 
-  - `reads::Bool`: `true` when the tree holds a prior that reads the Panel Fields.
+  - `reads::Bool`: `true` when the tree holds a member that reads the Panel Fields.
 
 # Related
 
@@ -1585,7 +1589,7 @@ The fold takes a factor observation and drops it, because `prior(EmpiricalPrior(
 # Validation
 
   - $(val_dict[:dims])
-  - The rules of [`assert_matrix_step`](@ref). A prior whose `me` reads the Panel Fields folds a [`ReturnsResult`](@ref) instead.
+  - The rules of [`assert_matrix_step`](@ref). A prior whose `me` or `ce` reads the Panel Fields folds a [`ReturnsResult`](@ref) instead.
   - Every condition that the fold of `pe.me` or `pe.ce` checks. A member that holds observation weights refuses the fold with an `ArgumentError` that names the member, because a weight vector reweights every past observation when a new one arrives.
   - At the first step, the rules of [`assert_carry_members`](@ref), and no member holds a partial-fit state, see [`assert_cold_carry_entry`](@ref). The carried rows start empty, so a warm member would read rows that the carried rows, the refitted members and `X` do not read. An `ArgumentError` that names the path of the state is thrown otherwise.
 
@@ -1720,7 +1724,7 @@ Folds the observations of a [`ReturnsResult`](@ref) into an [`EmpiricalPrior`](@
 
 This is the carry form of [`fold_prior_step`](@ref), the fold of every prior that [`partial_fit!`](@ref) over a `ReturnsResult` takes. The members fold the observations that `gaps` does not mark, and the carry state keeps every observation with its mark. The estimation mask of the step can differ from its active mask. The fold of a covariance that reads the estimation mask takes it. The carry state records it for a member that the call with no data fits. The field `mask_record` of the prior can record it at each step.
 
-The `me` of the prior can hold another prior, through a [`PriorExpectedReturns`](@ref). Its default rule, [`RefitOnRead`](@ref), does not fold that prior, and the call with no data fits it over the carried rows. Under [`FoldOnStep`](@ref) the step folds `rd` into it. The carry state records the Panel Fields, the Exogenous Series and the timestamps that the member reads. For any other `me`, the step refuses a Panel Field, as `Online` refuses it for such a prior.
+The `me` of the prior can hold another prior, through a [`PriorExpectedReturns`](@ref). Its default rule, [`RefitOnRead`](@ref), does not fold that prior, and the call with no data fits it over the carried rows. Under [`FoldOnStep`](@ref) the step folds `rd` into it. The carry state records the Panel Fields, the Exogenous Series and the timestamps that the member reads. The `ce` can read a Panel Field too, as a [`BlockDiagonalCovariance`](@ref) that names a `group` does, and the carry state then records the Panel Fields for it. When neither member reads them, the step refuses a Panel Field, as `Online` does.
 
 # Algorithm
 
@@ -1766,7 +1770,7 @@ end
 
 Reads the parts of an Asset Panel that the carry of an [`EmpiricalPrior`](@ref) records at a step, and refuses a Panel Field that it does not read.
 
-The carry state records the Panel Fields when the `me` of the prior reads them, as [`reads_panel_fields`](@ref) answers. [`step_panel_fields`](@ref) refuses a Panel Field for any other prior. The step reads the estimation mask when a member of the prior reads it, or when the carry state records it. The carry state records it when [`records_estimation_mask`](@ref) answers `true`, see [`carry_record_kwargs`](@ref). For a plain prior it records the active mask alone, and the step costs no byte more.
+The carry state records the Panel Fields when the `me` or the `ce` of the prior reads them, as [`reads_panel_fields`](@ref) answers. [`step_panel_fields`](@ref) refuses a Panel Field for any other prior. The step reads the estimation mask when a member of the prior reads it, or when the carry state records it. The carry state records it when [`records_estimation_mask`](@ref) answers `true`, see [`carry_record_kwargs`](@ref). For a plain prior it records the active mask alone, and the step costs no byte more.
 
 # Algorithm
 

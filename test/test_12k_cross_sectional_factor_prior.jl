@@ -2697,14 +2697,11 @@ end
         @test isnan(R[1, 3]) && isnan(R[2, 3]) && R[1, 2] == 0.5 / sqrt(2.0)
     end
     ce = CsfpLoggingScatter(Base.CoreLogging.Info, nothing)
-    r = @test_logs (:info, "the fit of the pair logs") PO.cross_sectional_pair_correlation(ce,
-                                                                                           S[1:6,
-                                                                                             [1,
-                                                                                              3]])
-    @test r ≈ cor(S[1:6, 1], S[1:6, 3])
-    @test_throws ArgumentError PO.cross_sectional_pair_correlation(CsfpLoggingScatter(Base.CoreLogging.Info,
-                                                                                      ArgumentError("no")),
-                                                                   S[1:6, [1, 3]])
+    X13 = S[1:6, [1, 3]]
+    r = @test_logs (:info, "the fit of the pair logs") PO.refit_correlation(ce, X13)
+    @test r[1, 2] ≈ cor(S[1:6, 1], S[1:6, 3])
+    ce = CsfpLoggingScatter(Base.CoreLogging.Info, ArgumentError("no"))
+    @test_throws ArgumentError PO.refit_correlation(ce, X13)
     # The prior catches a `SingularFitError` of its idiosyncratic scatter alone, and an error
     # of another kind passes through it too.
     rdp = csfp_panel(; n_assets = 40, n_observations = 150, seed = 1).rd
@@ -2725,7 +2722,8 @@ end
     # the fit does not reach the caller.
     rng = StableRNG(2661)
     X = [hcat(randn(rng, 40), vcat(zeros(z), randn(rng, 40 - z))) for z in (20, 25)][2]
-    @test (@test_logs PO.cross_sectional_pair_correlation(TylerCovariance(), X)) |> isnan
+    R = @test_logs PO.refit_correlation(TylerCovariance(), X)
+    @test all(isnan, R)
 end
 
 # A covariance estimator of a caller that folds through the `Covariance` that it holds, and

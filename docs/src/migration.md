@@ -2766,7 +2766,7 @@ The weights of these two optimisers move in three cases: a lower bound above zer
 
 The case occurs for a constant asset in `InverseVolatility`, and for an asset that never falls below the target of a `LowOrderMoment`. The default clustering of the hierarchical optimisers drops a constant asset. A `FixedSeriationResult` or a clustering over a `GerberCovariance` keeps it, and the case then occurs there too.
 
-**A whole portfolio can go to one constant asset.** To hold less of it, set the upper bounds `wb`, or remove the asset from the returns data. `HierarchicalRiskParity` and `SchurComplementHierarchicalRiskParity` apply the bounds at each split, so the rest stays in the smallest part of the seriation order that holds the asset, up to the bounds of that part. `InverseVolatility` and `HierarchicalEqualRiskContribution` apply the bounds after the split, when the weight of every other asset can be exactly zero. The default weight finaliser then shares the rest equally between these assets, whatever their risks. Remove the constant asset from the returns data to share the rest by the risks. A window that used the fallback before can now give the weights of the optimiser itself.
+**A whole portfolio can go to one constant asset.** To hold less of it, set the upper bounds `wb`, or remove the asset from the returns data. `HierarchicalRiskParity` and `SchurComplementHierarchicalRiskParity` apply the bounds at each split, so the rest stays in the smallest part of the seriation order that holds the asset, up to the bounds of that part. `InverseVolatility` and `HierarchicalEqualRiskContribution` apply the bounds after the split, when the weight of every other asset can be exactly zero. In this version the default weight finaliser then shares the rest equally between these assets, whatever their risks. A later version corrects it: the finaliser shares the rest by the inverse risks. A window that used the fallback before can now give the weights of the optimiser itself.
 
 ## From v0.67.4 to v0.67.5
 
@@ -3666,3 +3666,141 @@ A universe with no constant asset keeps its numbers.
 **Correction: the weights of `SchurComplementHierarchicalRiskParity` are not a limit.** The section [An asset of zero risk gets a weight](@ref migration-next-zero-risk-split) says that the weights take the limit of the rule. That is not correct for this optimiser at a `gamma` above zero. As the variance of an asset goes to zero, the limit depends on the path of its correlations, so there is no single limit. The rule is the generalised Schur complement, `A - gamma * B * pinv(C) * B'`. At every split, a constant asset adds nothing to the other half. The weights do not change in this release, only the statement does.
 
 **Correction: some estimates at a zero variance are not a limit.** The section [The variance of a constant asset is exactly zero](@ref migration-next-constant-column-mean) says that a list of estimates takes the limit of a zero variance. For the `VolatilityWeighted` target, that is correct for one constant asset. With more than one, the limit depends on the ratio of the variances, and the equal shares are the rule. For `BayesStein` and `BodnarOkhrinParolya`, the limit depends on the path of the correlations when the constant asset has its mean at the target. The value is that of the generalised inverse. No number moves here.
+
+## From v0.77.1 to v0.77.2
+
+### [The weights that a dynamic weight type gives to a measure](@id migration-next-dynamic-measure-weights)
+
+A [`MeanValue`](@ref), a [`MedianValue`](@ref), a [`StandardDeviationValue`](@ref) and a [`VarianceValue`](@ref) refuse fixed weights that are negative or not finite. Before, they did not check the weights of a [`DynamicAbstractWeights`](@ref). A negative weight then gave a wrong number with no message. The values 0.2, 0.6 and 0.7 under the weights -1, 1 and 1 had a mean of 1.1.
+
+**This call now raises.** A reduction under a dynamic weight type that gives a negative weight raises a `DomainError`, which names the type, the position and the weight. A weight that is not finite raises a `DomainError` too. Few calls meet that part of the rule, because the constructors of StatsBase refuse such weights first, with an `ArgumentError`, unless you state their sum. A [`StandardisedValue`](@ref) raises these errors too, because it reads two such measures. The library has no dynamic weight type, so only your own type can meet the rule. Give a weight of zero to an observation that the measure must not read.
+
+Each other number keeps every bit.
+
+### [The keywords of a covariance wrapper with `dims = 2`](@id migration-next-wrapper-matrix-keywords)
+
+A [`PortfolioOptimisersCovariance`](@ref), a [`GeodesicShrinkageCovariance`](@ref), a [`GraphicalLassoCovariance`](@ref) and an [`ImpliedVolatility`](@ref) pass the keywords of a call to their inner estimator. With `dims = 2` they turned the returns and left most of the keywords as they were. A mask or an `iv` that you gave in the orientation of the returns then raised a `DimensionMismatch`. With as many observations as assets, it gave a wrong number with no message. They now turn these keywords with the returns, in `cov`, `cor`, `var`, `std` and `variance_series`.
+
+**This call now raises.** Before, a call with `dims = 2` worked only when you gave the keyword as `observations × assets`, against the orientation of `X`. That call now raises a `DimensionMismatch`. With as many observations as assets, it gives another number. Give the keyword in the orientation of `X`. For example, `X` and `iv` are both `observations × assets` here. Change this call:
+
+```julia
+ce = PortfolioOptimisersCovariance(;
+                                   ce = ImpliedVolatility(; ppy = 252,
+                                                          alg = ImpliedVolatilityPremium()))
+cov(ce, X'; dims = 2, iv = iv, ivpa = 1.2)
+```
+
+to this one:
+
+```julia
+cov(ce, X'; dims = 2, iv = iv', ivpa = 1.2)
+```
+
+The table gives the keywords that change. With `dims = 1`, no call changes.
+
+| Estimator | Keywords |
+| --- | --- |
+| `PortfolioOptimisersCovariance` | `iv`, `estimation_mask`, and `active_mask` beside an asset panel |
+| `GeodesicShrinkageCovariance`, `GraphicalLassoCovariance` | `iv`, `active_mask`, `estimation_mask` |
+| `ImpliedVolatility` | `active_mask` with no asset panel, `estimation_mask`. It turned `iv` before |
+
+A `mean` of `1 × assets` keeps its result, and a `mean` of `assets × 1` now works too.
+
+The `variance_series` of an `ImpliedVolatility` over an asset panel now gives the variance at each row, under [`ImpliedVolatilityPremium`](@ref). It still raises a `DomainError` under [`ImpliedVolatilityRegression`](@ref), the default, because its first rows hold too few observations for the regression. A `PortfolioOptimisersCovariance` or a `GeodesicShrinkageCovariance` over an `ImpliedVolatility` still raises an `IsNonFiniteError` at the first row, where the correlations are not finite. So does a `GraphicalLassoCovariance` whose penalty covers the variances.
+
+## From v0.77.2 to v0.77.3
+
+### [The weight levels of a mix of books](@id migration-next-weight-levels-of-a-mix)
+
+An asset of exactly zero risk takes the whole book of an inverse-risk optimiser, and the weight of each other asset is zero. When [`Stacking`](@ref), [`NestedClustered`](@ref), [`SubsetResampling`](@ref) or [`Blend`](@ref) mixes such a book and cuts that asset with an upper bound, the rest now goes to the other assets by their inverse risks. Before, each other asset got an equal share.
+
+**These numbers move.** The weights of the four optimisers move when a member holds an asset of exactly zero risk and the finaliser changes the mix. [`Stacking`](@ref) also moves with no bound, when its `scale` is zero on each member that the outer book holds: the outer weights `[1, 0]` with `scale = [0, 1]` gave a book of zeros, and they now give the second member. So do the weights of [`HierarchicalRiskParity`](@ref) and [`SchurComplementHierarchicalRiskParity`](@ref) when a slot of a [`JuMPWeightFinaliser`](@ref) cuts such an asset. A book with no weight of exactly zero keeps every bit.
+
+**Four cases have a rule of their own.**
+
+- Each risk of exactly zero counts as the same small number, in each member and under each measure. A mix of members with risks of a different degree, such as `InverseVolatility(sq = false)` and `InverseVolatility(sq = true)`, keeps this convention. The answer can then differ from the one at a very small variance.
+- With a negative outer weight, the assets of positive weight share the rest where that is the limit of the loop of [`IterativeWeightFinaliser`](@ref): no lower bound is negative, and no positive lower bound holds an asset under its share. Another mix with a negative outer weight keeps its answer.
+- A member that excludes an asset, with an upper bound of zero or a threshold, gives a mix its ratios when its finaliser is [`IterativeWeightFinaliser`](@ref), [`EntropicWeightFinaliser`](@ref), or a [`JuMPWeightFinaliser`](@ref) with a relative deviation, an entropic, a Tsallis or a log-barrier divergence, and no slot. With another finaliser the member keeps its answer, and the mix can give the excluded asset an equal share of the cut weight. State the bound of zero on the outer optimiser too.
+- An algorithm of your own that subtypes [`SchurComplementAlgorithm`](@ref PortfolioOptimisers.SchurComplementAlgorithm) keeps its answer. Add one method of `PortfolioOptimisers.schur_repair_flag`, and a mix then shares by the ratios of its book:
+
+```julia
+PortfolioOptimisers.schur_repair_flag(::MyAlgorithm, flag::Bool, ::Number) = flag
+```
+
+**A slot of a [`JuMPWeightFinaliser`](@ref) can need a few solves.** The finaliser has one solve when the assets of zero risk can hold the book inside the slot. Otherwise it has up to two solves for each Weight Level above zero, and one more. A penalty under a norm that is not squared can add one solve. A floor above zero on an asset of positive risk beside such a penalty needs more than one solve in each case.
+
+**A cardinality slot can miss the limit.** With an integer variable the sequence of solves is not always the limit when a slot cuts the assets of zero risk. The finaliser then logs a warning. The book respects the bounds and the slots, but another choice of the assets can be the limit. The docstring of [`solve_finaliser_programme!`](@ref PortfolioOptimisers.solve_finaliser_programme!) states the reason and the numbers. An entropic and a Tsallis divergence keep the exact limit. To state the choice, set an upper bound of zero on each asset that must hold nothing. Do not state it as a row of a linear constraint, because the L1 norm then counts the asset as one that can hold a weight.
+
+**A penalty beside a slot has two forms.** They differ only when a slot cuts the assets of zero risk or a floor holds another asset, under a relative deviation and a norm that is not squared. The new field `pen` of [`ErrorWeightFinaliser`](@ref) picks the form:
+
+- [`LimitPenaltyPlacement`](@ref), the default, gives the exact limit of the programme. The penalty comes before the deviation of the assets of zero risk. Its size has no effect, unless a level between has the order of the penalty and shares its stage.
+- [`LevelZeroPenaltyPlacement`](@ref) adds the penalty to the deviation of these assets. The weights then move smoothly with the size of the penalty.
+
+To state a place of your own, subtype [`AbstractPenaltyPlacement`](@ref PortfolioOptimisers.AbstractPenaltyPlacement) and add a method of [`penalty_level`](@ref PortfolioOptimisers.penalty_level).
+
+Take a book that holds `[0.7, 0.3]` in two assets of zero risk. Two other assets have inverse risks in the ratio 1 to 2. A slot holds the first two assets at 0.4 together, and the block has an L2 penalty of 0.5. The default gives `[0.2, 0.2, 0.12, 0.48]`, and the second form gives `[0.19384, 0.20616, 0.12, 0.48]`:
+
+```julia
+JuMPWeightFinaliser(; slv = slv, l2 = L2Regularisation(; val = 0.5),
+                    alg = ErrorWeightFinaliser(; alg = L2Norm(),
+                                               pen = LevelZeroPenaltyPlacement()))
+```
+
+The default form adds a quadratic row when a custom objective term is quadratic, or when a quadratic L2 penalty stands beside a custom term or an integer variable. A solver that takes no such row then fails, and the warning names the second form.
+
+**A positional call of [`ErrorWeightFinaliser`](@ref) breaks.** It takes `pen` as a third argument, and the old call raises a `MethodError`. A call with keywords needs no change.
+
+**A positional call of the constructor of seven results breaks.** It takes one argument more, and the old call raises a `MethodError`. The results are [`NaiveOptimisationResult`](@ref), [`HierarchicalResult`](@ref), [`SchurComplementHierarchicalRiskParityResult`](@ref), [`NestedClusteredResult`](@ref), [`StackingResult`](@ref), [`SubsetResamplingResult`](@ref) and [`BlendResult`](@ref). The new argument `wl` comes directly after `w`, and `nothing` is the value of a book with no levels. A call with keywords needs no change:
+
+```julia
+NaiveOptimisationResult(pr, wb, fees, retcode, w, wl, imsk, fb)
+```
+
+**A result that you saved with an earlier release does not load**, because its type now has one field more. Run the optimisation again, or save the weights and not the result.
+
+## From v0.77.3 to v0.78.0
+
+### [The online step of a prior](@id migration-next-online-step-of-a-prior)
+
+Two estimators have a new field. This breaks their positional constructors, as below. Every call of their keyword constructors stays as it is, and each default keeps the numbers of the release before. Seven results can move, and four cases raise a new error, as the paragraphs below state.
+
+Before, `PriorExpectedReturns` took 1 positional argument and `EmpiricalPrior` took 7:
+
+```julia
+PriorExpectedReturns(pe)
+EmpiricalPrior(ce, me, horizon, fill_limit, max_scenarios, cache, x_src)
+```
+
+Now, write the keyword constructor of `PriorExpectedReturns`, and give `EmpiricalPrior` 8 arguments:
+
+```julia
+PriorExpectedReturns(; pe = pe)
+EmpiricalPrior(ce, me, horizon, fill_limit, max_scenarios, cache, x_src, nothing)
+```
+
+- **[`EmpiricalPrior`](@ref)** has a field `mask_record` after `x_src`, so its positional constructor takes one more argument, and the type has one more type parameter at the end. `partial_fit!` now takes an [`AssetPanel`](@ref) whose estimation mask differs from its active mask. Before, it raised an `ArgumentError`. [`RecordEstimationMask`](@ref) stores the estimation mask at each step.
+- **[`PriorExpectedReturns`](@ref)** has a field `rule` after `pe`. The default, [`RefitOnRead`](@ref), is the behaviour of the release before. [`FoldOnStep`](@ref) updates the inner prior at each step.
+
+**A head with no prior records the estimation mask.** The online step of [`EqualWeighted`](@ref), [`RandomWeighted`](@ref), [`BestConstantRebalancedPortfolio`](@ref) or a [`Blend`](@ref) can hold a fallback whose prior reads the estimation mask. So can a step of a [`Pipeline`](@ref) that such a head ends. Before, the call with no data gave that prior the active mask in place of the estimation mask, with no message. It now gives the weights of the batch call, so the weights can move when the two masks differ. No setting gives the old weights back.
+
+**A choice of the first fit stays.** A [`CrossSectionalFactorPrior`](@ref) under [`PinnedChoice`](@ref) now keeps the dropped members of its first fit when another prior holds it and fits it again. Examples are `Online(EntropyPoolingPrior(; pe))` and an [`EmpiricalPrior`](@ref) whose expected returns read it. Before, each call with no data chose again, as [`BatchChoice`](@ref) does. Write `choice = BatchChoice()` for the numbers of the release before.
+
+**A seed window that the step cannot keep raises an error.** A prior that folds its observations fits some members again at each call with no data. A [`SeedWindow`](@ref) in such a member read the last rows, as [`RollingWindow`](@ref) does, with no message. The first step now raises an `ArgumentError` that names the field. Write `RollingWindow()` for the numbers of the release before. For a prior in the expected returns, `rule = FoldOnStep()` keeps the window of the first fit.
+
+The same rule holds for a window that an algorithm of a member holds, such as the variance estimator of an [`ImpliedVolatilityRegression`](@ref), which [`Online`](@ref) refuses too. A co-moment beside a prior under `Online(pe; max_history = n)` is such a member too, because the step does not fold it. So is the regression target of a [`TargetReturnForecast`](@ref) in a [`CrossSectionalFactorPrior`](@ref), such as an [`ElasticNet`](@ref) whose variance estimator holds the window. The first step still takes a window in a Descriptor, and `Online` still takes one in the forecaster that an [`OnlinePortfolioSelection`](@ref) folds.
+
+**A step with no observation keeps a seed window.** The first step can hold no observation that a member reads, because each of its observations has a gap in a shared series, such as the benchmark of an [`ExcessSource`](@ref). Before, such a step spent the window of each [`SeedWindow`](@ref), and the next step read all its rows. The window now cuts the first step that holds an observation, so the estimate can move. No setting gives the old numbers back.
+
+**A co-moment with a state raises beside an empty buffer.** [`Online`](@ref) seeds the buffer of a prior before its first step. A [`HighOrderPriorEstimator`](@ref) over such a buffer took a co-moment that already held a state, and folded the new rows onto the rows of that state, with no message. The first step now raises an `ArgumentError`, as it does beside a prior with no buffer. Give the co-moment with its `cache` at `nothing`.
+
+**A high order prior with no data reads the rows as its batch fit does.** This applies to the online step of a [`HighOrderPriorEstimator`](@ref) whose low order prior reads the active mask, such as one with an exponentially weighted mean and covariance, and whose co-moments fold at each step and have no [`CoveragePolicy`](@ref). Over rows in which each asset has a missing return, the call with no data gave finite low order moments and `NaN` co-moments. It now raises an `IsEmptyError`, as the batch fit does. A second case moves too. When the co-moments price no asset and the call does not refuse the rows, it now gives the `NaN` estimate of the batch fit with a warning, so `mu` and `sigma` are `NaN` too. No setting gives the old numbers back.
+
+**A prior over rows that cover no asset gives `NaN`.** This applies to the online step of an [`EmpiricalPrior`](@ref) whose members all read the active mask themselves, such as one with an exponentially weighted mean and covariance. Over rows in which each asset has a missing return, the call with no data raised an `IsEmptyError`. It now gives the `NaN` estimate of the batch fit. A prior with a plain member still raises the error, as its batch fit does. Test `mu` for `NaN` where your code catches the error.
+
+**The masks of a matrix step have the shape of the matrix.** This applies to `partial_fit!(pe, X; dims = 2)` of an [`EmpiricalPrior`](@ref), where `X` is `assets × observations`. Before, the step turned `X` alone, and read `active_mask` and `estimation_mask` as `observations × assets`. It now turns each mask with `X`. A mask in the old shape raises a `DimensionMismatch`. A square mask in the old shape raises no error, and gives other numbers when it is not symmetric. Give each mask in the shape of `X`:
+
+```julia
+partial_fit!(pe, X; dims = 2, active_mask = permutedims(amsk))
+```
+
+**The co-moments of a capped prior read its window.** This applies to `HighOrderPriorEstimator(; pe = Online(pe; max_history = n))`. The mean, the covariance and the scenarios read the last `n` observations. A co-moment that folds, such as the default [`Coskewness`](@ref) and [`Cokurtosis`](@ref), read every observation since the first step. It now reads the last `n` too, so `sk`, `V` and `kt` move, and each equals the batch fit of the window. Each call with no data then fits both co-moments over the window. A prior with no `max_history` keeps its numbers. No setting gives the old numbers back.

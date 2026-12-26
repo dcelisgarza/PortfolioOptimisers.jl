@@ -4,7 +4,7 @@ Description = "Schur Complement Hierarchical Risk Parity, public API of Portfoli
 
 # Schur Complement Hierarchical Risk Parity
 
-A new Schur complement algorithm subtypes `SchurComplementAlgorithm` and adds a method of `schur_complement_weights`.
+A new Schur complement algorithm subtypes `SchurComplementAlgorithm` and adds a method of `schur_complement_weights`. It can add a method of `schur_repair_flag`, so that a mix of books shares by its ratios.
 
 ```@docs
 PortfolioOptimisers.SchurComplementAlgorithm
@@ -12,6 +12,7 @@ NonMonotonicSchurComplement
 MonotonicSchurComplement
 schur_complement_weights(pr::AbstractPriorResult, items::VecVecInt, wb::WeightBounds, params::SchurComplementParameters{<:Any, <:Any, <:Any, <:NonMonotonicSchurComplement, <:Any}, gamma::Option{<:Number} = nothing)
 schur_complement_weights(pr::AbstractPriorResult, items::VecVecInt, wb::WeightBounds, params::SchurComplementParameters{<:Any, <:Any, <:Any, <:MonotonicSchurComplement, <:Any})
+PortfolioOptimisers.schur_repair_flag
 SchurComplementParameters
 SchurComplementHierarchicalRiskParityResult
 SchurComplementHierarchicalRiskParity

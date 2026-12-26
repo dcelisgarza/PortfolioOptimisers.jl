@@ -398,6 +398,18 @@ end
 function opt_weight_bounds(::EntropicWeightFinaliser, wb::WeightBounds, w::VecNum, ::Any...)
     return weights_break_bounds(wb, w) ? entropic_weight_projection(w, wb) : w
 end
+function level_weights(::EntropicWeightFinaliser, wb::WeightBounds, w::VecNum,
+                       wl::WeightLevels)
+    # Under a negative lower bound the finaliser gives the Euclidean projection.
+    entropic = isnothing(wb.lb) || all(x -> x >= zero(x), wb.lb)
+    return entropic ? active_level_weights(wb, w, wl) : w
+end
+function moved_weight_levels(::EntropicWeightFinaliser, wb::WeightBounds, w0::VecNum,
+                             w::VecNum, wl::WeightLevels)
+    # Under a negative lower bound the finaliser gives the Euclidean projection.
+    entropic = isnothing(wb.lb) || all(x -> x >= zero(x), wb.lb)
+    return entropic ? bounded_weight_levels(wb, w0, w, wl) : nothing
+end
 function opt_weight_bounds(wf::IterativeWeightFinaliser, wb::WeightBounds, w::VecNum,
                            ::Any...)
     if !weights_break_bounds(wb, w)
@@ -1671,6 +1683,20 @@ function investable_finaliser(wf::ThresholdWeightFinaliser, sets, strict::Bool, 
                               X::MatNum)
     wf = weight_finaliser_constraints(wf, sets; strict = strict, datatype = eltype(X))
     return isnothing(imsk) ? wf : port_opt_view(wf, findall(imsk), X)
+end
+function finaliser_moves_weights(wf::ThresholdWeightFinaliser, wb::WeightBounds,
+                                 w::VecNum)::Bool
+    return weights_break_bounds(wb, w) || !weights_meet_thresholds(wf, w)
+end
+function level_weights(wf::ThresholdWeightFinaliser, ::WeightBounds, w::VecNum,
+                       wl::WeightLevels)
+    if leaves_cash(wf.wr, true)
+        return w
+    end
+    # The rule reads ratios alone, so the levels can be as far apart as the type holds.
+    T = float(eltype(w))
+    d = max(eps(T), floatmin(T)^(one(T) / (maximum(wl.k) + 1)))
+    return tail_level_weights(w, wl, d)
 end
 function opt_weight_bounds(wf::ThresholdWeightFinaliser, wb::WeightBounds, w::VecNum,
                            ::Any...)

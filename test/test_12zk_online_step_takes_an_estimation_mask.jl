@@ -401,9 +401,42 @@ using PortfolioOptimisers, Clarabel, LinearAlgebra, StableRNGs, Statistics, Test
             @test isapprox(cov(o), cov(ce, Xg, narrow.pnl); rtol = 1e-10, nans = true)
             @test isnothing(o.cache.M) == !PO.reads_estimation_mask(ce)
         end
-        @test isempty(PO.step_mask_kwargs(regime, nothing, ReturnsResult(; nx = nx, X = X)))
-        @test isempty(PO.step_mask_kwargs(regime, PO.SampleBufferState(),
-                                          ReturnsResult(; nx = nx, X = X)))
+        @test isempty(PO.step_panel_kwargs(regime, nothing,
+                                           ReturnsResult(; nx = nx, X = X)))
+        @test isempty(PO.step_panel_kwargs(regime, PO.SampleBufferState(),
+                                           ReturnsResult(; nx = nx, X = X)))
+    end
+    @testset "A block diagonal covariance keeps both masks and its Known Groups" begin
+        # Two assets change their group on the way, so the labels are data of the rows.
+        M = Matrix{Union{Missing, String}}(repeat(["b" "b" "a" "a" "a"], T))
+        M[1:50, 2] .= "a"
+        pnl = asset_panel([CategoricalPanelInput(; name = "issuer", vals = M,
+                                                 alg = ForwardPanelFill(; val = "none"))];
+                          amsk = amsk, emsk = emsk)
+        rdg = ReturnsResult(; nx = nx, X = Xg, pnl = pnl)
+        labels = BlockDiagonalCovariance(; ce = regime, group = "issuer", links = nothing,
+                                         weak = nothing)
+        links = BlockDiagonalCovariance(; ce = regime)
+        for (ce, rd) in ((labels, rdg), (links, narrow),
+                         (PortfolioOptimisersCovariance(; ce = labels), rdg),
+                         (PortfolioOptimisersCovariance(; ce = links), narrow))
+            want = cov(ce, Xg, rd.pnl)
+            @test isapprox(cov(folded(Online(ce), rd)), want; rtol = 1e-10, nans = true)
+            # The estimation mask moves the estimate, so a step that drops it is wrong.
+            same = PO.rebuild_struct(rd.pnl, (; emsk = copy(amsk)))
+            @test !isapprox(cov(ce, Xg, same), want; rtol = 1e-3, nans = true)
+        end
+        # A label with a plain covariance records the fields, and no member reads the mask.
+        ce = BlockDiagonalCovariance(; ce = Covariance(; cvg = CoveragePolicy()),
+                                     group = "issuer", links = nothing, weak = nothing)
+        @test isapprox(cov(folded(Online(ce), rdg)), cov(ce, Xg, pnl); rtol = 1e-10,
+                       nans = true)
+        # The prior carries the fields for its `ce`.
+        pe = EmpiricalPrior(; ce = labels)
+        @test isapprox(prior(folded(pe, rdg)).sigma, prior(pe, rdg).sigma; rtol = 1e-10,
+                       nans = true)
+        # An exact fold has no place for a Panel Field.
+        @test_throws ArgumentError folded(regime, rdg)
     end
     @testset "The head of an online selection asks its members" begin
         step_mask(est) = PO.step_active_mask(est, narrow)
