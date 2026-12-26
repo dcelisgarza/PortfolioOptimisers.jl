@@ -566,11 +566,10 @@ function set_risk_upper_bound!(model::JuMP.Model, opt::RiskConstraintOwner, r_ex
 end
 """
     set_tracked_risk_bound!(model::JuMP.Model, r_expr, ub::TrackedRiskBound)
-    set_tracked_risk_bound!(model::JuMP.Model, r_expr, ub)
 
 Registers the answer to the request `ub`, and returns the own bound of the measure.
 
-The builder of a measure converted the request as it converts a bound, so the own bound of the measure takes the same conversion. A bound that is not a request is the own bound, and the method returns it unchanged.
+The builder of a measure converted the request as it converts a bound, so the own bound of the measure takes the same conversion.
 
 # JuMP formulation
 
@@ -582,7 +581,7 @@ The builder of a measure converted the request as it converts a bound, so the ow
 
   - $(arg_dict[:model])
   - `r_expr`: The expression of degree one that the bound row acts on.
-  - `ub`: The bound that the builder converted, a [`TrackedRiskBound`](@ref) or a bound of the caller.
+  - `ub`: The request, a [`TrackedRiskBound`](@ref) whose own bound the builder converted.
 
 # Returns
 
@@ -597,9 +596,6 @@ The builder of a measure converted the request as it converts a bound, so the ow
 function set_tracked_risk_bound!(model::JuMP.Model, r_expr, ub::TrackedRiskBound)
     state_set!(model, ub.prefix, :tracked_risk_bound, (r_expr, ub))
     return variance_risk_bounds_val(ub, ub.ub)
-end
-function set_tracked_risk_bound!(::JuMP.Model, ::Any, ub)
-    return ub
 end
 function set_risk_upper_bound!(::JuMP.Model, opt::FactorRiskContribution, r_expr,
                                ub::Front_NumVec, key, flag::Bool = true)
