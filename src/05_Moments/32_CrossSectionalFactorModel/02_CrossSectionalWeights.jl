@@ -37,7 +37,7 @@ In order to implement a new concrete type that works seamlessly with the library
   - `ve`: Variance estimator.
   - `mask`: Eligibility mask `observations × assets`.
   - `h1`: Keyword argument. The leverage-one mask of the first pass, `observations × assets`, or `nothing`. [`CrossSectionalFactorPrior`](@ref) always gives it, so a method names it.
-  - `kwargs...`: Additional keyword arguments of [`variance_series`](@ref).
+  - `kwargs...`: Additional keyword arguments of the variance estimator, such as the `active_mask` that the prior gives.
 
 ### Returns
 

@@ -70,7 +70,7 @@ The mark comes from the leverage check of the regression, so `CrossSectionalLine
 ```julia
 function PortfolioOptimisers.cs_weights_refine(alg::MyWeights, W0, eps, ve, mask;
                                                h1 = nothing, kwargs...)
-    V = variance_series(ve, eps; dims = 1, kwargs...)
+    V = PortfolioOptimisers.variance_series(ve, eps; dims = 1, kwargs...)
     return my_weights(alg, W0, V, mask, h1)
 end
 ```
