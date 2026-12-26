@@ -16,6 +16,7 @@ PortfolioOptimisers.away_weights
 PortfolioOptimisers.away_observation_count
 PortfolioOptimisers.converged_steps
 PortfolioOptimisers.stalled_steps
+PortfolioOptimisers.tyler_start
 PortfolioOptimisers.tyler_steps
 PortfolioOptimisers.tyler_fixed_point
 PortfolioOptimisers.observation_median

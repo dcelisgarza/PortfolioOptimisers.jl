@@ -830,7 +830,7 @@ The theorem prints the upper bound ``2 \\mathrm{tr}(\\mathbf{\\Sigma}) / \\lambd
 
 # Algorithm
 
- 1. Compute the sample expected returns `mu` with `me.me`.
+ 1. Compute the sample expected returns `mu` with `me.me`. Shape a vector along the axis of the assets with [`asset_axis_mean`](@ref).
  2. Compute the covariance matrix `sigma` with `me.ce`. When `mu` or `sigma` holds a non-finite entry, return `NaN` at every asset. The intensity reads every entry of both, and the covariance of one row is `NaN`. When `sigma` is zero, return `mu`.
  3. Read `T` and `N` off `size(X)`. Swap them when `dims` is `2`.
  4. Compute the shrinkage target `b` with [`target_mean`](@ref). Transpose it into a row when `dims` is `1`.
@@ -882,7 +882,7 @@ The theorem prints the upper bound ``2 \\mathrm{tr}(\\mathbf{\\Sigma}) / \\lambd
 """
 function Statistics.mean(me::ShrunkExpectedReturns{<:Any, <:Any, <:JamesStein}, X::MatNum;
                          dims::Int = 1, kwargs...)
-    mu = Statistics.mean(me.me, X; dims = dims, kwargs...)
+    mu = asset_axis_mean(Statistics.mean(me.me, X; dims = dims, kwargs...), dims)
     sigma = Statistics.cov(library_covariance_estimator(me.ce), X; dims = dims, kwargs...)
     # The covariance of one row, or of a window in the warm-up of `me.ce`, is `NaN` (#2551).
     # The intensity reads every entry of the covariance and of the mean, so the shrunk mean is
@@ -961,7 +961,7 @@ Equation 17 of [jorion1986](@cite) is this intensity. Equation 14 of that work g
 
 # Algorithm
 
- 1. Compute the sample expected returns `mu` with `me.me`.
+ 1. Compute the sample expected returns `mu` with `me.me`. Shape a vector along the axis of the assets with [`asset_axis_mean`](@ref).
  2. Compute the covariance matrix `sigma` with `me.ce`. When `mu` or `sigma` holds a non-finite entry, return `NaN` at every asset, as the James-Stein form does. When `sigma` is zero, return `mu`, as the James-Stein form does.
  3. Read `T` and `N` off `size(X)`. Swap them when `dims` is `2`.
  4. Solve `sigma \\ LinearAlgebra.I` as `isigma`, or take `nothing` when `sigma` has a zero variance. Pass it to [`target_mean`](@ref), so that the [`VolatilityWeighted`](@ref) branch does not solve a second time.
@@ -984,7 +984,7 @@ Equation 17 of [jorion1986](@cite) is this intensity. Equation 14 of that work g
 """
 function Statistics.mean(me::ShrunkExpectedReturns{<:Any, <:Any, <:BayesStein}, X::MatNum;
                          dims::Int = 1, kwargs...)
-    mu = Statistics.mean(me.me, X; dims = dims, kwargs...)
+    mu = asset_axis_mean(Statistics.mean(me.me, X; dims = dims, kwargs...), dims)
     sigma = Statistics.cov(library_covariance_estimator(me.ce), X; dims = dims, kwargs...)
     # As in the James-Stein form, a non-finite moment gives the `NaN` mean (#2607).
     if !all(isfinite, sigma) || !all(isfinite, mu)
@@ -1096,7 +1096,7 @@ This method differs from Section 3 of [bodnar2019](@cite) in three ways.
 
 # Algorithm
 
- 1. Compute the sample expected returns `mu` with `me.me`.
+ 1. Compute the sample expected returns `mu` with `me.me`. Shape a vector along the axis of the assets with [`asset_axis_mean`](@ref).
  2. Compute the covariance matrix `sigma` with `me.ce`.
  3. Read `T` and `N` off `size(X)`. Swap them when `dims` is `2`. After the check of `T > N`, a non-finite entry of `mu` or of `sigma` gives `NaN` at every asset.
  4. Solve `sigma \\ LinearAlgebra.I` as `isigma`, or take `nothing` when `sigma` has a zero variance. Pass it to [`target_mean`](@ref), so that the [`VolatilityWeighted`](@ref) branch does not solve a second time.
@@ -1124,7 +1124,7 @@ This method differs from Section 3 of [bodnar2019](@cite) in three ways.
 """
 function Statistics.mean(me::ShrunkExpectedReturns{<:Any, <:Any, <:BodnarOkhrinParolya},
                          X::MatNum; dims::Int = 1, kwargs...)
-    mu = Statistics.mean(me.me, X; dims = dims, kwargs...)
+    mu = asset_axis_mean(Statistics.mean(me.me, X; dims = dims, kwargs...), dims)
     sigma = Statistics.cov(library_covariance_estimator(me.ce), X; dims = dims, kwargs...)
     # The mean of `me.me` is worth its own count, which is `size(X, 1)` when it is unweighted.
     # The count reads the keywords of the fit, with the mask turned as `X` is (#1915).
