@@ -337,13 +337,13 @@ end
 
 Return the weighted mean of a per-step statistic over the scored steps of one window.
 
-The mean skips each step of `r` that has no active asset. A window with no scored step has a total weight of zero, and its mean is `nan`. This is the mean that the `# Mathematical definition` of [`plot_covariance_calibration`](@ref) states. Under the weights of the summary, a window as wide as the run gives the mean of [`covariance_forecast_summary`](@ref).
+The mean skips each step of `r` that `scored` leaves out. A window with no scored step has a total weight of zero, and its mean is `nan`. This is the mean that the `# Mathematical definition` of [`plot_covariance_calibration`](@ref) states. Under the weights of the summary, a window as wide as the run gives the mean of [`covariance_forecast_summary`](@ref).
 
 # Arguments
 
   - `v`: The statistic, one entry per step.
   - `omega`: The weight of each step, or `nothing` for the weight one, as `covariance_step_weight` reads it.
-  - `scored`: Whether each step has at least one active asset.
+  - `scored`: Whether each step counts. For a statistic of the assets, a step counts when it has at least one active asset. For the column of a test portfolio, it counts when the portfolio has a reading.
   - `r`: The range of steps of the window.
   - `nan`: The `NaN` of the element type of the series.
 
@@ -383,7 +383,7 @@ The bias statistic of [`plot_covariance_calibration`](@ref) is this deviation of
 # Arguments
 
   - `v`: The statistic, one entry per step.
-  - `scored`: Whether each step has at least one active asset.
+  - `scored`: Whether each step counts. For a statistic of the assets, a step counts when it has at least one active asset. For the column of a test portfolio, it counts when the portfolio has a reading.
   - `r`: The range of steps of the window.
   - `nan`: The `NaN` of the element type of the series.
 
@@ -454,7 +454,7 @@ Each point is the `covariance_window_mean` of its window, and a point with no wi
 
   - `v`: The statistic, one entry per step.
   - `omega`: The weight of each step, or `nothing` for the weight one.
-  - `scored`: Whether each step has at least one active asset.
+  - `scored`: Whether each step counts. For a statistic of the assets, a step counts when it has at least one active asset. For the column of a test portfolio, it counts when the portfolio has a reading.
   - `wins`: The windows, from `covariance_windows`.
 
 # Returns
@@ -482,7 +482,7 @@ Each point is the `covariance_window_std` of its window, and a point with no win
 # Arguments
 
   - `v`: The statistic, one entry per step.
-  - `scored`: Whether each step has at least one active asset.
+  - `scored`: Whether each step counts. For a statistic of the assets, a step counts when it has at least one active asset. For the column of a test portfolio, it counts when the portfolio has a reading.
   - `wins`: The windows, from `covariance_windows`.
 
 # Returns

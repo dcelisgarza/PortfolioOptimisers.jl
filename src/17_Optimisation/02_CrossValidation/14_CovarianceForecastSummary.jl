@@ -340,7 +340,7 @@ Arguments correspond to the struct's fields, in the order they are declared. [`c
     """
     n_steps
     """
-    Number of test portfolios of each evaluation. One entry per evaluation.
+    Number of test portfolios of each evaluation. One entry per evaluation. It counts each stated portfolio, also one with too few steps for the median of `bias_statistic` or of `portfolio_qlike_mean`.
     """
     n_portfolios
     """
