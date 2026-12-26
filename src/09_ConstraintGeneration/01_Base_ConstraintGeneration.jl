@@ -530,7 +530,7 @@ end
 
 Assert that each unique-entry group lists the unique entries of its partition, in the order of their first use.
 
-A view of a [`UniverseSets`](@ref) writes a unique-entry group of the asset axis again from its partition. A group with another list then has one meaning before the view and another after it. The order is part of the rule. [`asset_sets_matrix`](@ref) gives one row for each unique entry of the partition in that order, and a constraint over the group puts its coefficients in the order of the group.
+A view of a [`UniverseSets`](@ref) writes a unique-entry group of the asset axis again from its partition. A group with another list then has one meaning before the view and another after it. The order is part of the rule. [`asset_sets_matrix`](@ref) gives one row for each unique entry of the partition in that order. A constraint over the group puts its coefficients in the order of the group.
 
 # Arguments
 
