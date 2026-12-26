@@ -61,11 +61,16 @@ The rule has these limits.
 
 A [`PinnedChoice`](@ref) or a [`SeedWindow`](@ref) in the inner prior keeps its first value, because the inner prior holds its own state.
 
-An `ArgumentError` refuses the rule in any other place, and names the path to it. Three checks make the refusal.
+An `ArgumentError` refuses the rule at any other place in a member of a prior, or in the forecaster of an [`OnlinePortfolioSelection`](@ref), and names the path to it. Three checks make the refusal.
 
   - The constructor of a prior refuses the rule in a moment estimator or a regression that the prior holds, at any depth, see [`assert_fold_rule_place`](@ref). The refusal holds for a batch fit too.
   - The constructor of a forecast rule of an [`OnlinePortfolioSelection`](@ref) refuses it in its forecaster.
   - The first online step refuses a rule that no constructor can judge, see [`assert_carry_members`](@ref). An example is a prior that is correct by itself, inside an estimator that fits it again.
+
+Nothing refuses the rule in two other cases, and it has no effect in them:
+
+  - A moment estimator outside a prior, such as a [`Covariance`](@ref) of its own that a batch `cov` call reads, or the `ce` of a [`ClustersEstimator`](@ref).
+  - A prior under [`Online`](@ref), which fits the whole prior again at each call with no data.
 
 # Constructors
 
@@ -598,18 +603,19 @@ end
 
 Name the first field of an estimator tree that holds a [`FoldOnStep`](@ref), or answer `nothing`.
 
-The walk reads every field, the elements of a vector and the value of a Pair, as [`seed_window_path`](@ref) does. The type of an estimator decides the answer of a tree with no such rule, so the walk then costs nothing at run time.
+The walk reads every field of an estimator or an algorithm, the elements of a container and the value of a Pair, as [`seed_window_path`](@ref) does. The type of an estimator decides the answer of a tree with no such rule, so the walk then costs nothing at run time.
 
 # Algorithm
 
  1. A rule: answer the empty path when [`folds_on_step`](@ref) answers `true`, and `nothing` otherwise.
- 2. An estimator: walk its fields in order, and answer the first path found, with the field name before it, as [`tree_path`](@ref) joins them.
+ 2. An estimator or an algorithm: walk its fields in order, and answer the first path found, with the field name before it, as [`tree_path`](@ref) joins them.
  3. A prior: answer `nothing` when `enter` is `false`, and walk its fields otherwise.
- 4. Any other value: answer `nothing`.
+ 4. A vector, a tuple, a named tuple or a dictionary: walk its elements with [`element_path`](@ref). A Pair: walk its value.
+ 5. Any other value: answer `nothing`.
 
 # Arguments
 
-  - `est`: The estimator, or any value that a field holds.
+  - `est`: The estimator or the algorithm, or any value that a field holds.
   - `pe`: A prior in the tree.
   - `enter`: Whether the walk enters a prior. A constructor gives `false`, because the constructor of the inner prior made the check of its own members.
 
@@ -623,7 +629,7 @@ The walk reads every field, the elements of a vector and the value of a Pair, as
   - [`assert_member_rules`](@ref)
   - [`tree_path`](@ref)
 """
-@generated function fold_rule_path(est::Union{AbstractEstimator,
+@generated function fold_rule_path(est::Union{AbstractEstimator, AbstractAlgorithm,
                                               StatsBase.CovarianceEstimator},
                                    enter::Bool = true)
     # One read for each field, as in `online_wrapper_path`, so each constructor of a prior
@@ -637,7 +643,8 @@ end
 function fold_rule_path(rule::AbstractPriorStepRule, ::Bool = true)
     return folds_on_step(rule) ? "" : nothing
 end
-function fold_rule_path(v::AbstractVector, enter::Bool = true)
+function fold_rule_path(v::Union{AbstractVector, Tuple, NamedTuple, AbstractDict},
+                        enter::Bool = true)
     return element_path(x -> fold_rule_path(x, enter), v)
 end
 function fold_rule_path(p::Pair, enter::Bool = true)
@@ -710,8 +717,8 @@ The method that Julia selects is the algorithm.
  1. `cache` is not `nothing`: return, because the first step made the check.
  2. An [`EmpiricalPrior`](@ref): check `ce` with [`assert_member_rules`](@ref). Check `me` in the same way, unless it is a [`PriorExpectedReturns`](@ref) that [`folds_on_step`](@ref). The fold of its prior makes its own check.
  3. A [`HighOrderPriorEstimator`](@ref): check `kte` and `ske`.
- 4. A [`HighOrderPriorEstimator`](@ref) over a state: check them only when [`Online`](@ref) seeded the buffer and no step filled it, see [`awaits_first_step`](@ref). A co-moment folds there when [`folds_comoment`](@ref) answers `true`.
- 5. A [`CrossSectionalFactorPrior`](@ref): check `ve` and `ce`, and `pe` when [`carry_folds`](@ref) answers `false` for it.
+ 4. A [`HighOrderPriorEstimator`](@ref) over a state: check them only when [`Online`](@ref) seeded the buffer and no step filled it, see [`awaits_first_step`](@ref). A co-moment folds there when [`folds_comoment`](@ref) answers `true`. Also refuse a co-moment that holds a state other than an empty buffer, with [`assert_cold_carry_entry`](@ref), because no observation reached the prior.
+ 5. A [`CrossSectionalFactorPrior`](@ref): refuse a [`FoldOnStep`](@ref) in `factors`, `neutralise`, `cre`, `wa` and `rfe` with [`assert_fold_rule_place`](@ref). Check `ve` and `ce`, and `pe` when [`carry_folds`](@ref) answers `false` for it.
 
 # Arguments
 
@@ -752,6 +759,14 @@ function assert_carry_members(pe::HighOrderPriorEstimator, ::AbstractString)::No
     if awaits_first_step(pe.pe)
         state = prior_returns_buffer(pe.pe)
         name = "HighOrderPriorEstimator"
+        # `Online` seeded the buffer, so the check of a cold carry did not run. A member of its
+        # own can hold the empty buffer that a wrapper seeds, and no other state.
+        if !(awaits_first_step(pe.kte))
+            assert_cold_carry_entry(pe.kte, nothing, "$name.kte")
+        end
+        if !(awaits_first_step(pe.ske))
+            assert_cold_carry_entry(pe.ske, nothing, "$name.ske")
+        end
         assert_member_rules(pe.kte, :kte, name, folds_comoment(pe.kte, state))
         assert_member_rules(pe.ske, :ske, name, folds_comoment(pe.ske, state))
     end
@@ -759,6 +774,9 @@ function assert_carry_members(pe::HighOrderPriorEstimator, ::AbstractString)::No
 end
 function assert_carry_members(pe::CrossSectionalFactorPrior, ::Nothing)::Nothing
     name = "CrossSectionalFactorPrior"
+    for f in (:factors, :neutralise, :cre, :wa, :rfe)
+        assert_fold_rule_place(getfield(pe, f), f, name, true)
+    end
     assert_member_rules(pe.ve, :ve, name, supports_partial_fit(pe.ve))
     # At a zero threshold the prior reads no correlation, so nothing fits `ce` again.
     assert_member_rules(pe.ce, :ce, name, iszero(pe.t) || folds_correlation_rows(pe.ce))
@@ -768,26 +786,27 @@ function assert_carry_members(pe::CrossSectionalFactorPrior, ::Nothing)::Nothing
     return nothing
 end
 """
-    awaits_first_step(pe::AbstractPriorEstimator) -> Bool
+    awaits_first_step(est) -> Bool
     awaits_first_step(pe::Union{HighOrderPriorEstimator, BlackLittermanPrior}) -> Bool
 
-Answer whether a prior holds the empty buffer that [`Online`](@ref) seeds, so that its next step is its first.
+Answer whether a prior or a member of it holds the empty buffer that [`Online`](@ref) seeds, so that its next step is its first.
 
 # Arguments
 
-  - `pe`: The prior. A prior that forwards its fold gives the answer of the prior that it embeds.
+  - `est`: The prior, or a member such as a co-moment.
+  - `pe`: A prior that forwards its fold. It gives the answer of the prior that it embeds.
 
 # Returns
 
-  - `first::Bool`: `true` when the buffer holds no observation, and `false` for a prior with no such buffer.
+  - `first::Bool`: `true` when the buffer holds no observation, and `false` for a value with no such buffer.
 
 # Related
 
   - [`assert_carry_members`](@ref)
   - [`SampleBufferState`](@ref)
 """
-function awaits_first_step(pe::AbstractPriorEstimator)::Bool
-    cache = hasfield(typeof(pe), :cache) ? pe.cache : nothing
+function awaits_first_step(est)::Bool
+    cache = hasfield(typeof(est), :cache) ? est.cache : nothing
     return isa(cache, SampleBufferState) && iszero(cache.n)
 end
 function awaits_first_step(pe::Union{HighOrderPriorEstimator, BlackLittermanPrior})::Bool

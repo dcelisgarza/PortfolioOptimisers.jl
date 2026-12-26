@@ -284,9 +284,69 @@ end
                               "kte.me.rule" =>
                                   () -> HighOrderFactorPriorEstimator(; kte = Cokurtosis(; me = me)),
                               "ske.me.rule" =>
-                                  () -> HighOrderFactorPriorEstimator(; ske = Coskewness(; me = me)))
+                                  () -> HighOrderFactorPriorEstimator(; ske = Coskewness(; me = me)),
+                              # An algorithm that holds an estimator is a node of the walk.
+                              "ce.alg.ve.me.rule" =>
+                                  () -> EmpiricalPrior(;
+                                                       ce = ImpliedVolatility(; ppy = 252,
+                                                                              alg = ImpliedVolatilityRegression(;
+                                                                                                                ve = SimpleVariance(;
+                                                                                                                                    me = me)))),
+                              "ce.alg.ce.me.rule" =>
+                                  () -> EmpiricalPrior(;
+                                                       ce = SCovariance(;
+                                                                        alg = RobustStartS(;
+                                                                                           ce = MinimumCovarianceDeterminant(;
+                                                                                                                             me = me)))),
+                              "re.tgt.ve.me.rule" =>
+                                  () -> FactorPrior(;
+                                                    re = StepwiseRegression(; crit = :aic,
+                                                                            tgt = ElasticNet(;
+                                                                                             ve = SimpleVariance(;
+                                                                                                                 me = me)))),
+                              # The other members of a Cross-Sectional Factor Prior.
+                              "factors[1].ce.me.rule" =>
+                                  () -> host(;
+                                             factors = ["vol" => ExpWeightedVolatility(;
+                                                                                       ce = SimpleVariance(; me = me))]),
+                              "neutralise[1].ce.me.rule" =>
+                                  () -> host(;
+                                             neutralise = ["market" => ExpWeightedVolatility(;
+                                                                                             ce = SimpleVariance(;
+                                                                                                                 me = me))]),
+                              "cre.tgt.ve.me.rule" =>
+                                  () -> host(;
+                                             cre = CrossSectionalTargetRegression(;
+                                                                                  tgt = ElasticNet(;
+                                                                                                   ve = SimpleVariance(;
+                                                                                                                       me = me)))),
+                              "rfe.tgt.ve.me.rule" =>
+                                  () -> host(;
+                                             rfe = TargetReturnForecast(;
+                                                                        scores = DescriptorScores(;
+                                                                                                  descriptors = [Passthrough(;
+                                                                                                                             field = "a")]),
+                                                                        tgt = ElasticNet(;
+                                                                                         ve = SimpleVariance(;
+                                                                                                             me = me)))))
             msg = message(build)
             @test occursin(text(path), msg) && occursin("RefitOnRead()", msg)
+        end
+        # The walk enters a tuple, a named tuple, a dictionary and an algorithm, and finds
+        # nothing in a container with no rule.
+        for (path, x) in ("[2].rule" => (1, me), "a.rule" => (; a = me),
+                          "[\"a\"].rule" => Dict("a" => me))
+            @test PO.fold_rule_path(x) == path
+        end
+        seed = WindowedExpectedReturns(; window = 10, rule = SeedWindow())
+        for (path, x) in ("[2].rule" => (1, seed), "a.rule" => (; a = seed),
+                          "[\"a\"].rule" => Dict("a" => seed),
+                          "ve.me.rule" =>
+                              ImpliedVolatilityRegression(; ve = SimpleVariance(; me = seed)))
+            @test PO.seed_window_path(x) == path
+        end
+        for x in ((1, 2), (;), (; a = 1), Dict("a" => 1), ImpliedVolatilityRegression())
+            @test isnothing(PO.fold_rule_path(x)) && isnothing(PO.seed_window_path(x))
         end
         # The positional constructor makes the check too, and the default rule passes it.
         @test_throws ArgumentError EmpiricalPrior(cov, SimpleExpectedReturns(), nothing,

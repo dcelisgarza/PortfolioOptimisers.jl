@@ -199,6 +199,21 @@ end
         @test isapprox(pn.mu, b.mu; rtol = 1e-12)
     end
 
+    @testset "A warm co-moment beside a seeded buffer is refused (#3134)" begin
+        seeded(n) = pe.update_online_estimator(pe.Online(EmpiricalPrior(); max_history = n))
+        rows = ReturnsResult(; nx = ["a$i" for i in 1:6], X = X)
+        kte = partial_fit!(Cokurtosis(), X[1:20, :])
+        ske = partial_fit!(Coskewness(), X[1:20, :])
+        for n in (nothing, 30), kw in ((; kte = kte), (; ske = ske))
+            host = HighOrderPriorEstimator(; pe = seeded(n), kw...)
+            @test_throws ArgumentError partial_fit!(host, X)
+            @test_throws ArgumentError partial_fit!(host, rows)
+        end
+        # A step of no rows leaves no state in a co-moment, so the next step takes it.
+        e = partial_fit!(HighOrderPriorEstimator(; pe = seeded(nothing)), X[1:0, :])
+        @test prior(partial_fit!(e, X)).kt ≈ prior(HighOrderPriorEstimator(), X).kt
+    end
+
     @testset "The co-moments of a capped prior read its window (#3134)" begin
         # The rows before the window have four times the volatility of the others, so a
         # co-moment that reads them is far from the batch fit of the window.

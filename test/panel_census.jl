@@ -232,6 +232,7 @@ const CENSUS_EXEMPT = Dict{Symbol, String}(
                                            :leaf_rows_message => "a step of fit_rows_message: the count of covered_asset_count",
                                            :covered_asset_count => "counts the flags of coverage_flags: the active mask and the returns",
                                            :high_order_rows_message => "fit_rows_message over the co-moment estimators of a high order prior",
+                                           :assert_comoments_cover_an_asset => "the masks alone, through coverage_mask, whose case is below",
                                            # The row limit of a robust fit about a given centre (#2672, #2706): the
                                            # panel reaches fit_rows_message and leaf_rows_message alone.
                                            :fixed_centre_rows_message => "the row limit of a fit at a given centre: passes the panel to fit_rows_message or leaf_rows_message",

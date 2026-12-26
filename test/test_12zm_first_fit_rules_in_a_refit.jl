@@ -194,6 +194,14 @@ end
     ske = Coskewness(; me = mean_seed(), alg = SemiMoment())
     @test refused(HighOrderPriorEstimator(; kte = kte), "kte.me.rule")
     @test refused(HighOrderPriorEstimator(; ske = ske), "ske.me.rule")
+    # An algorithm of a member holds an estimator that a refit fits again.
+    iv = ImpliedVolatility(; ppy = 252,
+                           alg = ImpliedVolatilityRegression(;
+                                                             ve = WindowedVariance(;
+                                                                                   window = 10,
+                                                                                   rule = SeedWindow())))
+    @test refused(EmpiricalPrior(; ce = iv), "ce.alg.ve.rule")
+    @test occursin("ce.alg.ve.rule", message(() -> Online(EmpiricalPrior(; ce = iv))))
     # `Online` seeds the buffer before the first step, and that step makes the check too. A
     # buffer with a cap folds no co-moment, so it refuses the window of one that folds.
     online(n) = PO.update_online_estimator(Online(EmpiricalPrior(); max_history = n))

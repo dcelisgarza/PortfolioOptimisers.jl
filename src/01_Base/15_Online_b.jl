@@ -1142,15 +1142,15 @@ function PinnedChoice(;
 end
 """
     seed_window_path(est)
-    seed_window_path(v::AbstractVector)
+    seed_window_path(v::Union{AbstractVector, Tuple, NamedTuple, AbstractDict})
     seed_window_path(p::Pair)
     seed_window_path(::Any)
 
 Names the first field of an estimator tree that holds a windowed estimator under [`SeedWindow`](@ref), or answers `nothing`.
 
-The constructor of [`Online`](@ref) uses this walk to refuse a seed window, because the wrapper refits its estimator at each step. The answer is the path from the root to the `rule` field, such as `"ce.rule"` for the covariance member of a prior. A windowed estimator under a seed window answers `"rule"` through its own method. A value that is not an estimator answers `nothing`.
+The constructor of [`Online`](@ref) uses this walk to refuse a seed window, because the wrapper refits its estimator at each step. The answer is the path from the root to the `rule` field, such as `"ce.rule"` for the covariance member of a prior. A windowed estimator under a seed window answers `"rule"` through its own method. A value that is not an estimator, an algorithm or a container answers `nothing`.
 
-The walk reads every field, not only the fields of [`estimator_fields`](@ref). A refit reaches the estimators that a vector holds, such as the factor list of a [`CrossSectionalFactorPrior`](@ref), the Descriptors of a [`DescriptorScores`](@ref) and the priors of an [`OpinionPoolingPrior`](@ref), so the refusal must reach them too. A vector answers with the index of its element in brackets, and a Pair answers through its value, so a Descriptor in a factor list gives a path such as `"factors[2].descriptors[1].ce.rule"`. [`element_path`](@ref) walks the vector.
+The walk reads every field, not only the fields of [`estimator_fields`](@ref). A refit reaches the estimators that an algorithm holds, such as the variance estimator of an [`ImpliedVolatilityRegression`](@ref), and the estimators that a vector holds, such as the factor list of a [`CrossSectionalFactorPrior`](@ref), the Descriptors of a [`DescriptorScores`](@ref) and the priors of an [`OpinionPoolingPrior`](@ref), so the refusal must reach them too. A vector or a tuple answers with the index of its element in brackets, and a Pair answers through its value, so a Descriptor in a factor list gives a path such as `"factors[2].descriptors[1].ce.rule"`. [`element_path`](@ref) walks the container.
 
 # Algorithm
 
@@ -1160,8 +1160,8 @@ The walk reads every field, not only the fields of [`estimator_fields`](@ref). A
 
 # Arguments
 
-  - `est`: The estimator, or any value a field holds.
-  - `v`: A vector that a field holds.
+  - `est`: The estimator or the algorithm, or any value a field holds.
+  - `v`: A container that a field holds.
   - `p`: A Pair that a vector holds, such as a member of a factor list.
 
 # Returns
@@ -1176,7 +1176,8 @@ The walk reads every field, not only the fields of [`estimator_fields`](@ref). A
   - [`tree_path`](@ref)
   - [`estimator_fields`](@ref)
 """
-function seed_window_path(est::Union{AbstractEstimator, StatsBase.CovarianceEstimator})
+function seed_window_path(est::Union{AbstractEstimator, AbstractAlgorithm,
+                                     StatsBase.CovarianceEstimator})
     for f in fieldnames(typeof(est))
         path = seed_window_path(getfield(est, f))
         if !isnothing(path)
@@ -1327,14 +1328,15 @@ end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Walks the elements of a vector in order with `walk`, and answers the path of the first element that gives one, or `nothing`.
+Walks the elements of a container in order with `walk`, and answers the path of the first element that gives one, or `nothing`.
 
-The walks of an estimator tree that must see the estimators a vector holds call this function: [`seed_window_path`](@ref), [`online_entry_state`](@ref) and [`returns_tracking_path`](@ref). The answer starts with the index of the element in brackets, as [`tree_path`](@ref) joins it.
+The walks of an estimator tree that must see the estimators a container holds call this function: [`seed_window_path`](@ref), [`fold_rule_path`](@ref), [`online_entry_state`](@ref) and [`returns_tracking_path`](@ref). The answer starts with the index of the element in brackets, as [`tree_path`](@ref) joins it. A named tuple answers with the name of the element, and a dictionary with its key in brackets.
 
 # Arguments
 
   - `walk`: The walk, a function that answers a path or `nothing` for one element.
-  - `v`: The vector.
+  - `v`: The vector or the tuple.
+  - `d`: The named tuple or the dictionary.
 
 # Returns
 
@@ -1346,11 +1348,19 @@ The walks of an estimator tree that must see the estimators a vector holds call 
   - [`online_entry_state`](@ref)
   - [`tree_path`](@ref)
 """
-function element_path(walk, v::AbstractVector)
+function element_path(walk, v::Union{AbstractVector, Tuple})
     i = findfirst(x -> !isnothing(walk(x)), v)
     return isnothing(i) ? nothing : tree_path(string("[", i, "]"), walk(v[i]))
 end
-function seed_window_path(v::AbstractVector)
+function element_path(walk, d::Union{NamedTuple, AbstractDict})
+    for (k, v) in pairs(d)
+        path = walk(v)
+        isnothing(path) ||
+            return tree_path(isa(d, NamedTuple) ? k : string("[", repr(k), "]"), path)
+    end
+    return nothing
+end
+function seed_window_path(v::Union{AbstractVector, Tuple, NamedTuple, AbstractDict})
     return element_path(seed_window_path, v)
 end
 function seed_window_path(p::Pair)
