@@ -191,17 +191,29 @@ weights. The scale has no effect while the asset is alone in its level, because 
 separates. It has one at the observation at which a sibling lists or comes back: the variance that
 this observation reads still has the mark, and the level holds two assets.
 
-**The end of a mark.** A delisting drops the variance of an asset, and its mark ends there. An asset
-that lists again has no variance and no mark, as an asset that lists for the first time. An asset
-with no variance that is alone in its level at an observation takes the rule at that observation.
-Without this, `lambda = 1` gives its level no weight, and the listing moves the blend of the other
-assets.
+**The start of a mark.** The mark is that of the lagged variance. So the rule starts one observation
+after the asset lost its last sibling: at the first observation where it is alone, its variance last
+read a true residual, and the blend reads that variance.
 
-The ratios of the other assets are now those of a universe without the asset, so no factor return
-but that of the level of the asset depends on it. The level keeps a return at `lambda = 1`, where
-the asset has no other weight. Two other rules were measured and refused. A rule that leaves the
-asset out of the inverse variance part alone gives the level no return at `lambda = 1`, and the
-mean variance of the other assets keeps the wrong blend coefficient.
+**The end of a mark.** The mark is that of the last residual, and it ends at the next residual that
+no Leverage-One Pair gives. An observation reads the mark only where the lagged variance is finite,
+so the rule does not depend on what the variance estimator does at a delisting. The exponentially
+weighted estimators and `ResetCoverage` drop the history. A finite variance after a new listing then
+has read a new residual, and the asset is as one that lists for the first time. `DecayCoverage` and
+`ExpireCoverage` keep the history. The variance after a new listing is then that of the residuals
+before the delisting, and so is its mark. A rule that ends the mark at each variance that is not
+finite is wrong there: it gave an asset with a capitalisation share of 0.25 a weight of 0.73 at
+`lambda = 1`.
+
+An asset with no variance that is alone in its level at an observation takes the rule at that
+observation. Without this, `lambda = 1` gives its level no weight, and the listing moves the blend of
+the other assets.
+
+Where an observation reads a mark, the ratios of the other assets are those of a universe without the
+asset, so no factor return but that of the level of the asset depends on it. The level keeps a
+return at `lambda = 1`, where the asset has no other weight. Two other rules were measured and
+refused. A rule that leaves the asset out of the inverse variance part alone gives the level no
+return at `lambda = 1`, and the mean variance of the other assets keeps the wrong blend coefficient.
 
 No stored parity case moves. Each stored case of the prior under this policy fits the market and
 two styles, so no asset is alone in a level.

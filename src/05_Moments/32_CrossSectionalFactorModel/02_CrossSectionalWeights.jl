@@ -653,7 +653,7 @@ The verb takes the first-pass weights and residuals as arguments rather than rea
 # Algorithm
 
  1. Take the variance series of `eps` through [`variance_series`](@ref), and lag and invert it through [`cross_sectional_lagged_inverse`](@ref).
- 2. When `h1` marks a pair, take the marks of the lagged variances through [`leverage_one_lagged_mask`](@ref).
+ 2. Take the marks of the lagged variances through [`leverage_one_lagged_mask`](@ref).
  3. Blend the inverse variances with the first-pass weights through [`cs_weights_blend`](@ref).
 
 # Arguments
@@ -671,7 +671,7 @@ The verb takes the first-pass weights and residuals as arguments rather than rea
   - `!isempty(eps)`.
   - `size(W0) == size(eps)`.
   - `all(isfinite, W0)` and `all(x -> x >= 0, W0)`.
-  - The rules of [`leverage_one_lagged_mask`](@ref), when `h1` marks a pair.
+  - The rules of [`leverage_one_lagged_mask`](@ref).
   - The rules of [`cross_sectional_lagged_inverse`](@ref), which hold the variance series against `mask`.
 
 # Returns
@@ -714,11 +714,7 @@ function cs_weights_refine(alg::BlendedInverseVarianceWeights, W0::MatNum, eps::
     @argcheck(all(x -> x >= zero(x), W0), DomainError(W0, "all entries of W0 must be >= 0"))
     V = variance_series(ve, eps; dims = 1, kwargs...)
     IV = cross_sectional_lagged_inverse(V, mask, nothing)
-    marks = if isnothing(h1) || !any(h1)
-        nothing
-    else
-        leverage_one_lagged_mask(h1, eps, V, nothing, nothing)
-    end
+    marks = leverage_one_lagged_mask(h1, eps, V, nothing, nothing)
     return cs_weights_blend(alg, W0, IV, mask, marks)
 end
 """

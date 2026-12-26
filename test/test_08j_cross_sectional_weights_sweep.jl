@@ -139,6 +139,14 @@ end
         E = [NaN 0.1; 0.2 0.3]
         @test lagged(falses(2, 2), E, ones(2, 2), m0, ones(2)) == [1 1; 1 0; 0 0]
         @test isnothing(lagged(nothing, ones(2, 2), ones(2, 2), nothing, nothing))
+        # No mark in the block and none before it: no row to pay for, and a state of one type.
+        for m in (nothing, falses(2))
+            @test isnothing(lagged(falses(2, 2), E, ones(2, 2), m, ones(2)))
+        end
+        last_mark = PO.leverage_one_last_mark
+        @test last_mark(falses(2, 3), nothing) == falses(3)
+        @test last_mark(trues(2, 2), trues(3, 2)) == trues(2)
+        @test isnothing(last_mark(nothing, nothing))
         @test_throws DimensionMismatch lagged(falses(2, 3), ones(2, 2), ones(2, 2), nothing,
                                               nothing)
         @test_throws DimensionMismatch lagged(falses(2, 2), ones(2, 2), ones(1, 2), nothing,
@@ -187,6 +195,51 @@ end
             W1 = refine([5], m, am)
             @test W1[5, i] ≈ g[5, i] rtol = 1e-14
             @test W1[5, o] ≈ (1 - g[5, i]) .* Wo[5, :] rtol = 1e-13
+        end
+    end
+
+    @testset "A mark goes on with the history of the variance (#3128)" begin
+        # Asset 7 is alone at rows 4 and 5, delisted at rows 6 and 7, active with no residual at
+        # row 8, and fitted again at row 9. An estimator that keeps the history has a variance
+        # after row 8 that read the residuals before the delisting alone, so its mark holds. An
+        # estimator that drops the history has none.
+        T, N = size(CSWS_EPS)
+        i, o = 7, setdiff(1:N, 7)
+        mask, active = copy(CSWS_MASK), trues(T, N)
+        mask[:, i] .= true
+        mask[6:8, i] .= false
+        active[6:7, i] .= false
+        eps = copy(CSWS_EPS)
+        eps[6:8, i] .= NaN
+        simple(alg) = SimpleVariance(; cvg = CoveragePolicy(; alg = alg))
+        cases = ((simple(DecayCoverage()), true),
+                 (simple(ExpireCoverage(; after = 1)), true),
+                 (simple(ResetCoverage()), false),
+                 (Covariance(; cvg = CoveragePolicy()), true),
+                 (WindowedVariance(; ve = simple(DecayCoverage()), window = 8), true),
+                 (WindowedVariance(; ve = simple(DecayCoverage()), window = 3), false),
+                 (ExpWeightedVariance(; decay = 0.9, min_obs = 2), false),
+                 (RegimeAdjustedExpWeightedVariance(; min_obs = 2), false))
+        for (ve, keeps) in cases, lambda in (0.0, 0.5, 1.0), alone in (true, false)
+            rows = alone ? [4, 5, 9] : [4, 5]
+            h1 = falses(T, N)
+            h1[rows, i] .= true
+            E = copy(eps)
+            E[rows, i] .= 0
+            @test isfinite(PO.variance_series(ve, E; active_mask = active)[8, i]) == keeps
+            alg = BlendedInverseVarianceWeights(; lambda = lambda)
+            W0 = PO.cs_weights_initial(alg, CSWS_MCAP, mask)
+            g = W0 ./ sum(W0; dims = 2)
+            W1 = PO.cs_weights_refine(alg, W0, E, ve, mask; h1 = h1, active_mask = active)
+            @test all(isapprox(1; rtol = 1e-13), sum(W1; dims = 2))
+            if keeps || alone
+                Wo = PO.cs_weights_refine(alg, W0[:, o], E[:, o], ve, mask[:, o];
+                                          active_mask = active[:, o])
+                @test W1[9, i] ≈ g[9, i] rtol = 1e-14
+                @test W1[9, o] ≈ (1 - g[9, i]) .* Wo[9, :] rtol = 1e-13
+            else
+                @test W1[9, i] ≈ (1 - lambda) * g[9, i] atol = 1e-15
+            end
         end
     end
 

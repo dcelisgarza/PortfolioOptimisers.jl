@@ -413,20 +413,22 @@ end
     leverage_one_lagged_mask(h1::Nothing, eps::MatNum, V::MatNum, m0, v0) -> Nothing
     leverage_one_lagged_mask(h1::AbstractMatrix{Bool}, eps::MatNum, V::MatNum,
                              m0::Option{<:AbstractVector{Bool}},
-                             v0::Option{<:VecNum}) -> BitMatrix
+                             v0::Option{<:VecNum}) -> Option{<:BitMatrix}
 
 Return the mark of the variance that each observation reads from the observation before it.
 
 The second pass of [`BlendedInverseVarianceWeights`](@ref) weighs observation `t` with the variance after observation `t - 1`. That variance states nothing when the last residual that it read is of a Leverage-One Pair. The last row of the answer is the mark after the last observation. The carry fold of a [`CrossSectionalFactorPrior`](@ref) gives it to its next step as `m0`.
 
-A mark needs a variance. An estimator that reads the active mask drops the variance of an asset at a delisting, and the mark ends there. An asset that lists again is then as an asset that lists for the first time. An asset with no variance takes a mark at each observation where it is a Leverage-One Pair, because its level has no other weight there.
+The mark goes with the last residual, and a row reads it only where the variance is finite. This rule is correct for each variance estimator. [`ExpWeightedVariance`](@ref) drops the history of an asset at a delisting. A finite variance after a new listing then has read a new residual, and the asset is as one that lists for the first time. A [`SimpleVariance`](@ref) with a [`CoveragePolicy`](@ref) under [`DecayCoverage`](@ref) keeps that history. The variance after a new listing is then that of the old residuals, and its mark is still correct.
+
+An asset with no variance takes a mark at each observation where it is a Leverage-One Pair, because its level has no other weight there.
 
 # Algorithm
 
- 1. On a `nothing` mask, return `nothing`.
+ 1. On a `nothing` mask, return `nothing`. Return `nothing` too when neither `h1` nor `m0` holds a mark, so a panel with no Leverage-One Pair pays for no row.
  2. Write `m0` in row `1`, or no mark when `m0` is `nothing`.
- 3. For each observation `t`, mark row `t` where `h1[t, i]` holds and the variance before the observation is not finite.
- 4. Write row `t + 1`. An asset whose variance `V[t, i]` is not finite takes no mark. An asset with a mark or a finite residual at observation `t` takes `h1[t, i]`. Any other asset keeps its mark of row `t`.
+ 3. For each observation `t`, write row `t + 1`, the mark of the last residual. An asset with a mark or a finite residual at observation `t` takes `h1[t, i]`. Any other asset keeps its mark of row `t`.
+ 4. Then change row `t` to the mark that the observation reads. An asset with a finite variance before the observation keeps its mark. Any other asset takes `h1[t, i]`.
 
 # Arguments
 
@@ -442,7 +444,7 @@ A mark needs a variance. An estimator that reads the active mask drops the varia
 
 # Returns
 
-  - `marks::Option{<:BitMatrix}`: The marks, `(observations + 1) × assets`, or `nothing`.
+  - `marks::Option{<:BitMatrix}`: The marks, `(observations + 1) × assets`, or `nothing` when there is no mark. The last row is the mark of the last residual of each asset, whether its variance is finite or not.
 
 # Examples
 
@@ -471,21 +473,71 @@ function leverage_one_lagged_mask(::Nothing, ::MatNum, ::MatNum,
 end
 function leverage_one_lagged_mask(h1::AbstractMatrix{Bool}, eps::MatNum, V::MatNum,
                                   m0::Option{<:AbstractVector{Bool}},
-                                  v0::Option{<:VecNum})::BitMatrix
+                                  v0::Option{<:VecNum})::Option{BitMatrix}
     @argcheck(size(h1) == size(eps) == size(V),
               DimensionMismatch("h1 ($(size(h1, 1))×$(size(h1, 2))), eps ($(size(eps, 1))×$(size(eps, 2))) and V ($(size(V, 1))×$(size(V, 2))) must have the same size"))
+    if !any(h1) && !any(something(m0, false))
+        return nothing
+    end
     marks = falses(size(h1, 1) + 1, size(h1, 2))
     marks[1, :] .= something(m0, false)
     # Whether each asset has a variance before the observation.
     known = isnothing(v0) ? falses(size(h1, 2)) : isfinite.(v0)
     for t in axes(h1, 1)
         h = view(h1, t, :)
-        marks[t, :] .|= h .& .!known
+        mark = view(marks, t, :)
+        marks[t + 1, :] .= h .| (.!isfinite.(view(eps, t, :)) .& mark)
+        mark .= ifelse.(known, mark, h)
         known = isfinite.(view(V, t, :))
-        marks[t + 1, :] .= known .&
-                           (h .| (.!isfinite.(view(eps, t, :)) .& view(marks, t, :)))
     end
     return marks
+end
+"""
+    leverage_one_last_mark(h1::Nothing, marks::Nothing) -> Nothing
+    leverage_one_last_mark(h1::AbstractMatrix{Bool}, marks::Option{<:BitMatrix})
+        -> BitVector
+
+Reads the mark of each asset after a block out of the marks of the block.
+
+The type of the answer follows the leverage-one mask of the regression alone. The state of a step has the same type with a Leverage-One Pair in the panel and with none.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. `nothing`: the regression states no mask, so return `nothing`.
+ 2. A mask: return the last row of `marks`, or a mark of `false` for each asset when `marks` is `nothing`.
+
+# Arguments
+
+  - `h1`: The leverage-one mask of the first pass, `observations × assets`, or `nothing`.
+  - `marks`: The answer of [`leverage_one_lagged_mask`](@ref) for the block, or `nothing` when it holds no mark.
+
+# Returns
+
+  - `mark1::Option{<:BitVector}`: The mark of each asset after the block, all `false` when `marks` is `nothing`. It is `nothing` when the regression states no mask.
+
+# Examples
+
+```jldoctest
+julia> PortfolioOptimisers.leverage_one_last_mark(falses(2, 3), nothing)
+3-element BitVector:
+ 0
+ 0
+ 0
+```
+
+# Related
+
+  - [`cross_sectional_fold_regression`](@ref)
+  - [`leverage_one_lagged_mask`](@ref)
+"""
+function leverage_one_last_mark(::Nothing, ::Nothing)::Nothing
+    return nothing
+end
+function leverage_one_last_mark(h1::AbstractMatrix{Bool},
+                                marks::Option{<:BitMatrix})::BitVector
+    return isnothing(marks) ? falses(size(h1, 2)) : marks[end, :]
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)

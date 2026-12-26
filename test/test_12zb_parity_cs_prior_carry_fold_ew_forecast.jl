@@ -280,14 +280,12 @@ end
         fc = ["market" => ConstantExposure(),
               "industry" => OneHotExposure(; field = "industry", family = "industry")]
         e = (0, 60, 79, 80, 81, 82, T)
-        function estimator(wa, leverage)
+        ewv = ExpWeightedVariance(; decay = 2.0^(-1 / 20), min_obs = 2)
+        function estimator(wa, leverage, ve = ewv)
             return CrossSectionalFactorPrior(; minra = 5, pe = GRID_PE,
                                              cre = CrossSectionalLinearRegression(;
                                                                                   leverage = leverage),
-                                             wa = wa,
-                                             ve = ExpWeightedVariance(;
-                                                                      decay = 2.0^(-1 / 20),
-                                                                      min_obs = 2),
+                                             wa = wa, ve = ve,
                                              families = ["industry" => nothing],
                                              factors = fc)
         end
@@ -298,6 +296,7 @@ end
                 b = batch(pe, k, lp, e)
                 @test near(x.pr, b; tol = 1e-11)
                 @test isnothing(b.rr.csr.h1) == !leverage
+                @test isa(x.pe.cache.mark1, leverage ? BitVector : Nothing)
                 @test totals_one(b.rr) && totals_one(x.pr.rr)
                 if iszero(lambda)
                     # The blend is then the capitalisation weights, so its fit is theirs.
@@ -309,14 +308,18 @@ end
         end
         # Asset 2 is delisted at rows 80 to 89, and lists again at row 90 beside asset 3 or alone.
         # Asset 4 lists at row 70 as the only asset of "D". Row `t` of the fit reads the
-        # exposures of row `t`, so it is the first observation of an asset that lists at `t`.
+        # exposures of row `t`, so it is the first observation of an asset that lists at `t`. The
+        # row before it has an active asset with no residual. `ewv` drops the history of asset 2
+        # at the delisting. The available-case variance goes on with it, so it has a value there
+        # that read the residuals of the asset alone, and the mark holds.
         amsk = trues(T, n)
         amsk[80:89, 2] .= false
         amsk[1:69, 4] .= false
         X = ifelse.(amsk, 0.01 .* randn(rng, T, n), NaN)
         mcap = repeat(exp.(20 .+ randn(rng, 1, n)), T)
         e = (0, 60, 70, 71, 72, 90, 91, 92, T)
-        for beside in (true, false), lambda in (0.5, 1.0)
+        available = SimpleVariance(; cvg = CoveragePolicy())
+        for ve in (ewv, available), beside in (true, false), lambda in (0.5, 1.0)
             lvl = repeat(permutedims([a == 1 ? "A" : (a <= 3 ? "B" : "C") for a in 1:n]), T)
             lvl[61:(beside ? 89 : T), 3] .= "C"
             lvl[:, 4] .= "D"
@@ -326,15 +329,20 @@ end
                                                   CategoricalPanelInput(; name = "industry",
                                                                         vals = lvl)];
                                                  amsk = amsk))
-            pe = estimator(BlendedInverseVarianceWeights(; lambda = lambda), true)
-            for (k, x) in enumerate(stream(pe, lp, e))
+            pe = estimator(BlendedInverseVarianceWeights(; lambda = lambda), true, ve)
+            steps = stream(pe, lp, e)
+            for (k, x) in enumerate(steps)
                 @test near(x.pr, batch(pe, k, lp, e); tol = 1e-11)
             end
             rr = prior(pe, lp).rr
             g = prior(estimator(MarketCapWeights(), true), lp).rr.rw
             g = g ./ sum(g; dims = 2)
             @test totals_one(rr)
-            @test rr.rw[90, 2] ≈ (beside ? 1 - lambda : 1) * g[90, 2] atol = 1e-15
+            ends = beside && ve === ewv
+            @test isnan(rr.vs[89, 2]) == (ve === ewv)
+            for x in (rr, last(steps).pr.rr)
+                @test x.rw[90, 2] ≈ (ends ? 1 - lambda : 1) * g[90, 2] atol = 1e-15
+            end
             @test iszero(rr.csr.eps[90, 2]) == !beside
             @test rr.rw[70, 4] ≈ g[70, 4] rtol = 1e-13
             @test iszero(rr.csr.eps[70, 4])

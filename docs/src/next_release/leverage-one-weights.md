@@ -49,6 +49,8 @@ In a panel of 40 assets, an asset that was alone for its last 119 observations h
 
 **The factor returns under [`BlendedInverseVarianceWeights`](@ref) move when an asset is alone in its industry.** The second pass read the variance of the asset as it stood. The asset then took a share of the inverse variance part, and this share grew as the variance decayed. The weights of the other assets changed with it. Now the asset takes its capitalisation weight. The other assets share the rest of the total in the ratios that they have in a universe without it. A fit with one pass keeps its results, and so does a fit where no asset is alone in its industry.
 
+The rule starts one observation after the asset lost its last sibling. At the first observation where the asset is alone, its variance last read a true residual, so the blend still reads that variance.
+
 In a cross-section of 40 assets with `lambda = 0.5`, asset 40 was alone in its industry. Only its variance changes over the rows of this table:
 
 | Variance of asset 40 | Return of the first style before | Now |
@@ -61,7 +63,7 @@ In a cross-section of 40 assets with `lambda = 0.5`, asset 40 was alone in its i
 
 The industry keeps its return at each `lambda`. This holds too at the first observation of an asset that lists alone in its industry. Before, `lambda = 1` gave the industry no weight there, because the asset had no variance.
 
-When another asset of the industry lists or comes back, the asset keeps its capitalisation weight for one more observation. The two then share the industry, and at `lambda = 0` their weights are the capitalisation weights. An asset that is delisted loses its variance and its mark, so it lists again as a new asset.
+When another asset of the industry lists or comes back, the asset keeps its capitalisation weight for one more observation. The two then share the industry, and at `lambda = 0` their weights are the capitalisation weights. A delisting ends the mark when the variance estimator `ve` drops the history of the asset, as the exponentially weighted estimators do. The asset then lists again as a new asset. A [`SimpleVariance`](@ref) or a [`Covariance`](@ref) with `cvg = CoveragePolicy()` keeps the history. The variance after the new listing then comes from the residuals before the delisting, and the asset keeps its mark until its next residual.
 
 The mark comes from the leverage check of the regression, so `CrossSectionalLinearRegression(; leverage = false)` keeps the results of before.
 
