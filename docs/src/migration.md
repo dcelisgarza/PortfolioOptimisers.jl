@@ -3615,11 +3615,11 @@ MeanRisk(; r = [bound, MaximumDrawdown(), StandardDeviation()], opt = opt)
 
 A sweep on a later instance changes the shape of the result. `[MaximumDrawdown(), swept]`, where `swept` has `ub = Frontier(; N = 3)`, gave one portfolio and now gives three. Two instances with three points each give nine, one for each pair of bounds. Give the later instance one number for one portfolio.
 
-To keep the risk of the last release, remove the instances that the warning named. This holds for every optimiser except [`NearOptimalCentering`](@ref).
+To keep the risk of the last release, remove the instances that the warning named. The one exception is a [`NearOptimalCentering`](@ref) whose later instance has `rke = true`.
 
-The weights of [`NearOptimalCentering`](@ref) move too. Its risk targets already held each instance with `rke = true`, but its model held the first instance alone. The model now holds the same measures as the targets. No vector of measures gives the old weights back, because the old targets and the old model held different measures.
+The weights of such a [`NearOptimalCentering`](@ref) move too. Its risk targets already held each instance with `rke = true`, but its model held the first instance alone. The model now holds the same measures as the targets. No vector of measures gives the old weights back, because the old targets and the old model held different measures.
 
-**A [`WorstRealisation`](@ref) in a tail counts too.** A [`WorstRealisation`](@ref) in a tail of a [`GenericValueatRiskRange`](@ref) and a separate one each keep their bound. The separate one also keeps its risk term, so the objective moves when the range comes first and its tail has a bound. The bounds in the tails of two ranges both hold too.
+**A [`WorstRealisation`](@ref) in a tail counts too.** A [`WorstRealisation`](@ref) in a tail of a [`GenericValueatRiskRange`](@ref) and a separate one each keep their bound. The separate one also keeps its risk term, so the objective moves when the range comes first and its loss tail has a bound. The bounds in the tails of two ranges both hold too.
 
 **The key of a bound holds the position of its measure.** The position counts from 1 in the vector of risk measures, and a single measure has the position 1. The keys of an indexed measure, such as `model[:cvar_risk_1_ub]`, already had this form. A frontier adds a parameter under the same key with `_var` at its end.
 

@@ -535,7 +535,7 @@ Where:
   - `opt`: The owner of the constraint, a [`RiskConstraintOwner`](@ref).
   - `r_expr::JuMP.AbstractJuMPScalar`: The risk expression to bound.
   - `ub`: The bound. It is `nothing`, a number, a [`TrackedRiskBound`](@ref), or a [`Front_NumVec`](@ref), which is a vector of bounds or a [`Frontier`](@ref).
-  - `key::Symbol`: The Model State key that the row and the frontier entry take their keys from. It is the key of the risk expression, except for a measure whose instances share one expression.
+  - `key::Symbol`: The Model State key that the row and the frontier entry take their keys from.
   - `flag::Bool`: `true` for an upper bound and `false` for a lower bound (default: `true`).
 
 # Validation
