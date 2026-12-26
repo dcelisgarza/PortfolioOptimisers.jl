@@ -124,6 +124,10 @@ The fit then measures the duality gap of the coefficients, which bounds the dist
 
 The default `gap_tol` suits `Float64`. Over `Float32` at `theta = 1`, the rounding of the coefficients alone leaves a gap above the limit. Most fits of a [`Lasso`](@ref) then warn at their optimum, and at `theta = 0.99` they do not. Pass `Float64` data. A `gap_tol` of about `1e-4` also stops these warnings, but it can hide a fit on nearly collinear columns that stopped early.
 
+At `theta = 1` the rounding also limits the strength, for each element type. The gap compares the strength with the product of each column and the residual. The rounding of that product is at most about ``K \\epsilon \\max_{k} \\lVert \\mathbf{V}^{1/2} \\mathbf{P}_{k} \\rVert_{2} \\lVert \\mathbf{V}^{1/2} \\boldsymbol{y} \\rVert_{2}`` for ``K`` columns and the rounding unit ``\\epsilon`` of the element type.
+
+Divide this bound by the square root of `gap_tol`. Below that strength a fit can warn although its coefficients are right but for rounding, and the computer can decide whether it does. For five columns of `Float64` data the strength is at least about `1e-11` of the largest one. A wider element type, such as `BigFloat`, resolves the gap.
+
 The penalty depends on the units of each column, so the fit is not invariant to the basis of the design, and [`is_basis_invariant`](@ref) returns `false`. [`StepwiseRegression`](@ref) accepts the target under `:aic`, `:aicc` and `:bic` alone, because these criteria read the effective degrees of freedom that [`ElasticNetFit`](@ref) states.
 
 The effective degrees of freedom is the trace of the smoother on the active set of the fit. That trace is exact at a fixed strength. [`MiddleOfPath`](@ref) reads the strength off the response, so the divergence of its fit has one more term, and `sdiv` gates it. With `sdiv = nothing`, the default, the count leaves the term out. [`StrengthDivergence`](@ref) adds it. Under [`FixedStrength`](@ref) the term is zero, so `StrengthDivergence()` adds zero.

@@ -142,6 +142,7 @@ ScaleCeiling = { 1 = ["head"] }
 SchurComplementHierarchicalRiskParity = { 2 = ["ser"], 3 = ["params"] }
 SchurComplementHierarchicalRiskParityResult = { 3 = ["ser"] }
 SchurComplementParameters = { 4 = ["alg"] }
+ScheduledOnlineEstimator = { 1 = ["est"] }
 ScopedConfiguration = { 1 = ["default", "scoped"] }
 SecondMoment = { 2 = ["alg1"], 3 = ["alg2"] }
 ShrunkExpectedReturns = { 3 = ["alg"] }
@@ -154,7 +155,7 @@ SteinShrinkage = { 1 = ["alg"] }
 StepwiseRegression = { 1 = ["crit"], 2 = ["alg"], 4 = ["choice"] }
 StressCentrality = { 3 = ["ov"] }
 ThirdCentralMoment = { 2 = ["w"], 3 = ["mu"], 4 = ["ve"] }
-TimeDependent = { 1 = ["val"] }
+TimeDependent = { 1 = ["val"], 2 = ["default"] }
 TrackingError = { 1 = ["tr"], 3 = ["alg"] }
 TrackingRiskMeasure = { 2 = ["tr"], 3 = ["alg"] }
 Turnover = { 2 = ["val"] }

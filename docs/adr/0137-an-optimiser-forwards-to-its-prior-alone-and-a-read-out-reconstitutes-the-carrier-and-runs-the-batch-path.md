@@ -360,3 +360,12 @@ refusal into an `OptimisationFailure` (ADR 0117, amendment of #2503).
   `read_folded_prior` puts a `LowOrderPrior` with `NaN` at every entry in `pe`. The solve meets
   the `NoInvestableAssetError` of `investable_mask` inside `optimise`, and the fallback chain
   runs, as in the batch solve over the same window.
+
+## Amendment (2026-12-22, #2861)
+
+[#2861](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/2861) lets the fold loop take a schedule
+on `pe` and a schedule of optimisers: it fits a new entry again from the rows of the fold. The refusal
+in *What the step refuses, and why* stays for a step taken by hand. The amendment of
+that date to
+[ADR 0140](0140-a-walk-forward-declares-its-fold-fit-and-the-online-arm-threads-the-estimator-from-a-cold-start.md)
+holds the rule.

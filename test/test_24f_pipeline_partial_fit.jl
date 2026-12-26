@@ -388,10 +388,18 @@ what keeps the JuMP families cheap.
     @testset "The closing identity through the Pipeline: online equals batch, fold for fold" begin
         prep = (PriceGapFill(), PricesToReturns())
         sched = TimeDependent([iseven(i) ? mr : hrp for i in 1:n_splits(online_cv, pr)])
+        shrunk = EmpiricalPrior(; me = ShrunkExpectedReturns())
+        pes = TimeDependent([iseven(i) ? EmpiricalPrior() : shrunk
+                             for i in 1:n_splits(online_cv, pr)])
         pipes = (Pipeline(; steps = (prep..., EmpiricalPrior(), mr)),
                  Pipeline(; steps = (prep..., EmpiricalPrior(), hrp)),
                  Pipeline(; steps = (prep..., EmpiricalPrior(), sched)),
                  Pipeline(; steps = (prep..., mr)),
+                 # The two schedules that swap the owner of the rows.
+                 Pipeline(; steps = (prep..., sched)),
+                 Pipeline(;
+                          steps = (prep...,
+                                   MeanRisk(; opt = JuMPOptimiser(; pe = pes, slv = slv)))),
                  Pipeline(;
                           steps = (prep...,
                                    ScoreSelector(; score = MeanReturn(),
@@ -715,24 +723,15 @@ what keeps the JuMP families cheap.
             return isnothing(err) ? "" : err.msg
         end
         prep = (PriceGapFill(), PricesToReturns())
-        # A schedule that owns the rows.
+        # A schedule that owns the rows runs, and an entry that is a precomputed result does
+        # not, because it holds no rows.
         n = n_splits(online_cv, pr)
-        sched = TimeDependent([isodd(i) ? mr : hrp for i in 1:n])
+        held = optimise(InverseVolatility(), rd)
+        sched = TimeDependent([isodd(i) ? hrp : held for i in 1:n])
         msg = refusal(() -> cross_val_predict(Pipeline(; steps = (prep..., sched)), pr,
                                               online_cv))
-        @test occursin("TimeDependent", msg) && occursin("prior step", msg)
+        @test occursin("precomputed", msg) && occursin("prior step", msg)
         @test occursin("a batch scheme, such as `IndexWalkForward`", msg)
-        # With a prior step before it, the schedule composes (pinned above); a schedule on
-        # the owner optimiser's prior does not.
-        msg = refusal(() -> cross_val_predict(Pipeline(;
-                                                       steps = (prep...,
-                                                                MeanRisk(;
-                                                                         opt = JuMPOptimiser(;
-                                                                                             pe = TimeDependent(fill(EmpiricalPrior(),
-                                                                                                                     n)),
-                                                                                             slv = slv)))),
-                                              pr, online_cv))
-        @test occursin("TimeDependent", msg) && occursin("pe", msg)
         # A callable data-slot step.
         cal = PipelineStep(; est = ctx -> ctx.returns, reads = (:returns,),
                            writes = :returns)
@@ -843,6 +842,18 @@ what keeps the JuMP families cheap.
         # drop the wrapper and fold the prior with no cap.
         msg = refusal(() -> po.partial_fit!(Pipeline(; steps = (cpe, hrp)), rows(rd, 1:80)))
         @test occursin("`prior` step", msg) && occursin("warm-up", msg)
+        # So is one in a step after the owner, beside a schedule of another field. The
+        # entries of a schedule of the prior there are not read.
+        after(pe; kw...) = Pipeline(;
+                                    steps = (EmpiricalPrior(),
+                                             MeanRisk(;
+                                                      opt = JuMPOptimiser(; pe = pe,
+                                                                          slv = slv, kw...))))
+        wbs = TimeDependent([WeightBounds() for _ in 1:n])
+        msg = refusal(() -> po.partial_fit!(after(cpe; wb = wbs), rows(rd, 1:80)))
+        @test occursin("`opt.opt.pe` step", msg) && occursin("warm-up", msg)
+        kept = po.partial_fit!(after(TimeDependent(fill(cpe, n))), rows(rd, 1:80))
+        @test !isnothing(kept.cache)
         # A cold pipeline holds no timestamps, whatever its owner.
         @test isnothing(po.held_timestamps(Pipeline(;
                                                     steps = (prep..., EmpiricalPrior(),

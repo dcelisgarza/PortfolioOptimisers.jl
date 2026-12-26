@@ -780,7 +780,7 @@ So each diagonal entry of ``\\hat{\\mathbf{\\Sigma}}`` is the square of the pred
  3. Call `Statistics.cor(library_covariance_estimator(ce.ce), X; dims = 1, mean = mean, iv = iv, kwargs...)`. The result is `sigma`, the base correlation matrix. The call forwards the oriented `iv`, so a base estimator that reads its own implied volatility series receives it. A nested [`ImpliedVolatility`](@ref) is such an estimator. Each other estimator of the library takes `iv` into its own `kwargs...` and does not read it.
  4. Divide `iv` by `sqrt(ce.ppy)`. This converts the annual implied volatility to the frequency of `X`.
  5. Call [`predict_realised_vols`](@ref) with `ce.alg`. The result replaces `iv`, and holds one predicted realised volatility for each asset. The implied volatilities are the second argument, and the returns are the third.
- 6. Scale `sigma` in place with `StatsBase.cor2cov!`, which applies the closed form above.
+ 6. Scale `sigma` in place with [`cor2cov_zero!`](@ref), which applies the closed form above. An asset with a predicted volatility of zero has a zero row and column, also when its base correlation is `NaN`.
 
 # Arguments
 
@@ -809,6 +809,7 @@ So each diagonal entry of ``\\hat{\\mathbf{\\Sigma}}`` is the square of the pred
 
   - [`ImpliedVolatility`](@ref)
   - [`predict_realised_vols`](@ref)
+  - [`cor2cov_zero!`](@ref)
   - [`cor(ce::ImpliedVolatility, X::MatNum; dims::Int = 1, mean = nothing, iv::Option{<:MatNum} = nothing, ivpa::Option{<:Num_VecNum} = nothing, kwargs...)`](@ref)
 """
 function Statistics.cov(ce::ImpliedVolatility, X::MatNum; dims::Int = 1, mean = nothing,
@@ -823,8 +824,7 @@ function Statistics.cov(ce::ImpliedVolatility, X::MatNum; dims::Int = 1, mean = 
                            dims_oriented_keywords(dims; mean = mean, kwargs...)...)
     iv = iv / sqrt(ce.ppy)
     iv = predict_realised_vols(ce.alg, iv, X, ivpa)
-    StatsBase.cor2cov!(sigma, iv)
-    return sigma
+    return cor2cov_zero!(sigma, iv)
 end
 """
     Statistics.cor(ce::ImpliedVolatility, X::MatNum; dims::Int = 1, mean = nothing,

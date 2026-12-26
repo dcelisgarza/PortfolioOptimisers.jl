@@ -348,7 +348,7 @@ end
 
 View a field of a [`WeightsToShares`](@ref) step at the assets `i`.
 
-A value goes through [`port_opt_view`](@ref): a fee views its per-asset entries, a number stays, and an [`AssetRedistribution`](@ref) maps its positions. An Investable Mask takes its entries `i` as a `BitVector`, a plain function stays, and a [`TimeDependent`](@ref) schedule views each entry and its `default`.
+A value goes through [`port_opt_view`](@ref): a fee views its per-asset entries, a number stays, and an [`AssetRedistribution`](@ref) maps its positions. An Investable Mask takes its entries `i` as a `BitVector`, and a plain function stays. A [`TimeDependent`](@ref) schedule views each entry, the value of a constant function `Returns(x)`, and its `default`.
 
 Internal machinery, not part of the user-facing API.
 
@@ -363,8 +363,10 @@ function allocation_input_view(td::TimeDependent, i)
     v = td.val
     if isa(v, AbstractVector)
         v = [allocation_input_view(x, i) for x in v]
+    elseif isa(v, Base.Returns)
+        v = Returns(allocation_input_view(v.value, i))
     end
-    return TimeDependent(v, td.bind; default = allocation_input_view(td.default, i))
+    return rebuild_struct(td, (; val = v, default = allocation_input_view(td.default, i)))
 end
 """
     is_time_dependent(s::WeightsToShares) -> Bool
@@ -570,7 +572,9 @@ end
 """
     allocation_pipeline(pipe) -> Pipeline
 
-Return the [`Pipeline`](@ref) that an entry reads: the pipeline itself, the pipeline of an `Online(pipe)`, or the pipeline that a `Resume(res)` carries.
+Return the [`Pipeline`](@ref) that an entry reads.
+
+It is the pipeline itself, the pipeline of an `Online(pipe)`, the pipeline that a `Resume(res)` carries, or the configuration of a [`ScheduledOnlineEstimator`](@ref).
 
 Internal machinery, not part of the user-facing API.
 
@@ -581,6 +585,7 @@ Internal machinery, not part of the user-facing API.
 allocation_pipeline(p::Pipeline) = p
 allocation_pipeline(o::Online) = allocation_pipeline(o.est)
 allocation_pipeline(r::Resume) = allocation_pipeline(r.opt)
+allocation_pipeline(est::ScheduledOnlineEstimator) = allocation_pipeline(est.est)
 """
     assert_allocation_entry(pipe, data::Prices_RR) -> Nothing
 

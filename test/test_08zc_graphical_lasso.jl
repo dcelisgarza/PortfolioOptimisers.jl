@@ -133,14 +133,15 @@ end
     # Two assets: the entry moves towards zero by the strength.
     X = gl_sample(StableRNG(11), 50, 2)
     S = cor(X)[1, 2]
-    for g in (0.1 * abs(S), 0.9 * abs(S), abs(S), 1.5)
+    for g in (0.1 * abs(S), 0.9 * abs(S), abs(S), abs(S) * (1 + 1e-12), 1.5)
         fit = gl_fit(X, g)
         w = sign(S) * max(abs(S) - g, 0)
         @test isapprox(cor(GraphicalLassoCovariance(;
                                                     strength = FixedStrength(; gamma = g)),
                            X), [1 w; w 1]; atol = 1e-14)
         @test isapprox(fit.theta, inv(fit.sigma); rtol = 1e-12)
-        @test (g >= abs(S)) == iszero(fit.theta[1, 2])
+        # At the entry itself the rounding of the BLAS kernel decides whether it is zero.
+        g == abs(S) || @test (g > abs(S)) == iszero(fit.theta[1, 2])
     end
     # On the covariances the entry moves by the strength itself.
     C = cov(X)
@@ -255,7 +256,17 @@ end
     k = [1:3; 5:9]
     ce = GraphicalLassoCovariance()
     fit, ref = graphical_lasso(ce, Xc), graphical_lasso(ce, X)
-    @test fit.sigma[k, k] == ref.sigma && fit.theta[k, k] == ref.theta
+    # A BLAS kernel can round an entry of the sample covariance in another way when its column has
+    # another position. The error of a fit is of the size of the square root of its gap.
+    tol = sqrt(ce.gap_tol)
+    @test isapprox(fit.sigma[k, k], ref.sigma; rtol = tol)
+    @test isapprox(fit.theta[k, k], ref.theta; rtol = tol)
+    # From one covariance matrix the two fits have equal bits.
+    S = cov(ce.ce, X)
+    Sc = zeros(9, 9)
+    Sc[k, k] = S
+    fc, fr = (GLP.graphical_lasso_fit!(ce, s, nothing) for s in (Sc, S))
+    @test fc.sigma[k, k] == fr.sigma && fc.theta[k, k] == fr.theta
     @test iszero(fit.sigma[4, :]) && iszero(fit.sigma[:, 4])
     @test fit.theta[4, 4] == Inf && iszero(fit.theta[4, k]) && iszero(fit.theta[k, 4])
     @test isnan(cor(ce, Xc)[4, 4])
@@ -406,8 +417,17 @@ end
     @test f0.sigma[k, k] == fz.sigma[k, k] && f0.theta[k, k] == fz.theta[k, k]
     @test iszero(cov(raw(OffDiagonalPenalty()), Xc)[5, :])
     @test vec(var(raw(FullMatrixPenalty()), Xc)) == diag(fz.sigma)
-    # A Gerber estimator raises the variance of a constant asset to the square of `eps`, and the
-    # rule still finds the asset.
+    # The returns of a cash account differ by round-off, so its variance is not zero, and the rule
+    # still finds the asset.
+    p = 100 .* cumprod(fill(1.0001, 31))
+    Xr = hcat(X[:, 1:4], p[2:end] ./ p[1:30] .- 1, X[:, 5:12])
+    for inner in
+        (Covariance(), GerberCovariance(), GerberIQCovariance(), SmythBrobyCovariance())
+        @test 0 < cov(inner, Xr)[5, 5] <= abs2(2 * eps())
+        g0 = graphical_lasso(raw(keep, inner), Xr)
+        @test iszero(g0.sigma[5, :]) && iszero(g0.sigma[:, 5]) && g0.theta[5, 5] == Inf
+    end
+    # A Gerber estimator gives a constant asset a variance of zero, as `Covariance` does.
     for inner in (GerberCovariance(), GerberIQCovariance(), SmythBrobyCovariance())
         fg, g0 = graphical_lasso(raw(FullMatrixPenalty(), inner), Xc),
                  graphical_lasso(raw(keep, inner), Xc)
