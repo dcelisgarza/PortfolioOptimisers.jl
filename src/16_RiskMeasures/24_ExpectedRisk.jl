@@ -833,7 +833,7 @@ end
 
 Evaluate a risk measure on a net return series that the caller already formed.
 
-For a measure whose [`supports_precomputed_returns`](@ref) is `true`, the function returns `r(X)`. For any other measure it raises an `ArgumentError` that says why. Without the check, a [`WeightsInput`](@ref) measure would read `X` as weights, and a moment measure with a per-asset `mu` would raise a `MethodError` that does not say what is wrong. The internal callers that hold a series, such as the scoring of a cross-validation prediction, call this function and not the functor.
+For a measure whose [`supports_precomputed_returns`](@ref) is `true`, the function returns `r(X)`. For any other measure it raises an `ArgumentError` that says why. Without the check, a [`WeightsInput`](@ref) measure would read `X` as weights, and a moment measure with a per-asset `mu` would raise a `MethodError` that does not say what is wrong. The ratio measures, which evaluate each half on the series, call this function and not the functor.
 
 The series `X` must be finite. The function does not check it, because the three ratio kernels call it for each half at every evaluation. A caller that holds the series of a fold or of a path calls [`realised_risk`](@ref), which gives `NaN` for a series with a gap.
 
@@ -1919,7 +1919,8 @@ A fold whose optimisation result carries a population of weight vectors forms on
 """
 function rolling_window_measure(r::BaseRM_VecBaseRM, ret::VecVecNum, window::Integer;
                                 kwargs...)
-    return [rolling_window_measure(r, reti, window; kwargs...) for reti in ret]
+    return promoted_entries([rolling_window_measure(r, reti, window; kwargs...)
+                             for reti in ret])
 end
 
 export number_effective_assets, risk_contribution, risk_gradient, factor_risk_contribution,

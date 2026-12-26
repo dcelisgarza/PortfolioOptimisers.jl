@@ -1389,7 +1389,9 @@ function stack_summaries(rs::AbstractVector{<:PerformanceSummaryResult},
     # The field travels as a `Val`, so its name is a constant and each column is inferred.
     col(::Val{F}) where {F} = [getfield(r, F) for r in rs]
     ks = keys(opts.measures)
-    risk = NamedTuple{ks}(Tuple([r.risk[k] for r in rs] for k in ks))
+    # A series with a gap answers `NaN` in its own type, and a full series can answer in a
+    # wider one, so the columns of the measures take one number type.
+    risk = NamedTuple{ks}(Tuple(promoted_entries([r.risk[k] for r in rs]) for k in ks))
     return PerformanceSummaryResult(col(Val(:names)), col(Val(:paths)), col(Val(:members)),
                                     col(Val(:date0)), col(Val(:date1)),
                                     col(Val(:n_periods)), opts.ppy, opts.alpha,
@@ -1397,7 +1399,8 @@ function stack_summaries(rs::AbstractVector{<:PerformanceSummaryResult},
                                     col(Val(:ann_return)), col(Val(:ann_volatility)),
                                     col(Val(:sharpe)), col(Val(:sharpe_stderr)),
                                     col(Val(:sortino)), col(Val(:calmar)),
-                                    col(Val(:max_drawdown)), col(Val(:cvar)),
+                                    col(Val(:max_drawdown)),
+                                    promoted_entries(col(Val(:cvar))),
                                     col(Val(:excess_ret)), col(Val(:tracking_error)),
                                     col(Val(:information_ratio)), col(Val(:turnover)),
                                     col(Val(:n_eff)), col(Val(:long_exposure)),

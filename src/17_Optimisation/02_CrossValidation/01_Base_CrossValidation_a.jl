@@ -1449,7 +1449,8 @@ Maps the multi-period method over `preds`, so each path is rolled on its own ser
 """
 function rolling_window_measure(r::BaseRM_VecBaseRM, preds::VecMPredRes, window::Integer;
                                 kwargs...)
-    return [rolling_window_measure(r, pred, window; kwargs...) for pred in preds]
+    return promoted_entries([rolling_window_measure(r, pred, window; kwargs...)
+                             for pred in preds])
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -1476,7 +1477,8 @@ Rolls `r` over each member of `ppred.pred`, as [`expected_risk`](@ref) does on t
 """
 function rolling_window_measure(r::BaseRM_VecBaseRM, ppred::PopulationPredictionResult,
                                 window::Integer; kwargs...)
-    return [rolling_window_measure(r, p, window; kwargs...) for p in ppred.pred]
+    return promoted_entries([rolling_window_measure(r, p, window; kwargs...)
+                             for p in ppred.pred])
 end
 """
     sort_by_measure(sca::Option{<:Sca_VecToScaM}, ppred::PopulationPredictionResult,

@@ -1333,7 +1333,12 @@ function residual_fill_value(::ZeroResidualFill, S::MatNum, ::Integer)
     return zero(eltype(S))
 end
 """
-$(DocStringExtensions.TYPEDSIGNATURES)
+    cross_sectional_standardised_residuals(eps::MatNum, vs::MatNum,
+                                           amsk::AbstractMatrix{Bool},
+                                           fill::Nothing) -> Matrix{<:Real}
+    cross_sectional_standardised_residuals(eps::MatNum, vs::MatNum,
+                                           amsk::AbstractMatrix{Bool},
+                                           fill::AbstractResidualFillRule) -> Matrix{<:Real}
 
 Return the standardised idiosyncratic returns a scenario set is rebuilt from.
 

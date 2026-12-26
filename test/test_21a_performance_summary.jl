@@ -138,6 +138,15 @@ end
     @test all(isfinite, values(full.risk))
     # Each entry of a call has its own answer.
     @test isnan.(performance_summary([ret, gapped]).cvar) == [false, true]
+    # The level of the measure is a `Float64`, and the `NaN` of a gapped `Float32` series is a
+    # `Float32`. The columns of the entries have one number type.
+    ret32 = Float32.(ret)
+    gapped32 = Float32.(gapped)
+    s32 = performance_summary([ret32, gapped32]; measures = ms)
+    @test eltype(s32.cvar) === Float64
+    @test all(v -> eltype(v) === Float64, values(s32.risk))
+    @test isnan.(s32.cvar) == [false, true]
+    @test s32.cvar[1] == performance_summary(ret32; measures = ms).cvar
 end
 @testset "#1333: a constant series and a constant excess series give NaN ratios" begin
     # The mean of equal values can round off them: `mean(fill(0.1, 3))` is

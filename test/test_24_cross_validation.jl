@@ -1869,6 +1869,13 @@
             @test eltype(rks) === Float64
             @test isnan.(rks) == [true, false]
         end
+        # The rolling measure of many series is a vector of vectors of one number type, also
+        # when every window of one series holds the gap.
+        for many in ([x, xg], paths, PopulationPredictionResult(; pred = paths))
+            vs = PO.rolling_window_measure(r, many, length(x))
+            @test isa(vs, Vector{Vector{Float64}})
+            @test sum(v -> count(isnan, v), vs) == 1
+        end
         # One number type comes back as it is.
         @test PO.promoted_entries(full) === full
         @test PO.promoted_entries(Real[]) == Real[]
