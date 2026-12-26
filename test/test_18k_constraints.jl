@@ -442,6 +442,31 @@ end
         @test iszero(res.w[6]) && held(S3 * res.w) == 1
     end
 
+    # A sorted unique-entry group limits the sector that each number names, and gives the
+    # answer of the group in the order of the first use, also in a view that drops a sector
+    # and in one that changes the first use (#3139).
+    grp = ["g2", "g1", "g3", "g1", "g2", "g3"]
+    ord_sets(ux) = UniverseSets(; dict = Dict("nx" => nxc, "nx_grp" => grp, "ux_grp" => ux))
+    s_sort, s_use = ord_sets(["g1", "g2", "g3"]), ord_sets(["g2", "g1", "g3"])
+    for i in (1:6, [2, 3, 4, 6], 2:6)
+        rdi = ReturnsResult(; nx = nxc[i], X = Xc[:, i])
+        for g in ("g1", "g3")
+            ws = map((s_sort, s_use)) do s
+                res = solve_c(rdi; sets = PortfolioOptimisers.port_opt_view(s, i),
+                              sgcarde = LinearConstraintEstimator(; val = "$g == 1",
+                                                                  key = "ux_grp"),
+                              sglt = ThresholdEstimator(; val = [g => 0.7], key = "ux_grp"),
+                              sgmtx = AssetSetsMatrixEstimator(; val = "nx_grp"))
+                @test sum(res.w[grp[i] .== g]) >= 0.7 - 1e-7
+                return res.w
+            end
+            @test isapprox(ws[1], ws[2]; rtol = 1e-6)
+        end
+    end
+    # The threshold binds: without it the sector holds less.
+    w_free = solve_c().w
+    @test all(g -> sum(w_free[grp .== g]) < 0.7, ("g1", "g3"))
+
     # Each sub-group method with nothing to add returns before it reads the model.
     m = JuMP.Model()
     wbc = WeightBounds(; lb = 0.0, ub = 1.0)

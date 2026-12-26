@@ -3000,7 +3000,7 @@ using Accessors: Accessors
             @test_throws ArgumentError PO.sets_with_entry(outer, "nx", ["_1", "_2"])
         end
     end
-    @testset "A unique-entry group is the unique list of its partition (#3139)" begin
+    @testset "A unique-entry group lists each entry of its partition once (#3139)" begin
         PO = PortfolioOptimisers
         base = Dict("nx" => ["A", "B", "C"], "nx_s" => ["x", "y", "x"],
                     "nf" => ["F1", "F2", "F3"], "nf_s" => ["x", "y", "x"],
@@ -3009,11 +3009,20 @@ using Accessors: Accessors
         for (u, p) in ("ux" => "nx", "uf" => "nf", "ucf" => "ncf")
             @test us(u * "_s" => ["x", "y"]).dict[u * "_s"] == ["x", "y"]
             @test us(u => base[p]).dict[u] == base[p]
-            # An entry that is missing, one too many, one twice, and another order.
-            for v in (["x"], ["x", "y", "z"], ["x", "y", "x"], ["y", "x"], String[])
-                e = @test_throws ArgumentError us(u * "_s" => v)
-                @test occursin("`$(u)_s` does not list the unique entries of its partition `$(p)_s`",
+            # Another order is valid, and the list stays as the user wrote it.
+            for v in (["y", "x"], ("y", "x"))
+                s = UniverseSets(;
+                                 dict = merge(Dict{String, Any}(base), Dict(u * "_s" => v)))
+                @test s.dict[u * "_s"] === v
+            end
+            # An entry that is missing, one too many, one twice, and one of another partition.
+            for v in (["x"], ["x", "y", "z"], ["x", "y", "x"], ["x", "x"], ["x", "z"],
+                      ("x", "x"), String[])
+                d = merge(Dict{String, Any}(base), Dict(u * "_s" => v))
+                e = @test_throws ArgumentError UniverseSets(; dict = d)
+                @test occursin("`$(u)_s` does not list each entry of its partition `$(p)_s` once",
                                e.value.msg)
+                @test occursin("unique(dict[$(p)_s]) => [\"x\", \"y\"]", e.value.msg)
             end
             @test_throws ArgumentError us(u => base[p][2:2])
         end
@@ -3027,6 +3036,82 @@ using Accessors: Accessors
                                dict = Dict{String, Any}("nx" => ["A", "B"],
                                                         "nx_c" => [2, 1], "ux_c" => (2, 1))),
                   UniverseSets)
+    end
+    @testset "The order of a unique-entry group is the order of the rows (#3139)" begin
+        PO = PortfolioOptimisers
+        sector = ["Tech", "Fin", "Energy", "Fin", "Tech", "Energy"]
+        val = Dict("Tech" => 0.1, "Fin" => 0.2, "Energy" => 0.3)
+        # The numbers of a key over the group, read back through the rows of the matrix, act on
+        # the assets of the sector that each number names.
+        function numbers_agree(s)
+            A = asset_sets_matrix("nx_sector", s)
+            labels, groups = s.dict["nx_sector"], s.dict["ux_sector"]
+            t = threshold_constraints(ThresholdEstimator(;
+                                                         val = [g => val[g] for g in groups],
+                                                         key = "ux_sector"), s)
+            @test transpose(A) * t.val == [val[l] for l in labels]
+            for g in groups
+                lce = LinearConstraintEstimator(; val = "$g <= 1", key = "ux_sector")
+                lc = linear_constraints(lce, s; datatype = Int)
+                @test lc.ineq.A * A == transpose(labels .== g)
+            end
+            # An estimator gives the rows of its key.
+            @test asset_sets_matrix(AssetSetsMatrixEstimator(; val = "nx_sector"), s) == A
+        end
+        rows(labels, groups) = [l == g for g in groups, l in labels]
+        for ux in (["Energy", "Fin", "Tech"], ("Energy", "Fin", "Tech"),
+                   ["Tech", "Fin", "Energy"], ["Fin", "Energy", "Tech"])
+            s = UniverseSets(;
+                             dict = Dict{String, Any}("nx" =>
+                                                          ["A", "B", "C", "D", "E", "F"],
+                                                      "nx_sector" => sector,
+                                                      "ux_sector" => ux))
+            @test asset_sets_matrix("nx_sector", s) == rows(sector, ux)
+            # A key names a vector, so a tuple group orders the rows and is no key.
+            isa(ux, Tuple) || numbers_agree(s)
+            # `[2, 4, 3]` drops a sector, `2:6` changes the first use, and the rest are the whole
+            # universe, one asset and none. A view of a view keeps the order too.
+            for i in ([2, 4, 3], 2:6, [6, 5, 4], :, [5], Int[])
+                v = PO.port_opt_view(s, i)
+                left = [g for g in ux if g in sector[i]]
+                @test v.dict["ux_sector"] == left
+                @test v.dict["ux_sector"] isa Vector{String}
+                @test asset_sets_matrix("nx_sector", v) == rows(sector[i], left)
+                isempty(left) || numbers_agree(v)
+            end
+            @test PO.port_opt_view(PO.port_opt_view(s, 2:6), [2, 4]).dict["ux_sector"] ==
+                  [g for g in ux if g in ("Energy", "Tech")]
+        end
+        # The group of the whole axis is the partition itself.
+        s = UniverseSets(; dict = Dict("nx" => ["A", "B"], "ux" => ["B", "A"]))
+        @test asset_sets_matrix("nx", s) == [0 1; 1 0]
+        # With no group of the partition, the rows have the order of the first use. A key with
+        # no prefix has no group, also when a name looks like one.
+        s = UniverseSets(;
+                         dict = Dict("nx" => ["A", "B"], "nx_s" => ["y", "x"],
+                                     "grp" => ["y", "x"], "nxgrp" => ["x", "y"],
+                                     "uxgrp" => ["x", "y"]))
+        for k in ("nx_s", "grp")
+            @test asset_sets_matrix(k, s) == [1 0; 0 1]
+        end
+        # Other keys give the same answer.
+        s = UniverseSets(; xkey = "assets", uxkey = "groups",
+                         dict = Dict("assets" => ["A", "B"], "assets_s" => ["y", "x"],
+                                     "groups_s" => ["x", "y"]))
+        @test asset_sets_matrix("assets_s", s) == [0 1; 1 0]
+        # A constraint over a factor group gives its numbers in the order of the group, and an
+        # asset view does not change that group.
+        for (p, u) in ("nf" => "uf", "ncf" => "ucf")
+            s = UniverseSets(;
+                             dict = Dict("nx" => ["A", "B"], p => ["F1", "F2", "F3"],
+                                         p * "_s" => ["y", "x", "y"],
+                                         u * "_s" => ["x", "y"]))
+            lce = LinearConstraintEstimator(; val = "x + 2 * y <= 1", key = u * "_s")
+            for t in (s, PO.port_opt_view(s, [2]))
+                @test t.dict[u * "_s"] === s.dict[u * "_s"]
+                @test linear_constraints(lce, t).ineq.A == [1.0 2.0]
+            end
+        end
     end
     @testset "factor_axis_key" begin
         sets = UniverseSets(;

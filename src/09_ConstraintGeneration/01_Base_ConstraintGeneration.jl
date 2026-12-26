@@ -528,9 +528,9 @@ end
 """
     assert_unique_entry_groups(dict::AbstractDict, ks::NamedTuple) -> Nothing
 
-Assert that each unique-entry group lists the unique entries of its partition, in the order of their first use.
+Assert that each unique-entry group lists each entry of its partition once.
 
-A view of a [`UniverseSets`](@ref) writes a unique-entry group of the asset axis again from its partition. A group with another list then has one meaning before the view and another after it. The order is part of the rule. [`asset_sets_matrix`](@ref) gives one row for each unique entry of the partition in that order. A constraint over the group puts its coefficients in the order of the group.
+A constraint over the group needs one number for each row of [`asset_sets_matrix`](@ref). A group that lacks an entry or repeats one breaks this rule, and so does an entry that the partition does not have. The order of the group is free. The matrix and a view of a [`UniverseSets`](@ref) follow it, through [`partition_groups`](@ref).
 
 # Arguments
 
@@ -539,7 +539,7 @@ A view of a [`UniverseSets`](@ref) writes a unique-entry group of the asset axis
 
 # Validation
 
-  - For each key `k` of `dict` that starts with `uxkey`, `dict[k]` equals `unique(dict[xkey * chopprefix(k, uxkey)])`. The same rule holds for `utfkey` with `tfkey`, and for `ucfkey` with `cfkey`. An `ArgumentError` that gives the group, the partition and the list is thrown otherwise.
+  - For each key `k` of `dict` that starts with `uxkey`, `dict[k]` has the entries of `unique(dict[xkey * chopprefix(k, uxkey)])`, each of them once, in any order. The same rule holds for `utfkey` with `tfkey`, and for `ucfkey` with `cfkey`. An `ArgumentError` that gives the group, the partition and the list is thrown otherwise.
 
 # Returns
 
@@ -548,13 +548,13 @@ A view of a [`UniverseSets`](@ref) writes a unique-entry group of the asset axis
 # Examples
 
 ```jldoctest
-julia> d = Dict("nx" => ["A", "B"], "nx_s" => ["x", "y"], "ux_s" => ["x", "y"]);
+julia> d = Dict("nx" => ["A", "B"], "nx_s" => ["x", "y"], "ux_s" => ["y", "x"]);
 
 julia> ks = PortfolioOptimisers.SETS_KEY_DEFAULTS;
 
 julia> PortfolioOptimisers.assert_unique_entry_groups(d, ks)
 
-julia> d["ux_s"] = ["y", "x"];
+julia> d["ux_s"] = ["y"];
 
 julia> try
            PortfolioOptimisers.assert_unique_entry_groups(d, ks)
@@ -568,6 +568,7 @@ ArgumentError
 
   - [`assert_sets_names`](@ref)
   - [`asset_sets_matrix`](@ref)
+  - [`partition_groups`](@ref)
   - [`UniverseSets`](@ref)
 """
 function assert_unique_entry_groups(dict::AbstractDict, ks::NamedTuple)::Nothing
@@ -575,10 +576,9 @@ function assert_unique_entry_groups(dict::AbstractDict, ks::NamedTuple)::Nothing
     for (p, u) in prefixes, k in Iterators.filter(startswith(u), keys(dict))
         part = p * chopprefix(k, u)
         group, entries = dict[k], unique(dict[part])
-        # Entry by entry, so that a tuple is a list too.
-        @argcheck(length(group) == length(entries) &&
-                  all(splat(isequal), zip(group, entries)),
-                  ArgumentError("the unique-entry group `$k` does not list the unique entries of its partition `$part` in the order of their first use. It would name other entries than the partition, or name them in another order. Got\ndict[$k] => $group\nunique(dict[$part]) => $entries\nWrite `$k => unique(dict[\"$part\"])`, or give a plain group a name that does not start with `$u`."))
+        # `entries` holds no entry twice, so with equal lengths the group holds none twice.
+        @argcheck(length(group) == length(entries) && isempty(setdiff(entries, group)),
+                  ArgumentError("the unique-entry group `$k` does not list each entry of its partition `$part` once. It lacks an entry, repeats one, or names one that the partition does not have. Got\ndict[$k] => $group\nunique(dict[$part]) => $entries\nWrite the entries of `unique(dict[\"$part\"])`, in any order, or give a plain group a name that does not start with `$u`."))
     end
     return nothing
 end

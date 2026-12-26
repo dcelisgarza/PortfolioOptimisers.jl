@@ -169,11 +169,18 @@ departs, so without the rule the refusal would come in the middle of a fit.
 key field, and it adds `"_"` to a key until no name equals it. For a step over the nodes of an
 Exogenous Graph, the nodes are names too.
 
-**A unique-entry group is `unique` of its partition.** A view writes a `ux` group again from its
-partition. With `"nx" => ["A", "B", "C"]` and `"ux" => ["B"]`, `"ux <= 0.3"` capped `B`, and in a
-view of `A` and `B` it capped `A + B`. The constructor now refuses a list that differs. The order
-counts, because `asset_sets_matrix` gives its rows in the order of `unique`, and a constraint over
-the group gives its coefficients in the order of the group. The rule is the same on the three axes.
+**A unique-entry group lists each entry of its partition once.** A view wrote a `ux` group again
+from its partition. With `"nx" => ["A", "B", "C"]` and `"ux" => ["B"]`, `"ux <= 0.3"` capped `B`,
+and in a view of `A` and `B` it capped `A + B`. The constructor now refuses a list with other
+entries. The rule is the same on the three axes.
+
+**The order of a unique-entry group is free, and it is the one order.** A constraint over
+`"ux_sector"` gives its numbers in the order that the user declared. `asset_sets_matrix` gave its
+rows in the order of `unique`, and a view wrote the group again in that order. So a sorted group
+gave the limit of one sector to another. A refusal of the order was built first and rejected,
+because the library can read the order that the user states. `partition_groups` now gives the order
+to the matrix and to the view. The factor axes need no change: no function makes rows from a
+partition of a factor axis, and a view does not change a factor group.
 
 The rule does not reach a list that only a consumer reads as an axis: a plain group under the
 `key` field of an estimator, or the nodes of a graph. The constructor cannot know which group is

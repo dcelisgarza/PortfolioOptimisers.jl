@@ -3,7 +3,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Names the Universe Sets key whose groups become the rows of a binary asset-group membership matrix.
 
-[`asset_sets_matrix`](@ref) reads the key from a [`UniverseSets`](@ref). It returns one row for each distinct group value and one column for each asset. A row is the indicator of one group, and a sub-group constraint sums over the assets that the row marks.
+[`asset_sets_matrix`](@ref) reads the key from a [`UniverseSets`](@ref). It returns one row for each distinct group value and one column for each asset. The rows have the order of the unique-entry group of the key, such as `"ux_sector"` for `"nx_sector"`, when the sets hold that group. A row is the indicator of one group, and a sub-group constraint sums over the assets that the row marks.
 
 The field `on` limits the matrix to some assets. It names assets or groups of `sets.dict`, and only the assets that it names give rows. A group of the key that holds none of these assets gives no row. So one key of issuers can serve two rules: a rule over the standard issuers and a rule over the issuers of covered bonds, see [`ConcentrationLimitEstimator`](@ref).
 
@@ -158,17 +158,78 @@ function taxonomy_column(sets::UniverseSets, key::AbstractString, need::Abstract
     return sets.dict[key]
 end
 """
+    partition_groups(sets::UniverseSets, key::AbstractString, labels::AbstractVector) -> AbstractVector
+
+Return the groups that occur in `labels`, in the order of the unique-entry group of the partition `key`.
+
+A constraint or a threshold over a unique-entry group, such as `"ux_sector"`, gives its numbers in the order of the list that the user declared. The rows of [`asset_sets_matrix`](@ref) and the list in a view of a [`UniverseSets`](@ref) must have the same order, or a number acts on another group. Both read the order from this function, and no other function chooses it.
+
+# Algorithm
+
+ 1. When `key` starts with `sets.xkey`, read the unique-entry group of the partition from `sets.dict`. Its key has the prefix `sets.uxkey` in place of `sets.xkey`.
+ 2. When `sets.dict` holds no such group, return `unique(labels)`, the groups in the order of their first use.
+ 3. Otherwise return the entries of the group that occur in `labels`, in the order of the group.
+
+# Arguments
+
+  - `sets`: The [`UniverseSets`](@ref) that holds the partition.
+  - `key`: The key of the partition, for example `"nx_sector"`.
+  - `labels`: The labels of the partition, or a view of them at the assets that remain.
+
+# Returns
+
+  - `groups::AbstractVector`: Each group that occurs in `labels`, once.
+
+# Examples
+
+```jldoctest
+julia> sectors = ["Tech", "Energy", "Tech"];
+
+julia> sets = UniverseSets(;
+                           dict = Dict("nx" => ["A", "B", "C"], "nx_sector" => sectors,
+                                       "ux_sector" => ["Energy", "Tech"]));
+
+julia> PortfolioOptimisers.partition_groups(sets, "nx_sector", sectors)
+2-element Vector{String}:
+ "Energy"
+ "Tech"
+
+julia> PortfolioOptimisers.partition_groups(sets, "nx_sector", view(sectors, [1, 3]))
+1-element Vector{String}:
+ "Tech"
+```
+
+# Related
+
+  - [`asset_sets_matrix`](@ref)
+  - [`port_opt_view`](@ref)
+  - [`assert_unique_entry_groups`](@ref)
+  - [`UniverseSets`](@ref)
+"""
+function partition_groups(sets::UniverseSets, key::AbstractString, labels::AbstractVector)
+    (; xkey, uxkey, dict) = sets
+    ukey = uxkey * chopprefix(key, xkey)
+    if !(startswith(key, xkey) && haskey(dict, ukey))
+        return unique(labels)
+    end
+    # A `Set` of the labels allocates for each asset, and one of the groups does not.
+    held = Set(unique(labels))
+    return [g for g in dict[ukey] if g in held]
+end
+"""
 $(DocStringExtensions.TYPEDSIGNATURES)
 
 Build a binary asset-group membership matrix from a Universe Sets key.
 
 The key `smtx` names a column of `sets.dict` that holds one group value for each asset. The matrix has one row for each distinct group value and one column for each asset of the universe. The entry `[i, j]` is one when asset `j` is in group `i`.
 
+When `sets.dict` holds the unique-entry group of the column, such as `"ux_sector"` for `"nx_sector"`, the rows are in the order of that group. A constraint or a threshold with `key = "ux_sector"` then gives its first number to the first row.
+
 # Algorithm
 
  1. Read the taxonomy column `all_sets` from `sets.dict[smtx]`, through [`taxonomy_column`](@ref).
  2. Check that `all_sets` has the length of the asset universe.
- 3. Take `unique_sets = unique(all_sets)`, the distinct group values in order of first appearance. Each value defines one group. The order of `unique_sets` is the order of the groups in the result.
+ 3. Take `unique_sets`, the distinct group values, from [`partition_groups`](@ref). They have the order of the unique-entry group of `smtx`, or the order of first appearance when `sets.dict` holds no such group. Each value defines one group. The order of `unique_sets` is the order of the groups in the result.
  4. For each group `val` of `unique_sets`, write the indicator `all_sets .== val` into column `i` of a `BitMatrix` `A`. `A` is an `assets × groups` matrix.
  5. Return `transpose(A)`. Its rows are the groups and its columns are the assets.
 
@@ -184,7 +245,7 @@ The key `smtx` names a column of `sets.dict` that holds one group value for each
 
 # Returns
 
-  - `A`: The `transpose` of a `BitMatrix`, of size (number of groups) × (number of assets), where `A[i, j] == 1` if asset `j` is in group `i`. The orientation is `groups × assets`. The row order is `unique(sets.dict[smtx])`, the distinct group values in order of first appearance.
+  - `A`: The `transpose` of a `BitMatrix`, of size (number of groups) × (number of assets), where `A[i, j] == 1` if asset `j` is in group `i`. The orientation is `groups × assets`. The row order is the order of the unique-entry group of `smtx`, or `unique(sets.dict[smtx])` when `sets.dict` holds no such group.
 
 # Examples
 
@@ -197,18 +258,29 @@ julia> asset_sets_matrix("nx_sector", sets)
 2×3 transpose(::BitMatrix) with eltype Bool:
  1  1  0
  0  0  1
+
+julia> sets = UniverseSets(; xkey = "nx",
+                           dict = Dict("nx" => ["A", "B", "C"],
+                                       "nx_sector" => ["Tech", "Tech", "Finance"],
+                                       "ux_sector" => ["Finance", "Tech"]));
+
+julia> asset_sets_matrix("nx_sector", sets)
+2×3 transpose(::BitMatrix) with eltype Bool:
+ 0  0  1
+ 1  1  0
 ```
 
 # Related
 
   - [`UniverseSets`](@ref)
   - [`AssetSetsMatrixEstimator`](@ref)
+  - [`partition_groups`](@ref)
 """
 function asset_sets_matrix(smtx::AbstractString, sets::UniverseSets)
     all_sets = taxonomy_column(sets, smtx, "asset_sets_matrix")
     @argcheck(length(sets.dict[sets.xkey]) == length(all_sets),
               AssertionError("lengths of sets.dict[sets.xkey] and `all_sets` must be equal:\nlength(sets.dict[sets.xkey]) => length(sets.dict[$(sets.xkey)]) => $(length(sets.dict[sets.xkey]))\nlength(all_sets) => length(sets.dict[$smtx]) => $(length(all_sets))"))
-    unique_sets = unique(all_sets)
+    unique_sets = partition_groups(sets, smtx, all_sets)
     A = BitMatrix(undef, length(all_sets), length(unique_sets))
     for (i, val) in pairs(unique_sets)
         A[:, i] = all_sets .== val

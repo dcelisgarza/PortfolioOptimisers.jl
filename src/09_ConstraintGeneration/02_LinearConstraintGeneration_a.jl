@@ -578,7 +578,7 @@ The two factor families name different things, so there are two factor axes. A t
 
 A key of `dict` that starts with `xkey` is a partition of the asset universe, so its group must have the length of `dict[xkey]`. [`asset_sets_matrix`](@ref) with [`NestedClustered`](@ref) reads such partitions.
 
-A key that starts with `uxkey` is a unique-entry group. Its `xkey`-prefixed partition must exist in `dict` and have the length of the asset universe, and that partition maps each asset to one entry of the unique-entry group. The group is `unique` of the partition, in the same order, because a view writes it again in that form. Constraint generation can then write constraints over the unique entries, also inside a [`NestedClustered`](@ref) optimisation.
+A key that starts with `uxkey` is a unique-entry group. Its `xkey`-prefixed partition must exist in `dict` and have the length of the asset universe, and that partition maps each asset to one entry of the unique-entry group. The group lists each entry of the partition once, in any order. A constraint over the group gives its numbers in that order. The rows of [`asset_sets_matrix`](@ref) and the group in a view have the same order. Constraint generation can then write constraints over the unique entries, also inside a [`NestedClustered`](@ref) optimisation.
 
 The `tfkey` and `utfkey` prefixes mean the same on the time-series factor axis, and `cfkey` and `ucfkey` mean the same on the cross-sectional axis. On the asset axis the prefixes let a view slice the partitions. An asset index never slices a factor axis, so on a factor axis the prefixes give only the checks at construction. The constructor checks the two factor axes alike and never checks one against the other, so a problem can declare one, both or neither.
 
@@ -632,7 +632,7 @@ This form is for a view, and it runs no check. It keeps the seven keys of `sets`
   - If a key in `dict` starts with the same value as `ucfkey`, there must be a corresponding key in `dict` where the `ucfkey` prefix is replaced by the `cfkey` prefix, and its length must equal `length(dict[cfkey])`.
   - If `dict` carries `nikey`, its entries are unique, and none of them is also in `dict[xkey]`. An asset is investable or it is not, and a name on both axes is priced twice, once as a holding and once as a forced exit.
   - No key of `dict` is a name on an axis that `dict` declares. A group that holds only the entry of its own name, `"A" => ["A"]`, is valid. [`assert_sets_names`](@ref) holds the rule and its reason.
-  - A key that starts with `uxkey`, `utfkey` or `ucfkey` lists the unique entries of its partition, in the order of their first use. [`assert_unique_entry_groups`](@ref) holds the rule and its reason.
+  - A key that starts with `uxkey`, `utfkey` or `ucfkey` lists each entry of its partition once, in any order. [`assert_unique_entry_groups`](@ref) holds the rule and its reason.
   - The values of the seven key fields are reserved, also when `dict` does not hold them. No asset, factor or label of a partition is equal to one of them. With `nikey = "gone"`, the name `"gone"` is refused and the name `"ni"` is valid.
 
 ## View parameters
@@ -640,7 +640,7 @@ This form is for a view, and it runs no check. It keeps the seven keys of `sets`
 `UniverseSets` defines its own [`port_opt_view`](@ref) method rather than deriving one from field tags.
 
   - The method reads the asset index alone. It ignores every further positional argument, because it slices no axis but the asset axis.
-  - The view slices every `xkey`-prefixed entry of `dict` to the selected assets, and rebuilds every `uxkey`-prefixed entry from the sliced partition that it names.
+  - The view slices every `xkey`-prefixed entry of `dict` to the selected assets, and drops from every `uxkey`-prefixed entry the groups with no selected asset. The groups that remain keep their order.
   - The view keeps the `tfkey`-, `utfkey`-, `cfkey`- and `ucfkey`-prefixed entries and every plain group unchanged. [`port_opt_view`](@ref) states why each axis is exempt.
   - The view drops the `nikey` entry, because only the entry of a fit writes one. It matches the key exactly and not by prefix, so it keeps a plain group whose name starts with `nikey`.
   - The view keeps the seven key prefixes, so the viewed value declares the same axes as the original.
@@ -788,7 +788,7 @@ The view slices the asset axis and no other. An asset index has no meaning on a 
 
  1. Read `xkey` and `uxkey` from `sets`. Steps 2 to 5 make the entries of the view.
  2. For an entry of `sets.dict` whose key starts with `xkey`, take `view(v, i)`, the group restricted to the selected assets.
- 3. For an entry whose key starts with `uxkey`, take the unique entries of the `xkey`-prefixed partition it names, restricted to `i`. The unique-entry group is therefore derived from the sliced partition and never from the original one.
+ 3. For an entry whose key starts with `uxkey`, take the `xkey`-prefixed partition it names, restricted to `i`. Keep the entries of the group that occur in it, in the order of the group, with [`partition_groups`](@ref).
  4. Skip the entry whose key equals `nikey`. Only the entry of a fit writes the Non-Investable Axis, so a view never carries one. Otherwise a cluster of a nested optimisation inherits the departures of its parent and charges each of them again, once per cluster. The match is exact and not by prefix, so the view keeps a plain group such as `"nikkei225"`, whose name starts with the default `"ni"`.
  5. Keep every other entry unchanged. The `tfkey`-, `utfkey`-, `cfkey`- and `ucfkey`-prefixed entries and every plain group come back bit-identical.
  6. Put the entries into `dict`, an empty dictionary of the kind of `sets.dict`. Its value type is the type join of the entries. A view keeps its index type, so the step copies no group. A `sets.dict` whose values are views also takes a view of another index type.
@@ -807,6 +807,7 @@ The view slices the asset axis and no other. An asset index has no meaning on a 
 # Related
 
   - [`UniverseSets`](@ref)
+  - [`partition_groups`](@ref)
   - [`port_opt_view`](@ref)
 """
 function port_opt_view(sets::UniverseSets, i, args...)::UniverseSets
@@ -819,7 +820,8 @@ function port_opt_view(sets::UniverseSets, i, args...)::UniverseSets
     vs = [if startswith(k, xkey)
               view(sets.dict[k], i)
           elseif startswith(k, uxkey)
-              unique(view(sets.dict[xkey * chopprefix(k, uxkey)], i))
+              part = xkey * chopprefix(k, uxkey)
+              partition_groups(sets, part, view(sets.dict[part], i))
           else
               sets.dict[k]
           end

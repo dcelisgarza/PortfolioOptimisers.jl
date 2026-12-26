@@ -1,5 +1,5 @@
 ```@meta
-Description = "Migration: UniverseSets refuses a group with the name of an asset or of a factor, and a unique-entry group that differs from the unique entries of its partition."
+Description = "Migration: UniverseSets refuses a group with the name of an asset or of a factor, and a unique-entry group that does not list each entry of its partition once."
 ```
 
 # [A group of a UniverseSets does not have the name of an asset](@id migration-next-group-name-of-an-asset)
@@ -40,12 +40,21 @@ UniverseSets(; xkey = "assets", dict = Dict("assets" => ["nx", "B"], "assets_sec
 
 Under the old key `"nx_sector"`, the partition is a plain group, and a view does not cut it. A name that only starts with a key, such as `"nxt"`, is valid. A constraint step of a [`Pipeline`](@ref) that builds its own sets picks keys that no asset, factor or node of the returns has, so it needs no change.
 
-A key that starts with `uxkey`, `utfkey` or `ucfkey` must list the unique entries of its partition, in the order of their first use. Before, any list was valid. A view wrote the asset group again from its partition, so a constraint on it changed its meaning, and a list in another order gave the constraint of one group to another. Write the list with `unique`:
+A key that starts with `uxkey`, `utfkey` or `ucfkey` must list each entry of its partition once. Before, any list was valid, and a view wrote the asset group again from its partition, so a constraint on it changed its meaning. The order is free:
 
 ```julia
 sectors = ["Tech", "Energy", "Tech"]
-UniverseSets(; dict = Dict("nx" => ["A", "B", "C"], "nx_sector" => sectors, "ux_sector" => unique(sectors)))
+sets = UniverseSets(; dict = Dict("nx" => ["A", "B", "C"], "nx_sector" => sectors, "ux_sector" => ["Energy", "Tech"]))
 ```
+
+A result can move when the list is not in the order of `unique(sectors)`, as here. A sub-group limit with `key = "ux_sector"` acted on the wrong sector. These thresholds give `Energy` at least 0.2 and `Tech` at least 0.1 when the sector is held, and before they gave `Tech` 0.2 and `Energy` 0.1:
+
+```julia
+sglt = ThresholdEstimator(; val = ["Energy" => 0.2, "Tech" => 0.1], key = "ux_sector")
+sgmtx = AssetSetsMatrixEstimator(; val = "nx_sector")
+```
+
+[`asset_sets_matrix`](@ref) gives its rows in the order of the list, so the first row is now `Energy`. A view keeps the order of the list too, and leaves out a sector that has no asset. Before, a view put the sectors in the order of their first use, so a list in the order of `unique` can also have another order in a fold or a cluster. Its limits act on the same sectors as before, and the solver can move a weight in the last digits. If you give a sub-group limit as a plain vector of numbers, or read the rows of the matrix by position, write the numbers in the order of the list.
 
 The outer optimiser of a [`NestedClustered`](@ref) sees one synthetic asset for each cluster, with the names `"_1"`, `"_2"` and so on. The fit writes these names into the sets of the outer optimiser. A group with such a name, unless it is `"_1" => ["_1"]`, raises there, after the inner optimisers ran. Give the group another name.
 
