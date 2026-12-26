@@ -1294,7 +1294,7 @@ The check states a limit, and it never raises. The prior calls it outside its `t
 
 The count stays `p` in four cases:
 
-  - Fewer than two covered columns are constant. The count can then only be `p`, and nothing is fitted.
+  - Fewer than two covered columns are constant over the window. Nothing is fitted. A `me.ce` that reads fewer rows can still give a zero variance there, and the check then gives its cause, which is the safe answer.
   - `me.ce` reads an implied volatility, which the check does not hold.
   - `me.me` or `me.ce` has a row cause of its own, or a fit raises an error. An `InterruptException` is raised again.
   - No variance is positive and all the sample means are equal. The mean method then has no estimate, except under a [`MeanSquaredError`](@ref) target with means that are not zero, where it returns the sample mean. The check gives its cause there too, which is the safe answer.
@@ -1323,40 +1323,49 @@ function bop_window_asset_count(me::ShrunkExpectedReturns, X::MatNum,
         return p
     end
     cvg = coverage_flags(X, coverage_mask_source(pnl, active_mask, 1))
-    if !two_constant_columns(X, cvg) ||
-       reads_implied_volatility(me.ce) ||
-       !isnothing(fit_rows_message(me.me, X, pnl; active_mask = active_mask)) ||
-       !isnothing(fit_rows_message(me.ce, X, pnl; active_mask = active_mask))
+    if !two_constant_columns(X, cvg) || reads_implied_volatility(me.ce)
         return p
     end
-    return bop_fitted_asset_count(me, X[:, findall(cvg)], p)
+    return bop_fitted_asset_count(me, X, pnl, active_mask, cvg, p)
 end
 """
-    bop_fitted_asset_count(me::ShrunkExpectedReturns, Xc::MatNum, p::Integer) -> Int
+    bop_fitted_asset_count(me::ShrunkExpectedReturns, X::MatNum, pnl::Option{<:AssetPanel},
+                           active_mask::Option{<:AbstractMatrix{<:Bool}},
+                           cvg::AbstractVector{<:Bool}, p::Integer) -> Int
 
 Return the count of [`bop_window_asset_count`](@ref) from a fit of the covariance matrix of `me.ce` over the covered assets.
 
-The function states a limit of a fit, and it never raises. Every error of a fit gives `p`, except an `InterruptException`, which is raised again.
+The function states a limit of a fit, and it never raises. When `me.me` or `me.ce` has a row cause of its own, it gives `p` and fits nothing. Every error of a row check or of a fit also gives `p`, except an `InterruptException`, which is raised again.
 
 # Arguments
 
   - `me`: The estimator.
-  - `Xc`: The returns of the covered assets, one observation per row.
+  - `X`, `pnl`, `active_mask`: As in [`fit_rows_message`](@ref).
+  - `cvg`: The flags of the covered assets.
   - `p`: The number of covered assets.
 
 # Returns
 
-  - `n::Int`: The count of [`shrinkage_asset_count`](@ref), or `p` when the fit raises or gives no estimate.
+  - `n::Int`: The count of [`shrinkage_asset_count`](@ref), or `p` when there is a row cause, an error or no estimate.
 
 # Related
 
   - [`bop_window_asset_count`](@ref)
   - [`shrinkage_asset_count`](@ref)
 """
-function bop_fitted_asset_count(me::ShrunkExpectedReturns, Xc::MatNum, p::Integer)
+function bop_fitted_asset_count(me::ShrunkExpectedReturns, X::MatNum,
+                                pnl::Option{<:AssetPanel},
+                                active_mask::Option{<:AbstractMatrix{<:Bool}},
+                                cvg::AbstractVector{<:Bool}, p::Integer)
     # The check must never raise: it states a limit, and the prior calls it outside its
     # `try`. A window that is too short for all its assets gets the cause of the count `p`.
+    # A row check of a field can raise too, as that of a window past the rows does.
     return try
+        if !isnothing(fit_rows_message(me.me, X, pnl; active_mask = active_mask)) ||
+           !isnothing(fit_rows_message(me.ce, X, pnl; active_mask = active_mask))
+            return p
+        end
+        Xc = X[:, findall(cvg)]
         msk = positive_variance_mask(Statistics.cov(library_covariance_estimator(me.ce),
                                                     Xc))
         if !isnothing(msk) && !any(msk) && allequal(Statistics.mean(me.me, Xc))

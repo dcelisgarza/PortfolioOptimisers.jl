@@ -444,6 +444,12 @@ end
         end
         # The check does not fit a covariance with a row limit of its own, and it does not
         # raise the cause of a fit that cannot read the values. Each constant then counts.
+        # The row check of a window past the rows of the sample raises a `BoundsError`.
+        wce = WindowedCovariance(; window = 1:15)
+        @test endswith(CCM.fit_rows_message(ShrunkExpectedReturns(;
+                                                                  alg = BodnarOkhrinParolya(),
+                                                                  ce = wce), Xt[1:8, :]),
+                       "got T = 8, N = 22")
         for ce in (MinimumCovarianceDeterminant(), SingularColumnCovariance(),
                    DomainColumnCovariance())
             est = ShrunkExpectedReturns(; alg = BodnarOkhrinParolya(), ce = ce)
