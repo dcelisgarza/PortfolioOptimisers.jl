@@ -5,7 +5,7 @@
 julia = "1.13.5"
 code_complexity = "0.2.0"
 julia_syntax = "1.0.2"
-commit = "485e581b86"
+commit = "3ccc2c0f5e"
 
 [file]
 "ext/PortfolioOptimisersCovarianceEstimationExt.jl" = { cyc = 7, cog = 6, arg = 5, macros = [] }
@@ -202,7 +202,7 @@ commit = "485e581b86"
 "src/05_Moments/32_CrossSectionalFactorModel/11_CrossSectionalIdiosyncraticDiagnostics.jl" = { cyc = 6, cog = 8, arg = 5, macros = [] }
 "src/05_Moments/32_CrossSectionalFactorModel/12_CrossSectionalExposureIC.jl" = { cyc = 6, cog = 11, arg = 10, macros = [] }
 "src/05_Moments/32_CrossSectionalFactorModel/13_CrossSectionalFactorisation.jl" = { cyc = 4, cog = 4, arg = 5, macros = [] }
-"src/05_Moments/33_CoverageUniverse.jl" = { cyc = 8, cog = 12, arg = 9, macros = [] }
+"src/05_Moments/33_CoverageUniverse.jl" = { cyc = 7, cog = 12, arg = 9, macros = [] }
 "src/05_Moments/34_PriceLevelExpectedReturns.jl" = { cyc = 9, cog = 13, arg = 6, macros = [] }
 "src/05_Moments/35_CompositePriceLevelStatistics.jl" = { cyc = 4, cog = 8, arg = 4, macros = [] }
 "src/05_Moments/36_RankOneCovariance.jl" = { cyc = 3, cog = 3, arg = 4, macros = ["@propagatable"] }
