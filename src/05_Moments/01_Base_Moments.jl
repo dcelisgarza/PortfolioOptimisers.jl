@@ -887,7 +887,7 @@ Where:
 
  1. Estimate the correlation matrix with `Statistics.cor(ce, X)`.
  2. Estimate the marginal standard deviations with `Statistics.std(library_covariance_estimator(ce.ve), X)`.
- 3. Scale the correlation matrix into a covariance matrix with `StatsBase.cor2cov!`. The call writes in place, over the matrix that step 1 returned.
+ 3. Scale the correlation matrix into a covariance matrix with [`cor2cov_zero!`](@ref), which gives a constant asset a zero row and column. The call writes in place, over the matrix that step 1 returned.
 
 # Arguments
 
@@ -908,9 +908,9 @@ Where:
 """
 function Statistics.cov(ce::AbstractCovarianceEstimator, X::MatNum; dims::Int = 1,
                         kwargs...)
-    return StatsBase.cor2cov!(Statistics.cor(ce, X; dims = dims, kwargs...),
-                              Statistics.std(library_covariance_estimator(ce.ve), X;
-                                             dims = dims, kwargs...))
+    return cor2cov_zero!(Statistics.cor(ce, X; dims = dims, kwargs...),
+                         Statistics.std(library_covariance_estimator(ce.ve), X; dims = dims,
+                                        kwargs...))
 end
 """
     gap_fill_value(ce::StatsBase.CovarianceEstimator) -> Number
@@ -1194,6 +1194,42 @@ The correlation of asset ``i`` with itself is ``\\sigma_{ii} / (s_i s_i)``. A ze
 """
 function cov2cor_nan!(sigma::MatNum, s::VecNum = sqrt.(LinearAlgebra.diag(sigma)))
     return undefined_correlation_diagonal!(StatsBase.cov2cor!(sigma, s), s)
+end
+"""
+    cor2cov_zero!(rho::MatNum, s::ArrNum) -> MatNum
+
+Scale the correlation matrix `rho` into a covariance matrix in place, and give each asset with a scale of zero a zero row and column.
+
+The correlation of a constant asset is `0 / 0`, so the library writes `NaN` on its row, see [`cov2cor_nan!`](@ref). The covariance of that asset with every other one is zero. The product of `StatsBase.cor2cov!` is `0 * NaN` there, which is `NaN`.
+
+# Algorithm
+
+ 1. Scale `rho` with `StatsBase.cor2cov!`.
+ 2. When an entry of `s` is zero, set the rows and columns of the zero variances to zero with [`zero_variance_rows!`](@ref). The step reads the assets with a finite scale alone, so the `NaN` row of an asset that the fit did not estimate stays.
+ 3. Return `rho`. A `NaN` between two assets with a positive scale stays.
+
+# Arguments
+
+  - `rho`: The correlation matrix, `assets × assets`. It must be mutable.
+  - `s`: The standard deviations of the assets.
+
+# Returns
+
+  - `sigma::MatNum`: The input matrix, which holds the covariances.
+
+# Related
+
+  - [`cov2cor_nan!`](@ref)
+  - [`zero_variance_rows!`](@ref)
+  - [`cov(ce::AbstractCovarianceEstimator, X::MatNum; dims::Int = 1, kwargs...)`](@ref)
+  - [`cov(ce::ImpliedVolatility, X::MatNum; dims::Int = 1, mean = nothing, iv::Option{<:MatNum} = nothing, ivpa::Option{<:Num_VecNum} = nothing, kwargs...)`](@ref)
+"""
+function cor2cov_zero!(rho::MatNum, s::ArrNum)
+    StatsBase.cor2cov!(rho, s)
+    if any(iszero, s)
+        zero_variance_rows!(rho, isfinite.(vec(s)))
+    end
+    return rho
 end
 """
     undefined_correlation_diagonal!(rho::AbstractMatrix, s::VecNum) -> AbstractMatrix
