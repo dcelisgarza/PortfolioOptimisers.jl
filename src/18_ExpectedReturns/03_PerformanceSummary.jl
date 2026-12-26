@@ -183,7 +183,7 @@ summary of many entries is `nothing` at each entry.
     """
     measures
     """
-    `risk`: The value of each extra risk measure on the net series of each entry, a `NamedTuple` with the names of `measures`. Each value is `expected_risk_from_returns(r, ret)`, with the sign of its measure.
+    `risk`: The value of each extra risk measure on the net series of each entry, a `NamedTuple` with the names of `measures`. Each value is the value of [`expected_risk_from_returns`](@ref), with the sign of its measure, and `NaN` for a series with a `NaN`.
     """
     risk
     function PerformanceSummaryResult(names, paths, members, date0, date1,
@@ -365,7 +365,7 @@ The four **exposures** read the same weights as `n_eff`, and they take the mean 
 
 # Extra risk measures
 
-The keyword `measures` takes a vector of pairs `name::Symbol => r::AbstractBaseRiskMeasure`. The value of each measure on each entry is `expected_risk_from_returns(r, ret)` on the same net series as the headline figures, with the sign of the measure. `ps.risk.name` reads it, and [`bigger_is_better`](@ref) gives its orientation. A name, and not the type of a measure, keys each value, because two CVaR levels have one type.
+The keyword `measures` takes a vector of pairs `name::Symbol => r::AbstractBaseRiskMeasure`. The value of each measure on each entry is [`realised_risk`](@ref) on the same net series as the headline figures, with the sign of the measure. `ps.risk.name` reads it, and [`bigger_is_better`](@ref) gives its orientation. A name, and not the type of a measure, keys each value, because two CVaR levels have one type.
 
 A measure that cannot read a series is refused at entry, before any figure is computed. [`supports_precomputed_returns`](@ref) is `false` for such a measure, for example a [`Variance`](@ref), a [`StandardDeviation`](@ref) or a [`TurnoverRiskMeasure`](@ref). [`expected_risk`](@ref) on weights and a prior evaluates it. The refusal holds for every input, so an [`OptimisationResult`](@ref) and a prediction give the same value for the same series.
 
@@ -373,7 +373,7 @@ A measure that cannot read a series is refused at entry, before any figure is co
 
 `rf` is the risk-free rate for each period, at the frequency of the returns, as in [`probabilistic_sharpe_ratio`](@ref) and [`MeanReturnRiskRatio`](@ref). It enters `sharpe`, `sharpe_stderr` and `sortino`, and no other figure. At `rf = 0` every figure is the figure of a zero rate.
 
-**The series `ret` must be finite, as the Precomputed-returns contract states.** No method checks that the series is finite, because every internal caller gives a finite series. The methods that take weights or a result filter the gaps of the returns, and the prediction methods read the series of a fold, which filtered its gaps. A check of a long series costs time on every call. One entry that is not finite makes the mean, the volatility and every ratio not finite. The tail figure then gives a **finite wrong number** and not a `NaN`, because `partialsort` puts a `NaN` after every real number. A caller with a gapped series must first remove the gaps with `x[isfinite.(x)]`.
+**A series with a `NaN` has no figure of its returns.** The mean, the volatility, every ratio, the drawdown, `cvar` and every measure of `measures` are `NaN`. The path of a prediction with a fold that failed to solve is such a series. A figure over the other observations does not compare with the figure of a full path. To read the figures of the other observations, first remove the gaps with `x[isfinite.(x)]`. The methods that take weights or a result filter the gaps of the returns, and a fold filtered the gaps of its assets, so no other series of theirs has a `NaN`.
 
 The standard error of the Sharpe ratio reads every observation as independent. So on a series scored under a Weight Drift, it is less than the true standard error, as the `# Mathematical definition` states. A long-run variance estimator corrects for serial dependence, but it needs a bandwidth, and no bandwidth is correct for every sample. The library does not build one. It applies no guard and no threshold, and it gives the figure with no change.
 
@@ -458,12 +458,12 @@ Every method checks its keywords with [`SummaryOptions`](@ref) first, so no figu
  4. Annualise `m - rf`, to get `ann_ex`. Divide `ann_ex` by `ann_vol`, to get `sharpe`. When `ann_vol` is not positive, `sharpe` is `NaN`.
  5. Subtract `rf` from each entry of `ret`, and set every positive difference to zero. Square the entries, average them over all `T` periods, annualise, and take the square root, to get the downside deviation `ddev`. Divide `ann_ex` by `ddev`, to get `sortino`. When `ddev` is not positive, `sortino` is `NaN`.
  6. Build the cumulative wealth series with [`cumulative_returns`](@ref), and take its drawdown path with [`drawdowns`](@ref). Read `max_dd`, the minimum of that path. Divide `ann_ret` by the absolute value of `max_dd`, to get `calmar`. When `max_dd` is not negative, `calmar` is `NaN`.
- 7. Compute [`ConditionalValueatRisk`](@ref) at `alpha` on `ret`, and change its sign, to get `cvar_val` in return space.
+ 7. Compute [`ConditionalValueatRisk`](@ref) at `alpha` on `ret` with [`realised_risk`](@ref), and change its sign, to get `cvar_val` in return space.
  8. Make the Sharpe ratio per period `sr_p`, from `m - rf` and `s`. Correct its variance `var_sr` for the sample skewness and the sample excess kurtosis of `ret`. Annualise the square root, to get `sharpe_se`. When `var_sr` is not positive, `sharpe_se` is `NaN`.
  9. Compute the three excess statistics with [`excess_statistics`](@ref). With a `benchmark`, the function checks its length and takes `e = ret - benchmark`. It annualises the mean and the standard deviation of `e`, read as in step 2 at the scale of `ret` and `benchmark`, to get `excess_ret` and `tracking_error`. It divides them, to get `information_ratio`, which is `NaN` when `tracking_error` is not positive. With no benchmark, all three are `NaN`.
 10. Take the turnover that the entry carries, from [`held_path_turnover`](@ref). A `nothing` from that function, and every input that holds no prediction, gives a `NaN`.
 11. Take the effective number of assets and the four exposures that the entry carries, with [`entry_weight_statistics`](@ref). An entry with no weights gives a `NaN` for each.
-12. Evaluate each extra measure on `ret` with [`expected_risk_from_returns`](@ref), to get `risk`.
+12. Evaluate each extra measure on `ret` with [`realised_risk`](@ref), to get `risk`.
 13. Read `date0` and `date1` from the timestamps of the entry with [`series_dates`](@ref). Put the keys, the inputs and the statistics into a [`PerformanceSummaryResult`](@ref).
 
 # Arguments
@@ -508,6 +508,7 @@ Every keyword other than `names` is one value for the whole call, so the entries
   - [`PerformanceSummaryResult`](@ref)
   - [`DataFrames.DataFrame(ps::PerformanceSummaryResult)`](@ref)
   - [`plot_performance_summary`](@ref)
+  - [`realised_risk`](@ref)
   - [`expected_risk_from_returns`](@ref)
   - [`number_effective_assets`](@ref)
   - [`forecast_evaluation_summary`](@ref)
@@ -876,7 +877,8 @@ function summarise_entries(e::SummaryEntry, opts::SummaryOptions)::PerformanceSu
     else
         oftype(one(ann_ret) / one(max_dd), NaN)
     end
-    cvar_val = zero_safe_neg(ConditionalValueatRisk(; alpha = alpha)(ret))
+    cvar_val = zero_safe_neg(realised_risk(nothing, ConditionalValueatRisk(; alpha = alpha),
+                                           ret))
     # The per-period Sharpe ratio, corrected by the third and fourth standardised
     # moments. `T - 1` matches the corrected `std` used for `sharpe` itself.
     sr_p = s > zero(s) ? ex / s : oftype(one(ex) / one(s), NaN)
@@ -889,7 +891,7 @@ function summarise_entries(e::SummaryEntry, opts::SummaryOptions)::PerformanceSu
     end
     excess_ret, tracking_error, information_ratio = excess_statistics(ret, e.benchmark, ann,
                                                                       m, opts.constant)
-    risk = map(r -> expected_risk_from_returns(r, ret), opts.measures)
+    risk = map(r -> realised_risk(nothing, r, ret), opts.measures)
     date0, date1 = series_dates(e.ts)
     ws = entry_weight_statistics(e.ws, oftype(ann_ret, NaN))
     return PerformanceSummaryResult(e.name, e.path, e.member, date0, date1, T, ann, alpha,

@@ -1244,7 +1244,9 @@ Plot a risk or return measure of the portfolio returns over a rolling window, ag
 
 [`rolling_window_measure`](@ref) scores each window of the net portfolio returns. Each window plots **one** number, so a vector of measures becomes its scalarised aggregate, not several lines. A population draws the mean of the return series of its members, on the time axis of the first member. The mean at an observation reads the members that have a finite return there, so a failed fold of one member leaves the windows of the others in the figure. The package extension `PortfolioOptimisersPlotsExt` implements the methods, and it loads after `using StatsPlots`.
 
-A gap in the returns does not make the figure `NaN`. A prediction arity is finite already, because the fold set the Held Gap to zero once in [`predict`](@ref). Every arity that takes weights, or an optimisation result, reads a gap in the same way through [`filter_held_gaps`](@ref): a gap at a zero weight gives no message, and a Held Gap contributes zero with a warning, or raises an `ArgumentError` under `strict = true`.
+The figure has a gap at each window that holds a `NaN` return, for every measure, as [`realised_risk`](@ref) states. A walk-forward fold that failed to solve gives such returns. In a population it takes a window from the figure only where no member has a finite return.
+
+A gap in the returns of an asset does not make the figure `NaN`. A prediction arity is finite there, because the fold set the Held Gap to zero once in [`predict`](@ref). Every arity that takes weights, or an optimisation result, reads a gap in the same way through [`filter_held_gaps`](@ref): a gap at a zero weight gives no message, and a Held Gap contributes zero with a warning, or raises an `ArgumentError` under `strict = true`.
 
 # Mathematical definition
 

@@ -877,7 +877,7 @@ Represents the outer collection of cross-validation paths, where each inner vect
 const VecVecPredRes = AbstractVector{<:VecPredRes}
 function expected_risk(sca::Option{<:Scalariser}, r::BaseRM_VecBaseRM,
                        pred::PredictionResult; kwargs...)
-    return expected_risk_from_returns(sca, r, pred.rd.X; kwargs...)
+    return realised_risk(sca, r, pred.rd.X; kwargs...)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -1304,8 +1304,7 @@ const VecMPredRes = AbstractVector{<:MultiPeriodPredictionResult}
 end
 function expected_risk(sca::Option{<:Scalariser}, r::BaseRM_VecBaseRM,
                        mpred::MultiPeriodPredictionResult; kwargs...)
-    X = mpred.mrd.X
-    return expected_risk_from_returns(sca, r, X; kwargs...)
+    return realised_risk(sca, r, mpred.mrd.X; kwargs...)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -1313,6 +1312,8 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 Roll a risk measure over the return series a whole path formed.
 
 `mpred.mrd.X` concatenates the folds of the path into one series, so a window can straddle a rebalance and read observations from two folds. That is the realised history: the fund held one set of weights before the rebalance and another after it, and the window sees both.
+
+A fold that failed to solve has `NaN` returns. A window that holds one of them is `NaN`, for every measure.
 
 # Arguments
 

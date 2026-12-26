@@ -551,3 +551,24 @@ panel, with no message.
 | The whole scenario is zero, as the Scenario Fill writes it | It discards the factor part, which is known, and it pulls the risk of a late listing down. |
 | The correlation reads the filled residuals | The mean of the other assets is not an observation of the pair. |
 | The filter runs before the reduction | It scans the columns of the assets that the mask removes, and it names them for no reason. |
+
+## Amendment (2026-12-26)
+
+([#3146](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/3146)). The body says that a
+series the caller holds is documented and not checked, because every internal caller gives a finite
+series. That was wrong for the path of a prediction. A fold that failed to solve has `NaN` weights,
+so its returns are `NaN`, and the series of the path keeps them. `expected_risk` of the path gave
+`NaN` for a moment measure and a finite wrong number for a tail measure.
+
+- **The risk of a realised series with a gap is `NaN`, for every measure.** A figure over fewer
+  observations does not compare with the figure of a full path, and the caller sees no difference
+  between the two. The maintainer ruled this on 2026-12-26.
+- The rule is at the entry of a realised series, in `realised_risk`, and not in each functor. The
+  callers are `expected_risk` of a fold, of a path and of a population, the score of a vector of
+  measures over a prediction, and the tail figure and the extra measures of `performance_summary`.
+- `rolling_window_measure` of a series applies the rule to each window. One scan of the series
+  decides, so a series with no gap scores its windows with no other work.
+- `expected_risk_from_returns` stays the plain call of the functor, and it takes no check. The three
+  ratio kernels call it for each half at every evaluation.
+- The drawdown and histogram figures of a path read the finite returns alone, as their docstrings
+  state. Their lines describe the returns that the figure draws.

@@ -817,6 +817,15 @@ end
         # fold, or a path of failed folds, takes no observation from the other members, and an
         # observation that no member has stays absent.
         rolling_cvar(p) = plot_rolling_measure(r_cvr, p; rolling = 20)
+        # The rolling figure of a path has a gap at each window that holds a row of the failed
+        # fold, for a tail, a moment and a drawdown measure.
+        touch = [any(!, view(o, (t - 19):t)) for t in 20:length(o)]
+        for r in (r_cvr, LowOrderMoment(), MaximumDrawdown())
+            yr = only(ys(plot_rolling_measure(r, mixed; rolling = 20)))
+            y0 = only(ys(plot_rolling_measure(r, mpred; rolling = 20)))
+            @test isnan.(yr) == touch
+            @test yr[.!touch] == y0[.!touch]
+        end
         pop_of(ps...) = PopulationPredictionResult(; pred = [ps...])
         same(a, b) = length(a) == length(b) &&
                      all(((x, y),) -> isequal(isfinite.(x), isfinite.(y)) &&

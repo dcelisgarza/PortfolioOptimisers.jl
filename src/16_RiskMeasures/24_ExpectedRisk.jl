@@ -831,7 +831,7 @@ Evaluate a risk measure on a net return series that the caller already formed.
 
 For a measure whose [`supports_precomputed_returns`](@ref) is `true`, the function returns `r(X)`. For any other measure it raises an `ArgumentError` that says why. Without the check, a [`WeightsInput`](@ref) measure would read `X` as weights, and a moment measure with a per-asset `mu` would raise a `MethodError` that does not say what is wrong. The internal callers that hold a series, such as the scoring of a cross-validation prediction, call this function and not the functor.
 
-The series `X` must be finite. The function does not check it, because every internal caller gives it a finite series, and the three ratio kernels call it for each half at every evaluation. On a series with gaps, a tail measure returns a finite wrong number and not a `NaN`. `partialsort` puts a `NaN` after every real number, so a CVaR reads its order statistic from the finite values and divides by the length of the whole series. Remove the gaps first with `x[isfinite.(x)]`. To score a panel with gaps, use [`predict(res::NonFiniteAllocationOptimisationResult, rd::ReturnsResult)`](@ref), which removes the Held Gaps once.
+The series `X` must be finite. The function does not check it, because the three ratio kernels call it for each half at every evaluation. A caller that holds the series of a fold or of a path calls [`realised_risk`](@ref), which gives `NaN` for a series with a gap. On a series with gaps, a tail measure returns a finite wrong number and not a `NaN`. `partialsort` puts a `NaN` after every real number, so a CVaR reads its order statistic from the finite values and divides by the length of the whole series. Remove the gaps first with `x[isfinite.(x)]`. To score a panel with gaps, use [`predict(res::NonFiniteAllocationOptimisationResult, rd::ReturnsResult)`](@ref), which removes the Held Gaps once.
 
 # Arguments
 
@@ -850,6 +850,7 @@ The series `X` must be finite. The function does not check it, because every int
 
   - [`supports_precomputed_returns`](@ref)
   - [`expected_risk`](@ref)
+  - [`realised_risk`](@ref)
   - [`filter_held_gaps`](@ref)
 """
 function expected_risk_from_returns(r::AbstractBaseRiskMeasure, X::VecNum; kwargs...)
@@ -911,6 +912,89 @@ end
 function expected_risk_from_returns(sca::Option{<:Scalariser}, r::BaseRM_VecBaseRM,
                                     X::VecVecNum; kwargs...)
     return [expected_risk_from_returns(sca, r, Xi; kwargs...) for Xi in X]
+end
+"""
+    has_gap(ret::VecNum) -> Bool
+
+Return whether a net return series holds a `NaN`.
+
+A fold that failed to solve has `NaN` weights, so its returns are `NaN`, and the series of its path keeps them. The scan takes no branch at an entry, so it runs as vector instructions and allocates nothing. An infinite return is a value and not a gap.
+
+# Arguments
+
+  - `ret`: The net return series.
+
+# Returns
+
+  - `flag::Bool`: `true` when an entry of `ret` is `NaN`. It is `false` for an empty series.
+
+# Examples
+
+```jldoctest
+julia> PortfolioOptimisers.has_gap([0.01, NaN, -0.02])
+true
+
+julia> PortfolioOptimisers.has_gap([0.01, 0.0, -0.02])
+false
+```
+
+# Related
+
+  - [`realised_risk`](@ref)
+  - [`rolling_window_measure`](@ref)
+"""
+function has_gap(ret::VecNum)::Bool
+    return mapreduce(isnan, |, ret; init = false)
+end
+"""
+    realised_risk(sca::Option{<:Scalariser}, r::BaseRM_VecBaseRM, ret::VecNum; kwargs...)
+    realised_risk(sca::Option{<:Scalariser}, r::BaseRM_VecBaseRM, rets::VecVecNum; kwargs...)
+
+Evaluate a risk measure on the realised return series of a fold or of a path, which can hold a failed fold.
+
+The risk of a series with a gap is `NaN`, for every measure. A figure over fewer observations does not compare with the figure of a full path. A functor does not give that answer by itself: a moment measure gives `NaN`, but a tail measure sorts a `NaN` after every real number and gives a finite wrong number. So the rule is here, at the entry of a realised series, and no functor pays for it. A series with no gap costs one scan.
+
+# Algorithm
+
+ 1. When `ret` has a gap, as [`has_gap`](@ref) tells, and `r` reads a series, return `NaN` in the element type of `ret`. The measure does not run.
+ 2. Otherwise return [`expected_risk_from_returns`](@ref) of the series. A measure that cannot read a series raises its error there, also for a series with a gap.
+
+The method of many series applies the rule to each series.
+
+# Arguments
+
+  - `sca`: The scalariser that combines a vector of measures, or `nothing`.
+  - `r`: One risk measure, or a vector of them.
+  - `ret`: The realised net return series.
+  - `rets`: One realised net return series for each member of a prediction.
+  - `kwargs...`: Keyword arguments forwarded to [`expected_risk_from_returns`](@ref).
+
+# Validation
+
+  - A measure whose [`supports_precomputed_returns`](@ref) is `false` raises an `ArgumentError`.
+
+# Returns
+
+  - `rk::Number`: The risk of the series, or `NaN`.
+  - `rks::VecNum`: One risk for each series of `rets`.
+
+# Related
+
+  - [`has_gap`](@ref)
+  - [`expected_risk_from_returns`](@ref)
+  - [`rolling_window_measure`](@ref)
+  - [`expected_risk`](@ref)
+"""
+function realised_risk(sca::Option{<:Scalariser}, r::BaseRM_VecBaseRM, ret::VecNum;
+                       kwargs...)
+    if has_gap(ret) && supports_precomputed_returns(r)
+        return oftype(first(ret), NaN)
+    end
+    return expected_risk_from_returns(sca, r, ret; kwargs...)
+end
+function realised_risk(sca::Option{<:Scalariser}, r::BaseRM_VecBaseRM, rets::VecVecNum;
+                       kwargs...)
+    return [realised_risk(sca, r, ret; kwargs...) for ret in rets]
 end
 """
     number_effective_assets(w::VecNum)
@@ -1743,6 +1827,8 @@ Compute the risk of each rolling window of a net return series that the caller a
 
 The method reads the realised history. A window is a part of the series `ret`, so under a weight drift the drift does not start again at the first row of a window, and each row reads the weights held on the way to that row. The method takes no `fees`, because the series is already net of fees. The `(r, w::VecNum, X, fees, window)` method reads constant weights instead.
 
+A fold that failed to solve leaves a gap of `NaN` returns in the series of its path. The risk of a window that holds a part of the gap is `NaN`, for every measure, as [`realised_risk`](@ref) states. The other windows keep their risks.
+
 # Mathematical definition
 
 ```math
@@ -1777,10 +1863,11 @@ The function checks the window for the reason that the constant-weight method st
 
 # Returns
 
-  - `risks::VecNum`: Expected risk values for each rolling window.
+  - `risks::VecNum`: Expected risk values for each rolling window, and `NaN` for a window with a gap.
 
 # Related
 
+  - [`realised_risk`](@ref)
   - [`expected_risk_from_returns`](@ref)
   - [`supports_precomputed_returns`](@ref)
   - [`plot_rolling_measure`](@ref)
@@ -1791,6 +1878,11 @@ function rolling_window_measure(r::BaseRM_VecBaseRM, ret::VecNum, window::Intege
     @argcheck(1 <= window <= T,
               DomainError(window,
                           "window must be in 1:$(T), the number of observations in ret; got window => $window"))
+    # One scan decides, so a series with no gap scores its windows with no other work.
+    if has_gap(ret)
+        return [realised_risk(sca, r, view(ret, (t - window + 1):t); kwargs...)
+                for t in window:T]
+    end
     return [expected_risk_from_returns(sca, r, view(ret, (t - window + 1):t); kwargs...)
             for t in window:T]
 end
