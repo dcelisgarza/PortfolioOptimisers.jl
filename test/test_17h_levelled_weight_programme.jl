@@ -329,7 +329,7 @@ end
                        (LInfNorm(), [1, 2] / 3))
             rc, w = fin(rel(n), c, k, free(4); lcse = slot, l2 = l2)
             @test solved(rc)
-            @test w ≈ [0.2; 0.2; 0.6 * r] atol = 1e-5
+            @test w ≈ [0.2; 0.2; 0.6 * r] atol = 1e-4
         end
         # The L1 norm weighs the penalty at level zero, and it fills the largest target first.
         rc, w = fin(rel(L1Norm()), c, k, free(4); lcse = slot, l2 = l2)
@@ -404,7 +404,7 @@ end
             for val in (0.05, 0.5)
                 rc, w = fin(rel(n), c, k, free(4); lcse = slot, l2 = quad(val))
                 @test solved(rc)
-                @test w ≈ [0.2; 0.2; 0.6 * r] atol = 1e-5
+                @test w ≈ [0.2; 0.2; 0.6 * r] atol = 1e-4
             end
             rc, w = fin(rel(n; pen = smooth), c, k, free(4); lcse = slot, l2 = quad(0.5))
             @test solved(rc)

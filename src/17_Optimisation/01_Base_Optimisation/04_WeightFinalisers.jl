@@ -1025,7 +1025,7 @@ function tail_level_weights(w::VecNum, wl::WeightLevels, d::Number)
     if iszero(K)
         return w
     end
-    d = convert(float(eltype(w)), d)
+    d = convert(eltype(w), d)
     v = w .* one(d)
     for j in 1:K
         a = findall((k .== j) .& (c .> zero(eltype(c))))
@@ -1206,7 +1206,7 @@ A weight of exactly zero meets an upper bound of zero and each threshold. The sm
 """
 function small_risk_moves_weights(wf::WeightFinaliser, wb::WeightBounds, w::VecNum,
                                   wl::WeightLevels)::Bool
-    d = floatmin(float(eltype(w)))
+    d = floatmin(eltype(w))
     v = ifelse.(wl.k .> 0, sign.(wl.c) .* d, w)
     return finaliser_moves_weights(wf, wb, v) ||
            sum(level_weight_bounds(wb, w, wl)[1]) >= sum(w)
