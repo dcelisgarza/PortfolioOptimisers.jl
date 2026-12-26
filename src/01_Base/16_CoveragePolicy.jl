@@ -1242,7 +1242,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Return the share `k / n` in the number type of the threshold `t` that the caller compares it with.
 
-A decimal threshold rounds when its type stores it, and the share rounds in the same way only when it has the same type. `6 / 10` is `0.6` in `Float64`, which is below `0.6f0`, so a comparison of the two refuses an asset with six observations of ten at a floor of `0.6f0`. The share in `Float32` is `0.6f0`, and the comparison is right. A `Rational` threshold divides exactly.
+A decimal threshold rounds when its type stores it, and the share rounds in the same way only when it has the same type. `6 / 10` is `0.6` in `Float64`, which is below `0.6f0`. A comparison of the two refuses an asset with six observations of ten at a floor of `0.6f0`. The share in `Float32` is `0.6f0`, and the comparison is right. A `Rational` threshold divides exactly.
 
 # Arguments
 

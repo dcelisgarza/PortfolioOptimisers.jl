@@ -568,6 +568,8 @@ so its returns are `NaN`, and the series of the path keeps them. `expected_risk`
   measures over a prediction, and the tail figure and the extra measures of `performance_summary`.
 - `rolling_window_measure` of a series applies the rule to each window. One scan of the series
   decides, so a series with no gap scores its windows with no other work.
+- `expected_risk` of a weight path applies the rule to the series of the path, because a caller can
+  build such a path from the weights of the folds.
 - `expected_risk_from_returns` stays the plain call of the functor, and it takes no check. The three
   ratio kernels call it for each half at every evaluation.
 - The drawdown and histogram figures of a path read the finite returns alone, as their docstrings

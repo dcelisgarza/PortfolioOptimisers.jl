@@ -1186,6 +1186,28 @@ const _path_w = [0.6, 0.4]
     @test_throws ArgumentError expected_risk(rv, U, rd)
 end
 
+@testset "The risk of a weight path with a failed fold is NaN (#3146)" begin
+    # A caller stacks the weights of the folds, and a fold that failed has `NaN` weights. A tail
+    # measure sorts a `NaN` after every real number, so it gave a finite wrong number.
+    rng = StableRNG(31460)
+    X = 0.01 .* randn(rng, 120, 2)
+    U = repeat(transpose(_path_w), 120)
+    Ub = copy(U)
+    Ub[41:80, :] .= NaN
+    rd = ReturnsResult(; nx = ["A", "B"], X = X)
+    for r in (ConditionalValueatRisk(), ValueatRisk(), MeanReturn(), MaximumDrawdown(),
+              RiskRatio(; r1 = ConditionalValueatRisk(), r2 = MaximumDrawdown()))
+        @test isfinite(expected_risk(r, U, X))
+        @test isnan(expected_risk(r, Ub, X))
+        @test isnan(expected_risk(r, Ub, rd))
+    end
+    rs = [ConditionalValueatRisk(), MaximumDrawdown()]
+    for sca in (nothing, MaximumScalariser())
+        @test isfinite(expected_risk(rs, U, X; sca = sca))
+        @test isnan(expected_risk(rs, Ub, X; sca = sca))
+    end
+end
+
 # The two kinds that read a return series refuse a `nothing` carrier by name (#1240). The
 # call that lands here is the documented `expected_risk(r, res)` on a result that carries no
 # carrier of its own, where the fallback to `res.pr` yields `nothing`. Before this the kind

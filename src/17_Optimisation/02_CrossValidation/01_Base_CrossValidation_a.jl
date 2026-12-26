@@ -1410,11 +1410,11 @@ function PopulationPredictionResult(;
 end
 function expected_risk(sca::Option{<:Scalariser}, r::BaseRM_VecBaseRM, preds::VecMPredRes;
                        kwargs...)
-    return [expected_risk(sca, r, pred; kwargs...) for pred in preds]
+    return promoted_entries([expected_risk(sca, r, pred; kwargs...) for pred in preds])
 end
 function expected_risk(sca::Option{<:Scalariser}, r::BaseRM_VecBaseRM,
                        ppred::PopulationPredictionResult; kwargs...)
-    return [expected_risk(sca, r, p; kwargs...) for p in ppred.pred]
+    return promoted_entries([expected_risk(sca, r, p; kwargs...) for p in ppred.pred])
 end
 # The keyword form of every prediction method above. It takes `sca` out of the keywords and
 # calls the positional form, which every internal caller calls, as `expected_risk` on weights

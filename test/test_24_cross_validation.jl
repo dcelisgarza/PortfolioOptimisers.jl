@@ -1836,6 +1836,42 @@
         PO.has_gap(full.mrd.X)
         @test iszero(@allocated PO.has_gap(full.mrd.X))
     end
+    @testset "The risks of a `Float32` path with a gap have one number type (#3146)" begin
+        # The level of the measure is a `Float64`, so a window with no gap gives a `Float64`.
+        PO = PortfolioOptimisers
+        r = ConditionalValueatRisk()
+        res = NaiveOptimisationResult(; pr = nothing, wb = nothing,
+                                      retcode = OptimisationSuccess(), w = [0.5, 0.5],
+                                      fb = nothing)
+        path(x) = MultiPeriodPredictionResult(;
+                                              pred = [PredictionResult(; res = res,
+                                                                       rd = PredictionReturnsResult(;
+                                                                                                    nx = ["A",
+                                                                                                          "B"],
+                                                                                                    X = x,
+                                                                                                    ts = nothing))])
+        x = 0.01f0 .* randn(StableRNG(31461), Float32, 60)
+        xg = copy(x)
+        xg[21:30] .= NaN32
+        full = PO.rolling_window_measure(r, x, 10)
+        @test eltype(full) === Float64
+        v = PO.rolling_window_measure(r, xg, 10)
+        @test eltype(v) === Float64
+        gap = [any(isnan, view(xg, (t - 9):t)) for t in 10:60]
+        @test isnan.(v) == gap
+        @test v[.!gap] == full[.!gap]
+        # Many series: those of one prediction, and the paths of a population.
+        @test eltype(PO.realised_risk(nothing, r, [xg, x])) === Float64
+        paths = [path(xg), path(x)]
+        for pop in (paths, PopulationPredictionResult(; pred = paths))
+            rks = expected_risk(r, pop)
+            @test eltype(rks) === Float64
+            @test isnan.(rks) == [true, false]
+        end
+        # One number type comes back as it is.
+        @test PO.promoted_entries(full) === full
+        @test PO.promoted_entries(Real[]) == Real[]
+    end
     @testset "Grid search and Randomised search cv" begin
         opt = JuMPOptimiser(; slv = slv)
         # The grids below tune an L2 regularisation coefficient. `l2` holds an

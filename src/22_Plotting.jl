@@ -581,7 +581,11 @@ function plot_clusters end
 
 Plot the cumulative returns of a portfolio above its drawdown, in two panels that share the time axis.
 
-The upper panel is [`cumulative_returns`](@ref) of the net portfolio returns. The lower panel is their [`drawdowns`](@ref) in percent, with one horizontal line for each of these measures of the returns, negated and in percent: [`AverageDrawdown`](@ref), [`UlcerIndex`](@ref), [`DrawdownatRisk`](@ref), [`ConditionalDrawdownatRisk`](@ref), [`MaximumDrawdown`](@ref), [`EntropicDrawdownatRisk`](@ref) and [`RelativisticDrawdownatRisk`](@ref). Under `compound` each measure is its relative form, such as [`RelativeMaximumDrawdown`](@ref). A population draws the mean of the return series of its members, which must be of one length, on the time axis of the first member. The mean at an observation reads the members that have a finite return there, so a failed fold of one member takes no observation from the others. An observation at which no member has a finite return is absent. The package extension `PortfolioOptimisersPlotsExt` implements the methods, and it loads after `using StatsPlots`.
+The upper panel is [`cumulative_returns`](@ref) of the net portfolio returns. The lower panel is their [`drawdowns`](@ref) in percent, with one horizontal line for each of these measures of the returns, negated and in percent: [`AverageDrawdown`](@ref), [`UlcerIndex`](@ref), [`DrawdownatRisk`](@ref), [`ConditionalDrawdownatRisk`](@ref), [`MaximumDrawdown`](@ref), [`EntropicDrawdownatRisk`](@ref) and [`RelativisticDrawdownatRisk`](@ref). Under `compound` each measure is its relative form, such as [`RelativeMaximumDrawdown`](@ref). A population draws the mean of the return series of its members, which must be of one length, on the time axis of the first member.
+
+The mean at an observation reads the members that have a finite return there. A failed fold of one member takes no observation from the others. An observation at which no member has a finite return is absent.
+
+The package extension `PortfolioOptimisersPlotsExt` implements the methods, and it loads after `using StatsPlots`.
 
 The figure reads only the finite returns, as [`plot_histogram`](@ref) does. A return that is `NaN` or infinite is absent, and its observation weight goes with it. A walk-forward fold that failed to solve gives such returns. The two curves break at an absent return, and they continue at the next finite return from the value before the break. Every horizontal line reads the finite returns. A series with no finite return of positive weight draws the axes of the two panels alone.
 
@@ -720,7 +724,11 @@ function plot_measures end
 
 Plot the histogram of the returns of a portfolio, with a vertical line for each of several statistics and an optional fitted Normal density.
 
-The histogram is normalised to a density. Vertical lines mark, in this order: the mean ``\\bar{r}``, and ``\\bar{r}`` less the standard deviation, less the mean absolute deviation, and less the Gini mean difference; the negated value at risk, conditional value at risk and tail Gini; the negated entropic and relativistic values at risk; and the worst return. A population draws the mean of the return series of its members. The mean at an observation reads the members that have a finite return there, so a failed fold of one member takes no observation from the others. An observation at which no member has a finite return is absent. The package extension `PortfolioOptimisersPlotsExt` implements the methods, and it loads after `using StatsPlots`.
+The histogram is normalised to a density. Vertical lines mark, in this order: the mean ``\\bar{r}``, and ``\\bar{r}`` less the standard deviation, less the mean absolute deviation, and less the Gini mean difference; the negated value at risk, conditional value at risk and tail Gini; the negated entropic and relativistic values at risk; and the worst return. A population draws the mean of the return series of its members.
+
+The mean at an observation reads the members that have a finite return there. A failed fold of one member takes no observation from the others. An observation at which no member has a finite return is absent.
+
+The package extension `PortfolioOptimisersPlotsExt` implements the methods, and it loads after `using StatsPlots`.
 
 The figure reads only the finite returns, as [`plot_exposure_distribution`](@ref) does. A return that is `NaN` or infinite is absent: the bins, the mean, the moments, every vertical line and the fitted Normal law read the finite returns, and ``T`` counts them. The observation weight of an absent return goes with it. A walk-forward fold that failed to solve has `NaN` weights, so its returns are absent, and the figure of a [`portfolio_report`](@ref) still draws. A series with no finite return of positive weight draws the axes alone, with no bin and no line. A path whose every fold failed is such a series.
 
@@ -1242,7 +1250,7 @@ function plot_eigenspectrum end
 
 Plot a risk or return measure of the portfolio returns over a rolling window, against the last date of each window.
 
-[`rolling_window_measure`](@ref) scores each window of the net portfolio returns. Each window plots **one** number, so a vector of measures becomes its scalarised aggregate, not several lines. A population draws the mean of the return series of its members, on the time axis of the first member. The mean at an observation reads the members that have a finite return there, so a failed fold of one member leaves the windows of the others in the figure. The package extension `PortfolioOptimisersPlotsExt` implements the methods, and it loads after `using StatsPlots`.
+[`rolling_window_measure`](@ref) scores each window of the net portfolio returns. Each window plots **one** number, so a vector of measures becomes its scalarised aggregate, not several lines. A population draws the mean of the return series of its members, on the time axis of the first member. The mean at an observation reads the members that have a finite return there. The package extension `PortfolioOptimisersPlotsExt` implements the methods, and it loads after `using StatsPlots`.
 
 The figure has a gap at each window that holds a `NaN` return, for every measure, as [`realised_risk`](@ref) states. A walk-forward fold that failed to solve gives such returns. In a population it takes a window from the figure only where no member has a finite return.
 
