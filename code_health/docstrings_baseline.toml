@@ -171,7 +171,7 @@ commit = "b0bd54d7d67"
 "src/05_Moments/32_CrossSectionalFactorModel/11_CrossSectionalIdiosyncraticDiagnostics.jl" = { long_sentence = 10, modal = 8, so_opener = 4, words = 3125 }
 "src/05_Moments/32_CrossSectionalFactorModel/12_CrossSectionalExposureIC.jl" = { long_sentence = 21, long_paragraph = 1, modal = 2, so_opener = 2, unknown_section = 1, words = 2809 }
 "src/05_Moments/32_CrossSectionalFactorModel/13_CrossSectionalFactorisation.jl" = { long_sentence = 19, modal = 1, so_opener = 2, words = 2756 }
-"src/05_Moments/33_CoverageUniverse.jl" = { long_sentence = 46, long_paragraph = 1, so_opener = 14, history = 2, private_word = 24, section_order = 1, words = 7372 }
+"src/05_Moments/33_CoverageUniverse.jl" = { long_sentence = 45, long_paragraph = 1, so_opener = 14, history = 2, private_word = 24, section_order = 1, words = 7394 }
 "src/05_Moments/34_PriceLevelExpectedReturns.jl" = { long_sentence = 23, long_paragraph = 7, so_opener = 7, notjust = 1, summary_link = 2, summary_long = 6, words = 5154 }
 "src/05_Moments/35_CompositePriceLevelStatistics.jl" = { long_sentence = 12, long_paragraph = 3, modal = 1, so_opener = 1, summary_link = 1, summary_long = 6, words = 2779 }
 "src/05_Moments/36_RankOneCovariance.jl" = { long_sentence = 2, so_opener = 1, private_word = 1, words = 818 }

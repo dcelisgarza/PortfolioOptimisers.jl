@@ -1385,7 +1385,9 @@ Run the reduce-and-expand variance series over an Asset Panel, the body of the r
 
 The root method states the rule and the `# Algorithm`. The body is a function of its own, because a [`PortfolioOptimisersCovariance`](@ref) over a plain leaf estimator, by [`reduces_each_window`](@ref), takes this series too. Its own panel method of `variance_series` overrides the root, so it calls this function and does not refit through [`panel_series_row`](@ref), which costs more for each row and gives the same values.
 
-The codes `groups` of Known Groups and the implied volatilities `iv` hold one entry for each observation and asset, so each row needs its own cut of them. [`expanding_panel_series`](@ref) makes that cut, so it answers a call with `groups`, and a call with `iv` of an estimator that reads the surface, by [`reads_implied_volatility`](@ref). The value `nothing` of `groups` states no codes. The other keywords turn with `X`, through [`dims_oriented_keywords`](@ref), because each row is a fit with `dims = 1`.
+[`expanding_panel_series`](@ref) answers a call with the codes `groups` of Known Groups. It also answers a call with `iv` for an estimator that reads the surface, by [`reads_implied_volatility`](@ref). A gap in `iv` narrows the Coverage Universe of such an estimator. The loop of this function reads the returns and the active mask alone. With `groups`, a window in which no asset has a group can have no fit, and its row is then `NaN`, see [`panel_series_row`](@ref).
+
+The value `nothing` of `groups` states no codes. The other keywords turn with `X`, through [`dims_oriented_keywords`](@ref), because each row is a fit with `dims = 1`.
 
 The keyword `active_mask` takes the place of the active mask of `pnl`, as it does in the panel method of `var`. It selects the assets of each row and stops there, because the block of a row is active at every cell. Row `t` reads the other keywords at its own observations and assets. The last row is the fit of the panel method of `var` with the same keywords.
 

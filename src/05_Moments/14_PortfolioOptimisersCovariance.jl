@@ -523,7 +523,7 @@ The reduce-and-expand series of [`variance_series(ce::AbstractCovarianceEstimato
 
 # Algorithm
 
- 1. Orient `X`, and the masks, to `observations × assets` with [`dims_oriented`](@ref). In the panel method, the keywords `active_mask` and `estimation_mask` take the place of the masks of `pnl` when the caller gives them, as they do in its panel method of `var`. That method also allocates the `NaN` frame with [`coverage_series_frame`](@ref), which checks the size of the active mask.
+ 1. For a series that folds, orient `X` to `observations × assets` with [`dims_oriented`](@ref). The matrix method orients the two masks with it too. The panel method turns the keywords with [`dims_oriented_keywords`](@ref). The keywords `active_mask` and `estimation_mask` take the place of the masks of `pnl` when the caller gives them, as they do in its panel method of `var`. That method also allocates the `NaN` frame with [`coverage_series_frame`](@ref), which checks the size of the active mask.
  2. If [`series_folds`](@ref) answers `true`, compute the series with [`fold_variance_series`](@ref).
  3. Otherwise refit. The matrix method returns the expanding windowed series. The panel method returns the series of [`coverage_variance_series`](@ref) when [`reduces_each_window`](@ref) answers `true` for the inner estimator, and the series of [`expanding_panel_series`](@ref) otherwise.
  4. Return the series, transposed when `dims == 2`.
@@ -534,12 +534,14 @@ The reduce-and-expand series of [`variance_series(ce::AbstractCovarianceEstimato
   - $(arg_dict[:X])
   - $(arg_dict[:pnl_moment])
   - $(arg_dict[:dims])
-  - `kwargs...`: More keyword arguments for the inner estimator, which can carry `active_mask` and `estimation_mask`, and the codes `groups` of a [`BlockDiagonalCovariance`](@ref). The series accepts each keyword that `var` accepts, and it ignores each one that `var` ignores. A mask, `iv` and a matrix `groups` have the orientation of `X`.
+  - `kwargs...`: More keyword arguments for the inner estimator, which can carry `active_mask` and `estimation_mask`, and the codes `groups` of a [`BlockDiagonalCovariance`](@ref). The series accepts each keyword that `var` accepts, and it ignores each one that `var` ignores, except for the size of a mask. A mask, `iv` and a matrix `groups` have the orientation of `X`.
 
 # Validation
 
   - $(val_dict[:dims])
-  - The active mask of `pnl` must have the size of the oriented `X`.
+  - In the panel method, the active mask in use must have the size of the oriented `X`. It is the keyword `active_mask` when the caller gives it, and `pnl.amsk` otherwise.
+  - In a series that folds, each mask in use must have the size of the oriented `X`, the estimation mask too.
+  - The inner estimator refuses a `mean` that its `var` refuses.
 
 # Returns
 
