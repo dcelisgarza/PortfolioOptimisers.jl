@@ -1302,8 +1302,10 @@ end
         out = findfirst(!, keep)
         j = findlast(!iszero, w)
         @test out < j
-        # The constructor takes the weights of the kept assets, and expands them.
-        res = NaiveOptimisationResult(; pr = pr, wb = nothing, imsk = keep,
+        # A result holds the prior and the weights of the kept assets. The constructor expands
+        # the weights.
+        prk = PO.port_opt_view(pr, findall(keep))
+        res = NaiveOptimisationResult(; pr = prk, wb = nothing, imsk = keep,
                                       retcode = OptimisationSuccess(), w = w[keep],
                                       fb = nothing)
         @test res.w == w
@@ -1323,7 +1325,7 @@ end
         @test out < k
         bad = copy(w)
         bad[k] = 0.1
-        held = NaiveOptimisationResult(; pr = pr, wb = nothing, imsk = keep,
+        held = NaiveOptimisationResult(; pr = prk, wb = nothing, imsk = keep,
                                        retcode = OptimisationSuccess(), w = bad[keep],
                                        fb = nothing)
         rdr = ReturnsResult(; nx = rd.nx, X = rd.X)

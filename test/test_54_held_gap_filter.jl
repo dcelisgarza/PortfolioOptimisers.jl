@@ -555,6 +555,14 @@ end
         # An asset that the prior of the caller leaves out takes the same position.
         @test_logs((:warn, r"Assets \[4\] are not investable"),
                    expected_risk(cvar, res, nan_prior(pr, 4)))
+        # A result that holds no prior has nothing to reduce. A measure that reads the weights
+        # alone answers, and one that reads a series refuses by its own message.
+        bare = NaiveOptimisationResult(; pr = nothing, wb = nothing,
+                                       retcode = OptimisationSuccess(), w = w_full,
+                                       fb = nothing)
+        rv = Variance(; sigma = pr.sigma)
+        @test expected_risk(rv, bare) == rv(w_full)
+        @test_throws IsNothingError expected_risk(cvar, bare)
     end
     @testset "Each verb gives one message, and the answer of the filtered scenarios" begin
         cvar = ConditionalValueatRisk()
@@ -2267,8 +2275,10 @@ end
     @test_logs (:warn, r"Assets \[3\]") fit(6, 0.5; fill_limit = 0.3f0)
 
     # The variance of one series reads the same rule, with and without observation weights.
+    # Exponential weights have no bias correction.
     for w in (nothing, eweights(n, 0.1))
-        ve = SimpleVariance(; w = w, cvg = CoveragePolicy(; min_coverage = 0.6f0))
+        ve = SimpleVariance(; w = w, corrected = false,
+                            cvg = CoveragePolicy(; min_coverage = 0.6f0))
         @test isfinite(var(ve, late(6)[1][:, 3]))
         @test isnan(var(ve, late(5)[1][:, 3]))
     end

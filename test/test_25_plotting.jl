@@ -838,9 +838,17 @@ end
             @test isequal(ys(f(pop_of(mixed, mixed))), ys(f(mixed)))
         end
         @test isempty(plot_histogram(pop_of(bad, bad)).series_list)
-        # At an observation that two different members have, the mean is the plain mean.
-        half = MultiPeriodPredictionResult(; pred = mpred.pred)
-        half.mrd.X ./= 2
+        # At an observation that two different members have, the mean is the plain mean. A
+        # population builds each path again from its folds, so the folds hold the half.
+        half = MultiPeriodPredictionResult(;
+                                           pred = map(mpred.pred) do p
+                                               x = p.rd.X ./ 2
+                                               rdh = PortfolioOptimisers.rebuild_struct(p.rd,
+                                                                                        (;
+                                                                                         X = x))
+                                               return PredictionResult(; res = p.res,
+                                                                       rd = rdh)
+                                           end)
         ph = ys(plot_drawdowns(pop_of(mpred, half, bad)))[1]
         @test ph ≈ 3 / 4 * ys(plot_drawdowns(mpred))[1]
     end
@@ -859,6 +867,20 @@ end
         mr2  = MeanRisk(; opt = JuMPOptimiser(; slv = slv), r = ConditionalValueatRisk())
         res2 = optimise(mr2, rd)
         @test is_plot(plot_efficient_frontier([res1, res2], rd))
+        # A result that holds no prior has nothing to reduce. Measures that read the weights
+        # alone draw their points, and one that reads a series refuses by its own message.
+        bare(v) = NaiveOptimisationResult(; pr = nothing, wb = nothing,
+                                          retcode = OptimisationSuccess(), w = v,
+                                          fb = nothing)
+        vs = [collect(w), fill(1 / N, N)]
+        rv = Variance(; sigma = pr.sigma)
+        p = plot_efficient_frontier(bare.(vs), rd; x = rv, y = rv, c = rv, factory = false,
+                                    min_risk = false, max_score = false)
+        xs = reduce(vcat, [s[:x] for s in p.series_list])
+        @test extrema(filter(isfinite, xs)) == extrema(rv.(vs))
+        @test_throws IsNothingError plot_efficient_frontier(bare.(vs), rd; x = rv,
+                                                            y = r_cvr, c = rv,
+                                                            factory = false)
     end
 
     @testset "#2940: a star of the frontier marks a portfolio with a finite measure" begin
