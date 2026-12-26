@@ -288,6 +288,8 @@ Variance method of [`exp_weighted_moment`](@ref). Reads the exponentially weight
 
 Applies the cold-start bias correction and sets every asset that is not ready to `NaN`. This method reads the cache and never writes it, so the same cache answers this call after every observation of a forward pass.
 
+`min_obs` is the count of the estimator by default. [`warmup_variance`](@ref) reads the same cache at a count of one.
+
 # Algorithm
 
  1. Copy `cache.variance` into `variance`.
@@ -301,22 +303,24 @@ Because ``0 < \\lambda < 1``, ``1 - \\lambda^{K_i} \\geq 1 - \\lambda > 0`` for 
 
 # Returns
 
-  - `variance::Vector{<:Number}`: Per-asset variance vector. An asset that is inactive, or that carries fewer than `est.min_obs` valid observations, is `NaN`.
+  - `variance::Vector{<:Number}`: Per-asset variance vector. An asset that is inactive, or that carries fewer than `min_obs` valid observations, is `NaN`.
 
 # Related
 
   - [`ExpWeightedVarianceState`](@ref)
   - [`ExpWeightedVariance`](@ref)
   - [`exp_weighted_moment`](@ref)
+  - [`warmup_variance`](@ref)
 """
-function exp_weighted_moment(cache::ExpWeightedVarianceState, est::ExpWeightedVariance)
+function exp_weighted_moment(cache::ExpWeightedVarianceState, est::ExpWeightedVariance,
+                             min_obs::Integer = est.min_obs)
     variance = copy(cache.variance)
     K = centring_terms.(Ref(est.centring), cache.obs_count)
     counted = K .> zero(eltype(K))
     correction = ones(eltype(variance), length(variance))
     correction[counted] .= inv.(one(est.decay) .- est.decay .^ view(K, counted))
     variance .*= correction
-    not_ready = .!cache.active .| .!centring_ready.(Ref(est.centring), cache.obs_count, est.min_obs)
+    not_ready = .!cache.active .| .!centring_ready.(Ref(est.centring), cache.obs_count, min_obs)
     if any(not_ready)
         variance[not_ready] .= NaN
     end
@@ -445,7 +449,7 @@ The fallback cannot answer this estimator. It slices `X` once per row and passes
 # Related
 
   - [`ExpWeightedVariance`](@ref)
-  - [`exp_weighted_moment(cache::ExpWeightedVarianceState, est::ExpWeightedVariance)`](@ref)
+  - [`exp_weighted_moment(cache::ExpWeightedVarianceState, est::ExpWeightedVariance, min_obs::Integer = est.min_obs)`](@ref)
   - [`variance_series(ce::AbstractCovarianceEstimator, X::MatNum; dims::Int = 1, kwargs...)`](@ref)
 """
 function variance_series(ce::ExpWeightedVariance, X::MatNum; dims::Int = 1,

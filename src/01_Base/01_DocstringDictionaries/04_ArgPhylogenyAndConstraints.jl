@@ -8,6 +8,9 @@ unique_key_dict!(arg_dict, :arg_dict,
                  :clr => "`clr`: Clusters result.",#
                  :ser => "`ser`: The seriation that orders the assets for the bisection, a member of [`AbstractSeriationEstimator`](@ref) or a seriation result of [`AbstractSeriationResult`](@ref). A result is used as it is.",#
                  :ser_res => "`ser`: The seriation result whose order the bisection split, a member of [`AbstractSeriationResult`](@ref).",#
+                 :known_group_codes => "`groups`: Codes of the Known Groups, one for each asset, or one for each observation and asset in the shape of `X`. A code of `0` is no group. The codes take the place of the Panel Field that `ce.group` names. `nothing` gives no codes.",#
+                 :block_unfitted => "`unfitted`: The [`AbstractUnfittedPairRule`](@ref) that gives the correlation of a pair of a block with no refit.",#
+                 :block_min_obs => "`min_obs`: The fewest shared observations for a refit, a [`CountOf`](@ref) of rows or a [`FractionOf`](@ref) of the rows of the sample. A fraction rounds up, unless it states a mode. A pair with fewer makes no inferred link.",#
                  :ser_order => "`order`: The assets in their order, a permutation of the assets.",#
                  :plr => "`plr`: Phylogeny result.",#
                  :nte => "`nte`: Network estimator.",#

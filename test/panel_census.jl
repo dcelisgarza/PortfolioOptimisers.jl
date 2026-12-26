@@ -185,6 +185,13 @@ const CENSUS_EXEMPT = Dict{Symbol, String}(
                                            :panel_series_row => "a step of variance_series on a windowed estimator or a composite",
                                            :windowed_mask_panel => "a cut of the two masks to the rows of a window, with no Panel Field",
                                            :covers_an_asset => "a step of panel_series_row: the masks alone, through coverage_keyword_flags",
+                                           :wrapper_series_row => "a step of panel_series_row for a wrapper",
+                                           :expanding_panel_series => "a step of variance_series: each row through panel_series_row",
+                                           :block_diagonal! => "a step of cov on a BlockDiagonalCovariance, whose case is below",
+                                           :block_frame => "a step of cov on a BlockDiagonalCovariance",
+                                           :fit_active_mask => "a step of cov on a BlockDiagonalCovariance: it reads the active mask alone",
+                                           :buffer_refit => "the batch covariance over the rows of a sample buffer",
+                                           :warn_lost_labels => "a step of cov on a BlockDiagonalCovariance: it warns and gives no value",
                                            :prior_forecast_location => "a step of forecast_location on a prior",
                                            # Steps of the fit of the Cross-Sectional Factor Prior, whose `prior` has a case below.
                                            :cross_sectional_benchmark_stage => "a step of prior on a CrossSectionalFactorPrior",
@@ -230,6 +237,9 @@ const CENSUS_EXEMPT = Dict{Symbol, String}(
                                            :leaf_rows_message => "a step of fit_rows_message: the count of covered_asset_count",
                                            :covered_asset_count => "counts the flags of coverage_flags: the active mask and the returns",
                                            :high_order_rows_message => "fit_rows_message over the co-moment estimators of a high order prior",
+                                           # The row limit of BodnarOkhrinParolya counts all the constant assets as one (#3133).
+                                           :bop_window_asset_count => "a step of fit_rows_message: it reads the returns of the assets of coverage_flags to count the constant ones",
+                                           :bop_fitted_asset_count => "a step of bop_window_asset_count: it fits the assets that coverage_flags marks",
                                            # The row limit of a robust fit about a given centre (#2672, #2706): the
                                            # panel reaches fit_rows_message and leaf_rows_message alone.
                                            :fixed_centre_rows_message => "the row limit of a fit at a given centre: passes the panel to fit_rows_message or leaf_rows_message",
@@ -463,6 +473,12 @@ function census_cases(rd::ReturnsResult)
                                                                                       cvg = cvg)),
                                              r.X, r.pnl); (fit.sigma, fit.theta))),
                 ((:cor,), "cor", r -> cor(Covariance(; cvg = cvg), r.X, r.pnl)),
+                # The Known Groups of a Panel Field: an inactive cell gives no label.
+                ((:cov, :known_groups, :covariance_blocks),
+                 "the blocks of the Known Groups",
+                 r -> (ce = BlockDiagonalCovariance(; ce = Covariance(; cvg = cvg),
+                                                    group = "industry", weak = nothing);
+                       (cov(ce, r.X, r.pnl), covariance_blocks(ce, r.X, r.pnl)))),
                 ((:var,), "var", r -> var(SimpleVariance(; cvg = cvg), r.X, r.pnl)),
                 ((:std,), "std", r -> std(SimpleVariance(; cvg = cvg), r.X, r.pnl)),
                 ((:variance_series,), "variance_series",

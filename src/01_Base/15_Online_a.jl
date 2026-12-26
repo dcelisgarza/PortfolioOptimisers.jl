@@ -9,7 +9,7 @@ The buffer also holds the per-observation masks verbatim. A [`CoveragePolicy`](@
 
 The buffer holds the factor observations on the same terms. A prior whose batch verb is `prior(pe, X, F)` regresses the asset returns on the factor returns, so its refit reads two matrices whose `t`-th rows are contemporaneous. `F` is the second matrix, a backing matrix of `capacity × factors`, or `nothing`. The same `off` and `n` index `F` and `X`, so the rows stay contemporaneous by construction. [`needs_factor_returns`](@ref) answers whether a fit reads `F`. That is a fact of the estimator tree, and the buffer records what the fold gives it. There is one buffer type, and a cap drops the factor rows with the other rows.
 
-The buffer holds the Panel Fields of a time-varying [`AssetPanel`](@ref) on the same terms, for a prior whose estimator tree reads them. [`reads_panel_fields`](@ref) answers whether a tree reads them. Such a prior computes its factors from the Panel Fields at each row, so for it a Panel Field is sample and not fold context. `P` is the vector of the Panel Fields over the valid region alone. The same `n` and the same cap index `P`, and `off` does not. An append joins the rows with `vcat` of two Asset Panels, so it copies the rows that the buffer holds and costs `O(n)`. A refit reads every row at each step, so this cost is smaller than the cost of its call with no data. A panel is a Result and nothing writes into its arrays, so the buffer holds the Panel Fields by reference, and a copy of the buffer shares them. A time-varying panel carries both masks, so a buffer that records `P` records `A` and `M` too.
+The buffer holds the Panel Fields of a time-varying [`AssetPanel`](@ref) on the same terms. It does so for a prior or a covariance estimator whose tree reads them, as [`reads_panel_fields`](@ref) answers. Such a prior computes its factors from the Panel Fields at each row, so for it a Panel Field is sample and not fold context. `P` is the vector of the Panel Fields over the valid region alone. The same `n` and the same cap index `P`, and `off` does not. An append joins the rows with `vcat` of two Asset Panels, so it copies the rows that the buffer holds and costs `O(n)`. A refit reads every row at each step, so this cost is smaller than the cost of its call with no data. A panel is a Result and nothing writes into its arrays, so the buffer holds the Panel Fields by reference, and a copy of the buffer shares them. A time-varying panel carries both masks, so a buffer that records `P` records `A` and `M` too.
 
 The buffer holds the Exogenous Series on the same terms, for a prior whose estimator tree reads it. [`reads_exogenous_series`](@ref) answers whether a tree reads it. An observed factor reads its return from the series by name, so for such a prior the series is sample and not fold context. `E` is a backing matrix of `capacity × series`, and `ne` holds the name of each column. The buffer keeps every column, not only the columns that the tree names, so the Fold Context keeps no copy. The same `off` and `n` index `E` and `X`. So `E` means the Exogenous Series on the whole online step, as it does on a [`ReturnsResult`](@ref).
 
@@ -1584,6 +1584,7 @@ This is the single-observation arm of the [`partial_fit!`](@ref) interface. It r
   - `E`: The observation of the Exogenous Series, one entry per series, or `nothing`.
   - `iv`: The implied volatilities of the observation, one entry per asset, or `nothing`.
   - `ivpa`: The implied volatility risk premium adjustment, or `nothing`.
+  - `panel_fields`: The Panel Fields of the observation, in the layout of an [`AssetPanel`](@ref) of one row, or `nothing`.
 
 # Validation
 
@@ -1605,11 +1606,13 @@ function partial_fit!(state::SampleBufferState, x::VecNum, f::Option{<:VecNum} =
                       active_mask::Option{<:AbstractVector{<:Bool}} = nothing,
                       estimation_mask::Option{<:AbstractVector{<:Bool}} = nothing,
                       ne::Option{<:VecStr} = nothing, E::Option{<:VecNum} = nothing,
-                      iv::Option{<:VecNum} = nothing, ivpa::Option{<:Num_VecNum} = nothing)
+                      iv::Option{<:VecNum} = nothing, ivpa::Option{<:Num_VecNum} = nothing,
+                      panel_fields::Option{<:AbstractVector} = nothing)
     return partial_fit!(state, observation_row(x), observation_row(f);
                         active_mask = observation_row(active_mask),
                         estimation_mask = observation_row(estimation_mask), ne = ne,
-                        E = observation_row(E), iv = observation_row(iv), ivpa = ivpa)
+                        E = observation_row(E), iv = observation_row(iv), ivpa = ivpa,
+                        panel_fields = panel_fields)
 end
 """
     observation_row(m::Nothing) -> Nothing

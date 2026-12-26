@@ -505,12 +505,13 @@ A buffer carries the per-observation masks beside the observations. So a [`Cover
   - `estimation_mask`: The estimation mask, on the same terms as `active_mask`.
   - `iv`: The implied volatilities, on the same terms as `active_mask`.
   - `ivpa`: The implied volatility risk premium adjustment, or `nothing`.
+  - `panel_fields`: The Panel Fields of the block, in the layout of an [`AssetPanel`](@ref), or `nothing`. A buffer that records them records both masks. An estimator that [`reads_panel_fields`](@ref) needs them, and its call with no data fits the panel of the rows.
 
 # Validation
 
   - `est` carries a [`SampleBufferState`](@ref). An `ArgumentError` is thrown otherwise.
   - The masks and `iv`, when they are not `nothing`, have the shape of `X`. A `DimensionMismatch` is thrown otherwise.
-  - A buffer that holds observations receives the masks that it records, and it receives `iv` if and only if it records implied volatilities. An `ArgumentError` is thrown otherwise.
+  - A buffer that holds observations receives the masks that it records, and it receives `iv` and `panel_fields` if and only if it records them. An `ArgumentError` is thrown otherwise.
   - `ivpa` equals the adjustment that the first append pinned. An `ArgumentError` is thrown otherwise.
   - $(val_dict[:dims])
 
@@ -528,14 +529,16 @@ A buffer carries the per-observation masks beside the observations. So a [`Cover
 """
 function partial_fit!(est::Union{AbstractEstimator, StatsBase.CovarianceEstimator},
                       X::VecNum_MatNum; dims::Int = 1, active_mask = nothing,
-                      estimation_mask = nothing, iv = nothing, ivpa = nothing)
+                      estimation_mask = nothing, iv = nothing, ivpa = nothing,
+                      panel_fields = nothing)
     state = assert_sample_buffer(est)
     state = if isa(X, MatNum)
         partial_fit!(state, X; dims = dims, active_mask = active_mask,
-                     estimation_mask = estimation_mask, iv = iv, ivpa = ivpa)
+                     estimation_mask = estimation_mask, iv = iv, ivpa = ivpa,
+                     panel_fields = panel_fields)
     else
         partial_fit!(state, X; active_mask = active_mask, estimation_mask = estimation_mask,
-                     iv = iv, ivpa = ivpa)
+                     iv = iv, ivpa = ivpa, panel_fields = panel_fields)
     end
     return state === est.cache ? est : rebuild_struct(est, (; cache = state))
 end
