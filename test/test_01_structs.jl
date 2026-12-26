@@ -32,6 +32,8 @@ function PO.group_frames(h::Holder)
 end
 end
 
+# `Accessors.@set` expands when the test set is lowered, before a `using` inside it runs.
+using Accessors: Accessors
 @testset "Struct tests" begin
     using Test, PortfolioOptimisers, AverageShiftedHistograms, Dates, Clarabel, CSV,
           TimeSeries
@@ -2836,37 +2838,53 @@ end
                 e.msg
             end
         # A group with a name of each axis. The message names the key and the axis.
-        for (nm, axis) in
-            (("A", "asset universe `nx`"), ("F2", "time-series factor axis `nf`"),
-             ("S1", "cross-sectional factor axis `ncf`"),
-             ("Z", "non-investable axis `ni`"))
+        for (nm, axis) in (("A", "nx"), ("F2", "nf"), ("S1", "ncf"), ("Z", "ni"))
             for g in (["B", "C"], [nm, "B"], String[], [nm, nm])
                 msg = clash_msg(with(nm => g))
-                @test occursin("`$nm` is a name on the $axis", msg)
+                @test occursin("`$nm` is a name on the axis `$axis`", msg)
                 @test occursin("`$(nm)_group`", msg)
             end
             # A group of the one entry of its own name has one meaning.
             @test UniverseSets(; dict = with(nm => [nm])).dict[nm] == [nm]
         end
-        # The keys of the axes and the partitions follow the rule.
-        @test occursin("`nx` is a name on the asset universe",
-                       clash_msg(Dict("nx" => ["nx", "B"])))
-        @test occursin("`nf` is a name on the asset universe",
-                       clash_msg(Dict("nx" => ["nf", "B"], "nf" => ["F1"])))
-        @test occursin("`nx_s` is a name on the asset universe",
+        # A partition is a key too.
+        @test occursin("`nx_s` is a name on the axis `nx`",
                        clash_msg(Dict("nx" => ["nx_s", "B"], "nx_s" => ["a", "b"])))
-        @test clash_msg(Dict("nx" => ["nx", "B"])) != ""
-        @test UniverseSets(; xkey = "assets", dict = Dict("assets" => ["nx", "B"])).xkey ==
-              "assets"
-        # A universe of one asset with the name of its key has one meaning.
-        @test UniverseSets(; dict = Dict("nx" => ["nx"])).dict["nx"] == ["nx"]
-        # A key that `dict` does not hold is free, except `nikey`, which a fit writes when an
-        # asset leaves.
-        @test isa(UniverseSets(; dict = Dict("nx" => ["nf", "ncf", "ux"])), UniverseSets)
-        @test occursin("`ni` is a name on the asset universe",
-                       clash_msg(Dict("nx" => ["ni", "B"])))
-        @test occursin("`ni` is a name on the time-series",
-                       clash_msg(Dict("nx" => ["A", "B"], "nf" => ["ni"])))
+        # The value of a key field is reserved on every axis and in every partition, whether or
+        # not `dict` holds it, and a list of that one name is no exception. The values are read
+        # from the fields: with other keys, the other values are refused and the defaults are
+        # valid names.
+        defaults = PO.SETS_KEY_DEFAULTS
+        @test keys(defaults) == fieldnames(UniverseSets)[1:7]
+        @test all(f -> getfield(UniverseSets(; dict = base), f) == defaults[f],
+                  keys(defaults))
+        custom = (xkey = "assets", uxkey = "u_assets", tfkey = "macro", utfkey = "u_macro",
+                  cfkey = "style", ucfkey = "u_style", nikey = "gone")
+        # One dictionary for each place of a name, under the keys `ks`.
+        function named(ks, nm)
+            d = Dict(ks.xkey => ["A", "B"])
+            return (Dict(ks.xkey => [nm, "B"]), Dict(ks.xkey => [nm]),
+                    merge(d, Dict(ks.tfkey => ["F", nm])),
+                    merge(d, Dict(ks.cfkey => [nm, "S"])), merge(d, Dict(ks.nikey => [nm])),
+                    merge(d, Dict(ks.xkey * "_s" => ["a", nm])),
+                    merge(d,
+                          Dict(ks.xkey * "_s" => ["a", nm], ks.uxkey * "_s" => ["a", nm])))
+        end
+        for (ks, other) in ((defaults, custom), (custom, defaults)), f in keys(ks)
+            for d in named(ks, ks[f])
+                msg = clash_msg(d; ks...)
+                @test occursin("`$(ks[f])` is a name under the key", msg)
+                @test occursin("the value of its field `$f`", msg)
+                @test occursin("`$f = \"_$(ks[f])\"`", msg)
+            end
+            # A default of the library is an ordinary name under other keys, and a name that
+            # only starts with a key is valid.
+            for nm in (other[f], ks[f] * "t"), d in named(ks, nm)
+                @test isa(UniverseSets(; ks..., dict = d), UniverseSets)
+            end
+        end
+        # An entry under a key is the axis, as before.
+        @test UniverseSets(; dict = Dict("nx" => ["A"], "ni" => ["Z"])).dict["ni"] == ["Z"]
         nsets = UniverseSets(; nikey = "gone", dict = Dict("nx" => ["ni", "B"]))
         nred = PO.non_investable_sets(PO.port_opt_view(nsets, [2]), ["ni"])
         @test nred.dict == Dict("nx" => ["B"], "gone" => ["ni"])
@@ -2882,6 +2900,14 @@ end
                                                 dict = Dict{String, Any}("nx" => ["A", "B"],
                                                                          "A" => ("A", "B")))
 
+        # A lens write and a rebuild run the rule. The constructor of a view runs no check, so
+        # it takes a dictionary that the checked constructor refuses.
+        ok = UniverseSets(; dict = base)
+        @test_throws ArgumentError Accessors.@set ok.dict = with("A" => ["B"])
+        @test_throws ArgumentError Accessors.@set ok.nikey = "A"
+        @test_throws ArgumentError PO.rebuild_struct(ok, (; dict = with("nx" => ["ni"])))
+        @test UniverseSets(ok, with("A" => ["B"])).dict["A"] == ["B"]
+
         # Each step of the library that builds sets from valid ones gives valid ones. A view
         # keeps the group of an asset that it drops, and the entry of a fit then declares
         # that asset on the Non-Investable Axis.
@@ -2893,22 +2919,35 @@ end
             v = PO.port_opt_view(sets, i)
             @test v.dict["nx"] == sets.dict["nx"][i]
             @test v.dict["A"] == ["A"] && v.dict["g"] == ["A", "B"]
+            # The checked constructor accepts each view and gives the same value.
+            w = PO.rebuild_struct(v, (; dict = v.dict))
+            @test typeof(w) == typeof(v)
+            @test all(f -> getfield(w, f) == getfield(v, f), fieldnames(UniverseSets))
         end
         red = PO.non_investable_sets(PO.port_opt_view(sets, [2, 3]), ["A"])
         @test red.dict["ni"] == ["A"] && red.dict["A"] == ["A"]
         @test PO.estimator_to_val("A" => 0.3, red) == [0.0, 0.0]
         @test PO.estimator_to_val("A" => 0.3, red, nothing, "ni") == [0.3]
         # A step of a pipeline builds its sets from the names of the returns, and it moves
-        # `nikey` away from them.
+        # each key away from them.
         function step_sets(nx; nf = nothing)
             F = isnothing(nf) ? nothing : zeros(2, length(nf))
             rd = ReturnsResult(; nx = nx, X = zeros(2, length(nx)), nf = nf, F = F)
             return PO.pipeline_asset_sets(PO.PipelineContext(; returns = rd), nothing)
         end
-        @test step_sets(["A", "B"]).nikey == "ni"
-        @test step_sets(["cu", "ni"]).nikey == "ni_"
+        keys_of(us) = NamedTuple{keys(defaults)}(getfield(us, f) for f in keys(defaults))
+        @test keys_of(step_sets(["A", "B"])) == defaults
+        @test keys_of(step_sets(["A", "B"]; nf = ["nxt", "F"])) == defaults
+        for f in keys(defaults)
+            moved = merge(defaults, NamedTuple{(f,)}((defaults[f] * "_",)))
+            us = step_sets(["cu", defaults[f]]; nf = ["F"])
+            @test keys_of(us) == moved
+            @test us.dict == Dict(us.xkey => ["cu", defaults[f]], us.tfkey => ["F"])
+            us = step_sets(["cu"]; nf = [defaults[f], "F"])
+            @test keys_of(us) == moved && us.dict[us.tfkey] == [defaults[f], "F"]
+        end
         @test step_sets(["ni_", "ni"]; nf = ["ni__", "F"]).nikey == "ni___"
-        @test_throws ArgumentError step_sets(["nx", "B"])
+        @test keys_of(step_sets(collect(values(defaults)))) == map(k -> k * "_", defaults)
         # A new axis that brings a clash is refused, as the names of the synthetic assets of
         # a `NestedClustered` are.
         outer = UniverseSets(; dict = Dict("nx" => ["X", "Y"], "_1" => ["_1", "_2"]))

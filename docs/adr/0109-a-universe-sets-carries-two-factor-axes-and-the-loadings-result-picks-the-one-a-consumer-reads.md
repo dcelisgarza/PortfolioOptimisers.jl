@@ -156,12 +156,17 @@ So an asset with the name of a group meant the asset in the one and the members 
 the other, with no message
 ([issue #3139](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/3139)). The
 constructor of `UniverseSets` now refuses such a key, on each axis that the dictionary declares.
-The keys of the axes and the partitions follow the rule too. `"A" => ["A"]` has one meaning in
-both orders, and it stays valid.
+A partition is a key too. `"A" => ["A"]` has one meaning in both orders, and it stays valid.
 
-`nikey` is refused as a name also when the dictionary does not hold it. The entry of a fit writes
-it when an asset departs, so the refusal would otherwise come in the middle of a fit. The other
-axis keys are written by the call that declares the axis, and that call raises.
+**The values of the seven key fields are reserved.** No asset, factor or label of a partition is
+equal to `xkey`, `uxkey`, `tfkey`, `utfkey`, `cfkey`, `ucfkey` or `nikey`, whether or not the
+dictionary holds that key. The check reads the values from the fields. With `nikey = "gone"`,
+`"gone"` is reserved and `"ni"` is a valid name. The rule is equality alone, so `"nxt"` is valid.
+An entry of the dictionary under a key is the axis, as before. A fit writes `nikey` when an asset
+departs, so without the rule the refusal would come in the middle of a fit.
+
+`pipeline_asset_sets` takes its names from the returns data. It starts from the default of each
+key field, and it adds `"_"` to a key until no name equals it.
 
 The rule replaces the check of `cross_sectional_factor_sets` that a Factor Family label is not
 the name of another factor. Two axes can still share a name, because a consumer reads one axis.
@@ -170,7 +175,9 @@ One order for both readers was rejected. One name would still have two meanings,
 the constraint cannot see which one applies. The meaning would also change between folds, when
 the asset leaves the universe.
 
-The check looks each name up in the dictionary, so it does not grow with the number of groups. A
-view runs it again. A copy of the constructor and the view in plain Julia measured 0.8 µs more
-for a view of 50 names and 3.3 µs more for one of 250. A second constructor without the check was
-rejected, because the inner constructor holds each rule of a type.
+**A view runs no check.** `port_opt_view` builds its sets through a second inner constructor,
+`UniverseSets(sets, dict)`, which checks nothing. This is an exception to the rule that the inner
+constructor does all the validation. A view only takes names off the asset axis, and it cuts each
+partition by one index, so it cannot break a rule that its source meets. It runs once for each
+fold and each cluster. The keyword constructor, the positional constructor, a lens write and
+`rebuild_struct` run each check.

@@ -540,14 +540,12 @@ include(joinpath(@__DIR__, "test06c_setup.jl"))
                 sprint(showerror, e)
             end
         msg = clash_msg(clash, rd)
-        @test occursin("`size` is a name on the cross-sectional factor axis", msg)
+        @test occursin("`size` is a name on the axis `ncf`", msg)
         @test occursin("Factor Family", msg)
         named = ["mkt" => ConstantExposure(; family = rd.nx[1])]
-        @test occursin("`$(rd.nx[1])` is a name on the asset universe",
-                       clash_msg(named, rd))
+        @test occursin("`$(rd.nx[1])` is a name on the axis `nx`", clash_msg(named, rd))
         s0 = UniverseSets(; dict = Dict("nx" => rd.nx, "size" => rd.nx[1:2]))
-        @test occursin("`size` is a name on the cross-sectional factor axis",
-                       clash_msg(factors, rd, s0))
+        @test occursin("`size` is a name on the axis `ncf`", clash_msg(factors, rd, s0))
     end
 
     @testset "The verb widens a declared universe" begin

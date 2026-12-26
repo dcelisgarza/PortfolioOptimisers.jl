@@ -20,10 +20,18 @@ LinearConstraintEstimator(; val = "A <= 0.3")        # A <= 0.3, which before wa
 
 A group that holds only the asset of its own name, `"A" => ["A"]`, stays valid.
 
-The rule holds for the keys of the axes too. An asset with the name `"nx"` needs another `xkey`, and an asset with the name `"ni"` needs another `nikey`, because a fit writes the names that leave the universe under that key:
+The values of the seven key fields are reserved, also when `dict` does not hold them: `xkey`, `uxkey`, `tfkey`, `utfkey`, `cfkey`, `ucfkey` and `nikey`. No asset, factor or label of a partition is equal to one of them. With the default keys, this call now throws, because `"ni"` is the value of `nikey`:
+
+```julia
+UniverseSets(; dict = Dict("nx" => ["ni", "B"]))
+```
+
+Pass another key. The name `"ni"` is then valid, and `"non_investable"` is reserved:
 
 ```julia
 UniverseSets(; nikey = "non_investable", dict = Dict("nx" => ["ni", "B"]))
 ```
+
+If the key is one that `dict` holds, such as `xkey`, write the entry under the new key too. A name that only starts with a key, such as `"nxt"`, is valid. A constraint step of a [`Pipeline`](@ref) that builds its own sets picks keys that no name of the returns has, so it needs no change.
 
 [`cross_sectional_factor_sets`](@ref) follows the same rule, because it writes one group for each Factor Family. Rename a Factor Family that has the name of an asset, or a group that has the name of a factor.

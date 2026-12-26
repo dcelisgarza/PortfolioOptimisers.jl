@@ -282,7 +282,8 @@ The method for a declared universe copies its dictionary, so every axis that the
 function cross_sectional_sets_dict(rd::ReturnsResult, ::Nothing)::Dict{String}
     @argcheck(!isnothing(rd.nx),
               ArgumentError("a new UniverseSets needs the asset names, and rd.nx is unset. Pass a declared universe to widen, or set nx on the returns data"))
-    return Dict{String, typejoin(typeof(rd.nx), Vector{String})}("nx" => rd.nx)
+    return Dict{String, typejoin(typeof(rd.nx), Vector{String})}(SETS_KEY_DEFAULTS.xkey =>
+                                                                     rd.nx)
 end
 function cross_sectional_sets_dict(::ReturnsResult, sets::UniverseSets)::Dict{String}
     # `typejoin`, not `promote_type`: `promote_type(Vector{Symbol}, Vector{String})` is
