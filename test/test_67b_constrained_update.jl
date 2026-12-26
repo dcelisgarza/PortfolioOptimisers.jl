@@ -296,6 +296,10 @@ end
         @test po.budget_rounding(Float32, 4) === 5 * eps(Float32)
         @test po.budget_rounding(Rational{Int}, 4) === 0 // 1
         @test po.budget_rounding(Int, 4) === 0
+        # The least precise of the values and the arrays gives the bound.
+        @test po.budget_rounding(4, 1.0, [1.0f0, 2.0f0]) == 5 * eps(Float32)
+        @test po.budget_rounding(4, 1 // 2, [1, 2]) === 0 // 1
+        @test po.budget_rounding(4, 1.0, Real[1.0f0, 2.0]) == 5 * eps(Float64)
         @test po.project_simplex([1 // 2, 0 // 1, 1 // 2]) == [1 // 2, 0 // 1, 1 // 2]
         @test po.project_simplex([1 // 1, 1 // 1]) == [1 // 2, 1 // 2]
         @test po.project_simplex([1 // 2, 0 // 1, 1 // 4]) == [7 // 12, 1 // 12, 1 // 3]
@@ -3068,6 +3072,8 @@ end
     @test !po.feasible_bounds(WeightBounds(; lb = floors .+ 1e-12, ub = ones(9)))
     @test !po.feasible_bounds(WeightBounds(; lb = nothing,
                                            ub = [1 // 2, 1 // 2 - 1 // 10^17]))
+    # A vector with an abstract element type states its precision in its values.
+    @test po.feasible_bounds(WeightBounds(; lb = Real[0.5, 0.5], ub = Real[0.5, 0.5]))
     projs = (EuclideanProjection(), EntropicProjection(), LogBarrierProjection(),
              TsallisProjection(; alpha = 0.5))
     for proj in projs
@@ -3100,6 +3106,71 @@ end
                  rb)
     @test isa(r.retcode, OptimisationSuccess)
     @test r.w ≈ caps rtol = 1e-14
+end
+
+@testset "A barrier projection onto floors that sum to one always ends (#3140)" begin
+    po = PortfolioOptimisers
+    # The sum of these floors is `0.9999999999999999` in the order of `sum`, and
+    # `1.0000000000000004` from the first floor to the last. The clipped budget was then above
+    # one at every multiplier, and the search for the upper end of the bracket never ended.
+    floors = [0.36, 0.03, 0.04, 0.04, 0.02, 0.02, 0.03, 0.01, 0.02, 0.04, 0.04, 0.03, 0.03,
+              0.03, 0.03, 0.04, 0.01, 0.04, 0.03, 0.04, 0.01, 0.04, 0.02]
+    @test foldl(+, floors) > 1
+    # The number of evaluations of the inverse mirror map ends a search that does not end.
+    function capped(phi)
+        n = Ref(0)
+        return m -> begin
+            n[] += 1
+            n[] > 10^6 && error("the barrier projection does not end")
+            return phi(m)
+        end
+    end
+    maps = ((q -> inv.(q), inv), (q -> q .^ -0.5, m -> m^-2.0))
+    q = fill(1 / 23, 23)
+    for (mirror, phi) in maps, ub in (ones(23), copy(floors))
+        wn = po.barrier_projection(mirror(q), capped(phi),
+                                   WeightBounds(; lb = floors, ub = ub))
+        @test wn == floors
+    end
+    # Floors in ratios of integers, over the lengths at which the order of `sum` changes.
+    rng = StableRNG(3140)
+    for T in (Float64, Float32), N in (5, 15, 16, 17, 23, 40, 60, 200), _ in 1:20
+        k = rand(rng, 1:9, N)
+        lb = T.(k) ./ sum(k)
+        qr = rand(rng, T, N)
+        qr ./= sum(qr)
+        for (mirror, phi) in maps
+            wn = po.barrier_projection(T.(mirror(qr)), capped(phi),
+                                       WeightBounds(; lb = lb, ub = ones(T, N)))
+            @test wn ≈ lb
+            @test all(wn .>= lb)
+        end
+    end
+    # Floors and caps in `Float32` carry the rounding of `Float32` into a step in `Float64`.
+    lb = Float32.(fill(1 / 41, 41))
+    @test 1 - sum(Float64, lb) > po.budget_rounding(Float64, 41)
+    @test po.barrier_projection([Inf; fill(41.0, 40)], capped(inv),
+                                WeightBounds(; lb = lb, ub = copy(lb))) == lb
+    # Exact floors that miss one by less than the rounding of the step.
+    lb = [fill(1 // 7, 6); 1 // 7 - 1 // 10^17]
+    @test sum(lb) < 1
+    @test po.barrier_projection(fill(7.0, 7), capped(inv),
+                                WeightBounds(; lb = lb, ub = 1.0 .* ones(7))) == lb
+    # The floors are the one allocation, so a raw step of zeros has a projection also when
+    # their sum is just below one.
+    six = fill(1 / 6, 6)
+    @test sum(six) < 1
+    bset(lb, ub) = BoundedAllocationSet(; wb = WeightBounds(; lb = lb, ub = ub))
+    for proj in (LogBarrierProjection(), TsallisProjection(; alpha = 0.5))
+        @test po.project(proj, bset(six, ones(6)), zeros(6), six) == six
+        @test po.project(proj, bset(floors, ones(23)), q, q) == floors
+    end
+    # Floors that leave a share free by more than rounding keep their root.
+    lb = floors .- 1e-12
+    wn = po.project(LogBarrierProjection(), bset(lb, ones(23)), q, q)
+    @test sum(wn) ≈ 1
+    @test all(wn .>= lb)
+    @test wn != lb
 end
 
 @testset "A bound with no lower side is feasible, not an error (#2682)" begin

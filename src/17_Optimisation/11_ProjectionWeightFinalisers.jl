@@ -287,10 +287,11 @@ function entropic_weight_projection(w::VecNum, wb::WeightBounds)
     ub = isnothing(wb.ub) ? zero(w) .+ absent_weight_bound(typemax, T) : zero(w) .+ wb.ub
     # A zero weight stays at its lower bound, so the positive weights must reach `s` at their caps.
     c = sum(i -> ifelse(iszero(w[i]), lb[i], ub[i]), eachindex(w, lb, ub))
+    tol = budget_rounding(length(w), s, c, something(wb.lb, s), something(wb.ub, s))
     if !(s > zero(s) &&
          all(x -> x >= zero(x), w) &&
          all(x -> x >= zero(x), lb) &&
-         sum(lb) < s <= c + budget_rounding(typeof(c), length(w)) * s)
+         sum(lb) < s <= c + tol * s)
         return euclidean_weight_projection(w, wb)
     end
     # `Σ clip(t w, lb, ub)` is piecewise linear and non-decreasing in the scale `t`, with its

@@ -1543,6 +1543,21 @@ end
     @test all(isfinite, pr_unif_p.mu)
     @test isapprox(sum(pr_unif_p.ow), 1)
     @test length(pr_unif_p.ow) == 2
+
+    # Fourteen weights of `1 / 14` sum to a number just below one. The pool read that
+    # difference as a remainder and pooled a uniform opinion that the caller never stated
+    # (#3140).
+    w14 = fill(1 / 14, 14)
+    @test 1 - sum(w14) > eps()
+    @test prior(OpinionPoolingPrior(; pes = fill(op_a, 14), w = w14), rd).ow == w14
+    # An exact type has no `eps`, and its remainder is exact.
+    pr_h = prior(OpinionPoolingPrior(; pes = [op_a, op_b], w = [0.5, 0.5]), rd)
+    pr_r = prior(OpinionPoolingPrior(; pes = [op_a, op_b], w = [1 // 2, 1 // 2]), rd)
+    @test pr_r.ow == [1 // 2, 1 // 2]
+    @test isapprox(pr_r.mu, pr_h.mu)
+    # A remainder above rounding is still an opinion.
+    pr_s = prior(OpinionPoolingPrior(; pes = [op_a, op_b], w = [0.5, 0.5 - 1e-10]), rd)
+    @test length(pr_s.ow) == 3
 end
 
 @testset "Opinion pooling: the pooling rules against hand computations" begin
@@ -1696,6 +1711,7 @@ end
     @test OpinionPoolingPrior(; pes = fill(ep, 4), w = wr).w == wr
     @test_throws DomainError OpinionPoolingPrior(; pes = fill(ep, 4),
                                                  w = wr .+ [0, 0, 0, 1e-12])
+    @test OpinionPoolingPrior(; pes = [ep, ep], w = Real[0.5, 0.5]).w == [0.5, 0.5]
     # The sum guard is an inequality: weights summing to less than one are legal, and the
     # remainder becomes a uniform-prior opinion in `prior`.
     @test isa(OpinionPoolingPrior(; pes = [ep, ep], w = [0.3, 0.3]), OpinionPoolingPrior)

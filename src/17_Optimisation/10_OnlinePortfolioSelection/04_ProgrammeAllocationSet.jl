@@ -1008,9 +1008,9 @@ The root is the budget multiplier `mu` at which `Σ_i clip(phi(b_i + mu), lb_i, 
 # Algorithm
 
  1. Check that `Σ lb ≤ 1 ≤ Σ ub` with [`assert_feasible_bounds`](@ref).
- 2. When the floors sum to one, return `lb`.
- 3. Collect the finite entries of `b` in `finite`, and refuse an empty `finite`.
- 4. Write the clipped budget `f(mu)`. An asset whose base `b_i + mu` is at or below zero takes `ub_i`, and every other asset takes `clamp(phi(b_i + mu), lb_i, ub_i)`.
+ 2. Write the clipped budget `f(mu)`. An asset whose base `b_i + mu` is at or below zero takes `ub_i`, and every other asset takes `clamp(phi(b_i + mu), lb_i, ub_i)`.
+ 3. Evaluate `f` at an infinite multiplier, where every asset is at its floor. Return `lb` when this sum of the floors is one or more, up to its rounding, [`budget_rounding`](@ref).
+ 4. Collect the finite entries of `b` in `finite`, and refuse an empty `finite`.
  5. Set the lower end `lo = -maximum(finite)`, at which every finite entry is at its cap. Refuse an `f(lo)` below one by more than the rounding of its sum, [`budget_rounding`](@ref).
  6. Find the upper end `hi` with [`barrier_upper_bracket`](@ref).
  7. Bisect `[lo, hi]` for `mu` with [`bounded_root`](@ref).
@@ -1042,18 +1042,22 @@ The root is the budget multiplier `mu` at which `Σ_i clip(phi(b_i + mu), lb_i, 
 function barrier_projection(b::AbstractVector, phi, wb::WeightBounds)
     assert_feasible_bounds(wb)
     lb, ub = wb.lb, wb.ub
-    if sum(lb) >= one(eltype(lb))
+    clipped = (m, l, u) -> m > zero(m) ? clamp(phi(m), l, u) : u
+    f = mu -> sum(i -> clipped(b[i] + mu, lb[i], ub[i]), eachindex(b, lb, ub))
+    s = f(typemax(eltype(b)))
+    # Two orders of summation differ by less than `tol`, so floors that pass this test sum to
+    # less than one in every call of `f`, and the search for the upper bracket ends.
+    tol = budget_rounding(length(b), s, lb, ub)
+    if s >= one(s) - tol
         return collect(lb)
     end
     finite = filter(isfinite, b)
     @argcheck(!isempty(finite),
               DomainError(b,
                           "a barrier projection needs a positive raw entry: a raw step of zeros has no projection, because a zero stays zero under the potential"))
-    clipped = (m, l, u) -> m > zero(m) ? clamp(phi(m), l, u) : u
-    f = mu -> sum(i -> clipped(b[i] + mu, lb[i], ub[i]), eachindex(b, lb, ub))
     lo = -maximum(finite)
     c = f(lo)
-    @argcheck(c >= one(c) - budget_rounding(typeof(c), length(b)),
+    @argcheck(c >= one(c) - tol,
               DomainError(b,
                           "the zeros of the raw step stay zero under a barrier potential, and the caps of the remaining assets do not reach the budget"))
     mu = bounded_root(f, lo, barrier_upper_bracket(f, lo))
@@ -1064,7 +1068,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Finds the upper end of the bracket of a barrier root, a positive multiplier above `lo` at which the clipped budget is at most one.
 
-The loop stops, because the clipped budget tends to `Σ lb < 1` as the multiplier grows. [`barrier_projection`](@ref) returns `lb` before it calls this function when `Σ lb = 1`.
+The loop always stops. The clipped budget tends to `Σ lb` as the multiplier grows, and it is `Σ lb` at `Inf`, which the doubling reaches. [`barrier_projection`](@ref) calls this function only when the computed `Σ lb` is below `1 - b`, where `b` is the bound of [`budget_rounding`](@ref). The floors are not negative, so two orders of summation give sums that differ by less than `b`. The computed budget at `Inf` is then below one in any order. The order can change with the number of assets and with the compiler.
 
 # Algorithm
 

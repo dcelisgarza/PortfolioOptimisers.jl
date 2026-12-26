@@ -1595,6 +1595,8 @@ end
         # Weights written to nine decimals sum to one within the tolerance of the
         # constructor, and the threshold is on the share of their sum.
         @test composite(fill(0.333333333, 3), 1.0) ≈ fill(2.0, 2, 2)
+        # A vector with an abstract element type states its precision in its values.
+        @test composite(Real[0.5, 0.5], 1.0) ≈ fill(1.5, 2, 2)
         # Weights of a lower precision carry the rounding of their own type.
         @test composite(fill(Float32(1 / 6), 6), 1.0) ≈ fill(3.5, 2, 2)
         for K in 2:40

@@ -336,10 +336,9 @@ Where:
 function composite_finalise!(num::AbstractMatrix{<:Real}, den::AbstractMatrix{<:Real},
                              wv::VecNum, mc::Real)::Nothing
     Tf = eltype(num)
-    n = length(wv)
-    b = max(budget_rounding(eltype(den), n), budget_rounding(eltype(wv), n),
-            budget_rounding(typeof(mc), n))
-    lim = (one(b) - b) * mc * sum(abs, wv)
+    W = sum(abs, wv)
+    b = budget_rounding(length(wv), den, W, mc)
+    lim = (one(b) - b) * mc * W
     for k in CartesianIndices(num)
         d = den[k]
         num[k] = d > zero(d) && d >= lim ? num[k] / d : Tf(NaN)

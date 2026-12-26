@@ -519,9 +519,10 @@ A [`BoundedAllocationSet`](@ref) answers for its own bounds. Any other set answe
 """
 function feasible_bounds(wb::WeightBounds)::Bool
     lb, ub = something(wb.lb, -Inf), something(wb.ub, Inf)
-    return sum(lb) - budget_rounding(eltype(lb), length(lb)) <=
+    sl, su = sum(lb), sum(ub)
+    return sl - budget_rounding(typeof(sl), length(lb)) <=
            1 <=
-           sum(ub) + budget_rounding(eltype(ub), length(ub))
+           su + budget_rounding(typeof(su), length(ub))
 end
 function feasible_bounds(set::BoundedAllocationSet)::Bool
     return feasible_bounds(set.wb)
@@ -856,7 +857,7 @@ function project(::EntropicProjection, set::BoundedAllocationSet, q::AbstractVec
     # A zero entry sits at its floor at every scale, so the positive entries must reach the
     # budget at their caps.
     c = sum(i -> ifelse(q[i] > zero(s), wb.ub[i], wb.lb[i]), eachindex(q, wb.lb, wb.ub))
-    @argcheck(c >= one(c) - budget_rounding(typeof(c), length(q)),
+    @argcheck(c >= one(c) - budget_rounding(length(q), c, wb.lb, wb.ub),
               DomainError(q,
                           "the zeros of the raw step stay at their floors under the entropic projection, and the caps of the remaining assets do not reach the budget"))
     # `Σ clip(t q, lb, ub)` is piecewise linear and non-decreasing in the scale `t`, with its
@@ -1331,8 +1332,11 @@ end
 """
     budget_rounding(::Type{T}, n::Integer) where {T <: Union{Integer, Rational}}
     budget_rounding(::Type{T}, n::Integer)
+    budget_rounding(n::Integer, xs...)
 
 Returns the rounding bound on the sum of an `n`-vector of type `T` that sums to one in exact arithmetic.
+
+The third method takes the numbers and the arrays `xs` that enter a comparison, and returns the bound of the least precise type among them. A floor in `Float32` carries the rounding of `Float32` into a sum in `Float64`. An array with an abstract element type states no precision and adds nothing to the bound. A caller also gives the sum of such an array.
 
 # Mathematical definition
 
@@ -1363,6 +1367,10 @@ function budget_rounding(::Type{T}, n::Integer) where {T <: Union{Integer, Ratio
 end
 function budget_rounding(::Type{T}, n::Integer) where {T}
     return (n + 1) * eps(T)
+end
+function budget_rounding(n::Integer, xs...)
+    # The zero of an abstract type is an integer, and an abstract type has no `eps`.
+    return max(map(x -> budget_rounding(typeof(zero(eltype(x))), n), xs)...)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
