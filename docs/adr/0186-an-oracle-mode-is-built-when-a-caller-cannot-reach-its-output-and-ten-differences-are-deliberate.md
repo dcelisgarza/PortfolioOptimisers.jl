@@ -178,9 +178,26 @@ joins the table of *The deliberate differences are in a default or a form*:
 
 | Mode of the oracle | The library | Why |
 | --- | --- | --- |
-| The variance of a Leverage-One Pair read as it stands in the inverse variance part of the weights | An asset whose lagged variance last read a marked residual takes its capitalisation weight. Both parts of the blend are normalised over the other assets. `CrossSectionalLinearRegression(; leverage = false)` states no mark, and gives the oracle's rule. | The fit reproduces the return of the asset, so its variance is zero or decays towards zero, and it states nothing about the asset. The oracle's rule gives the asset a share of the inverse variance part that grows as that variance falls. The two parts of the blend then hold different totals over the other assets, so the blend coefficient of those assets is not `lambda`. The factor returns moved with a number that states nothing. |
+| The variance of a Leverage-One Pair read as it stands in the inverse variance part of the weights | An asset whose lagged variance last read a marked residual takes its capitalisation weight. Both parts of the blend are normalised over the other assets, to the share of those assets in the capitalisation. `CrossSectionalLinearRegression(; leverage = false)` states no mark, and gives the oracle's rule. | The fit reproduces the return of the asset, so its variance is zero or decays towards zero, and it states nothing about the asset. The oracle's rule gives the asset a share of the inverse variance part that grows as that variance falls. The two parts of the blend then hold different totals over the other assets, so the blend coefficient of those assets is not `lambda`. The factor returns moved with a number that states nothing. |
 
-The weights of the other assets are now those of a universe without the asset, so no factor return
+**The scale of the two groups.** Let `s` be the share of the marked asset in the capitalisation of
+the observation. Let `q` be the blend of the two parts, each normalised over the other assets, so
+`q` sums to one. The rule states two things: the other assets have the ratios of `q`, and the
+marked asset has its capitalisation weight. A least-squares fit reads the ratios of a row alone, so
+a weight is a share of the total of its row. With the other assets at `k q`, the share of the marked
+asset is `s / (s + k)`. It equals `s` for `k = 1 - s` alone. So the row is `s` at the asset and
+`(1 - s) q` at the others. It sums to one, and at `lambda = 0` it is the row of the capitalisation
+weights. The scale has no effect while the asset is alone in its level, because the fit then
+separates. It has one at the observation at which a sibling lists or comes back: the variance that
+this observation reads still has the mark, and the level holds two assets.
+
+**The end of a mark.** A delisting drops the variance of an asset, and its mark ends there. An asset
+that lists again has no variance and no mark, as an asset that lists for the first time. An asset
+with no variance that is alone in its level at an observation takes the rule at that observation.
+Without this, `lambda = 1` gives its level no weight, and the listing moves the blend of the other
+assets.
+
+The ratios of the other assets are now those of a universe without the asset, so no factor return
 but that of the level of the asset depends on it. The level keeps a return at `lambda = 1`, where
 the asset has no other weight. Two other rules were measured and refused. A rule that leaves the
 asset out of the inverse variance part alone gives the level no return at `lambda = 1`, and the

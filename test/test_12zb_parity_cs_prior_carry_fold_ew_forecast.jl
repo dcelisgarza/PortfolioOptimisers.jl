@@ -258,13 +258,14 @@ end
     end
 
     @testset "The blend of a step reads the mark of the lagged variance (#3128)" begin
-        # Asset 1 is alone in "A" at each row, and asset 2 is alone in "B" at rows 61 to 79. The
+        # Asset 1 is alone in "A" at each row, and asset 2 is alone in "B" at rows 61 to 80. The
         # asset 2 has no return at rows 78 to 81, so the steps of rows 80 and 81 read the mark
-        # from the state alone. Asset 3 is back in "B" from row 80.
+        # from the state alone. Asset 3 is back in "B" from row 81. The return of row 82 reads
+        # the exposures of row 81, so asset 2 has its mark and an unmarked sibling there.
         T, n = 110, 12
         rng = StableRNG(3128)
         lvl = repeat(permutedims([a == 1 ? "A" : (a <= 3 ? "B" : "C") for a in 1:n]), T)
-        lvl[61:79, 3] .= "C"
+        lvl[61:80, 3] .= "C"
         X = 0.01 .* randn(rng, T, n)
         X[78:81, 2] .= NaN
         lp = ReturnsResult(; nx = ["a$a" for a in 1:n], X = X,
@@ -279,20 +280,64 @@ end
         fc = ["market" => ConstantExposure(),
               "industry" => OneHotExposure(; field = "industry", family = "industry")]
         e = (0, 60, 79, 80, 81, 82, T)
-        for lambda in (0.5, 1.0), leverage in (true, false)
-            pe = CrossSectionalFactorPrior(; minra = 5, pe = GRID_PE,
-                                           cre = CrossSectionalLinearRegression(;
-                                                                                leverage = leverage),
-                                           wa = BlendedInverseVarianceWeights(;
-                                                                              lambda = lambda),
-                                           ve = ExpWeightedVariance(; decay = 2.0^(-1 / 20),
-                                                                    min_obs = 2),
-                                           families = ["industry" => nothing], factors = fc)
+        function estimator(wa, leverage)
+            return CrossSectionalFactorPrior(; minra = 5, pe = GRID_PE,
+                                             cre = CrossSectionalLinearRegression(;
+                                                                                  leverage = leverage),
+                                             wa = wa,
+                                             ve = ExpWeightedVariance(;
+                                                                      decay = 2.0^(-1 / 20),
+                                                                      min_obs = 2),
+                                             families = ["industry" => nothing],
+                                             factors = fc)
+        end
+        totals_one(rr) = all(isapprox(1; rtol = 1e-12), sum(rr.rw; dims = 2))
+        for lambda in (0.0, 0.5, 1.0), leverage in (true, false)
+            pe = estimator(BlendedInverseVarianceWeights(; lambda = lambda), leverage)
             for (k, x) in enumerate(stream(pe, lp, e))
                 b = batch(pe, k, lp, e)
                 @test near(x.pr, b; tol = 1e-11)
                 @test isnothing(b.rr.csr.h1) == !leverage
+                @test totals_one(b.rr) && totals_one(x.pr.rr)
+                if iszero(lambda)
+                    # The blend is then the capitalisation weights, so its fit is theirs.
+                    m = batch(estimator(MarketCapWeights(), leverage), k, lp, e).rr.csr.f
+                    @test close_to(b.rr.csr.f, m; tol = 1e-11)
+                    @test close_to(x.pr.rr.csr.f, m; tol = 1e-11)
+                end
             end
+        end
+        # Asset 2 is delisted at rows 80 to 89, and lists again at row 90 beside asset 3 or alone.
+        # Asset 4 lists at row 70 as the only asset of "D". Row `t` of the fit reads the
+        # exposures of row `t`, so it is the first observation of an asset that lists at `t`.
+        amsk = trues(T, n)
+        amsk[80:89, 2] .= false
+        amsk[1:69, 4] .= false
+        X = ifelse.(amsk, 0.01 .* randn(rng, T, n), NaN)
+        mcap = repeat(exp.(20 .+ randn(rng, 1, n)), T)
+        e = (0, 60, 70, 71, 72, 90, 91, 92, T)
+        for beside in (true, false), lambda in (0.5, 1.0)
+            lvl = repeat(permutedims([a == 1 ? "A" : (a <= 3 ? "B" : "C") for a in 1:n]), T)
+            lvl[61:(beside ? 89 : T), 3] .= "C"
+            lvl[:, 4] .= "D"
+            lp = ReturnsResult(; nx = ["a$a" for a in 1:n], X = X,
+                               pnl = asset_panel([NumericPanelInput(; name = "market_cap",
+                                                                    vals = mcap),
+                                                  CategoricalPanelInput(; name = "industry",
+                                                                        vals = lvl)];
+                                                 amsk = amsk))
+            pe = estimator(BlendedInverseVarianceWeights(; lambda = lambda), true)
+            for (k, x) in enumerate(stream(pe, lp, e))
+                @test near(x.pr, batch(pe, k, lp, e); tol = 1e-11)
+            end
+            rr = prior(pe, lp).rr
+            g = prior(estimator(MarketCapWeights(), true), lp).rr.rw
+            g = g ./ sum(g; dims = 2)
+            @test totals_one(rr)
+            @test rr.rw[90, 2] ≈ (beside ? 1 - lambda : 1) * g[90, 2] atol = 1e-15
+            @test iszero(rr.csr.eps[90, 2]) == !beside
+            @test rr.rw[70, 4] ≈ g[70, 4] rtol = 1e-13
+            @test iszero(rr.csr.eps[70, 4])
         end
     end
 

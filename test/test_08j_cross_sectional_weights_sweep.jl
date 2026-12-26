@@ -81,7 +81,7 @@ end
     @testset "An asset alone in its level takes its capitalisation weight (#3128)" begin
         # Asset 7 has a mark from observation 4, so its variance states nothing from row 5 on,
         # whatever the scale of its first three residuals. The other assets have the weights of
-        # the panel without it.
+        # the panel without it, on the rest of the total.
         T, N = size(CSWS_EPS)
         i, o = 7, setdiff(1:N, 7)
         mask = copy(CSWS_MASK)
@@ -90,6 +90,7 @@ end
         h1[4:T, i] .= true
         refine(alg, W0, eps, ve, m; kw...) = PO.cs_weights_refine(alg, W0, eps, ve, m;
                                                                   kw...)
+        share(W0) = W0 ./ sum(W0; dims = 2)
         for lambda in (0.3, 0.5, 1.0), s in (0.0, 1e-5, 1e-3, 1e-1)
             alg = BlendedInverseVarianceWeights(; lambda = lambda)
             eps = copy(CSWS_EPS)
@@ -98,14 +99,20 @@ end
             W0 = PO.cs_weights_initial(alg, CSWS_MCAP, mask)
             W1 = refine(alg, W0, eps, SimpleVariance(), mask; h1 = h1)
             Wo = refine(alg, W0[:, o], eps[:, o], SimpleVariance(), mask[:, o])
-            @test W1[5:T, o] ≈ Wo[5:T, :] rtol = 1e-13
-            @test W1[5:T, i] ≈ W0[5:T, i] ./ vec(sum(W0[5:T, :]; dims = 2)) rtol = 1e-13
+            g = share(W0)[5:T, i]
+            @test W1[5:T, o] ≈ (1 .- g) .* Wo[5:T, :] rtol = 1e-13
+            @test W1[5:T, i] ≈ g rtol = 1e-13
+            @test all(isapprox(1; rtol = 1e-13), sum(W1; dims = 2))
             # The mark of observation 4 is the first one, and row 5 is the first that reads it.
             plain = refine(alg, W0, eps, SimpleVariance(), mask)
             @test W1[1:4, :] == plain[1:4, :]
             # Without the mask the other assets lose weight to the asset.
-            @test !isapprox(plain[5:T, o], Wo[5:T, :]; rtol = 1e-3)
+            @test !isapprox(plain[5:T, o], (1 .- g) .* Wo[5:T, :]; rtol = 1e-3)
         end
+        # A blend coefficient of zero gives the capitalisation weights, with a mark too.
+        alg = BlendedInverseVarianceWeights(; lambda = 0.0)
+        W0 = PO.cs_weights_initial(alg, CSWS_MCAP, mask)
+        @test refine(alg, W0, CSWS_EPS, SimpleVariance(), mask; h1 = h1) ≈ share(W0) rtol = 1e-13
         # A missing residual moves no variance of this estimator, so the mark stays over the gap.
         # A finite residual with no mark ends it.
         alg = BlendedInverseVarianceWeights(; lambda = 0.5)
@@ -119,7 +126,7 @@ end
         W1 = refine(alg, W0, eps, ve, mask; h1 = h1)
         Wo = refine(alg, W0[:, o], eps[:, o], ve, mask[:, o])
         plain = refine(alg, W0, eps, ve, mask)
-        @test W1[5:8, o] ≈ Wo[5:8, :] rtol = 1e-13
+        @test W1[5:8, o] ≈ (1 .- share(W0)[5:8, i]) .* Wo[5:8, :] rtol = 1e-13
         @test W1[9, :] == plain[9, :]
         # An observation where each variance states nothing takes the capitalisation weights.
         W1 = refine(alg, W0, zeros(T, N), ve, mask; h1 = trues(T, N))
@@ -128,11 +135,59 @@ end
         @test refine(alg, W0, eps, ve, mask; h1 = falses(T, N)) == plain
         # The mark before the first observation holds until the first finite residual.
         m0 = [true, true]
-        marks = PO.leverage_one_lagged_mask(falses(2, 2), [NaN 0.1; 0.2 0.3], m0)
-        @test marks == [1 1; 1 0; 0 0]
-        @test isnothing(PO.leverage_one_lagged_mask(nothing, ones(2, 2), nothing))
-        @test_throws DimensionMismatch PO.leverage_one_lagged_mask(falses(2, 3), ones(2, 2),
-                                                                   nothing)
+        lagged = PO.leverage_one_lagged_mask
+        E = [NaN 0.1; 0.2 0.3]
+        @test lagged(falses(2, 2), E, ones(2, 2), m0, ones(2)) == [1 1; 1 0; 0 0]
+        @test isnothing(lagged(nothing, ones(2, 2), ones(2, 2), nothing, nothing))
+        @test_throws DimensionMismatch lagged(falses(2, 3), ones(2, 2), ones(2, 2), nothing,
+                                              nothing)
+        @test_throws DimensionMismatch lagged(falses(2, 2), ones(2, 2), ones(1, 2), nothing,
+                                              nothing)
+    end
+
+    @testset "A mark ends with the variance that it marks (#3128)" begin
+        # Asset 7 is a Leverage-One Pair at rows 4 and 5, and it is delisted at rows 6 and 7. The
+        # variance reads the active mask, so it is `NaN` after the delisting.
+        T, N = size(CSWS_EPS)
+        i, o = 7, setdiff(1:N, 7)
+        gap = 6:7
+        mask, active = copy(CSWS_MASK), trues(T, N)
+        mask[:, i] .= true
+        mask[gap, i] .= false
+        active[gap, i] .= false
+        eps = copy(CSWS_EPS)
+        eps[4:5, i] .= 0
+        eps[gap, i] .= NaN
+        ve = ExpWeightedVariance(; decay = 0.9, min_obs = 2)
+        for lambda in (0.0, 0.5, 1.0)
+            alg = BlendedInverseVarianceWeights(; lambda = lambda)
+            W0 = PO.cs_weights_initial(alg, CSWS_MCAP, mask)
+            g = W0 ./ sum(W0; dims = 2)
+            function refine(rows, m, am, c = 1:N)
+                h1 = falses(T, N)
+                h1[rows, i] .= true
+                E = copy(eps)
+                E[rows, i] .= 0
+                return PO.cs_weights_refine(alg, W0[:, c], E[:, c], ve, m[:, c];
+                                            h1 = h1[:, c], active_mask = am[:, c])
+            end
+            # Listed again beside a sibling: no variance and no mark, as a first listing.
+            W1 = refine(4:5, mask, active)
+            @test W1[8, i] ≈ (1 - lambda) * g[8, i] atol = 1e-15
+            @test all(isapprox(1; rtol = 1e-13), sum(W1; dims = 2))
+            # Listed again alone: the capitalisation weight, and the others do not depend on it.
+            W1 = refine([4, 5, 8], mask, active)
+            Wo = refine(Int[], mask, active, o)
+            @test W1[8, i] ≈ g[8, i] rtol = 1e-14
+            @test W1[8, o] ≈ (1 - g[8, i]) .* Wo[8, :] rtol = 1e-13
+            # A first listing alone at row 5 takes the same rule.
+            m, am = copy(mask), copy(active)
+            m[1:4, i] .= false
+            am[1:4, i] .= false
+            W1 = refine([5], m, am)
+            @test W1[5, i] ≈ g[5, i] rtol = 1e-14
+            @test W1[5, o] ≈ (1 - g[5, i]) .* Wo[5, :] rtol = 1e-13
+        end
     end
 
     @testset "The factor returns do not depend on an asset alone in its level (#3128)" begin
@@ -172,6 +227,7 @@ end
             c = fit(1:N, ["s1", "s2", "alone"], lambda;
                     cre = CrossSectionalLinearRegression(; leverage = false))
             @test isnothing(c.h1)
+            @test !isapprox(c.f[:, 1:3], b.f; rtol = 1e-4)
         end
     end
 

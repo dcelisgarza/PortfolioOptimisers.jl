@@ -138,7 +138,7 @@ Keywords correspond to the struct's fields, and every field but `buf` and `tip` 
     """
     ve1
     """
-    One entry per asset: `true` when the last residual that `ve1` read is of a Leverage-One Pair. It is the last row of [`leverage_one_lagged_mask`](@ref). It is `nothing` when `ve1` is `nothing` or the regression states no mask.
+    One entry per asset: `true` when `ve1` has a variance of the asset whose last residual is of a Leverage-One Pair. It is the last row of [`leverage_one_lagged_mask`](@ref). It is `nothing` when `ve1` is `nothing` or the regression states no mask.
     """
     mark1
     """
@@ -657,7 +657,7 @@ $(DocStringExtensions.FIELDS)
     """
     ve1
     """
-    `mark1`: One entry per asset, `true` when the last residual that `ve1` read is of a Leverage-One Pair. It is `nothing` with one pass or no leverage-one mask.
+    `mark1`: One entry per asset, `true` when `ve1` has a variance of the asset whose last residual is of a Leverage-One Pair. It is `nothing` with one pass or no leverage-one mask.
     """
     mark1
 end
@@ -716,7 +716,7 @@ function cross_sectional_fold_regression(pe::CrossSectionalFactorPrior, blk::Nam
     V1, ve1 = cross_sectional_fold_variance(something(prev.ve1, pe.ve), p1.csr.eps, em, am,
                                             prev.seed)
     # The last row marks the variances after the block, which the next step reads.
-    marks = leverage_one_lagged_mask(p1.csr.h1, p1.csr.eps, prev.mark1)
+    marks = leverage_one_lagged_mask(p1.csr.h1, p1.csr.eps, V1, prev.mark1, v0)
     W = cs_weights_blend(pe.wa, W, cross_sectional_lagged_inverse(V1, msk, v0), msk, marks)
     p2 = cross_sectional_fold_pass(pe, blk, W, prev.lv)
     return if isnothing(p2)

@@ -208,7 +208,8 @@ The inverse variance is the weight of the generalised least squares of [aitken19
 \\begin{align}
 c_{t,i} &= \\mathrm{clip}\\left(\\frac{1}{v_{t-1,i}},\\, q_{t}^{\\mathrm{lo}},\\, q_{t}^{\\mathrm{hi}}\\right) \\\\
 u_{t,i} &= \\begin{cases} \\min\\left(c_{t,i},\\, \\rho \\, \\underset{j \\in \\mathcal{V}_{t}}{\\mathrm{med}}\\, c_{t,j}\\right) & \\text{if } i \\in \\mathcal{V}_{t} \\\\ 0 & \\text{otherwise} \\end{cases} \\\\
-w_{t,i} &= \\begin{cases} \\lambda \\dfrac{u_{t,i}}{\\sum_{j \\in \\mathcal{V}_{t}} u_{t,j}} + \\left(1 - \\lambda\\right) \\dfrac{m_{t,i}^{p}}{\\sum_{j \\in \\mathcal{M}_{t} \\setminus \\mathcal{L}_{t}} m_{t,j}^{p}} & \\text{if } i \\in \\mathcal{M}_{t} \\setminus \\mathcal{L}_{t} \\\\ \\dfrac{m_{t,i}^{p}}{\\sum_{j \\in \\mathcal{M}_{t}} m_{t,j}^{p}} & \\text{if } i \\in \\mathcal{L}_{t} \\\\ 0 & \\text{otherwise} \\end{cases}\\,.
+g_{t,i} &= \\begin{cases} \\dfrac{m_{t,i}^{p}}{\\sum_{j \\in \\mathcal{M}_{t}} m_{t,j}^{p}} & \\text{if } i \\in \\mathcal{M}_{t} \\\\ 0 & \\text{otherwise} \\end{cases} \\\\
+w_{t,i} &= \\begin{cases} g_{t,i} & \\text{if } i \\in \\mathcal{L}_{t} \\\\ \\lambda \\left(\\sum_{j \\notin \\mathcal{L}_{t}} g_{t,j}\\right) \\dfrac{u_{t,i}}{\\sum_{j \\in \\mathcal{V}_{t}} u_{t,j}} + \\left(1 - \\lambda\\right) g_{t,i} & \\text{otherwise} \\end{cases}\\,.
 \\end{align}
 ```
 
@@ -218,7 +219,8 @@ Where:
   - $(math_dict[:v_ti_idio])
   - $(math_dict[:M_cs_mask])
   - ``\\mathcal{M}_{t}``: Eligible assets of observation ``t``, those with ``(t, i) \\in \\mathcal{M}``.
-  - ``\\mathcal{L}_{t}``: Assets of ``\\mathcal{M}_{t}`` whose variance ``v_{t-1,i}`` last read the residual of a Leverage-One Pair.
+  - ``g_{t,i}``: Capitalisation weight, as a share of ``\\mathcal{M}_{t}``.
+  - ``\\mathcal{L}_{t}``: Assets of ``\\mathcal{M}_{t}`` whose variance ``v_{t-1,i}`` last read the residual of a Leverage-One Pair. It also holds each Leverage-One Pair of observation ``t`` that has no variance ``v_{t-1,i}``.
   - ``\\mathcal{V}_{t}``: Assets of ``\\mathcal{M}_{t} \\setminus \\mathcal{L}_{t}`` that carry a variance estimate ``v_{t-1,i}``.
   - ``\\mathcal{E}_{t}``: Estimation universe of observation ``t``, the assets of ``\\mathcal{V}_{t}`` with ``m_{t,i}^{p} > 0``.
   - ``q_{t}^{\\mathrm{lo}}``, ``q_{t}^{\\mathrm{hi}}``: Quantiles at the levels `wins` of the inverse variances of the assets of ``\\mathcal{E}_{t}``.
@@ -227,9 +229,11 @@ Where:
   - $(math_dict[:m_ti_mcap])
   - $(math_dict[:p_mcap])
 
-Both components sum to one over ``\\mathcal{M}_{t} \\setminus \\mathcal{L}_{t}``, so the share of the inverse variance component in ``w_{t,i}`` is ``\\lambda``. An observation with an empty ``\\mathcal{E}_{t}`` has no quantiles. Its weights are the capitalisation weights ``m_{t,i}^{p} / \\sum_{j \\in \\mathcal{M}_{t}} m_{t,j}^{p}`` alone.
+Over ``\\mathcal{M}_{t} \\setminus \\mathcal{L}_{t}`` each component sums to the share of those assets in the capitalisation. The share of the inverse variance component in their weights is then ``\\lambda``, and the weights of an observation sum to one. An observation with an empty ``\\mathcal{E}_{t}`` has no quantiles. Its weights are the capitalisation weights ``g_{t,i}`` alone.
 
-The variance of an asset of ``\\mathcal{L}_{t}`` states nothing, because the fit reproduces the return of such an asset. Every other asset takes the weight that it has in a universe without the assets of ``\\mathcal{L}_{t}``, so the factor returns do not depend on that variance. An asset of ``\\mathcal{L}_{t}`` keeps its capitalisation weight, so its level keeps a return at each ``\\lambda``. The mask of the first pass gives ``\\mathcal{L}_{t}``. A regression estimator with `leverage = false` states no mask, and ``\\mathcal{L}_{t}`` is then empty.
+The variance of an asset of ``\\mathcal{L}_{t}`` states nothing, because the fit reproduces the return of such an asset. The other assets have the weights of a universe without the assets of ``\\mathcal{L}_{t}``, scaled by one factor. The fit of an observation reads the ratios of its weights alone, so the factor returns do not depend on that variance. An asset of ``\\mathcal{L}_{t}`` keeps its capitalisation weight, so its level keeps a return at each ``\\lambda``. When a sibling lists or comes back, the level holds two assets for one observation with that mark, and their weights share it.
+
+The mask of the first pass gives ``\\mathcal{L}_{t}``. A regression estimator with `leverage = false` states no mask, and ``\\mathcal{L}_{t}`` is then empty.
 
 An inverse variance is infinite where its variance is zero. The bounds then take the limit as those variances go to zero together, as [`cross_sectional_winsorise!`](@ref) and [`cross_sectional_median_cap!`](@ref) state.
 
@@ -433,65 +437,9 @@ end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Return the lagged inverse idiosyncratic variances of a residual matrix.
-
-Row `t` reads the variance series at row `t - 1`, so an entry never carries the squared residual of its own observation. Row `1` is `NaN`, because no residual precedes the first observation.
-
-# Algorithm
-
- 1. Take the variance series of `eps` through [`variance_series`](@ref).
- 2. Lag and invert the series through [`cross_sectional_lagged_inverse`](@ref).
-
-# Arguments
-
-  - `ve`: Variance estimator.
-  - `eps::MatNum`: First-pass residual matrix `observations × assets`.
-  - `mask::AbstractMatrix{Bool}`: Eligibility mask `observations × assets`.
-  - `kwargs...`: Additional keyword arguments passed to [`variance_series`](@ref).
-
-# Validation
-
-  - `!isempty(eps)`.
-  - `size(eps) == size(mask)`.
-
-# Returns
-
-  - `IV::Matrix{<:Number}`: Inverse variances `observations × assets`, `NaN` where no estimate exists and outside `mask`.
-
-# Examples
-
-```jldoctest
-julia> eps = [1.0 2.0; 3.0 6.0; 2.0 4.0];
-
-julia> PortfolioOptimisers.cross_sectional_lagged_inverse_variance(SimpleVariance(), eps,
-                                                                   trues(3, 2))
-3×2 Matrix{Float64}:
- NaN    NaN
- NaN    NaN
-   0.5    0.125
-```
-
-# Related
-
-  - [`BlendedInverseVarianceWeights`](@ref)
-  - [`cs_weights_refine`](@ref)
-  - [`variance_series`](@ref)
-"""
-function cross_sectional_lagged_inverse_variance(ve::StatsBase.CovarianceEstimator,
-                                                 eps::MatNum, mask::AbstractMatrix{Bool};
-                                                 kwargs...)::MatNum
-    @argcheck(!isempty(eps), IsEmptyError("eps cannot be empty"))
-    @argcheck(size(eps) == size(mask),
-              DimensionMismatch("eps ($(size(eps, 1))×$(size(eps, 2))) must match mask ($(size(mask, 1))×$(size(mask, 2)))"))
-    return cross_sectional_lagged_inverse(variance_series(ve, eps; dims = 1, kwargs...),
-                                          mask, nothing)
-end
-"""
-$(DocStringExtensions.TYPEDSIGNATURES)
-
 Return the lagged inverse of a variance series.
 
-Row `t` reads row `t - 1` of the series. Row `1` reads `v0`, and it is `NaN` when no variance precedes the series. [`cross_sectional_lagged_inverse_variance`](@ref) reads the series of a residual matrix through it. The carry fold of a [`CrossSectionalFactorPrior`](@ref) reads the series of its folded variance through it, with the variance after the previous step as `v0`.
+Row `t` reads row `t - 1` of the series. Row `1` reads `v0`, and it is `NaN` when no variance precedes the series. An entry never carries the squared residual of its own observation. [`cs_weights_refine`](@ref) reads the series of a residual matrix through it. The carry fold of a [`CrossSectionalFactorPrior`](@ref) reads the series of its folded variance through it, with the variance after the previous step as `v0`.
 
 # Algorithm
 
@@ -513,9 +461,20 @@ Row `t` reads row `t - 1` of the series. Row `1` reads `v0`, and it is `NaN` whe
 
   - `IV::Matrix{<:Number}`: Inverse variances `observations × assets`, `NaN` outside `mask`, and in row `1` when `v0` is `nothing`.
 
+# Examples
+
+```jldoctest
+julia> PortfolioOptimisers.cross_sectional_lagged_inverse([NaN NaN; 2.0 8.0; 1.0 4.0], trues(3, 2),
+                                                          nothing)
+3×2 Matrix{Float64}:
+ NaN    NaN
+ NaN    NaN
+   0.5    0.125
+```
+
 # Related
 
-  - [`cross_sectional_lagged_inverse_variance`](@ref)
+  - [`cs_weights_refine`](@ref)
   - [`cs_weights_blend`](@ref)
 """
 function cross_sectional_lagged_inverse(V::MatNum, mask::AbstractMatrix{Bool},
@@ -693,7 +652,7 @@ The verb takes the first-pass weights and residuals as arguments rather than rea
 
 # Algorithm
 
- 1. Take the lagged inverse variances through [`cross_sectional_lagged_inverse_variance`](@ref).
+ 1. Take the variance series of `eps` through [`variance_series`](@ref), and lag and invert it through [`cross_sectional_lagged_inverse`](@ref).
  2. When `h1` marks a pair, take the marks of the lagged variances through [`leverage_one_lagged_mask`](@ref).
  3. Blend the inverse variances with the first-pass weights through [`cs_weights_blend`](@ref).
 
@@ -709,10 +668,11 @@ The verb takes the first-pass weights and residuals as arguments rather than rea
 
 # Validation
 
+  - `!isempty(eps)`.
   - `size(W0) == size(eps)`.
   - `all(isfinite, W0)` and `all(x -> x >= 0, W0)`.
   - The rules of [`leverage_one_lagged_mask`](@ref), when `h1` marks a pair.
-  - The rules of [`cross_sectional_lagged_inverse_variance`](@ref), which hold `eps` against `mask`.
+  - The rules of [`cross_sectional_lagged_inverse`](@ref), which hold the variance series against `mask`.
 
 # Returns
 
@@ -740,22 +700,24 @@ julia> PortfolioOptimisers.cs_weights_refine(alg, W0, eps, SimpleVariance(), tru
   - [`BlendedInverseVarianceWeights`](@ref)
   - [`cs_weights_initial`](@ref)
   - [`needs_second_pass`](@ref)
-  - [`cross_sectional_lagged_inverse_variance`](@ref)
+  - [`cross_sectional_lagged_inverse`](@ref)
   - [`cross_sectional_winsorise!`](@ref)
   - [`cross_sectional_median_cap!`](@ref)
 """
 function cs_weights_refine(alg::BlendedInverseVarianceWeights, W0::MatNum, eps::MatNum,
                            ve::StatsBase.CovarianceEstimator, mask::AbstractMatrix{Bool};
                            h1::Option{<:AbstractMatrix{Bool}} = nothing, kwargs...)::MatNum
+    @argcheck(!isempty(eps), IsEmptyError("eps cannot be empty"))
     @argcheck(size(W0) == size(eps),
               DimensionMismatch("W0 ($(size(W0, 1))×$(size(W0, 2))) must match eps ($(size(eps, 1))×$(size(eps, 2)))"))
     @argcheck(all(isfinite, W0), IsNonFiniteError("all entries of W0 must be finite"))
     @argcheck(all(x -> x >= zero(x), W0), DomainError(W0, "all entries of W0 must be >= 0"))
-    IV = cross_sectional_lagged_inverse_variance(ve, eps, mask; kwargs...)
+    V = variance_series(ve, eps; dims = 1, kwargs...)
+    IV = cross_sectional_lagged_inverse(V, mask, nothing)
     marks = if isnothing(h1) || !any(h1)
         nothing
     else
-        leverage_one_lagged_mask(h1, eps, nothing)
+        leverage_one_lagged_mask(h1, eps, V, nothing, nothing)
     end
     return cs_weights_blend(alg, W0, IV, mask, marks)
 end
@@ -774,7 +736,7 @@ Blend the first-pass weights with lagged inverse variances into the second-pass 
  4. Normalise the first-pass weights over the eligible assets.
  5. Write zero over every entry that is still `NaN`, so a missing entry does not contribute.
  6. Write the normalised first-pass weights into every observation that carries no estimate.
- 7. Give each marked asset its first-pass weight in both components, and normalise the first-pass weights over the other assets, with [`cross_sectional_leave_out!`](@ref).
+ 7. Give each marked asset its first-pass weight in both components with [`cross_sectional_leave_out!`](@ref). The other assets keep the rest of the inverse variance component.
  8. Blend the two components by `alg.lambda`, and write zero outside `mask`.
 
 # Arguments
@@ -826,21 +788,21 @@ end
     cross_sectional_leave_out!(U::MatNum, Wm::MatNum, ready::AbstractVector{Bool},
                                marks::AbstractMatrix{Bool}) -> Nothing
 
-Normalise the capitalisation component of the blend over the assets that no mark leaves out, in place.
+Give each marked asset its capitalisation weight in the inverse variance component of the blend, and scale the other assets to the rest, in place.
 
-[`cs_weights_blend`](@ref) already normalised the inverse variance component over those assets. After this step they have the two components of a universe without the marked assets. A marked asset has its capitalisation weight in both components, so the blend gives it that weight at each `lambda`.
+[`cs_weights_blend`](@ref) normalised the inverse variance component over the assets that no mark leaves out. This step scales it to the share that those assets have in the capitalisation component. The two components then have the same sum over those assets, and their ratios are those of a universe without the marked assets. A marked asset has its capitalisation weight in both components, so the blend gives it that weight at each `lambda`. Each component sums to one, so a marked asset also has the correct weight against a sibling in its level.
 
 # Algorithm
 
  1. On `nothing`, change nothing.
  2. Take each observation that `ready` marks and that holds a marked asset. An observation with no variance estimate keeps its capitalisation weights.
  3. Copy the entries of `Wm` at the marked assets into `U`.
- 4. Divide the entries of `Wm` at the other assets by their sum. The sum is positive, because an observation of `ready` has an unmarked asset with a positive capitalisation weight.
+ 4. Multiply the entries of `U` at the other assets by the sum of the entries of `Wm` at those assets.
 
 # Arguments
 
   - `U`: Inverse variance component `observations × assets`, changed in place.
-  - `Wm`: Capitalisation component `observations × assets`, normalised over the eligible assets, changed in place.
+  - `Wm`: Capitalisation component `observations × assets`, normalised over the eligible assets.
   - `ready`: One entry per observation, `true` where the observation has a variance estimate.
   - `marks`: The marks of [`leverage_one_lagged_mask`](@ref), or `nothing`.
 
@@ -864,7 +826,7 @@ function cross_sectional_leave_out!(U::MatNum, Wm::MatNum, ready::AbstractVector
         if any(m)
             w = view(Wm, t, :)
             U[t, m] = w[m]
-            w .= ifelse.(m, w, w ./ sum(w[.!m]))
+            U[t, .!m] .*= sum(w[.!m])
         end
     end
     return nothing

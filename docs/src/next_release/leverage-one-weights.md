@@ -47,7 +47,7 @@ In a panel of 40 assets, an asset that was alone for its last 119 observations h
 
 **An asset with no return at an observation keeps the mark of its last residual.** Its variance there still comes from the residuals before the gap. When the asset was alone in its industry at the last of them, the fit of a return forecast and the idiosyncratic diagnostics now leave it out too, in a batch fit and in an online step. Before, a variance of zero there threw a `DomainError` in the fit of an [`ExpWeightedReturnForecast`](@ref), and a positive one entered the result.
 
-**The factor returns under [`BlendedInverseVarianceWeights`](@ref) move when an asset is alone in its industry.** The second pass read the variance of the asset as it stood. The asset then took a share of the inverse variance part, and this share grew as the variance decayed. The weights of the other assets changed with it. Now the asset takes its capitalisation weight, and the other assets have the weights that they have in a universe without it. A fit with one pass keeps its results, and so does a fit where no asset is alone in its industry.
+**The factor returns under [`BlendedInverseVarianceWeights`](@ref) move when an asset is alone in its industry.** The second pass read the variance of the asset as it stood. The asset then took a share of the inverse variance part, and this share grew as the variance decayed. The weights of the other assets changed with it. Now the asset takes its capitalisation weight. The other assets share the rest of the total in the ratios that they have in a universe without it. A fit with one pass keeps its results, and so does a fit where no asset is alone in its industry.
 
 In a cross-section of 40 assets with `lambda = 0.5`, asset 40 was alone in its industry. Only its variance changes over the rows of this table:
 
@@ -59,7 +59,11 @@ In a cross-section of 40 assets with `lambda = 0.5`, asset 40 was alone in its i
 | 1e-4 | 0.000807 | 0.000805 |
 | a universe without asset 40 | 0.000805 | 0.000805 |
 
-The industry keeps its return at each `lambda`. The mark comes from the leverage check of the regression, so `CrossSectionalLinearRegression(; leverage = false)` keeps the results of before.
+The industry keeps its return at each `lambda`. This holds too at the first observation of an asset that lists alone in its industry. Before, `lambda = 1` gave the industry no weight there, because the asset had no variance.
+
+When another asset of the industry lists or comes back, the asset keeps its capitalisation weight for one more observation. The two then share the industry, and at `lambda = 0` their weights are the capitalisation weights. An asset that is delisted loses its variance and its mark, so it lists again as a new asset.
+
+The mark comes from the leverage check of the regression, so `CrossSectionalLinearRegression(; leverage = false)` keeps the results of before.
 
 **A weight policy of your own that needs a second pass takes one more keyword.** The prior now gives the mask of the first pass to [`cs_weights_refine`](@ref) as `h1`. A method that passes its `kwargs...` to [`variance_series`](@ref) must name `h1`:
 

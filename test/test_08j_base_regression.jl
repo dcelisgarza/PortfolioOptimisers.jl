@@ -2681,11 +2681,13 @@ const ORACLE_W1_B = [0.3333333333333333 0.16666666666666666 0.5 0.0
     end
 
     @testset "The lagged inverse variance reads no later observation" begin
+        lagged(X, m) = PortfolioOptimisers.cross_sectional_lagged_inverse(PortfolioOptimisers.variance_series(SimpleVariance(),
+                                                                                                              X),
+                                                                          m, nothing)
         eps = [1.0 2.0
                3.0 6.0
                2.0 4.0]
-        IV = PortfolioOptimisers.cross_sectional_lagged_inverse_variance(SimpleVariance(),
-                                                                         eps, trues(3, 2))
+        IV = lagged(eps, trues(3, 2))
         # Row 1 carries no estimate, and row 2 reads a fit on one observation.
         @test all(isnan, view(IV, 1, :))
         @test all(isnan, view(IV, 2, :))
@@ -2693,26 +2695,21 @@ const ORACLE_W1_B = [0.3333333333333333 0.16666666666666666 0.5 0.0
         # Row 3 reads rows 1 and 2 alone, so row 3's own residual moves nothing.
         eps2 = copy(eps)
         eps2[3, :] = [100.0, -100.0]
-        IV2 = PortfolioOptimisers.cross_sectional_lagged_inverse_variance(SimpleVariance(),
-                                                                          eps2, trues(3, 2))
-        @test IV2[3, :] == IV[3, :]
+        @test lagged(eps2, trues(3, 2))[3, :] == IV[3, :]
         # A pair outside the mask carries no estimate, whatever its variance.
-        IV3 = PortfolioOptimisers.cross_sectional_lagged_inverse_variance(SimpleVariance(),
-                                                                          eps,
-                                                                          [true false
-                                                                           true true
-                                                                           false true])
+        IV3 = lagged(eps, Bool[1 0; 1 1; 0 1])
         @test isnan(IV3[3, 1])
         @test IV3[3, 2] ≈ 0.125
-        @test_throws PortfolioOptimisers.IsEmptyError PortfolioOptimisers.cross_sectional_lagged_inverse_variance(SimpleVariance(),
-                                                                                                                  zeros(0,
-                                                                                                                        0),
-                                                                                                                  falses(0,
-                                                                                                                         0))
-        @test_throws DimensionMismatch PortfolioOptimisers.cross_sectional_lagged_inverse_variance(SimpleVariance(),
-                                                                                                   eps,
-                                                                                                   trues(3,
-                                                                                                         3))
+        @test_throws DimensionMismatch lagged(eps, trues(3, 3))
+        @test_throws PortfolioOptimisers.IsEmptyError PortfolioOptimisers.cs_weights_refine(BlendedInverseVarianceWeights(;
+                                                                                                                          lambda = 0.5),
+                                                                                            zeros(0,
+                                                                                                  0),
+                                                                                            zeros(0,
+                                                                                                  0),
+                                                                                            SimpleVariance(),
+                                                                                            falses(0,
+                                                                                                   0))
     end
 
     @testset "The bounds cap an extreme inverse variance" begin

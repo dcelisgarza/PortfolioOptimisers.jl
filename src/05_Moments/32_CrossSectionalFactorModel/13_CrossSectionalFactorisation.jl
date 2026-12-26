@@ -410,29 +410,35 @@ function leverage_one_variance_mask(h1::AbstractMatrix{Bool}, eps::MatNum, vs::M
     return mask
 end
 """
-    leverage_one_lagged_mask(h1::Nothing, eps::MatNum, m0) -> Nothing
-    leverage_one_lagged_mask(h1::AbstractMatrix{Bool}, eps::MatNum,
-                             m0::Option{<:AbstractVector{Bool}}) -> BitMatrix
+    leverage_one_lagged_mask(h1::Nothing, eps::MatNum, V::MatNum, m0, v0) -> Nothing
+    leverage_one_lagged_mask(h1::AbstractMatrix{Bool}, eps::MatNum, V::MatNum,
+                             m0::Option{<:AbstractVector{Bool}},
+                             v0::Option{<:VecNum}) -> BitMatrix
 
 Return the mark of the variance that each observation reads from the observation before it.
 
 The second pass of [`BlendedInverseVarianceWeights`](@ref) weighs observation `t` with the variance after observation `t - 1`. That variance states nothing when the last residual that it read is of a Leverage-One Pair. The last row of the answer is the mark after the last observation. The carry fold of a [`CrossSectionalFactorPrior`](@ref) gives it to its next step as `m0`.
 
+A mark needs a variance. An estimator that reads the active mask drops the variance of an asset at a delisting, and the mark ends there. An asset that lists again is then as an asset that lists for the first time. An asset with no variance takes a mark at each observation where it is a Leverage-One Pair, because its level has no other weight there.
+
 # Algorithm
 
  1. On a `nothing` mask, return `nothing`.
  2. Write `m0` in row `1`, or no mark when `m0` is `nothing`.
- 3. Write row `t + 1` for each observation `t`. An asset with a mark or a finite residual takes `h1[t, i]`. Any other asset keeps its mark of row `t`.
+ 3. For each observation `t`, mark row `t` where `h1[t, i]` holds and the variance before the observation is not finite.
+ 4. Write row `t + 1`. An asset whose variance `V[t, i]` is not finite takes no mark. An asset with a mark or a finite residual at observation `t` takes `h1[t, i]`. Any other asset keeps its mark of row `t`.
 
 # Arguments
 
   - `h1`: The leverage-one mask of [`CrossSectionalRegression`](@ref), `observations × assets`, or `nothing`.
   - `eps`: The residuals of the same fit, `observations × assets`.
+  - `V`: The variance series of `eps`, `observations × assets`. Row `t` is the variance after observation `t`.
   - `m0`: The mark of each asset before the first observation, or `nothing`.
+  - `v0`: The variance of each asset before the first observation, or `nothing` when no variance precedes it.
 
 # Validation
 
-  - `size(h1) == size(eps)`. Raises a `DimensionMismatch`.
+  - `size(h1) == size(eps) == size(V)`. Raises a `DimensionMismatch`.
 
 # Returns
 
@@ -442,9 +448,10 @@ The second pass of [`BlendedInverseVarianceWeights`](@ref) weighs observation `t
 
 ```jldoctest
 julia> PortfolioOptimisers.leverage_one_lagged_mask(BitMatrix([1 0; 0 0; 0 1]),
-                                                    [0.0 0.2; NaN 0.1; 0.3 0.0], nothing)
+                                                    [0.0 0.2; NaN 0.1; 0.3 0.0],
+                                                    [0.0 0.4; 0.0 0.3; 0.1 0.2], nothing, nothing)
 4×2 BitMatrix:
- 0  0
+ 1  0
  1  0
  1  0
  0  1
@@ -457,18 +464,26 @@ julia> PortfolioOptimisers.leverage_one_lagged_mask(BitMatrix([1 0; 0 0; 0 1]),
   - [`cs_weights_blend`](@ref)
   - [`cross_sectional_fold_regression`](@ref)
 """
-function leverage_one_lagged_mask(::Nothing, ::MatNum,
-                                  ::Option{<:AbstractVector{Bool}})::Nothing
+function leverage_one_lagged_mask(::Nothing, ::MatNum, ::MatNum,
+                                  ::Option{<:AbstractVector{Bool}},
+                                  ::Option{<:VecNum})::Nothing
     return nothing
 end
-function leverage_one_lagged_mask(h1::AbstractMatrix{Bool}, eps::MatNum,
-                                  m0::Option{<:AbstractVector{Bool}})::BitMatrix
-    @argcheck(size(h1) == size(eps),
-              DimensionMismatch("h1 ($(size(h1, 1))×$(size(h1, 2))) must match eps ($(size(eps, 1))×$(size(eps, 2)))"))
+function leverage_one_lagged_mask(h1::AbstractMatrix{Bool}, eps::MatNum, V::MatNum,
+                                  m0::Option{<:AbstractVector{Bool}},
+                                  v0::Option{<:VecNum})::BitMatrix
+    @argcheck(size(h1) == size(eps) == size(V),
+              DimensionMismatch("h1 ($(size(h1, 1))×$(size(h1, 2))), eps ($(size(eps, 1))×$(size(eps, 2))) and V ($(size(V, 1))×$(size(V, 2))) must have the same size"))
     marks = falses(size(h1, 1) + 1, size(h1, 2))
     marks[1, :] .= something(m0, false)
-    for i in axes(h1, 2), t in axes(h1, 1)
-        marks[t + 1, i] = h1[t, i] || (!isfinite(eps[t, i]) && marks[t, i])
+    # Whether each asset has a variance before the observation.
+    known = isnothing(v0) ? falses(size(h1, 2)) : isfinite.(v0)
+    for t in axes(h1, 1)
+        h = view(h1, t, :)
+        marks[t, :] .|= h .& .!known
+        known = isfinite.(view(V, t, :))
+        marks[t + 1, :] .= known .&
+                           (h .| (.!isfinite.(view(eps, t, :)) .& view(marks, t, :)))
     end
     return marks
 end
