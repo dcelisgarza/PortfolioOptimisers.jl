@@ -1241,7 +1241,7 @@ end
 
 Gives the books of the blend of a vector of bundles, for [`finalise_mixed_weights`](@ref).
 
-The answer is lazy, so a blend with no weight of zero computes no levels of its allocations.
+A blend calls it only when it holds a weight of zero. The answer is lazy, so each allocation computes its levels when the mix reads them.
 
 # Arguments
 

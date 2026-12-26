@@ -497,8 +497,8 @@ Where:
 
 # Algorithm
 
- 1. Combine the weights, giving `w0 = wi * w`, and read the levels of each sub-portfolio. A sub-portfolio that did not solve gives no levels.
- 2. Finalise `w0` with `wf` under `wb` through [`finalise_mixed_weights`](@ref), giving `retcode`, the finalised `w` and its levels `wl`. The books are those of [`member_books`](@ref).
+ 1. Combine the weights, giving `w0 = wi * w`.
+ 2. Finalise `w0` with `wf` under `wb` through [`finalise_mixed_weights`](@ref), giving `retcode`, the finalised `w` and its levels `wl`. The books are those of [`member_books`](@ref), which gives none when `w0` holds no zero. A sub-portfolio that did not solve gives no levels.
  3. Read the return code of every inner result, giving `resi_retcodes`.
  4. When an inner return code, `rco` or `retcode` is a failure, build the payload `(; msg, opti, opto, wb)`. `msg` has one line for each stage that failed, in the order inner, outer, finalisation. `opti` is `resi_retcodes`, `opto` is `rco`, and `wb` is the return code of step 2.
  5. Replace `retcode` with a code whose `res` is the payload. It is an [`OptimisationSuccess`](@ref) when `partial` holds and the inner stage alone failed, and an [`OptimisationFailure`](@ref) otherwise.

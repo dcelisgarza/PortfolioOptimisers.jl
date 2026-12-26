@@ -388,6 +388,16 @@ PortfolioOptimisers.schur_repair_flag(::StatedSchur2985, flag::Bool, ::Number) =
         @test !PO.long_weight_levels(m) && !PO.long_weight_levels(mix2(1.0, -3.0))
     end
 
+    @testset "A mix with no zero builds no book" begin
+        r = iv()
+        resi = [r, r]
+        wi = hcat(r.w, r.w)
+        p = fill(1 / N, N)
+        @test isnothing(PO.member_books(p, resi, wi, nothing))
+        books = PO.member_books(set(p, 3 => 0), resi, wi, nothing)
+        @test !isnothing(books) && length(collect(books)) == 2
+    end
+
     @testset "A negative or a cancelled coefficient in a mix" begin
         # Each member is a book at the risk `e` of its asset of zero risk, with its levels at
         # `e = 0`. The rational type has no rounding, so it shows the limit of the loop.
