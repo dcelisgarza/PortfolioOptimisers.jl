@@ -881,6 +881,49 @@ end
                                             1) ==
                   PortfolioOptimisers.k_ucs(NormalKUncertaintyAlgorithm(), 0.05, Xs, C3, 3)
         end
+        @testset "A constant asset adds no dimension to a chi-squared radius (#3123)" begin
+            #=
+            The estimation error of a constant asset is exactly zero, so the squared distance
+            of a normal error has the chi-squared law of the other assets. The degrees of
+            freedom counted the side of the shape, so cash made the set of every other asset
+            wider. The radius with cash is now the radius without it, on each route.
+            =#
+            rng = StableRNG(3123)
+            N, T = 4, 150
+            Y = randn(rng, T, N) * 0.01 .+ 0.004 .* randn(rng, T)
+            keep = [1, 2, 4, 5]
+            Yc = fill(0.0003, T, N + 1)
+            Yc[:, keep] = Y
+            km = ChiSquaredKUncertaintyAlgorithm()
+            quant(m) = sqrt(quantile(Distributions.Chisq(m), 0.95))
+            for d in (false, true)
+                ell = EllipsoidalUncertaintySetAlgorithm(; method = km, diagonal = d)
+                nb = NormBallUncertaintySetAlgorithm(; method = km, diagonal = d)
+                want = (quant(N), quant(d ? N^2 : N * (N + 1) ÷ 2))
+                # 200 resamples, so the limit of `M - 1` does not bind.
+                for ue in (NormalUncertaintySet(; alg = ell),
+                           ARCHUncertaintySet(; alg = ell, n_sim = 200, seed = 1))
+                    sc, s = ucs(ue, Yc), ucs(ue, Y)
+                    @test sc[1].k ≈ s[1].k ≈ want[1]
+                    @test sc[2].k ≈ s[2].k ≈ want[2]
+                    @test mu_ucs(ue, Yc).k == sc[1].k && sigma_ucs(ue, Yc).k == sc[2].k
+                end
+                sc = ucs(NormalUncertaintySet(; alg = nb), Yc)
+                @test sc[1].kappa ≈ want[1]
+                @test sc[2].kappa ≈ want[2]
+            end
+            # The limit of `M - 1` sampled errors stays, and the count comes first.
+            ud = PortfolioOptimisers.ucs_dimension
+            D = LinearAlgebra.Diagonal([1.0, 0.0, 2.0, 3.0])
+            @test ud(MuUncertaintySetClass(), false, D) == 3
+            @test ud(MuUncertaintySetClass(), false, D, 3) == 2
+            @test ud(MuUncertaintySetClass(), true, D, 3) == 3
+            # Two assets, one constant: one free entry of four.
+            D = LinearAlgebra.Diagonal([1.0, 0.0, 0.0, 0.0])
+            @test ud(SigmaUncertaintySetClass(), false, D) == 1
+            # A shape of zeros is one point at each radius, so the side stays.
+            @test ud(MuUncertaintySetClass(), false, zeros(3, 3)) == 3
+        end
         @testset "The full Normal covariance set holds its stated level (#1425)" begin
             # The error of a sample covariance is symmetric, so the Normal shape
             # (I + K)(Σ ⊗ Σ) / T has rank N(N+1)/2 = 15 of 25, and its squared Mahalanobis
