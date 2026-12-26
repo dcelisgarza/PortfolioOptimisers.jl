@@ -1290,7 +1290,14 @@ Return the number of assets that the row check of the [`BodnarOkhrinParolya`](@r
 
 The count comes from the covariance matrix that the mean method reads, the one of `me.ce` over the covered assets. A constant column is not enough to tell. A shrinkage covariance estimator can give a constant asset a positive variance, and that asset then counts by itself.
 
-The count stays `p` in two cases, and the check then gives its cause. In the first, `me.me` or `me.ce` has a cause of its own, or the fit of `me.ce` raises a [`SingularFitError`](@ref). In the second, no variance is positive and all the sample means are equal. The mean method then has no estimate, and the cause lets a prior give its `NaN` estimate instead.
+The check states a limit, and it never raises. The prior calls it outside its `try`, and an error of a fit here stops that prior. Without the fit, the prior gives the `NaN` estimate.
+
+The count stays `p` in four cases:
+
+  - Fewer than two covered columns are constant. The count can then only be `p`, and nothing is fitted.
+  - `me.ce` reads an implied volatility, which the check does not hold.
+  - `me.me` or `me.ce` has a row cause of its own, or a fit raises an error. An `InterruptException` is raised again.
+  - No variance is positive and all the sample means are equal. The mean method then has no estimate, except under a [`MeanSquaredError`](@ref) target with means that are not zero, where it returns the sample mean. The check gives its cause there too, which is the safe answer.
 
 # Arguments
 
@@ -1300,7 +1307,7 @@ The count stays `p` in two cases, and the check then gives its cause. In the fir
 
 # Returns
 
-  - `n::Int`: The count of [`shrinkage_asset_count`](@ref), or `p` in the two cases above.
+  - `n::Int`: The count of [`shrinkage_asset_count`](@ref), or `p` in the cases above.
 
 # Related
 
@@ -1311,28 +1318,91 @@ The count stays `p` in two cases, and the check then gives its cause. In the fir
 function bop_window_asset_count(me::ShrunkExpectedReturns, X::MatNum,
                                 pnl::Option{<:AssetPanel},
                                 active_mask::Option{<:AbstractMatrix{<:Bool}}, p::Integer)
-    if !isnothing(fit_rows_message(me.me, X, pnl; active_mask = active_mask)) ||
-       !isnothing(fit_rows_message(me.ce, X, pnl; active_mask = active_mask))
+    # A window with fewer than two constant columns pays no allocation and no fit.
+    if !two_constant_columns(X, nothing)
         return p
     end
     cvg = coverage_flags(X, coverage_mask_source(pnl, active_mask, 1))
-    Xc = X[:, findall(cvg)]
-    # A fit that cannot read the values raises a cause that no row limit states (#2647). The
-    # check gives its own cause then, because the prior calls it outside its `try`.
-    sigma = try
-        Statistics.cov(library_covariance_estimator(me.ce), Xc)
-    catch err
-        if !(err isa SingularFitError)
-            rethrow()
-        end
+    if !two_constant_columns(X, cvg) ||
+       reads_implied_volatility(me.ce) ||
+       !isnothing(fit_rows_message(me.me, X, pnl; active_mask = active_mask)) ||
+       !isnothing(fit_rows_message(me.ce, X, pnl; active_mask = active_mask))
         return p
     end
-    msk = positive_variance_mask(sigma)
-    return if !isnothing(msk) && !any(msk) && allequal(Statistics.mean(me.me, Xc))
+    return bop_fitted_asset_count(me, X[:, findall(cvg)], p)
+end
+"""
+    bop_fitted_asset_count(me::ShrunkExpectedReturns, Xc::MatNum, p::Integer) -> Int
+
+Return the count of [`bop_window_asset_count`](@ref) from a fit of the covariance matrix of `me.ce` over the covered assets.
+
+The function states a limit of a fit, and it never raises. Every error of a fit gives `p`, except an `InterruptException`, which is raised again.
+
+# Arguments
+
+  - `me`: The estimator.
+  - `Xc`: The returns of the covered assets, one observation per row.
+  - `p`: The number of covered assets.
+
+# Returns
+
+  - `n::Int`: The count of [`shrinkage_asset_count`](@ref), or `p` when the fit raises or gives no estimate.
+
+# Related
+
+  - [`bop_window_asset_count`](@ref)
+  - [`shrinkage_asset_count`](@ref)
+"""
+function bop_fitted_asset_count(me::ShrunkExpectedReturns, Xc::MatNum, p::Integer)
+    # The check must never raise: it states a limit, and the prior calls it outside its
+    # `try`. A window that is too short for all its assets gets the cause of the count `p`.
+    return try
+        msk = positive_variance_mask(Statistics.cov(library_covariance_estimator(me.ce),
+                                                    Xc))
+        if !isnothing(msk) && !any(msk) && allequal(Statistics.mean(me.me, Xc))
+            p
+        else
+            shrinkage_asset_count(msk, p)
+        end
+    catch err
+        if err isa InterruptException
+            rethrow()
+        end
         p
-    else
-        shrinkage_asset_count(msk, p)
     end
+end
+"""
+    two_constant_columns(X::MatNum, cvg::Option{<:AbstractVector{<:Bool}}) -> Bool
+
+Return whether at least two columns of `X` are constant, among the columns that `cvg` marks.
+
+The function stops at the second one, and it allocates nothing.
+
+# Arguments
+
+  - $(arg_dict[:X]) It holds one observation per row.
+  - `cvg`: The flags of the columns to read, or `nothing` for each column.
+
+# Returns
+
+  - `flag::Bool`: `true` when two or more of the columns are constant.
+
+# Related
+
+  - [`bop_window_asset_count`](@ref)
+  - [`constant_row`](@ref)
+"""
+function two_constant_columns(X::MatNum, cvg::Option{<:AbstractVector{<:Bool}})
+    n = 0
+    for i in axes(X, 2)
+        if (isnothing(cvg) || cvg[i]) && !isnothing(constant_row(view(X, :, i)))
+            n += 1
+            if n == 2
+                return true
+            end
+        end
+    end
+    return false
 end
 # A plain fit reads the assets of the Coverage Universe, and the mean of `me.me` is worth its
 # own count (#2604). `fit_rows_message` documents every method.
@@ -1342,7 +1412,7 @@ function fit_rows_message(me::ShrunkExpectedReturns{<:Any, <:Any, <:BodnarOkhrin
     T = effective_observation_count(me.me, X)
     return leaf_rows_message(me, X, pnl, active_mask) do p
         # The constant assets count as one (#3133). Only a window that is too short for all
-        # its assets pays for their count, which fits the covariance matrix of `me.ce`.
+        # its assets looks for them, and two or more of them cost a fit of `me.ce`.
         n = T <= p ? bop_window_asset_count(me, X, pnl, active_mask, p) : p
         return bop_rows_message(T, n)
     end

@@ -34,6 +34,22 @@ function Statistics.cov(::SingularColumnCovariance, ::PortfolioOptimisers.MatNum
     return throw(PortfolioOptimisers.SingularFitError("no covariance"))
 end
 
+# A covariance estimator that raises an error that is no cause of a fit.
+struct DomainColumnCovariance <: PortfolioOptimisers.AbstractCovarianceEstimator end
+function Statistics.cov(::DomainColumnCovariance, ::PortfolioOptimisers.MatNum; kwargs...)
+    return throw(DomainError(0, "no covariance"))
+end
+
+# A covariance estimator that counts its fits.
+struct CountedColumnCovariance <: PortfolioOptimisers.AbstractCovarianceEstimator
+    fits::Base.RefValue{Int}
+end
+function Statistics.cov(ce::CountedColumnCovariance, X::PortfolioOptimisers.MatNum;
+                        kwargs...)
+    ce.fits[] += 1
+    return cov(Covariance(), X; kwargs...)
+end
+
 # A value whose plain and weighted means miss it, over every count and weight of `cases`.
 function rounding_constant(T::Integer, ws...)
     return first(c
@@ -428,7 +444,8 @@ end
         end
         # The check does not fit a covariance with a row limit of its own, and it does not
         # raise the cause of a fit that cannot read the values. Each constant then counts.
-        for ce in (MinimumCovarianceDeterminant(), SingularColumnCovariance())
+        for ce in (MinimumCovarianceDeterminant(), SingularColumnCovariance(),
+                   DomainColumnCovariance())
             est = ShrunkExpectedReturns(; alg = BodnarOkhrinParolya(), ce = ce)
             @test endswith(CCM.fit_rows_message(est, Xt[1:20, :]), "got T = 20, N = 22")
         end
@@ -437,6 +454,66 @@ end
             @test all(isfinite, pr1.mu)
             @test isapprox(pr1.mu, vec(mean(halted, Xt[1:20, :])); rtol = 1e-10)
         end
+    end
+    @testset "The row check fits only for two constant assets (#3133)" begin
+        fits = Ref(0)
+        me = ShrunkExpectedReturns(; alg = BodnarOkhrinParolya(),
+                                   ce = CountedColumnCovariance(fits))
+        # No constant asset, and one, in a window with no more rows than assets.
+        for W in (X[1:8, :], hcat(X, fill(c, T))[1:8, :])
+            @test !isnothing(CCM.fit_rows_message(me, W))
+        end
+        # Two constant columns, of which the mask leaves one out.
+        Xt = hcat(X, fill(c, T, 2))[1:8, :]
+        amsk = trues(size(Xt))
+        amsk[:, end] .= false
+        @test !isnothing(CCM.fit_rows_message(me, Xt; active_mask = amsk))
+        @test fits[] == 0
+        @test isnothing(CCM.fit_rows_message(me, hcat(X, fill(c, T, 10))[1:20, :]))
+        @test fits[] == 1
+    end
+    @testset "The row check reads no implied volatility (#3133)" begin
+        iv = 0.2 .+ abs.(hcat(X, X[:, 1:10])[1:20, :])
+        ce = ImpliedVolatility(; alg = ImpliedVolatilityPremium(), ppy = 252)
+        me = ShrunkExpectedReturns(; alg = BodnarOkhrinParolya(), ce = ce)
+        pe = EmpiricalPrior(; me = me)
+        for W in (X[1:8, :], hcat(X, fill(c, T, 10))[1:20, :])
+            N1 = size(W, 2)
+            rd = ReturnsResult(; nx = string.(1:N1), X = W, iv = iv[axes(W, 1), 1:N1],
+                               ivpa = 1.2)
+            rows(r) = CCM.port_opt_view(rd, r, :)
+            online() = prior(partial_fit!(partial_fit!(pe, rows(1:5)), rows(6:size(W, 1))))
+            cause = "got T = $(size(W, 1)), N = $N1"
+            for fit in (() -> prior(pe, rd), online)
+                pr1 = @test_logs((:warn, Regex(cause)), match_mode = :any, fit())
+                @test CCM.prices_no_asset(pr1)
+            end
+        end
+    end
+    @testset "A graph reader counts in the frame that it reads (#3133)" begin
+        W = hcat(X, fill(c, T, 10))[1:20, :]
+        nx = string.(1:size(W, 2))
+        rd = ReturnsResult(; nx = nx, X = W, nb = ["b"],
+                           B = 0.01 .* randn(StableRNG(5), 20))
+        me = ShrunkExpectedReturns(; alg = BodnarOkhrinParolya())
+        cle = ClustersEstimator(;
+                                ce = PortfolioOptimisersCovariance(;
+                                                                   ce = Covariance(;
+                                                                                   me = me)),
+                                x_src = ExcessSource())
+        pr1 = prior(EmpiricalPrior(), rd)
+        ser = HierarchicalSeriation(; cle = cle)
+        @test occursin("got T = 20, N = 22",
+                       CCM.graph_reader_rows_message(ser, nothing, pr1, rd))
+        msk = trues(22)
+        msk[1] = false
+        @test occursin("got T = 20, N = 21",
+                       CCM.graph_reader_rows_message(ser, msk, pr1, rd))
+        opt = HierarchicalRiskParity(; opt = HierarchicalOptimiser(; cle = cle),
+                                     fb = EqualWeighted())
+        res = @test_logs((:warn, r"got T = 20, N = 22"), match_mode = :any,
+                         optimise(opt, rd))
+        @test res.w ≈ fill(1 / 22, 22)
     end
     @testset "LoGo builds its graph on the other assets" begin
         ce = PortfolioOptimisersCovariance(; mp = MatrixProcessing(; alg = LoGo()))
