@@ -1,5 +1,5 @@
 ```@meta
-Description = "An asset exactly at the coverage floor of a CoveragePolicy is admitted when the floor is not a Float64, and a fill limit equal to one minus the floor is accepted."
+Description = "A CoveragePolicy with a floor that is not a Float64 admits an asset exactly at the floor, and an equal fill limit is accepted."
 ```
 
 # [An asset exactly at the coverage floor is admitted](@id migration-next-coverage-floor)

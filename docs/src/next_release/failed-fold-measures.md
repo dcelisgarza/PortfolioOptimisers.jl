@@ -1,5 +1,5 @@
 ```@meta
-Description = "A risk measure of a cross-validation path with a failed fold is NaN for every measure, in expected_risk, the rolling measure, the scores of a search and the performance summary, and the figures of a population keep every observation."
+Description = "Every risk measure of a path with a failed fold is NaN, in expected_risk, rolling measures, search scores and the performance summary."
 ```
 
 # [A measure of a path with a failed fold is `NaN`](@id migration-next-failed-fold-measures)
