@@ -531,8 +531,9 @@ Each point reads the portfolios with at least `least` steps in its window, throu
 """
 function covariance_portfolio_line(f, n_valid::AbstractVector{<:Integer}, V::MatNum,
                                    wins::AbstractVector{<:Pair}, least::Integer)
-    ks = [PortfolioOptimisers.portfolio_scored_steps(n_valid, v) for v in eachcol(V)]
-    R = stack(f(v, k) for (v, k) in zip(eachcol(V), ks))
+    ks = [PortfolioOptimisers.portfolio_scored_steps(n_valid, view(V, :, j))
+          for j in axes(V, 2)]
+    R = stack(f(view(V, :, j), ks[j]) for j in axes(V, 2))
     if isone(size(R, 2))
         return R[:, 1], nothing
     end

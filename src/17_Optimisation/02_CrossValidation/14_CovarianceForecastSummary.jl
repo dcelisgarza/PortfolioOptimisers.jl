@@ -730,10 +730,10 @@ Take a statistic over the steps of each test portfolio, and select the portfolio
   - [`portfolio_readings`](@ref)
 """
 function portfolio_step_statistic(f, n_valid::VecInt, V::MatNum, least::Integer)
-    ks = [findall(portfolio_scored_steps(n_valid, v)) for v in eachcol(V)]
+    ks = [findall(portfolio_scored_steps(n_valid, view(V, :, j))) for j in axes(V, 2)]
     # The reduction over `dims = 1` of one column adds the entries in the order in which the
     # reduction of the whole matrix adds them, so a portfolio with no gap keeps its bits.
-    x = [only(f(view(V, k, j:j); dims = 1)) for (j, k) in enumerate(ks)]
+    x = [only(f(view(V, ks[j], j:j); dims = 1)) for j in axes(V, 2)]
     return portfolio_readings(x, length.(ks), least)
 end
 """
@@ -998,9 +998,9 @@ function covariance_forecast_compare(a::CovarianceForecastEvaluationResult,
               [portfolio_scored_steps(a.n_valid, view(a.portfolio_qlike, :, j)) .&
                portfolio_scored_steps(b.n_valid, view(b.portfolio_qlike, :, j))
                for j in 1:P])
-    md = [Statistics.mean(view(s, ki)) for (s, ki) in zip(series, ks)]
+    md = [Statistics.mean(view(series[i], ks[i])) for i in eachindex(series, ks)]
     rng = mean_test_rng(mt)
-    res = [loss_difference_test(mt, s, ki, rng) for (s, ki) in zip(series, ks)]
+    res = [loss_difference_test(mt, series[i], ks[i], rng) for i in eachindex(series, ks)]
     return CovarianceForecastComparisonResult(names, md, [r.t_stat for r in res],
                                               [r.p_value for r in res],
                                               [r.mean_ci_lower for r in res],
