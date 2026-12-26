@@ -1245,8 +1245,8 @@ function _optimise(bl::Blend, rd::ReturnsResult; kwargs...)
     mws = bl.mws
     # Each member keeps the names of its own weights, so its levels move as its weights did.
     # A mean with no zero has no levels, so it builds no book.
-    v = any(iszero, w) ? view(c, used) : nothing
-    books = if !isnothing(v)
+    v = view(c, used)
+    books = if any(iszero, w)
         ((axes(wi, 1), view(wi, :, k),
           placed_weight_levels(blend_member_levels(mws, res[k]), outs[j][3], rd.nx,
                                view(wi, :, k))) for (j, k) in pairs(act) if !dropped[k])

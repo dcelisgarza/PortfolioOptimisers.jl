@@ -1340,7 +1340,7 @@ The outer weights can be negative. A sum ``C_{i}`` can then be negative, or its 
 
 # Algorithm
 
- 1. When no weight of `w` is zero, return `nothing`. The function then reads neither `v` nor `books`, and each can be `nothing`.
+ 1. When `books` is `nothing` or no weight of `w` is zero, return `nothing`.
  2. When no book and not the outer book holds levels, return `nothing`.
  3. Add each book with [`add_book_levels!`](@ref).
  4. Raise the level of each asset whose terms cancel by one.
@@ -1351,7 +1351,7 @@ The outer weights can be negative. A sum ``C_{i}`` can then be negative, or its 
   - `w`: The mix, before its bounds.
   - `v`: The outer weights, in the order of `books`.
   - `vl`: The levels of the outer weights, or `nothing`.
-  - `books`: One entry `(idx, u, l)` for each book: the positions of its assets in `w`, its weights, and its levels or `nothing`.
+  - `books`: One entry `(idx, u, l)` for each book: the positions of its assets in `w`, its weights, and its levels or `nothing`. A caller that finds no weight of zero in `w` gives `nothing` for `books`.
 
 # Returns
 
@@ -1365,7 +1365,7 @@ The outer weights can be negative. A sum ``C_{i}`` can then be negative, or its 
   - [`herc_levels`](@ref)
 """
 function mixed_weight_levels(w::VecNum, v, vl::Option{<:WeightLevels}, books)
-    if !any(iszero, w)
+    if isnothing(books) || !any(iszero, w)
         return nothing
     end
     books = collect(books)
@@ -1387,7 +1387,7 @@ end
 
 Finalises a mix of books that can hold [`WeightLevels`](@ref), and gives the levels of the final book.
 
-Each optimiser that mixes books calls it in place of [`finalise_weight_bounds`](@ref). A mix with no weight of zero has no levels, so the optimiser builds no book for it and gives `nothing` for `v` and `books`.
+Each optimiser that mixes books calls it in place of [`finalise_weight_bounds`](@ref). A mix with no weight of zero has no levels, so the optimiser builds no book for it and gives `nothing` for `books`.
 
 # Algorithm
 
