@@ -1806,8 +1806,9 @@
             @test v[.!touch] == v0[.!touch]
             @test isnan(PO.oriented_score(nothing, r, mixed))
         end
-        # The measure does not run, so one that solves a programme gives `NaN` too.
-        @test isnan(expected_risk(EntropicValueatRisk(; slv = slv), mixed))
+        # The measure does not run, so one that finds a root gives `NaN` too.
+        @test isfinite(expected_risk(EntropicValueatRisk(), full))
+        @test isnan(expected_risk(EntropicValueatRisk(), mixed))
         # A vector of measures, under each reduction, and in the scores of a search.
         rv = [ConditionalValueatRisk(), MaximumDrawdown()]
         for sca in

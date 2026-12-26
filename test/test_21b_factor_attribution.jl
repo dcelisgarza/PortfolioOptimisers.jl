@@ -1302,8 +1302,11 @@ end
         out = findfirst(!, keep)
         j = findlast(!iszero, w)
         @test out < j
+        # The constructor takes the weights of the kept assets, and expands them.
         res = NaiveOptimisationResult(; pr = pr, wb = nothing, imsk = keep,
-                                      retcode = OptimisationSuccess(), w = w, fb = nothing)
+                                      retcode = OptimisationSuccess(), w = w[keep],
+                                      fb = nothing)
+        @test res.w == w
         text(f) = join((l.message for l in Test.collect_test_logs(f)[1]), "\n")
         # A gap of the returns, at an asset that the weights hold.
         X = copy(rd.X)
@@ -1321,7 +1324,7 @@ end
         bad = copy(w)
         bad[k] = 0.1
         held = NaiveOptimisationResult(; pr = pr, wb = nothing, imsk = keep,
-                                       retcode = OptimisationSuccess(), w = bad,
+                                       retcode = OptimisationSuccess(), w = bad[keep],
                                        fb = nothing)
         rdr = ReturnsResult(; nx = rd.nx, X = rd.X)
         named = Regex("Assets \\[$(k)\\] are not investable")
