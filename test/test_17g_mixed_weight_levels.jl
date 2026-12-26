@@ -389,7 +389,7 @@ PortfolioOptimisers.schur_repair_flag(::StatedSchur2985, flag::Bool, ::Number) =
     end
 
     @testset "A mix with no zero builds no book" begin
-        r = iv()
+        r = optimise(iv(), rd)
         resi = [r, r]
         wi = hcat(r.w, r.w)
         p = fill(1 / N, N)
