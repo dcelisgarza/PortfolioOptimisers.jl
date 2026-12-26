@@ -10,6 +10,7 @@ AbstractShrunkExpectedReturnsAlgorithm
 AbstractShrunkExpectedReturnsTarget
 target_mean
 PortfolioOptimisers.bop_rows_message
+PortfolioOptimisers.bop_window_asset_count
 PortfolioOptimisers.precision_quadratic_form
 PortfolioOptimisers.shrinkage_asset_count
 ```

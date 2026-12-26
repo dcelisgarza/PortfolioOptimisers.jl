@@ -8,7 +8,7 @@ The constant of each test is one that rounds at the size of the sample, which `r
 finds at run time. So each test reaches the case on every machine.
 =#
 using Test, PortfolioOptimisers, Statistics, StatsBase, StableRNGs, LinearAlgebra, Clarabel
-using CovarianceEstimation: LinearShrinkage, DiagonalUnequalVariance
+using CovarianceEstimation: LinearShrinkage, DiagonalCommonVariance, DiagonalUnequalVariance
 
 const CCM = PortfolioOptimisers
 
@@ -385,7 +385,7 @@ end
         @test CCM.shrinkage_asset_count(BitVector([1, 0, 0, 0]), 4) == 2
         me = ShrunkExpectedReturns(; alg = BodnarOkhrinParolya())
         Xt = hcat(X, fill(c, T, 10))
-        # The limit of the prior is the limit of the mean.
+        # The row check of the prior counts as the mean does.
         @test isnothing(CCM.fit_rows_message(me, Xt[1:20, :]))
         cause = "got T = $(N + 1), N = $(N + 1)"
         @test endswith(CCM.fit_rows_message(me, Xt[1:(N + 1), :]), cause)
@@ -397,6 +397,34 @@ end
         amsk[:, 1:4] .= false
         @test endswith(CCM.fit_rows_message(me, Xt[1:9, :]; active_mask = amsk[1:9, :]),
                        "got T = 9, N = 9")
+    end
+    @testset "The row check reads the covariance of the mean (#3133)" begin
+        # The batch prior, and the prior that the online step carries.
+        both(pe, R) = (prior(pe, R),
+                       prior(partial_fit!(partial_fit!(pe, R[1:5, :]), R[6:end, :])))
+        Xt = hcat(X, fill(c, T, 10))
+        # A shrinkage covariance gives a constant asset a positive variance, so each one
+        # counts, and 20 rows are too few for the 22 assets.
+        ce = Covariance(;
+                        ce = GeneralCovariance(;
+                                               ce = LinearShrinkage(DiagonalCommonVariance(),
+                                                                    :lw)))
+        me = ShrunkExpectedReturns(; alg = BodnarOkhrinParolya(), ce = ce)
+        @test_throws "got T = 20, N = 22" mean(me, Xt[1:20, :])
+        # Halted assets alone with one return have no estimate, and no more rows than assets.
+        R = fill(c, 8, 12)
+        halted = ShrunkExpectedReturns(; alg = BodnarOkhrinParolya())
+        for (est, W, cause) in
+            ((me, Xt[1:20, :], "got T = 20, N = 22"), (halted, R, "got T = 8, N = 12"))
+            prs = @test_logs((:warn, Regex(cause)), match_mode = :any,
+                             both(EmpiricalPrior(; me = est), W))
+            @test all(CCM.prices_no_asset, prs)
+        end
+        # The default covariance gives them a zero variance, so they count as one.
+        for pr1 in both(EmpiricalPrior(; me = halted), Xt[1:20, :])
+            @test all(isfinite, pr1.mu)
+            @test isapprox(pr1.mu, vec(mean(halted, Xt[1:20, :])); rtol = 1e-10)
+        end
     end
     @testset "LoGo builds its graph on the other assets" begin
         ce = PortfolioOptimisersCovariance(; mp = MatrixProcessing(; alg = LoGo()))

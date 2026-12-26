@@ -1279,7 +1279,49 @@ function bop_rows_message(T::Real, N::Integer)
     return if T > N
         nothing
     else
-        "the Bodnar-Okhrin-Parolya coefficients contain `N / (T - N)`, so they need more observations than assets. The term is undefined at T == N and negative below it, got T = $T, N = $N"
+        "the Bodnar-Okhrin-Parolya coefficients contain `N / (T - N)`, so they need more observations than assets, where all the constant assets count as one. The term is undefined at T == N and negative below it, got T = $T, N = $N"
+    end
+end
+"""
+    bop_window_asset_count(me::ShrunkExpectedReturns, X::MatNum, pnl::Option{<:AssetPanel},
+                           active_mask::Option{<:AbstractMatrix{<:Bool}}, p::Integer) -> Int
+
+Return the number of assets that the row check of the [`BodnarOkhrinParolya`](@ref) form of [`ShrunkExpectedReturns`](@ref) reads for a window of no more observations than its `p` covered assets.
+
+The count comes from the covariance matrix that the mean method reads, the one of `me.ce` over the covered assets. A constant column is not enough to tell. A shrinkage covariance estimator can give a constant asset a positive variance, and that asset then counts by itself.
+
+The count stays `p` in two cases, and the check then gives its cause. In the first, `me.me` or `me.ce` has a cause of its own, so its fit must not run. In the second, no variance is positive and all the sample means are equal. The mean method then has no estimate, and the cause lets a prior give its `NaN` estimate instead.
+
+# Arguments
+
+  - `me`: The estimator.
+  - `X`, `pnl`, `active_mask`: As in [`fit_rows_message`](@ref).
+  - `p`: The number of covered assets.
+
+# Returns
+
+  - `n::Int`: The count of [`shrinkage_asset_count`](@ref), or `p` in the two cases above.
+
+# Related
+
+  - [`fit_rows_message`](@ref)
+  - [`bop_rows_message`](@ref)
+  - [`shrinkage_asset_count`](@ref)
+"""
+function bop_window_asset_count(me::ShrunkExpectedReturns, X::MatNum,
+                                pnl::Option{<:AssetPanel},
+                                active_mask::Option{<:AbstractMatrix{<:Bool}}, p::Integer)
+    if !isnothing(fit_rows_message(me.me, X, pnl; active_mask = active_mask)) ||
+       !isnothing(fit_rows_message(me.ce, X, pnl; active_mask = active_mask))
+        return p
+    end
+    cvg = coverage_flags(X, coverage_mask_source(pnl, active_mask, 1))
+    Xc = X[:, findall(cvg)]
+    msk = positive_variance_mask(Statistics.cov(library_covariance_estimator(me.ce), Xc))
+    return if !isnothing(msk) && !any(msk) && allequal(Statistics.mean(me.me, Xc))
+        p
+    else
+        shrinkage_asset_count(msk, p)
     end
 end
 # A plain fit reads the assets of the Coverage Universe, and the mean of `me.me` is worth its
@@ -1290,13 +1332,9 @@ function fit_rows_message(me::ShrunkExpectedReturns{<:Any, <:Any, <:BodnarOkhrin
     T = effective_observation_count(me.me, X)
     return leaf_rows_message(me, X, pnl, active_mask) do p
         # The constant assets count as one (#3133). Only a window that is too short for all
-        # its assets pays for their count.
-        if T <= p
-            cvg = coverage_flags(X, coverage_mask_source(pnl, active_mask, 1))
-            z = count(i -> cvg[i] && !isnothing(constant_row(view(X, :, i))), axes(X, 2))
-            p -= max(z - 1, 0)
-        end
-        return bop_rows_message(T, p)
+        # its assets pays for their count, which fits the covariance matrix of `me.ce`.
+        n = T <= p ? bop_window_asset_count(me, X, pnl, active_mask, p) : p
+        return bop_rows_message(T, n)
     end
 end
 
