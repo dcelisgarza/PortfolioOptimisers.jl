@@ -432,7 +432,10 @@ end
                     if e[k + 1] == 90
                         @test isfinite(rr.csr.eps[79, 1]) && !rr.csr.h1[79, 1]
                         @test iszero(rr.vs[89, 1]) && isnan(rr.csr.eps[89, 1])
-                        @test orthogonality_weights(metric, rr)[1] == Inf
+                        # The metric refuses a variance of zero that has no mark.
+                        @test findall(po.leverage_one_assets(rr)) == [1]
+                        @test po.orthogonality_weights(metric, rr) ==
+                              inv.(po.idiosyncratic_variances(rr))
                         @test isnan(po.cs_diagnostic_weights(metric, rr)[89, 1])
                         @test isnan(po.idio_diagnostic_data(rr)[2][89, 1])
                     elseif e[k + 1] > 90
