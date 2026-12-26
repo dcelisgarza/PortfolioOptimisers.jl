@@ -13,6 +13,7 @@ enough_solved
 dropped_sub_portfolios
 warn_dropped_sub_portfolios
 failed_outer_result
+member_books
 solved_weight_levels
 outer_optimisation_finaliser
 combination_weights

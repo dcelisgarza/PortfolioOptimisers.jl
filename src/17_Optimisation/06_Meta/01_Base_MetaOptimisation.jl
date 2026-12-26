@@ -431,18 +431,50 @@ function solved_weight_levels(res::NonFiniteAllocationOptimisationResult)
     return any_solved(res.retcode) ? weight_levels(res) : nothing
 end
 """
+    member_books(w0::VecNum, resi::VecOpt, wi::MatNum, idxs::Option{<:AbstractVector})
+        -> Option{Base.Generator}
+
+Gives the book of each sub-portfolio, for [`finalise_mixed_weights`](@ref).
+
+A mix `w0` with no weight of zero has no levels, so it gets no book and the function builds nothing.
+
+# Arguments
+
+  - `w0`: The mix, before its bounds.
+  - `resi`: The results of the inner optimisations.
+  - `wi`: Inner weights, `assets × sub-portfolios`.
+  - `idxs`: The positions of the assets of each sub-portfolio, or `nothing` when each one holds all the assets.
+
+# Returns
+
+  - `books`: `nothing`, or one `(idx, u, l)` for each sub-portfolio: its positions, its weights, and the levels of [`solved_weight_levels`](@ref).
+
+# Related
+
+  - [`mixed_weight_levels`](@ref)
+"""
+function member_books(w0::VecNum, resi::VecOpt, wi::MatNum, idxs::Option{<:AbstractVector})
+    if !any(iszero, w0)
+        return nothing
+    end
+    pos = isnothing(idxs) ? fill(axes(wi, 1), length(resi)) : idxs
+    return ((pos[j], view(wi, pos[j], j), solved_weight_levels(resi[j])) for j in
+                                                                             eachindex(pos,
+                                                                                       resi))
+end
+"""
     outer_optimisation_finaliser(wb::WeightBounds, wf::WeightFinaliser, resi::VecOpt,
                                  rco::OptimisationReturnCode, w::VecNum, wi::MatNum,
                                  partial::Bool,
                                  ctx::FinaliserContext =
                                      (nothing, nothing, nothing, nothing, false),
-                                 vl = nothing, idxs = fill(axes(wi, 1), length(resi)))
+                                 vl = nothing, idxs = nothing)
     outer_optimisation_finaliser(wb::WeightBounds, wf::WeightFinaliser, resi::VecOpt,
                                  rcos::VecOptRetCode, ws::VecVecNum, wi::MatNum,
                                  partial::Bool,
                                  ctx::FinaliserContext =
                                      (nothing, nothing, nothing, nothing, false),
-                                 vl = nothing, idxs = fill(axes(wi, 1), length(resi)))
+                                 vl = nothing, idxs = nothing)
 
 Combine the inner and outer weights of a meta-optimiser, and finalise them under its weight bounds.
 
@@ -466,7 +498,7 @@ Where:
 # Algorithm
 
  1. Combine the weights, giving `w0 = wi * w`, and read the levels of each sub-portfolio. A sub-portfolio that did not solve gives no levels.
- 2. Finalise `w0` with `wf` under `wb` through [`finalise_mixed_weights`](@ref), giving `retcode`, the finalised `w` and its levels `wl`.
+ 2. Finalise `w0` with `wf` under `wb` through [`finalise_mixed_weights`](@ref), giving `retcode`, the finalised `w` and its levels `wl`. The books are those of [`member_books`](@ref).
  3. Read the return code of every inner result, giving `resi_retcodes`.
  4. When an inner return code, `rco` or `retcode` is a failure, build the payload `(; msg, opti, opto, wb)`. `msg` has one line for each stage that failed, in the order inner, outer, finalisation. `opti` is `resi_retcodes`, `opto` is `rco`, and `wb` is the return code of step 2.
  5. Replace `retcode` with a code whose `res` is the payload. It is an [`OptimisationSuccess`](@ref) when `partial` holds and the inner stage alone failed, and an [`OptimisationFailure`](@ref) otherwise.
@@ -486,7 +518,7 @@ The method for an efficient frontier runs these steps once for each pair of `rco
   - `partial`: Whether the meta-optimiser dropped the sub-portfolios that failed, see [`dropped_sub_portfolios`](@ref). Their columns of `wi` are zero.
   - `ctx`: The context of the head, `(pr, rd, sets, fees, strict)`, which [`finalise_weight_bounds`](@ref) takes.
   - `vl`: The [`WeightLevels`](@ref) of the outer weights, one entry for each point on an efficient frontier, or `nothing`.
-  - `idxs`: The positions of the assets of each sub-portfolio. The default gives each one all the assets.
+  - `idxs`: The positions of the assets of each sub-portfolio. `nothing` gives each one all the assets.
 
 # Returns
 
@@ -505,12 +537,9 @@ function outer_optimisation_finaliser(wb::WeightBounds, wf::WeightFinaliser, res
                                       ctx::FinaliserContext = (nothing, nothing, nothing,
                                                                nothing, false),
                                       vl::Option{<:WeightLevels} = nothing,
-                                      idxs::AbstractVector = fill(axes(wi, 1),
-                                                                  length(resi)))
+                                      idxs::Option{<:AbstractVector} = nothing)
     w0 = wi * w
-    books = ((idxs[j], view(wi, idxs[j], j), solved_weight_levels(resi[j])) for j in
-                                                                                eachindex(idxs,
-                                                                                          resi))
+    books = member_books(w0, resi, wi, idxs)
     retcode, w, wl = finalise_mixed_weights(wf, wb, w0, w, vl, books, ctx...)
     wb_flag = !any_solved(retcode)
     opto_flag = !any_solved(rco)
@@ -542,8 +571,7 @@ function outer_optimisation_finaliser(wb::WeightBounds, wf::WeightFinaliser, res
                                       ctx::FinaliserContext = (nothing, nothing, nothing,
                                                                nothing, false),
                                       vl::Option{<:WL_VecWL} = nothing,
-                                      idxs::AbstractVector = fill(axes(wi, 1),
-                                                                  length(resi)))
+                                      idxs::Option{<:AbstractVector} = nothing)
     points = map(eachindex(rcos, ws)) do j
         return outer_optimisation_finaliser(wb, wf, resi, rcos[j], ws[j], wi, partial, ctx,
                                             member_weight_levels(vl, j), idxs)

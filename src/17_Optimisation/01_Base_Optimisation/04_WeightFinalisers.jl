@@ -1340,7 +1340,7 @@ The outer weights can be negative. A sum ``C_{i}`` can then be negative, or its 
 
 # Algorithm
 
- 1. When no weight of `w` is zero, return `nothing`. The function then does not read `books`.
+ 1. When no weight of `w` is zero, return `nothing`. The function then reads neither `v` nor `books`, and each can be `nothing`.
  2. When no book and not the outer book holds levels, return `nothing`.
  3. Add each book with [`add_book_levels!`](@ref).
  4. Raise the level of each asset whose terms cancel by one.
@@ -1387,7 +1387,7 @@ end
 
 Finalises a mix of books that can hold [`WeightLevels`](@ref), and gives the levels of the final book.
 
-Each optimiser that mixes books calls it in place of [`finalise_weight_bounds`](@ref).
+Each optimiser that mixes books calls it in place of [`finalise_weight_bounds`](@ref). A mix with no weight of zero has no levels, so the optimiser builds no book for it and gives `nothing` for `v` and `books`.
 
 # Algorithm
 

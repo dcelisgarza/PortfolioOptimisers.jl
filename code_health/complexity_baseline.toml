@@ -5,7 +5,7 @@
 julia = "1.13.5"
 code_complexity = "0.2.0"
 julia_syntax = "1.0.2"
-commit = "c1c1fd08ea"
+commit = "0792859d7b"
 
 [file]
 "ext/PortfolioOptimisersCovarianceEstimationExt.jl" = { cyc = 7, cog = 6, arg = 5, macros = [] }
@@ -480,7 +480,7 @@ commit = "c1c1fd08ea"
 "src/17_Optimisation/10_OnlinePortfolioSelection/14_InvestableStep.jl" = { cyc = 6, cog = 7, arg = 8, macros = [] }
 "src/17_Optimisation/11_ProjectionWeightFinalisers.jl" = { cyc = 10, cog = 14, arg = 8, macros = ["@propagatable"] }
 "src/17_Optimisation/12_JuMPWeightFinaliser.jl" = { cyc = 8, cog = 9, arg = 9, macros = ["@forward_properties", "@propagatable"] }
-"src/17_Optimisation/13_Blend/01_Blend.jl" = { cyc = 5, cog = 5, arg = 13, macros = ["@propagatable"] }
+"src/17_Optimisation/13_Blend/01_Blend.jl" = { cyc = 6, cog = 8, arg = 13, macros = ["@propagatable"] }
 "src/17_Optimisation/13_Blend/02_BlendCandidates.jl" = { cyc = 5, cog = 8, arg = 4, macros = [] }
 "src/17_Optimisation/13_Blend/03_BlendPredictions.jl" = { cyc = 6, cog = 10, arg = 7, macros = [] }
 "src/17_Optimisation/14_LevelledWeightProgramme.jl" = { cyc = 9, cog = 11, arg = 10, macros = [] }

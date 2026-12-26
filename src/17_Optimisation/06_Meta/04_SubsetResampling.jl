@@ -791,10 +791,13 @@ function subset_resampling_finaliser(N::Integer, n_subsets::Integer, asset_idx::
     end
     n = n_subsets - count(dropped)
     w /= n
-    books = ((view(asset_idx, :, i), member_vector(ress[i].w, j),
-              member_weight_levels(weight_levels(ress[i]), j)) for i in 1:n_subsets if !dropped[i])
-    retcode, w, wl = finalise_mixed_weights(wf, wb, w, Iterators.repeated(inv(n), n),
-                                            nothing, books, ctx...)
+    # A mix with no zero has no levels, so it builds no book.
+    v = any(iszero, w) ? Iterators.repeated(inv(n), n) : nothing
+    books = if !isnothing(v)
+        ((view(asset_idx, :, i), member_vector(ress[i].w, j),
+          member_weight_levels(weight_levels(ress[i]), j)) for i in 1:n_subsets if !dropped[i])
+    end
+    retcode, w, wl = finalise_mixed_weights(wf, wb, w, v, nothing, books, ctx...)
     return subset_resampling_retcode(resi_retcodes, retcode, any(dropped)), w, dropped, wl
 end
 function subset_resampling_finaliser(N::Integer, n_subsets::Integer, asset_idx::MatNum,

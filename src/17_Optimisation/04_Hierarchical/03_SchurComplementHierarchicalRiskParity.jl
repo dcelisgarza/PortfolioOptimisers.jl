@@ -1722,9 +1722,11 @@ function _optimise(sh::SchurComplementHierarchicalRiskParity{<:Any, <:Any,
         wis[i] = wi
     end
     s = sum(w)
-    d = map(ps -> ps.r.settings.scale / s, params)
-    books = schur_books(wis, pr, items, wb, params, gammas, rs)
-    retcode, w, wl = finalise_mixed_weights(rwf, wb, w / s, d, nothing, books, pr, rd,
+    w /= s
+    # A mix with no zero has no levels, so it builds neither the books nor their coefficients.
+    d = any(iszero, w) ? map(ps -> ps.r.settings.scale / s, params) : nothing
+    books = isnothing(d) ? nothing : schur_books(wis, pr, items, wb, params, gammas, rs)
+    retcode, w, wl = finalise_mixed_weights(rwf, wb, w, d, nothing, books, pr, rd,
                                             sh.opt.sets, fees, sh.opt.strict)
     return SchurComplementHierarchicalRiskParityResult(; pr = pr, wb = wb, ser = ser,
                                                        fees = fees, r = [rs...],

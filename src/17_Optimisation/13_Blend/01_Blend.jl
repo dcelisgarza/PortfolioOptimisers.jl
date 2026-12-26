@@ -1244,11 +1244,15 @@ function _optimise(bl::Blend, rd::ReturnsResult; kwargs...)
     w = wi * c
     mws = bl.mws
     # Each member keeps the names of its own weights, so its levels move as its weights did.
-    books = ((axes(wi, 1), view(wi, :, k),
-              placed_weight_levels(blend_member_levels(mws, res[k]), outs[j][3], rd.nx,
-                                   view(wi, :, k))) for (j, k) in pairs(act) if !dropped[k])
-    retcode, w, wl = finalise_mixed_weights(wf, wb, w, view(c, used), nothing, books,
-                                            nothing, rd, bl.sets, fees, bl.strict)
+    # A mean with no zero has no levels, so it builds no book.
+    v = any(iszero, w) ? view(c, used) : nothing
+    books = if !isnothing(v)
+        ((axes(wi, 1), view(wi, :, k),
+          placed_weight_levels(blend_member_levels(mws, res[k]), outs[j][3], rd.nx,
+                               view(wi, :, k))) for (j, k) in pairs(act) if !dropped[k])
+    end
+    retcode, w, wl = finalise_mixed_weights(wf, wb, w, v, nothing, books, nothing, rd,
+                                            bl.sets, fees, bl.strict)
     retcode = subset_resampling_retcode(rcs, retcode, any(dropped))
     return BlendResult(; pr = rd, wb = wb, fees = fees, res = res, wi = wi, scale = c,
                        retcode = retcode, w = w, wl = wl, fb = nothing)
