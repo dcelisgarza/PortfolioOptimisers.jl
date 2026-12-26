@@ -1919,8 +1919,7 @@ A fold whose optimisation result carries a population of weight vectors forms on
 """
 function rolling_window_measure(r::BaseRM_VecBaseRM, ret::VecVecNum, window::Integer;
                                 kwargs...)
-    return promoted_entries([rolling_window_measure(r, reti, window; kwargs...)
-                             for reti in ret])
+    return promoted_entries([rolling_window_measure(r, x, window; kwargs...) for x in ret])
 end
 
 export number_effective_assets, risk_contribution, risk_gradient, factor_risk_contribution,
