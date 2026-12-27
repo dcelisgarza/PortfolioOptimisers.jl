@@ -3567,9 +3567,9 @@ refit reads it from the result of that fit, so it runs no regression (#1751, ADR
     for pe in pes
         pr = prior(pe, rd)
         prc = prior(pe, rd; cache_reg = true)
-        # A plain fit stores no cache, and the cache changes no number. The regression
-        # records its live factors on every fit.
-        @test isnothing(pr.rr.amr)
+        # A plain fit stores no Return Forecast history, and the cache changes no number. The
+        # block holds the active mask and the live factors of every fit.
+        @test pr.rr.amr == prc.rr.amr
         @test isnothing(pr.rr.hist)
         @test pr.rr.csr.lv == prc.rr.csr.lv == trues(size(pr.rr.csr.f, 2))
         @test size(prc.rr.amr) == size(prc.rr.rw)
@@ -3578,7 +3578,9 @@ refit reads it from the result of that fit, so it runs no regression (#1751, ADR
         @test isequal(prc.mu, pr.mu)
         @test isequal(prc.sigma, pr.sigma)
         @test isequal(prc.X, pr.X)
-        @test isnothing(PO.cross_sectional_cached_block(pe, pr, rd.X))
+        # So the block of a plain fit serves a prior whose slots do not read that history.
+        @test PO.cross_sectional_cached_block(pe, pr, rd.X) ===
+              (isnothing(pe.rfe) ? pr.rr : nothing)
         @test isnothing(PO.cross_sectional_cached_block(pe, nothing, rd.X))
         @test PO.cross_sectional_cached_block(pe, prc, rd.X) === prc.rr
         # A cache of another asset universe is not read.

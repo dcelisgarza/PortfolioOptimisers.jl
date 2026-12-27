@@ -558,13 +558,9 @@ such an asset a weight of `0`, where the unweighted fit drops it as `NaN`.
     m = trues(size(eps))
     @test all(isnan, PO.variance_series(SimpleVariance(; w = wv), eps)[1, :])
     @test all(isnan, PO.variance_series(Covariance(; w = wv), eps)[1, :])
-    @test all(isnan,
-              PO.cross_sectional_lagged_inverse_variance(SimpleVariance(; w = wv), eps, m)[2,
-                                                                                           :])
-    @test isequal(PO.cross_sectional_lagged_inverse_variance(SimpleVariance(; w = wv), eps,
-                                                             m)[2, :],
-                  PO.cross_sectional_lagged_inverse_variance(SimpleVariance(), eps, m)[2,
-                                                                                       :])
+    lagged(ve) = PO.cross_sectional_lagged_inverse(PO.variance_series(ve, eps), m, nothing)
+    @test all(isnan, lagged(SimpleVariance(; w = wv))[2, :])
+    @test isequal(lagged(SimpleVariance(; w = wv))[2, :], lagged(SimpleVariance())[2, :])
     # Over many draws of one observation, every weight type and every verb is `NaN` under the
     # correction, with no `Inf` among them. The unweighted fit is `NaN` too. A frequency weight
     # counts copies, so the weight is at most one: more than one copy has a variance.
