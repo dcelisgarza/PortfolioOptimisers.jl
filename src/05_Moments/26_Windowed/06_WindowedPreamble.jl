@@ -501,7 +501,9 @@ function wrapper_series_row(est, X::MatNum, pnl::Option{<:AssetPanel}; dims::Int
         coverage_nan_frame(similar(X, size(X, 3 - dims)))
     end
 end
-function reads_active_mask(est::Union{WindowedVariance, WindowedCovariance})
+function reads_active_mask(est::Union{WindowedVariance, WindowedCovariance,
+                                      WindowedExpectedReturns, WindowedCoskewness,
+                                      WindowedCokurtosis})
     return reads_active_mask(getfield(est, 1))
 end
 function restarts_history(est::Union{WindowedVariance, WindowedCovariance})
@@ -727,15 +729,18 @@ Fold a block of observations into a windowed estimator under a [`SeedWindow`](@r
 
 The first fold cuts the block to the window, as a batch fit does, and folds the rows that remain into the inner estimator. It returns the estimator with `window = nothing`. Each later fold then passes every row to the inner estimator. The windowed estimator holds no state of its own. Its inner estimator holds the state of the fold, and the window of `nothing` records that the first fold happened.
 
+A block with no observation does not spend the window. The step of a prior gives such a block when each of its observations has a Shared Series gap. The window then cuts the first block that holds an observation.
+
 The vector method folds one observation as a matrix of one row. It also changes each `Bool` vector keyword, such as a mask, to a matrix of one row. A first fold of one observation keeps it when the window keeps the last row.
 
 # Algorithm
 
  1. Read `inner`, the inner estimator. The declaration of each windowed type sets it as the first field.
- 2. Resolve the window against the block to `win` with [`get_window`](@ref). After the first fold, the window is `nothing` and `win` is a `Colon`.
- 3. Cut the block with [`windowed_rows`](@ref). Cut the `active_mask` and `estimation_mask` keywords with [`windowed_keywords`](@ref).
- 4. Fold the cut block into `inner` with [`partial_fit!`](@ref).
- 5. Return the estimator with the folded `inner` and `window = nothing`.
+ 2. When the block holds no observation, fold it into `inner` and return the estimator with its window. Stop.
+ 3. Resolve the window against the block to `win` with [`get_window`](@ref). After the first fold, the window is `nothing` and `win` is a `Colon`.
+ 4. Cut the block with [`windowed_rows`](@ref). Cut the `active_mask` and `estimation_mask` keywords with [`windowed_keywords`](@ref).
+ 5. Fold the cut block into `inner` with [`partial_fit!`](@ref).
+ 6. Return the estimator with the folded `inner` and `window = nothing`.
 
 # Arguments
 
@@ -753,7 +758,7 @@ The vector method folds one observation as a matrix of one row. It also changes 
 
 # Returns
 
-  - `est`: The windowed estimator, with its inner estimator folded and its window spent.
+  - `est`: The windowed estimator, with its inner estimator folded and its window spent. A block with no observation keeps the window.
 
 # Related
 
@@ -770,6 +775,11 @@ function partial_fit!(est::SeedWindowed, X::MatNum; dims::Int = 1, kwargs...)
     @argcheck(supports_partial_fit(inner),
               ArgumentError("`$(typeof(est).name.name)` under a `SeedWindow` folds its inner estimator, and `$(typeof(inner).name.name)` does not fold. Use an inner estimator that folds, such as `ExpWeightedCovariance`, or set the rule to `RollingWindow()`, so that a prior that carries the observations refits the estimator over its carried rows."))
     assert_dims(dims)
+    # A block with no observation fits nothing, so the window waits for the first fit.
+    if iszero(size(X, dims))
+        inner = partial_fit!(inner, X; dims = dims, kwargs...)
+        return typeof(est).name.wrapper(inner, est.w, est.window, est.rule, est.cache)
+    end
     win = get_window(est.window, X, dims)
     inner = partial_fit!(inner, windowed_rows(X, win, dims); dims = dims,
                          windowed_keywords(win, dims; kwargs...)...)

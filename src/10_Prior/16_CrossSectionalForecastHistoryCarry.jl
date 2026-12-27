@@ -219,13 +219,55 @@ function cross_sectional_carry_standardised(pe::CrossSectionalFactorPrior,
                                                                          A)...))
 end
 """
+    standardises_in_warmup(ve::StatsBase.CovarianceEstimator) -> Bool
+    standardises_in_warmup(ve::Union{ExpWeightedVariance, RegimeAdjustedExpWeightedVariance}) -> Bool
+
+Answer whether the variance of `ve` in its warm-up can standardise a return for a correlation.
+
+An exponentially weighted variance about the known centre of [`PreCentred`](@ref) holds the square of the last return with its full weight. A return divided by its square root thus has a bound that the decay alone sets. A variance about an estimated centre has no such bound: after two returns it reads their difference alone, and two returns that are close give a standardised return of any size. One such row then rules the correlation. The correlation leaves the warm-up of such a `ve` out, as it does for an estimator with no recursion of its own.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+\\frac{\\lvert \\varepsilon_{n} \\rvert}{\\hat{\\sigma}_{n}} &\\leq \\sqrt{\\frac{1 - \\lambda^{n}}{1 - \\lambda}}\\,.
+\\end{align}
+```
+
+Where:
+
+  - ``\\varepsilon_{n}``: The return of the asset at its ``n``-th observation.
+  - ``\\hat{\\sigma}_{n}``: The exponentially weighted volatility after that observation, about zero, with no lag term and no regime adjustment.
+  - ``\\lambda``: Decay factor.
+
+# Arguments
+
+  - `ve`: The variance estimator of the prior.
+
+# Returns
+
+  - `flag::Bool`: `true` for the two exponentially weighted estimators under [`PreCentred`](@ref), and `false` for every other estimator.
+
+# Related
+
+  - [`warmup_variance`](@ref)
+  - [`cross_sectional_variance_history`](@ref)
+"""
+function standardises_in_warmup(::StatsBase.CovarianceEstimator)::Bool
+    return false
+end
+function standardises_in_warmup(ve::Union{ExpWeightedVariance,
+                                          RegimeAdjustedExpWeightedVariance})::Bool
+    return isa(ve.centring, PreCentred)
+end
+"""
     cross_sectional_variance_history(ce::Nothing, ve, E::MatNum, em, am) -> Tuple
     cross_sectional_variance_history(ce::StatsBase.CovarianceEstimator, ve, E::MatNum, em, am)
         -> Tuple
 
-Return the idiosyncratic variance history of a [`CrossSectionalFactorPrior`](@ref), and the history before its warm-up mask when the idiosyncratic correlation reads it.
+Return the idiosyncratic variance history of a [`CrossSectionalFactorPrior`](@ref), and the variances that standardise the returns of the idiosyncratic correlation.
 
-A variance in its warm-up is `NaN` in the published history, because its value has a large error. A correlation needs no such level, because it does not change with the scale of each asset. It reads the variance that the state holds, and a young asset has a correlation as soon as it has rows. The scenarios and the diagonal of the idiosyncratic covariance read the published history.
+A variance in its warm-up is `NaN` in the published history, because its value has a large error. A correlation needs no such level, because it does not change with the scale of each asset. Where [`standardises_in_warmup`](@ref) answers `true` for `ve`, the correlation reads the variance that the state holds, and a young asset has a correlation as soon as it has rows. Every other `ve` gives the published history two times. The scenarios and the diagonal of the idiosyncratic covariance read the published history.
 
 # Arguments
 
@@ -238,10 +280,11 @@ A variance in its warm-up is `NaN` in the published history, because its value h
 # Returns
 
   - `V::MatNum`: The [`variance_series`](@ref) of `ve`.
-  - `P::Option{<:MatNum}`: The second series of [`warmup_variance_series`](@ref), or `nothing` when `ce` is `nothing`.
+  - `P::Option{<:MatNum}`: The variances that standardise the returns of the correlation: the second series of [`warmup_variance_series`](@ref) or `V`. It is `nothing` when `ce` is `nothing`.
 
 # Related
 
+  - [`standardises_in_warmup`](@ref)
   - [`cross_sectional_fold_variance`](@ref)
   - [`cross_sectional_standardised_residuals`](@ref)
 """
@@ -253,12 +296,17 @@ end
 function cross_sectional_variance_history(::StatsBase.CovarianceEstimator, ve, E::MatNum,
                                           em::AbstractMatrix{Bool},
                                           am::AbstractMatrix{Bool})
-    return warmup_variance_series(ve, E; dims = 1, estimation_mask = em, active_mask = am)
+    if standardises_in_warmup(ve)
+        return warmup_variance_series(ve, E; dims = 1, estimation_mask = em,
+                                      active_mask = am)
+    end
+    V = variance_series(ve, E; dims = 1, estimation_mask = em, active_mask = am)
+    return V, V
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Folds a variance estimator over a block of residuals, and returns its variance after each row. It also returns the variance before the warm-up mask when the idiosyncratic correlation reads it.
+Folds a variance estimator over a block of residuals, and returns its variance after each row. It also returns the variances that the idiosyncratic correlation reads.
 
 The first `seed` rows fold as one block: the series of those rows is the batch series, and a [`SeedWindow`](@ref) cuts the block. Each later row folds alone, and the variance after it is read from the folded state, so a row reads no residual after its own. An estimator that does not fold, as [`supports_partial_fit`](@ref) answers, gives the batch series of `E`, and the carry fold then gives it every fitted row at each step.
 
@@ -287,7 +335,7 @@ A plain estimator, as [`reads_active_mask`](@ref) answers, has no correct answer
 # Returns
 
   - `V::Matrix`: The variance after each row of `E`.
-  - `P::Option{<:Matrix}`: The variance before the warm-up mask, as [`warmup_variance`](@ref) states it, or `nothing` when `ce` is `nothing`.
+  - `P::Option{<:Matrix}`: The variances that standardise the returns of the correlation, as [`cross_sectional_variance_history`](@ref) states them, or `nothing` when `ce` is `nothing`.
   - `ve`: The estimator after the last row.
 
 # Related
@@ -308,11 +356,12 @@ function cross_sectional_fold_variance(ce::Option{<:StatsBase.CovarianceEstimato
     # is a matrix of numbers (#1979).
     rows = MatNum[]
     pre = MatNum[]
+    early = !isnothing(ce) && standardises_in_warmup(ve)
     if seed > 0
         b = 1:seed
         V, P = cross_sectional_variance_history(ce, ve, E[b, :], em[b, :], am[b, :])
         push!(rows, V)
-        if !isnothing(P)
+        if early
             push!(pre, P)
         end
         ve = partial_fit!(ve, E[b, :]; dims = 1,
@@ -326,11 +375,13 @@ function cross_sectional_fold_variance(ce::Option{<:StatsBase.CovarianceEstimato
         ve = partial_fit!(ve, E[t:t, :]; dims = 1,
                           fold_mask_keywords(ve, view(am, t:t, :), view(em, t:t, :))...)
         push!(rows, permutedims(Statistics.var(ve)))
-        if !isnothing(ce)
+        if early
             push!(pre, permutedims(warmup_variance(ve)))
         end
     end
-    return reduce(vcat, rows), isnothing(ce) ? nothing : reduce(vcat, pre), ve
+    V = reduce(vcat, rows)
+    P = early ? reduce(vcat, pre) : V
+    return V, isnothing(ce) ? nothing : P, ve
 end
 """
     cross_sectional_scatter_estimator(ce::StatsBase.CovarianceEstimator)
@@ -412,7 +463,7 @@ Brings the input of the idiosyncratic correlation of the carry fold of a Cross-S
 # Algorithm
 
  1. Return no rows and no estimator when `ce` is `nothing`, because a diagonal reads no residual.
- 2. Standardise the rows of the step with no fill with [`cross_sectional_standardised_residuals`](@ref), by the variances before their warm-up mask.
+ 2. Standardise the rows of the step with no fill with [`cross_sectional_standardised_residuals`](@ref), by the variances of [`cross_sectional_variance_history`](@ref).
  3. When the correlation does not fold, as [`cross_sectional_correlation_folds`](@ref) answers, append the rows to `Sc0`. The call with no data estimates the correlation over them again.
  4. Otherwise, fold the rows into `ce0` with [`partial_fit!`](@ref), under the rule of [`cross_sectional_correlation_rows`](@ref) for the gaps, and keep no row. When `ce0` is `nothing`, fold them into the [`cross_sectional_scatter_estimator`](@ref) of `ce`. The call with no data reads the correlation from its state. A step that this rule leaves with no row folds nothing and keeps `ce0`. While `ce0` is `nothing`, the state carries no estimator. The call with no data then estimates the correlation over every fitted observation, as the batch fit does.
 
@@ -423,7 +474,7 @@ Brings the input of the idiosyncratic correlation of the carry fold of a Cross-S
   - `Sc0`: The rows with no fill that the state carries, or `nothing`.
   - `ce0`: The folded estimator that the state carries, or `nothing` at a fit of every observation and while no step has kept a row.
   - `E`: The idiosyncratic returns of the rows of the step, under the Leverage-One Mask of the prior.
-  - `V`: The idiosyncratic variances of the rows of the step before their warm-up mask, or `nothing` when `ce` is `nothing`.
+  - `V`: The variances that standardise the rows of the step for the correlation, or `nothing` when `ce` is `nothing`.
   - `A`: The active mask of the rows of the step.
 
 # Returns

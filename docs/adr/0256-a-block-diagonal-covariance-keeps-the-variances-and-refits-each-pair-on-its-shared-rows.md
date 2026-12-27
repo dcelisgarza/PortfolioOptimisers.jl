@@ -230,6 +230,6 @@ time doubles.
 `BlockDiagonalCovariance` is a choice of the slot `ce` of the Cross-Sectional Factor Prior (ADR 0257).
 The prior fits the inner `ce`, completes it where a robust estimator leaves an asset out, and then takes
 the blocks and their correlations. It scales them by its own variances, so the variances of the inner
-`ce` do not reach the prior. `warmup_variance_series` gives the variances that standardise the
-returns of the fit, which is the reader that point 9 was built for. The prior gives the Known Groups as
+`ce` do not reach the prior. Under a `PreCentred()` `ve`, `warmup_variance_series` gives the variances that standardise
+the returns of the fit, which is the reader that point 9 was built for. The prior gives the Known Groups as
 resolved labels, so `block_diagonal!` takes a `KnownGroups` in `groups` beside the codes.

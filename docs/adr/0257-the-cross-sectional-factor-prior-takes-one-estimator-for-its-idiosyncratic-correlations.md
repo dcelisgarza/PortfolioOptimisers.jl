@@ -29,10 +29,15 @@ prior, and a fourth field would make the rule of `D` harder to read.
    standardised idiosyncratic returns, takes the correlations, and scales them by the published
    variances. The diagonal of `D` is those variances, so no choice of `ce` moves the risk of one asset
    alone. It is exact under the default repair, and equal to rounding under `PositiveDefinite()`.
-4. **The correlation reads the variances before their warm-up mask.** `warmup_variance_series`
-   (ADR 0256) gives them. The mask states when a variance is good enough to publish. A return in the
-   warm-up is still an observation of the pair. The scenarios and the diagonal read the published
-   variances, as before.
+4. **The correlation reads the variances before their warm-up mask when `ve` knows its centre.**
+   `warmup_variance_series` (ADR 0256) gives them. The mask states when a variance is good enough to
+   publish. A return in the warm-up is still an observation of the pair. This holds for an exponentially
+   weighted `ve` under `PreCentred()`, which the default is: the variance holds the square of the last
+   return with its full weight, and that bounds each standardised return. Under an estimated centre
+   there is no bound. The variance after two returns is their difference alone, and two close returns
+   give a standardised return of any size, which then rules the correlation. Every other `ve` therefore
+   gives the published variances, and the correlation leaves the warm-up out, as before. The scenarios
+   and the diagonal read the published variances under each `ve`. `standardises_in_warmup` answers it.
 5. **The prior fits the inner estimator of the two wrappers, and then applies their rule.** The Scatter
    Completion `scomp` and the Core Bound `mincore` state the pairs that a robust estimator leaves out,
    and they act between the two steps. They stay fields of the prior, because a covariance
@@ -65,6 +70,10 @@ entry is 1.2e-3. With the default warm-up of `ve` it is 5.3e-5, from point 4.
   caller asked for. A warning is louder than a silent change.
 - **`ce` gives the variances too.** The scenarios, the weights of the regression and the diagonal
   would then read two variances of one asset.
+- **The variances before the mask under each `ve`.** A model of the two recursions with a correlation of
+  0.9 has 120 rows and 4000 samples. The root mean square error with the warm-up rows is about 0.10 under
+  `EstimatedCentring()`, and 0.024 without them. Under `PreCentred()`, with 60 rows, the warm-up rows
+  lower it from about 0.05 to 0.03.
 - **`t` with no default.** The name of the estimator does not say that `ThresholdedCovariance(; ce)` cuts
   nothing. The maintainer chose the default of zero (2026-12-25): it is the default that the field had,
   it has a use of its own as the repair of a plain estimator, and the docstring states it.

@@ -176,7 +176,7 @@ oracle. The row of the chi-squared radius in the table above reads that route in
 The fields `t` and `pdm` of `CrossSectionalFactorPrior` are now those of `ThresholdedCovariance`, in the
 slot `ce` (ADR 0257). Its repair is still the clip of the oracle by default, and
 `pdm = PositiveDefinite()` still gives Newton. One more difference is deliberate: the idiosyncratic
-correlation divides each residual by the variance before its warm-up mask, where the oracle leaves
-the returns of the warm-up out. `min_obs = 1` in `ve` gives the rows of the oracle to both. With a
+correlation divides each residual by the variance before its warm-up mask under a `PreCentred()` `ve`,
+as the default is, where the oracle leaves the returns of the warm-up out. `min_obs = 1` in `ve` gives the rows of the oracle to both. With a
 longer warm-up, the output of the oracle stays reachable through the step on the published variances,
 which `test/test_12w_parity_prior_point_in_time.jl` compares.

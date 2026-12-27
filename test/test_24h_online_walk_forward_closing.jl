@@ -85,17 +85,15 @@ function onl_coverage_mask(tr)
     return BitVector([all(view(ONL_AMSK, tr, j)) for j in axes(ONL_AMSK, 2)])
 end
 
-@testset "1. The panel: #677's draw, and the two shapes the step refuses by name" begin
+@testset "1. The panel: #677's draw, and the shape the step refuses by name" begin
     T, N = size(ONL_RD.X)
     @test (T, N) == (300, 8)
     @test [findfirst(view(ONL_AMSK, :, j)) for j in 1:N] == [1, 34, 42, 1, 67, 10, 175, 1]
     @test [findlast(view(ONL_AMSK, :, j)) for j in 1:N] ==
           [300, 300, 300, 252, 300, 291, 300, 264]
     @test all(isequal.(isfinite.(ONL_RD.X), ONL_AMSK))
-    # The two panels the carry route refuses, each by name and route (#1007, #1467). The
-    # generator's panel carries twenty-one time-varying Panel Fields, which an
-    # `EmpiricalPrior` never reads; and its estimation mask is narrower than its active mask,
-    # which the exact folds of the moment layer take no keyword for.
+    # The carry route refuses the panel of the generator by name and route (#1007, #1467). It
+    # carries twenty-one time-varying Panel Fields, which this `EmpiricalPrior` does not read.
     mr = MeanRisk(; opt = onl_jump(ONL_PE))
     err = try
         cross_val_predict(mr, ONL_PANEL.rd, ONL_ONLINE)
@@ -109,20 +107,13 @@ end
     narrow = ReturnsResult(; nx = ONL_RD.nx, X = ONL_RD.X, ts = ONL_RD.ts,
                            pnl = AssetPanel(; amsk = ONL_AMSK,
                                             emsk = copy(ONL_PANEL.rd.pnl.emsk)))
-    # The refusal is at warm-up, so it counts the disagreement over the warm-up window.
-    narrow_cells = count(view(narrow.pnl.emsk, ONL_TRAIN[1], :) .!=
-                         view(ONL_AMSK, ONL_TRAIN[1], :))
-    @test narrow_cells == 31
-    err = try
-        cross_val_predict(mr, narrow, ONL_ONLINE)
-        nothing
-    catch e
-        e
-    end
-    @test isa(err, ArgumentError)
-    @test occursin("the carry of `EmpiricalPrior` folds its moments exactly", err.msg)
-    @test occursin("$narrow_cells cell(s)", err.msg)
-    # The batch loop takes both panels. The refusals are the step's, not the walk-forward's.
+    # The estimation mask of the generator is narrower than its active mask. No member reads
+    # it, so the walk-forward gives the weights of the panel whose two masks are equal (#3070).
+    @test count(view(narrow.pnl.emsk, ONL_TRAIN[1], :) .!= view(ONL_AMSK, ONL_TRAIN[1], :)) ==
+          31
+    @test isequal(onl_weights(cross_val_predict(mr, narrow, ONL_ONLINE)),
+                  onl_weights(cross_val_predict(mr, ONL_RD, ONL_ONLINE)))
+    # The batch loop takes the panel. The refusal is the step's, not the walk-forward's.
     @test length(cross_val_predict(mr, ONL_PANEL.rd, ONL_BATCH).pred) == length(ONL_TRAIN)
     # The windows, and the universe inside them: asset 7 lists at row 175, inside the third
     # window, and asset 4 delists at row 252, inside the fifth.

@@ -6,7 +6,7 @@
 [provenance]
 julia = "1.13.5"
 julia_syntax = "1.0.2"
-commit = "bc5fd46a84"
+commit = "19218bcbc1"
 
 [file]
 "ext/PortfolioOptimisersCovarianceEstimationExt.jl" = { code = 144 }
@@ -134,14 +134,14 @@ commit = "bc5fd46a84"
 "src/05_Moments/21_TimeSeriesRegression/03_TargetRegression.jl" = { code = 42 }
 "src/05_Moments/22_ImpliedVolatility.jl" = { code = 223 }
 "src/05_Moments/23_CorrelationCovariance.jl" = { code = 30 }
-"src/05_Moments/24_AbstractCovarianceVariance.jl" = { code = 146 }
+"src/05_Moments/24_AbstractCovarianceVariance.jl" = { code = 153 }
 "src/05_Moments/25_StandardDeviationExpectedReturns.jl" = { code = 38 }
 "src/05_Moments/26_Windowed/01_WindowedExpectedReturns.jl" = { code = 24 }
 "src/05_Moments/26_Windowed/02_WindowedCovariance.jl" = { code = 55 }
 "src/05_Moments/26_Windowed/03_WindowedVariance.jl" = { code = 32 }
 "src/05_Moments/26_Windowed/04_WindowedCoskewness.jl" = { code = 31 }
 "src/05_Moments/26_Windowed/05_WindowedCokurtosis.jl" = { code = 31 }
-"src/05_Moments/26_Windowed/06_WindowedPreamble.jl" = { code = 255 }
+"src/05_Moments/26_Windowed/06_WindowedPreamble.jl" = { code = 261 }
 "src/05_Moments/27_MedianExpectedReturns.jl" = { code = 31 }
 "src/05_Moments/28_CustomValueExpectedReturns.jl" = { code = 50 }
 "src/05_Moments/29_ExpWeighted/01_ExpWeightedExpectedReturns.jl" = { code = 160 }
@@ -315,15 +315,15 @@ commit = "bc5fd46a84"
 "src/10_Prior/08_HighOrderFactorPriorEstimator.jl" = { code = 305 }
 "src/10_Prior/09_AssetPanelEstimators.jl" = { code = 406 }
 "src/10_Prior/10_Base_CrossSectionalFactorPrior.jl" = { code = 469 }
-"src/10_Prior/11_CrossSectionalFactorPrior_a.jl" = { code = 489 }
+"src/10_Prior/11_CrossSectionalFactorPrior_a.jl" = { code = 483 }
 "src/10_Prior/11_CrossSectionalFactorPrior_b.jl" = { code = 158 }
 "src/10_Prior/12_PriorPartialFit_a.jl" = { code = 485 }
 "src/10_Prior/12_PriorPartialFit_b.jl" = { code = 264 }
-"src/10_Prior/13_PriorExpectedReturns.jl" = { code = 56 }
+"src/10_Prior/13_PriorExpectedReturns.jl" = { code = 257 }
 "src/10_Prior/14_LowDimensionEnsemblePrior.jl" = { code = 100 }
-"src/10_Prior/15_CrossSectionalPriorFold_a.jl" = { code = 476 }
-"src/10_Prior/15_CrossSectionalPriorFold_b.jl" = { code = 43 }
-"src/10_Prior/16_CrossSectionalForecastHistoryCarry.jl" = { code = 467 }
+"src/10_Prior/15_CrossSectionalPriorFold_a.jl" = { code = 477 }
+"src/10_Prior/15_CrossSectionalPriorFold_b.jl" = { code = 65 }
+"src/10_Prior/16_CrossSectionalForecastHistoryCarry.jl" = { code = 482 }
 "src/10_Prior/17_CrossSectionalCalibrationRules.jl" = { code = 364 }
 "src/10_Prior/18_CrossSectionalCarryHistories.jl" = { code = 323 }
 "src/10_Prior/19_PriorScenarios_a.jl" = { code = 500 }

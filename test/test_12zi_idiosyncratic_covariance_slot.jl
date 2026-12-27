@@ -190,6 +190,46 @@ end
         @test isequal(a.X, b.X) && isequal(a.mu, b.mu) && isequal(a.rr.vs, b.rr.vs)
     end
 
+    @testset "An estimated centre keeps the warm-up of the variance out of the correlation" begin
+        # Under a known centre of zero the last return has its full weight in the variance, so
+        # `|z|` after `n` returns is at most `sqrt((1 - d^n) / (1 - d))`. An estimated centre
+        # gives no bound: after two returns the variance reads their difference alone.
+        d = 0.97
+        x = reshape([0.02, 0.0201, -0.01, 0.015, 0.003, -0.022], :, 1)
+        z(c) = x ./ sqrt.(ICS.warmup_variance_series(ExpWeightedVariance(; decay = d,
+                                                                         centring = c), x)[2])
+        @test all(abs.(z(PreCentred())) .<=
+                  sqrt.((1 .- d .^ axes(x, 1)) ./ (1 - d)) .* (1 + 1e-12))
+        @test abs(z(EstimatedCentring())[2]) > 100
+        known = ICS.standardises_in_warmup
+        @test known(ExpWeightedVariance(; centring = PreCentred()))
+        @test known(RegimeAdjustedExpWeightedVariance(; centring = PreCentred()))
+        @test !known(ExpWeightedVariance()) && !known(RegimeAdjustedExpWeightedVariance())
+        @test !known(SimpleVariance())
+        # The block is the correlation over the rows with a published variance, in the batch
+        # fit and in the fold, for a `ce` that folds and for one that refits.
+        for ve in (ExpWeightedVariance(; min_obs = 40),
+                   RegimeAdjustedExpWeightedVariance(; min_obs = 40)),
+            ce in (ThresholdedCovariance(; ce = ew), shares)
+
+            pe = ics_prior(ce; ve = ve)
+            pr = prior(pe, rd)
+            Sw, amr, r = ics_residuals(pe, pr, rd)
+            eps = ICS.leverage_one_residuals(pe.l1mask, pr.rr.csr.h1, pr.rr.csr.eps)
+            S = ICS.cross_sectional_standardised_residuals(eps, pr.rr.vs, amr;
+                                                           filled = false)
+            grp = ICS.cross_sectional_known_groups(ce, rd.pnl, r)
+            D(S) = ICS.cross_sectional_idiosyncratic_covariance(ce, pe.scomp, pe.mincore, S,
+                                                                pr.rr.vs[end, :], amr, grp)
+            @test count(isfinite, Sw) > count(isfinite, S)
+            @test ics_close(pr.rr.esigma, D(S)) && !ics_close(pr.rr.esigma, D(Sw))
+            st = partial_fit!(pe, ics_rows(rd, 1:60))
+            st = partial_fit!(partial_fit!(st, ics_rows(rd, 61:61)), ics_rows(rd, 62:160))
+            @test ics_close(prior(st).rr.esigma, pr.rr.esigma; rtol = 1e-9)
+            @test ics_close(prior(st).sigma, pr.sigma; rtol = 1e-9)
+        end
+    end
+
     @testset "The carry fold gives the batch fit: $(nameof(typeof(ce)))" for ce in
                                                                              (ThresholdedCovariance(;
                                                                                                     ce = ew,
