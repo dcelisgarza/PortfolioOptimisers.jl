@@ -1,5 +1,5 @@
 ```@meta
-Description = "Vector to scalar measures, private API of PortfolioOptimisers.jl: Num_VecToScaM, finite_vec_to_real_measure."
+Description = "Vector to scalar measures, private API of PortfolioOptimisers.jl: Num_VecToScaM, finite_vec_to_real_measure, measure_weights."
 ```
 
 # Vector to scalar measures: private API
@@ -16,4 +16,10 @@ A summary of a correlation column skips the correlations that the data do not de
 
 ```@docs
 finite_vec_to_real_measure
+```
+
+A weighted measure reads its weights through one function, which refuses a negative weight of a dynamic weight type.
+
+```@docs
+measure_weights
 ```

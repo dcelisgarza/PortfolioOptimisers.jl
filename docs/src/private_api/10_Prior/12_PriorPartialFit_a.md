@@ -16,8 +16,11 @@ PortfolioOptimisers.buffer_row_key
 PortfolioOptimisers.forget_row_positions
 PortfolioOptimisers.needs_factor_returns
 PortfolioOptimisers.combine_factor_answers
+PortfolioOptimisers.any_member
 PortfolioOptimisers.reads_panel_fields
 PortfolioOptimisers.reads_exogenous_series
+PortfolioOptimisers.ts_kwargs
+PortfolioOptimisers.assert_matrix_step
 PortfolioOptimisers.assert_factor_returns
 PortfolioOptimisers.assert_prior_fold_returns
 PortfolioOptimisers.fold_prior_step(pe::PortfolioOptimisers.AbstractPriorEstimator, rd::ReturnsResult, gaps::PortfolioOptimisers.Option{<:AbstractVector{Bool}})
@@ -29,7 +32,8 @@ PortfolioOptimisers.fold_factor_argument
 PortfolioOptimisers.fold_member
 PortfolioOptimisers.fold_carry_members
 PortfolioOptimisers.read_member
+PortfolioOptimisers.fold_carry_block
 PortfolioOptimisers.fold_prior_step(pe::EmpiricalPrior{<:Any, <:Any, <:Any, <:Any, <:Any, <:PortfolioOptimisers.Option{<:PortfolioOptimisers.PriorCarryState}}, rd::ReturnsResult, gaps::PortfolioOptimisers.Option{<:AbstractVector{Bool}})
-PortfolioOptimisers.assert_carry_step_panel
+PortfolioOptimisers.carry_step_kwargs
 PortfolioOptimisers.step_active_kwargs
 ```

@@ -387,3 +387,32 @@ manifest claimed condition 3 of #404 for files that CI measured with misses. Thr
   block or a string literal needs no stamp. The `sweep-conform` skill states the step. The local
   run reads the targeted files alone, so a line that only a file outside them reaches reads as a
   miss. Add that file to the run.
+
+## Amendment (2026-12-25): the coverage of the suite is joined from its parts
+
+The suite runs in four jobs (ADR 0003, amendment of 2026-12-25), so no job holds the coverage of the
+whole suite. The `coverage` job joins it, and the ratchet reads one `lcov.info` as before.
+
+- **A part writes its counters alone.** `CoverageTools` sums the counters of the `.cov` files, and
+  then gives zero to each line of a method that no test compiled. The second step is right only for
+  the whole suite: a part that does not compile a method would give a zero to a line that has no
+  counter in the part that does. Each part runs under `DISABLE_AMEND_COVERAGE_FROM_SRC=yes`, and
+  `.github/join_lcov.jl` sums the parts and then does the second step once. On a fixture of three
+  files and four processes, the joined file is equal, byte for byte, to the file of one run.
+- **A red part still gives its coverage,** as the one job did on a red suite.
+- **A missing part gives no verdict.** A part that was cancelled, timed out or lost its runner gives
+  no file. The lines that this part alone runs would read as misses, so the job stops before the
+  ratchet, turns red and names the part. The guard of the job is `!cancelled()`, which is about the
+  whole run: a run that a newer push cancels gives no coverage. This replaces the output `lcov` of
+  the test job in the amendment of 2026-10-30.
+- **A second attempt finds the files of the first.** "Re-run failed jobs" does not run the green parts,
+  so the job reads the artifacts of the whole run through the public API, with the job token and the
+  scope `actions: read`. The service that the action asks with no token refused the artifacts of an
+  earlier attempt during a fault of 2026. When a part runs again and is lost, the job reads the
+  file of its earlier attempt, which is a measurement of the same commit.
+- **Codecov reads the joined file,** from the `coverage` job, and on a green suite alone. Its step
+  continues on an error, so a fault of Codecov does not stop the ratchet or red the check. The
+  ratchet step still does not. The artifact `lcov` is the joined file too, and its upload comes after
+  the ratchet.
+
+`test/test_49_coverage_attribution_census.jl` pins these guards.

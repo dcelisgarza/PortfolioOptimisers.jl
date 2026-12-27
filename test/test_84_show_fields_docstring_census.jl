@@ -35,7 +35,6 @@
                                       (; num = nothing, den = "adj_volume", decay = 0.5,
                                        min_obs = 2), :RollingLogReturn => (; window = 2),
                                   :ImpliedVolatility => (; ppy = 252),
-                                  :ThresholdedCovariance => (; t = 0.1),
                                   :BayesianBlackLittermanPrior => (; views = fv),
                                   :FactorBlackLittermanPrior => (; views = fv),
                                   :AugmentedBlackLittermanPrior =>

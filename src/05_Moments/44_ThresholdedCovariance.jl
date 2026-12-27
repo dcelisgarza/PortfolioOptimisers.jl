@@ -37,13 +37,13 @@ $(DocStringExtensions.TYPEDFIELDS)
 
     ThresholdedCovariance(;
         ce::StatsBase.CovarianceEstimator = ExpWeightedCovariance(),
-        t::Number,
+        t::Number = 0.0,
         pdm::Option{<:AbstractPositiveDefiniteEstimator} = PositiveDefinite(;
             alg = ClippedNearestCorrelation()),
         cache::Option{<:AbstractPartialFitState} = nothing
     ) -> ThresholdedCovariance
 
-Keywords correspond to the struct's fields. `t` has no default, because no value of it serves each sample: the sampling error of a correlation falls with the number of observations.
+Keywords correspond to the struct's fields. The default `t = 0.0` cuts no correlation, so `ThresholdedCovariance(; ce)` only repairs the matrix of `ce`. State a `t` to cut: no one value serves each sample, because the sampling error of a correlation falls with the number of observations.
 
 ## Validation
 
@@ -96,7 +96,7 @@ julia> iszero.(cov(ThresholdedCovariance(; t = 0.5), X))
     """
     @fprop @vprop ce
     """
-    Correlation threshold, in `[0, 1]`. The estimator keeps each correlation whose magnitude is above it, and sets each other one to zero.
+    Correlation threshold, in `[0, 1]`. The estimator keeps each correlation whose magnitude is above it, and sets each other one to zero. At zero, the default, it cuts nothing.
     """
     t
     """
@@ -117,7 +117,7 @@ julia> iszero.(cov(ThresholdedCovariance(; t = 0.5), X))
 end
 function ThresholdedCovariance(;
                                ce::StatsBase.CovarianceEstimator = ExpWeightedCovariance(),
-                               t::Number,
+                               t::Number = 0.0,
                                pdm::Option{<:AbstractPositiveDefiniteEstimator} = PositiveDefinite(;
                                                                                                    alg = ClippedNearestCorrelation()),
                                cache::Option{<:AbstractPartialFitState} = nothing)::ThresholdedCovariance
@@ -246,12 +246,12 @@ The method with no data reads the folded matrix of `ce.ce`, so it gives the batc
 
 # Examples
 
-A threshold of zero keeps every correlation.
+The default threshold of zero keeps every correlation. This matrix is positive definite, so the repair does not move it.
 
 ```jldoctest
 julia> X = 0.01 * [sin.(1:60) cos.(1:60) sin.(2:61)];
 
-julia> cov(ThresholdedCovariance(; ce = Covariance(), t = 0), X) ≈ cov(Covariance(), X)
+julia> cov(ThresholdedCovariance(; ce = Covariance()), X) ≈ cov(Covariance(), X)
 true
 ```
 
@@ -408,9 +408,6 @@ end
 function supports_partial_fit(ce::ThresholdedCovariance)
     return isa(ce.cache, SampleBufferState) || supports_partial_fit(ce.ce)
 end
-function reads_panel_fields(ce::ThresholdedCovariance)
-    return reads_panel_fields(ce.ce)
-end
 function reduces_each_window(ce::ThresholdedCovariance)
     return reduces_each_window(ce.ce)
 end
@@ -423,6 +420,9 @@ function gap_fill_value(ce::ThresholdedCovariance)
 end
 function reads_active_mask(ce::ThresholdedCovariance)
     return reads_active_mask(ce.ce)
+end
+function restarts_history(ce::ThresholdedCovariance)
+    return restarts_history(ce.ce)
 end
 function fold_mask_keywords(ce::ThresholdedCovariance, amsk, emsk)
     return fold_mask_keywords(ce.ce, amsk, emsk)

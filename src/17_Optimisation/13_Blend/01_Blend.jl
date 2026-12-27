@@ -22,6 +22,7 @@ $(DocStringExtensions.FIELDS)
         scale::VecNum,
         retcode::OptimisationReturnCode,
         w::VecNum,
+        wl::Option{<:WeightLevels} = nothing,
         fb::Option{<:OptE_Opt_FbChain}
     ) -> BlendResult
 
@@ -67,24 +68,38 @@ Keywords correspond to the struct's fields.
     """
     w
     """
+    $(field_dict[:wl])
+    """
+    wl::Option{WeightLevels}
+    """
     $(field_dict[:fb_res])
     """
     fb
     function BlendResult(pr::ReturnsResult, wb::WeightBounds, fees::Option{<:Fees},
                          res::AbstractVector{<:Option{<:AbstractResult}}, wi::MatNum,
                          scale::VecNum, retcode::OptimisationReturnCode, w::VecNum,
-                         fb::Option{<:OptE_Opt_FbChain})
+                         wl::Option{<:WeightLevels}, fb::Option{<:OptE_Opt_FbChain})
         return new{typeof(pr), typeof(wb), typeof(fees), typeof(res), typeof(wi),
                    typeof(scale), typeof(retcode), typeof(w), typeof(fb)}(pr, wb, fees, res,
                                                                           wi, scale,
-                                                                          retcode, w, fb)
+                                                                          retcode, w, wl,
+                                                                          fb)
     end
 end
 function BlendResult(; pr::ReturnsResult, wb::WeightBounds, fees::Option{<:Fees},
                      res::AbstractVector{<:Option{<:AbstractResult}}, wi::MatNum,
                      scale::VecNum, retcode::OptimisationReturnCode, w::VecNum,
+                     wl::Option{<:WeightLevels} = nothing,
                      fb::Option{<:OptE_Opt_FbChain})::BlendResult
-    return BlendResult(pr, wb, fees, res, wi, scale, retcode, w, fb)
+    return BlendResult(pr, wb, fees, res, wi, scale, retcode, w, wl, fb)
+end
+# Every result that holds levels has loaded here, so one method reads them all.
+function weight_levels(res::Union{NaiveOptimisationResult, HierarchicalRiskParityResult,
+                                  HierarchicalEqualRiskContributionResult,
+                                  SchurComplementHierarchicalRiskParityResult,
+                                  NestedClusteredResult, StackingResult,
+                                  SubsetResamplingResult, BlendResult})
+    return res.wl
 end
 """
     assert_blend_member(x)
@@ -404,9 +419,11 @@ By default each member steps by its own rule, as each step of a [`Pipeline`](@re
 | A `Pipeline`, or `Online(pipe; max_history)`                                                         | its own `partial_fit!`, on returns. A `Pipeline` that starts from prices is refused | `fit(pipe)`   |
 | An optimisation Result, a `PipelineResult`, a finite allocation Result, a [`PredictionResult`](@ref) | held                                                                                | the Result    |
 | A member with a zero Combination Weight                                                              | steps, because a schedule on `scale` can turn it on                                 | skipped       |
-| A [`TimeDependent`](@ref) member, or a schedule of `members`                                         | refused, because a schedule swaps the member that holds the state                   |               |
+| A [`TimeDependent`](@ref) member, or a schedule of `members`                                         | the fold loop puts the entry of the fold in place, then as the entry                | as the entry  |
 
-`Online(blend; max_history)` declares the refit of the whole `Blend`. It keeps one buffer of the returns, capped at `max_history`, and no member steps. Its result is `optimise(blend, rows)` over the buffer, so a schedule on the members passes, and an `Online` member is refused. In both forms, `min_solved` and every other schedule resolve at each call of `optimise(bl)`. The fallback `fb` receives the rows of that call, as in batch.
+`Online(blend; max_history)` declares the refit of the whole `Blend`. It keeps one buffer of the returns, capped at `max_history`, and no member steps. Its result is `optimise(blend, rows)` over the buffer, and an `Online` member is refused. A swap of a schedule on the members folds no row again there. In the member step it folds every member again from the rows of the fold.
+
+In both forms, `min_solved` and every other schedule resolve at each call of `optimise(bl)`. The fallback `fb` receives the rows of that call, as in batch.
 
 # Mathematical definition
 
@@ -457,7 +474,7 @@ Keywords correspond to the struct's fields.
 
 ## Time-dependent fields
 
-`members`, `scale`, `mws`, `wr`, `wb`, `wf`, `fees`, `sets`, `min_solved` and `fb` can hold a [`TimeDependent`](@ref) schedule. `members` takes a schedule for one element, as in `members = [static, TimeDependent(…)]`, or for the whole field, one vector of members for each fold. No inner fold loop of `Blend` reads a field. The fold loop that reaches the `Blend` resolves each schedule, and each schedule must bind `:outermost`. When the members step online, a schedule of `members` or of one member is refused. `Online(blend)` admits it.
+`members`, `scale`, `mws`, `wr`, `wb`, `wf`, `fees`, `sets`, `min_solved` and `fb` can hold a [`TimeDependent`](@ref) schedule. `members` takes a schedule for one element, as in `members = [static, TimeDependent(…)]`, or for the whole field, one vector of members for each fold. No inner fold loop of `Blend` reads a field. The fold loop that reaches the `Blend` resolves each schedule, and each schedule must bind `:outermost`. Both forms of the online step take such a schedule.
 
 [`predict(bl::Blend, rd::ReturnsResult)`](@ref) of a `Blend` of predictions runs no fold loop, so it refuses every schedule.
 
@@ -955,6 +972,81 @@ function blend_member_output(::TargetW_RealisedW, res::FiniteAllocationOptimisat
     return res.retcode, res.w, nothing
 end
 """
+    blend_member_levels(mws::AbstractWeightsSource, res) -> Option{WeightLevels}
+    blend_member_levels(mws::TargetWeights, res::NonFiniteAllocationOptimisationResult)
+        -> Option{WeightLevels}
+
+Gives the [`WeightLevels`](@ref) of the weights that [`blend_member_output`](@ref) reads, or `nothing`.
+
+The target weights of an optimisation Result have the levels of [`weight_levels`](@ref). A finite allocation Result, a source of the user and any other Result give `nothing`, so each of their zeros is a true zero. The pipeline files and the file of the prediction members hold the methods for their Results.
+
+# Arguments
+
+  - `mws`: The Weights Source of the `Blend`.
+  - `res`: The Result of the member.
+
+# Returns
+
+  - `wl::Option{WeightLevels}`: The levels, in the order of the weights of the member, or `nothing`.
+
+# Related
+
+  - [`Blend`](@ref)
+  - [`placed_weight_levels`](@ref)
+"""
+function blend_member_levels(::AbstractWeightsSource, ::Any)::Nothing
+    return nothing
+end
+function blend_member_levels(::TargetWeights, res::NonFiniteAllocationOptimisationResult)
+    return weight_levels(res)
+end
+"""
+    placed_weight_levels(wl::Nothing, nx::Option{<:VecStr}, names::VecStr, v::VecNum)
+    placed_weight_levels(wl::WeightLevels, nx::Nothing, names::VecStr, v::VecNum)
+    placed_weight_levels(wl::WeightLevels, nx::VecStr, names::VecStr, v::VecNum)
+
+Puts the levels of a member of a [`Blend`](@ref) on the assets of the call, as [`blend_member_weights`](@ref) puts its weights.
+
+A redistribution rule can move the weight of an asset that the call does not hold. The assets that hold a weight get it, and [`held_receivers`](@ref) leaves out a weight that is very small next to the greatest one. A weight with a level above zero is such a weight, so it keeps its coefficient.
+
+# Algorithm
+
+ 1. When `wl` or `nx` is `nothing`, return `wl`.
+ 2. Give an asset with a placed weight that weight, at level zero.
+ 3. Give an asset with no placed weight and a level above zero its coefficient and its level. Give each other asset a true zero.
+
+# Arguments
+
+  - `wl`: The levels of the member, or `nothing`.
+  - `nx`: Names of the weights of the member, or `nothing` when they are read by position.
+  - `names`: Names of the assets of the call.
+  - `v`: The placed weights of the member.
+
+# Returns
+
+  - `wl::Option{WeightLevels}`: The levels on the assets of the call, or `nothing`.
+
+# Related
+
+  - [`blend_member_levels`](@ref)
+  - [`mixed_weight_levels`](@ref)
+"""
+function placed_weight_levels(::Nothing, ::Option{<:VecStr}, ::VecStr, ::VecNum)::Nothing
+    return nothing
+end
+function placed_weight_levels(wl::WeightLevels, ::Nothing, ::VecStr, ::VecNum)
+    return wl
+end
+function placed_weight_levels(wl::WeightLevels, nx::VecStr, names::VecStr, v::VecNum)
+    c, k = collect(v), zeros(Int, length(v))
+    for (p, i) in enumerate(indexin(nx, names))
+        if !isnothing(i) && iszero(v[i]) && wl.k[p] > 0
+            c[i], k[i] = wl.c[p], wl.k[p]
+        end
+    end
+    return WeightLevels(c, k)
+end
+"""
     blend_member_weights(w::VecNum, nx::Nothing, rd::ReturnsResult,
                          wr::Option{<:RedistributionAlg_Func}, strict::Bool, k::Integer)
     blend_member_weights(w::VecNum, nx::VecStr, rd::ReturnsResult,
@@ -1080,7 +1172,7 @@ Run the blend.
  6. Put the weights of each member of `act` that solved on the assets of `rd` with [`blend_member_weights`](@ref), giving column ``k`` of `wi`. The column of a member that failed holds `NaN`, and the column of a dropped member is zero.
  7. Take the coefficients `c`: the entries of `a` at the members that the mean reads, divided by their sum.
  8. Resolve the weight bounds `wb`, the finaliser `wf` and the fees from their fields and `bl.sets`. The finaliser resolves with [`investable_finaliser`](@ref), with no mask.
- 9. Finalise `wi * c` under `wb` and `wf` with [`finalise_weight_bounds`](@ref), in the context of `rd`, `bl.sets` and the fees, and with no prior. Merge the return codes of the members and of the finaliser with [`subset_resampling_retcode`](@ref).
+ 9. Take the mean `wi * c`. When the mean holds a zero, [`blend_member_levels`](@ref) gives the levels of each member, and [`placed_weight_levels`](@ref) puts them on the assets of `rd`. Finalise the mean under `wb` and `wf` with [`finalise_mixed_weights`](@ref), in the context of `rd`, `bl.sets` and the fees, and with no prior. Merge the return codes of the members and of the finaliser with [`subset_resampling_retcode`](@ref).
 10. Return a [`BlendResult`](@ref).
 
 # Arguments
@@ -1149,11 +1241,21 @@ function _optimise(bl::Blend, rd::ReturnsResult; kwargs...)
     wb = weight_bounds_constraints(bl.wb, bl.sets; rd = rd, N = N, strict = bl.strict,
                                    datatype = Tf)
     wf = investable_finaliser(bl.wf, bl.sets, bl.strict, nothing, rd.X)
-    retcode, w = finalise_weight_bounds(wf, wb, wi * c, nothing, rd, bl.sets, fees,
-                                        bl.strict)
+    w = wi * c
+    mws = bl.mws
+    # Each member keeps the names of its own weights, so its levels move as its weights did.
+    # A mean with no zero has no levels, so it builds no book.
+    v = any(iszero, w) ? view(c, used) : nothing
+    books = if !isnothing(v)
+        ((axes(wi, 1), view(wi, :, k),
+          placed_weight_levels(blend_member_levels(mws, res[k]), outs[j][3], rd.nx,
+                               view(wi, :, k))) for (j, k) in pairs(act) if !dropped[k])
+    end
+    retcode, w, wl = finalise_mixed_weights(wf, wb, w, v, nothing, books, nothing, rd,
+                                            bl.sets, fees, bl.strict)
     retcode = subset_resampling_retcode(rcs, retcode, any(dropped))
     return BlendResult(; pr = rd, wb = wb, fees = fees, res = res, wi = wi, scale = c,
-                       retcode = retcode, w = w, fb = nothing)
+                       retcode = retcode, w = w, wl = wl, fb = nothing)
 end
 # The docstring of `no_returns_data_refusal` states this method.
 function _optimise(bl::Blend, ::Nothing; kwargs...)

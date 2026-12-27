@@ -3,7 +3,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Cut the returns matrix, the observation weights and the per-observation arguments of a windowed moment call to its window.
 
-A window that is an `Int` or an index vector cuts `iv`, `active_mask` and `estimation_mask` to the rows that it keeps in `X`, or to the columns when `dims = 2`. These arguments then align with the windowed returns. A `window` of `nothing` cuts nothing.
+A window that is an `Int` or an index vector cuts `iv`, `active_mask`, `estimation_mask`, the Exogenous Series `E` and the timestamps `ts` to the observations that it keeps in `X`. These arguments then align with the windowed returns. A `window` of `nothing` cuts nothing.
 
 # Algorithm
 
@@ -12,7 +12,7 @@ A window that is an `Int` or an index vector cuts `iv`, `active_mask` and `estim
  3. Cut `X` to `win`, and resolve the observation weights `w_new` over the cut `X`, with [`moment_window_and_weights`](@ref).
  4. Make `inner`, the inner estimator of the window, with [`windowed_inner`](@ref). It holds `w_new` when the wrapper holds weights. Otherwise it holds its own weights, cut to `win`. [`library_covariance_estimator`](@ref) then wraps a covariance estimator of another package that got no weights.
  5. Cut `iv` to `win` with [`windowed_rows`](@ref).
- 6. Cut the two universe masks in `kwargs` to `win` with [`windowed_keywords`](@ref). The result is `kw`.
+ 6. Cut the keywords with one entry for each observation in `kwargs` to `win` with [`windowed_keywords`](@ref). The result is `kw`.
  7. Return `inner`, the cut `X`, the cut `iv` and `kw`.
 
 # Arguments
@@ -23,7 +23,7 @@ A window that is an `Int` or an index vector cuts `iv`, `active_mask` and `estim
   - $(arg_dict[:X])
   - $(arg_dict[:oiv]) The function cuts it to the window.
   - $(arg_dict[:dims])
-  - `kwargs...`: Keywords for [`moment_window_and_weights`](@ref). The function also returns them as `kw`, with the two universe masks cut to the window.
+  - `kwargs...`: Keywords for [`moment_window_and_weights`](@ref). The function also returns them as `kw`, with the keywords of [`windowed_keywords`](@ref) cut to the window.
 
 # Validation
 
@@ -31,7 +31,7 @@ A window that is an `Int` or an index vector cuts `iv`, `active_mask` and `estim
 
 # Returns
 
-  - `(inner, X, iv, kw)`: The copy of `est` with the windowed weights, the windowed returns, the windowed `iv` or `nothing`, and the keywords with the two masks cut to the window.
+  - `(inner, X, iv, kw)`: The copy of `est` with the windowed weights, the windowed returns, the windowed `iv` or `nothing`, and the cut keywords.
 
 # Related
 
@@ -146,12 +146,13 @@ function windowed_inner(est, ::Nothing, win::VecInt)
 end
 """
     windowed_rows(x::Nothing, win, dims::Int) -> nothing
-    windowed_rows(x::AbstractMatrix, win::Colon, dims::Int) -> AbstractMatrix
+    windowed_rows(x::AbstractArray, win::Colon, dims::Int) -> AbstractArray
+    windowed_rows(x::AbstractVector, win::VecInt, dims::Int) -> SubArray
     windowed_rows(x::AbstractMatrix, win::VecInt, dims::Int) -> SubArray
 
-Cut a matrix with one row for each observation, or one column when `dims = 2`, to the observations of a resolved window.
+Cut an array with one entry for each observation to the observations of a resolved window.
 
-The implied volatility matrix `iv` and the two universe masks have one entry for each observation. A window that cuts the returns must cut them too. If it does not, their rows do not align with the rows of the returns.
+The observations of a matrix are its rows, or its columns when `dims = 2`. The implied volatility matrix `iv`, the two universe masks, the Exogenous Series and the timestamps have one entry for each observation. A window that cuts the returns must cut them too. If it does not, their rows do not align with the rows of the returns.
 
 # Algorithm
 
@@ -159,11 +160,12 @@ The method that Julia selects is the algorithm.
 
  1. `x` is `nothing`: return `nothing`.
  2. `win` is a `Colon`: return `x` unchanged.
- 3. `win` is an index vector: return a view of the rows of `x` in `win`, or of its columns when `dims == 2`.
+ 3. `win` is an index vector and `x` is a vector: return a view of the entries of `x` in `win`. `dims` has no effect.
+ 4. `win` is an index vector and `x` is a matrix: return a view of the rows of `x` in `win`, or of its columns when `dims == 2`.
 
 # Arguments
 
-  - `x`: The matrix to cut, or `nothing`.
+  - `x`: The matrix or the vector to cut, or `nothing`.
   - `win`: The resolved window, from [`get_window`](@ref).
   - $(arg_dict[:dims])
 
@@ -180,8 +182,11 @@ The method that Julia selects is the algorithm.
 function windowed_rows(::Nothing, ::Any, ::Int)
     return nothing
 end
-function windowed_rows(x::AbstractMatrix, ::Colon, ::Int)
+function windowed_rows(x::AbstractArray, ::Colon, ::Int)
     return x
+end
+function windowed_rows(x::AbstractVector, win::VecInt, ::Int)
+    return view(x, win)
 end
 function windowed_rows(x::AbstractMatrix, win::VecInt, dims::Int)
     return isone(dims) ? view(x, win, :) : view(x, :, win)
@@ -189,14 +194,16 @@ end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Cut the keywords of a windowed moment call that hold one value for each observation to the observations of a resolved window.
+Cut the keywords of a windowed moment call that have one entry for each observation to the observations of a resolved window.
 
-A mask-aware estimator, such as [`ExpWeightedCovariance`](@ref), takes an `active_mask` keyword. A regime-adjusted estimator also takes an `estimation_mask` keyword. Each mask has the size of the returns. The windowed estimator cuts the returns to the window, so the function cuts the two masks with them. A [`BlockDiagonalCovariance`](@ref) takes a `groups` keyword, and the function cuts it too when it holds one code for each observation and asset. It passes every other keyword unchanged, and it adds no keyword that the caller did not give.
+A mask-aware estimator, such as [`ExpWeightedCovariance`](@ref), takes an `active_mask` keyword. A regime-adjusted estimator also takes an `estimation_mask` keyword. An [`ImpliedVolatility`](@ref) takes an `iv` keyword. Each of them has the size of the returns. A [`PriorExpectedReturns`](@ref) gives the Exogenous Series `E` and the timestamps `ts` to its prior, and both have one entry for each observation. A [`BlockDiagonalCovariance`](@ref) takes a `groups` keyword, which has one entry for each observation when it holds one code for each observation and asset.
+
+The windowed estimator cuts the returns to the window, so the function cuts these keywords with them. It passes every other keyword unchanged, and it adds no keyword that the caller did not give.
 
 # Algorithm
 
  1. Read the keywords as the `NamedTuple` `kw`.
- 2. Cut the entries `active_mask` and `estimation_mask`, and a matrix `groups`, with [`windowed_rows`](@ref). Keep every other entry.
+ 2. Cut the entries `active_mask`, `estimation_mask`, `iv`, `E` and `ts`, and a matrix `groups`, with [`windowed_rows`](@ref). Keep every other entry.
  3. Return the entries under the names of `kw`.
 
 # Arguments
@@ -207,7 +214,7 @@ A mask-aware estimator, such as [`ExpWeightedCovariance`](@ref), takes an `activ
 
 # Returns
 
-  - `kw::NamedTuple`: The keywords, with the masks and the codes cut to the window.
+  - `kw::NamedTuple`: The keywords, with the entries of step 2 cut to the window.
 
 # Related
 
@@ -217,7 +224,7 @@ A mask-aware estimator, such as [`ExpWeightedCovariance`](@ref), takes an `activ
 function windowed_keywords(win, dims::Int; kwargs...)
     kw = values(kwargs)
     cut = map(keys(kw), values(kw)) do k, v
-        return if k in (:active_mask, :estimation_mask) ||
+        return if k in (:active_mask, :estimation_mask, :iv, :E, :ts) ||
                   (k === :groups && isa(v, AbstractMatrix))
             windowed_rows(v, win, dims)
         else
@@ -373,7 +380,7 @@ Step 2 passes `iv = ivt` also when `ivt` is `nothing`, as the generated `var` me
 function windowed_series_row(est, w::Option{<:ObsWeights}, rows::VecInt, X::MatNum,
                              ::Nothing; dims::Int = 1, kwargs...)
     inner, Xt, ivt, kw = windowed_preamble(est, w, rows, X; dims = dims, kwargs...)
-    if haskey(kw, :groups) &&
+    if !isnothing(get(kw, :groups, nothing)) &&
        !covers_an_asset(inner, Xt, nothing; dims = dims, iv = ivt, kw...)
         return coverage_nan_frame(similar(Xt, size(Xt, 3 - dims)))
     end
@@ -397,12 +404,14 @@ A plain estimator reduces the window to its Coverage Universe, and the panel met
 
 The function reads `pnl` through the panel route also when `pnl` is `nothing`. That route then reduces the window to the assets whose returns are finite, as it does for a matrix call. So the expanding series of a [`PortfolioOptimisersCovariance`](@ref) and the windowed series share this row.
 
-The first method holds a leaf estimator. A mask-aware leaf, by [`reads_active_mask`](@ref), takes the panel method of `var`. A plain leaf scans the window one time with [`coverage_keyword_flags`](@ref), and reduces it with those flags, as the reduce-and-expand root of `var` does. So a plain leaf pays no scan more than one fit of the root. The second method holds a wrapper, whose panel method of `var` cuts the window again or passes it to an inner estimator. It asks [`covers_an_asset`](@ref), which follows the wrapper to the rows that the innermost fit reads, and then it fits the panel method of `var`.
+The first method holds every other estimator. An estimator that reads the window itself, for which [`reduces_each_window`](@ref) answers `false`, takes the panel method of `var`. A mask-aware leaf is one, and so is a composite over a windowed estimator. A plain leaf scans the window one time with [`coverage_keyword_flags`](@ref), and reduces it with those flags, as the reduce-and-expand root of `var` does. So a plain leaf pays no scan more than one fit of the root.
+
+The second method holds a wrapper, whose panel method of `var` cuts the window again or passes it to an inner estimator. It asks [`covers_an_asset`](@ref), which follows the wrapper to the rows that the innermost fit reads, and then it fits the panel method of `var`.
 
 # Algorithm
 
- 1. Cut `X`, the observation weights, `iv` and the two universe masks to `rows` with [`windowed_preamble`](@ref). The results are `inner`, `Xt`, `ivt` and `kw`. Cut the masks of `pnl` to `rows` with [`windowed_mask_panel`](@ref), which gives `pt`. For an estimator that reads a Panel Field, by [`reads_panel_fields`](@ref), cut the whole panel with [`windowed_panel`](@ref) in its place, and go to step 4.
- 2. A mask-aware leaf: return `Statistics.var(inner, Xt, pt; dims, iv = ivt, kw...)` as a vector.
+ 1. Cut `X`, the observation weights, `iv` and the two universe masks to `rows` with [`windowed_preamble`](@ref). The results are `inner`, `Xt`, `ivt` and `kw`. Cut the masks of `pnl` to `rows` with [`windowed_mask_panel`](@ref), which gives `pt`.
+ 2. An inner estimator that reads a Panel Field, by [`reads_panel_fields`](@ref), takes the whole panel from [`windowed_panel`](@ref) as `pt`. For it, or for one that reads the window itself, for which [`reduces_each_window`](@ref) answers `false`: return the row of [`wrapper_series_row`](@ref). It is the `NaN` vector for a window that covers no asset.
  3. A plain leaf: flag the covered assets with [`coverage_keyword_flags`](@ref). Return a `NaN` vector with one entry for each asset when no flag is `true`. Otherwise slice `Xt`, `iv` and `ivpa` with [`coverage_keyword_columns`](@ref), fit the matrix method of `var` on the slice, and expand it with [`expand_moment`](@ref).
  4. A wrapper: return the `NaN` vector when [`covers_an_asset`](@ref) answers `false`, and the panel method of `var` as a vector otherwise.
 
@@ -433,13 +442,10 @@ The first method holds a leaf estimator. A mask-aware leaf, by [`reads_active_ma
 function panel_series_row(est, w::Option{<:ObsWeights}, rows::VecInt, X::MatNum,
                           pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)
     inner, Xt, ivt, kw = windowed_preamble(est, w, rows, X; dims = dims, kwargs...)
-    if reads_panel_fields(inner)
-        return wrapper_series_row(inner, Xt, windowed_panel(pnl, rows); dims = dims,
-                                  iv = ivt, kw...)
-    end
-    pt = windowed_mask_panel(pnl, rows)
-    if reads_active_mask(inner)
-        return vec(Statistics.var(inner, Xt, pt; dims = dims, iv = ivt, kw...))
+    fields = reads_panel_fields(inner)
+    pt = fields ? windowed_panel(pnl, rows) : windowed_mask_panel(pnl, rows)
+    if fields || !reduces_each_window(inner)
+        return wrapper_series_row(inner, Xt, pt; dims = dims, iv = ivt, kw...)
     end
     # The root of `var` reads `active_mask` itself and does not pass it on, so the slice and
     # the fit take the other keywords alone.
@@ -495,39 +501,11 @@ function wrapper_series_row(est, X::MatNum, pnl::Option{<:AssetPanel}; dims::Int
         coverage_nan_frame(similar(X, size(X, 3 - dims)))
     end
 end
-"""
-    reads_panel_fields(est) -> Bool
-    reads_panel_fields(est::Union{WindowedVariance, WindowedCovariance,
-                                  PortfolioOptimisersCovariance}) -> Bool
-
-Answer whether the covariance of `est` reads a Panel Field of the panel, and not its two masks alone.
-
-A variance series cuts the masks of the panel at each row, and the cut of the fields costs more than the fit, see [`windowed_mask_panel`](@ref). An estimator that answers `true` gets the whole panel at each row. The one estimator that does so is a [`BlockDiagonalCovariance`](@ref) that names a `group`. A wrapper answers for its inner estimator.
-
-# Arguments
-
-  - `est`: The estimator.
-
-# Returns
-
-  - `flag::Bool`: `true` when the estimator reads a Panel Field.
-
-# Related
-
-  - [`panel_series_row`](@ref)
-  - [`reads_active_mask`](@ref)
-"""
-function reads_panel_fields(::Any)
-    return false
-end
-function reads_panel_fields(est::WindowedVariance)
-    return reads_panel_fields(est.ve)
-end
-function reads_panel_fields(est::Union{WindowedCovariance, PortfolioOptimisersCovariance})
-    return reads_panel_fields(est.ce)
-end
 function reads_active_mask(est::Union{WindowedVariance, WindowedCovariance})
     return reads_active_mask(getfield(est, 1))
+end
+function restarts_history(est::Union{WindowedVariance, WindowedCovariance})
+    return restarts_history(getfield(est, 1))
 end
 function fold_mask_keywords(est::Union{WindowedVariance, WindowedCovariance}, amsk, emsk)
     return fold_mask_keywords(getfield(est, 1), amsk, emsk)
@@ -535,7 +513,8 @@ end
 """
     reduces_each_window(est::StatsBase.CovarianceEstimator) -> Bool
     reduces_each_window(est::Union{WindowedVariance, WindowedCovariance}) -> Bool
-    reduces_each_window(est::PortfolioOptimisersCovariance) -> Bool
+    reduces_each_window(est::Union{PortfolioOptimisersCovariance, ThresholdedCovariance,
+                                   GraphicalLassoCovariance}) -> Bool
 
 Answer whether the panel method of the variance of `est` is the fit over the Coverage Universe of the window that it is given.
 
@@ -544,7 +523,7 @@ The variance series of a [`PortfolioOptimisersCovariance`](@ref) over an Asset P
   - A plain leaf answers `true`. Its fit over the rows `1` to `t` is the fit over the Coverage Universe of those rows, so the composite takes the reduce-and-expand series of [`coverage_variance_series`](@ref). That series gives the values of a refit through [`panel_series_row`](@ref) at a lower cost for each row, and it is the series of v0.33.
   - A mask-aware leaf, by [`reads_active_mask`](@ref), answers `false`, because it reads the window itself.
   - A windowed estimator answers `false`. It fits a window inside the rows `1` to `t`, so an asset whose gap is before that window is in its fit. So the composite over it refits each row through [`panel_series_row`](@ref).
-  - A [`PortfolioOptimisersCovariance`](@ref) passes the window to its own inner estimator without a cut, so it answers for that estimator. A composite over a composite over a plain leaf takes the reduce-and-expand series too.
+  - A [`PortfolioOptimisersCovariance`](@ref) passes the window to its own inner estimator without a cut, so it answers for that estimator. A composite over a composite over a plain leaf takes the reduce-and-expand series too. A [`ThresholdedCovariance`](@ref) and a [`GraphicalLassoCovariance`](@ref) do the same.
 
 # Arguments
 
@@ -669,6 +648,48 @@ function variance_series(est, w::Option{<:ObsWeights}, window::Option{<:Int_VecI
         else
             val[t, :] = windowed_series_row(est, w, rows, X, pnl; dims = dims, kwargs...)
         end
+    end
+    return isone(dims) ? val : permutedims(val)
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Compute a variance series over an Asset Panel by one fit of the panel method of `var` at each row.
+
+It is the series of an estimator, or of a call, that the reduce-and-expand series of [`coverage_variance_series`](@ref) does not answer. An example is a call with the codes `groups` of Known Groups, which can change with time. [`panel_series_row`](@ref) reduces the window to its Coverage Universe for a plain estimator, with and without an Asset Panel. It cuts the codes and the implied volatilities to the rows and the assets of the fit.
+
+# Algorithm
+
+ 1. Orient `X` to `observations × assets` with [`dims_oriented`](@ref), and the keywords with [`dims_oriented_keywords`](@ref).
+ 2. Allocate the `NaN` frame with [`coverage_series_frame`](@ref), which checks the size of the active mask.
+ 3. Write the row of [`panel_series_row`](@ref) on the rows `1` to `t` into each row `t`.
+ 4. Return the series, transposed when `dims == 2`.
+
+# Arguments
+
+  - `est`: The covariance estimator.
+  - $(arg_dict[:X])
+  - $(arg_dict[:pnl_moment])
+  - $(arg_dict[:dims])
+  - `kwargs...`: Keywords of the fit. A mask, `iv` and a matrix `groups` have the orientation of `X`.
+
+# Returns
+
+  - `val::Matrix{<:Number}`: The variance series, shaped as `(T, N)` if `dims == 1` or `(N, T)` if `dims == 2`.
+
+# Related
+
+  - [`panel_series_row`](@ref)
+  - [`coverage_variance_series`](@ref)
+  - [`variance_series(est, w::Option{<:ObsWeights}, window::Option{<:Int_VecInt}, X::MatNum, pnl::Option{<:AssetPanel})`](@ref)
+"""
+function expanding_panel_series(est, X::MatNum, pnl::Option{<:AssetPanel}; dims::Int = 1,
+                                kwargs...)
+    X = dims_oriented(dims, X)
+    kw = dims_oriented_keywords(dims; kwargs...)
+    val, _ = coverage_series_frame(X, pnl, get(kw, :active_mask, nothing))
+    for t in axes(val, 1)
+        val[t, :] = panel_series_row(est, nothing, 1:t, X, pnl; dims = 1, kw...)
     end
     return isone(dims) ? val : permutedims(val)
 end
@@ -1039,13 +1060,15 @@ function show_fields(est::Union{WindowedExpectedReturns, WindowedCovariance,
 end
 # A windowed estimator fits its inner estimator over the rows of its window, so the limit of the
 # inner estimator reads those rows, with the panel and the active mask cut to them (#2613).
-# `fit_rows_message` documents every method.
+# `windowed_preamble` makes that inner estimator, as in the fit, so the limit counts the weights
+# of those rows (#2770). `fit_rows_message` documents every method.
 function fit_rows_message(est::Union{WindowedExpectedReturns, WindowedCovariance,
                                      WindowedVariance, WindowedCoskewness,
                                      WindowedCokurtosis}, X::MatNum,
                           pnl::Option{<:AssetPanel} = nothing;
                           active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing)
     win = get_window(est.window, X, 1)
-    return fields_rows_message(est, windowed_rows(X, win, 1), windowed_panel(pnl, win),
-                               windowed_rows(active_mask, win, 1))
+    inner, Xw, _, kw = windowed_preamble(getfield(est, 1), est.w, est.window, X;
+                                         active_mask = active_mask)
+    return fit_rows_message(inner, Xw, windowed_panel(pnl, win); kw...)
 end

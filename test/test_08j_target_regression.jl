@@ -99,7 +99,10 @@ direct fit of the target on the rows of the asset.
             re = TargetRegression(; tgt = tgt)
             r0 = @test_logs regression(re, X, F)
             rz = @test_logs regression(re, X, Fz)
-            @test rz.M == [r0.M zeros(N)] && rz.b == r0.b && rz.edof ≈ r0.edof
+            # A matrix product over one more column can round the others in another way.
+            @test iszero(rz.M[:, end]) && rz.edof ≈ r0.edof
+            @test isapprox(rz.M[:, 1:K], r0.M; rtol = 1e-12) &&
+                  isapprox(rz.b, r0.b; rtol = 1e-12)
             rs = @test_logs regression(re, Xs, Fs)
             tk = isnothing(wt) ? tgt : factory(tgt, aweights(w[keep]))
             rk = regression(TargetRegression(; tgt = tk), X[keep, 2:2], F[keep, :])

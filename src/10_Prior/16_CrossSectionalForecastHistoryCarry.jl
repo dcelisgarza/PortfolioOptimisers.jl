@@ -870,7 +870,7 @@ end
 
 Return the Known Groups that the idiosyncratic covariance of a [`CrossSectionalFactorPrior`](@ref) reads at its fitted observations.
 
-The fit starts after the warm-up of the Descriptors and the lag of the exposures. The label of an asset can have its only observation in those rows. The function therefore reads the labels over every row of the panel, and then cuts them to the fitted rows. It warns with the assets that lose their label over the whole panel, see [`warn_lost_labels`](@ref).
+The fit starts after the warm-up of the Descriptors and the lag of the exposures. The label of an asset can have its only observation in those rows. The function therefore reads the labels over every row of the panel, and then cuts them to the fitted rows. An inactive cell of the panel holds no label. It warns with the assets that lose their label over the whole panel, see [`warn_lost_labels`](@ref).
 
 # Arguments
 
@@ -892,9 +892,9 @@ function cross_sectional_known_groups(::Option{<:StatsBase.CovarianceEstimator},
     return nothing
 end
 function cross_sectional_known_groups(ce::BlockDiagonalCovariance, pnl::AssetPanel, rows)
-    warn_lost_labels(ce.group, nothing, pnl)
+    warn_lost_labels(ce.group, nothing, pnl, pnl.amsk)
     T, N = size(pnl.amsk)
-    return known_groups_view(known_groups(ce.group, nothing, pnl, T, N), rows, :)
+    return known_groups_view(known_groups(ce.group, nothing, pnl, pnl.amsk, T, N), rows, :)
 end
 """
     cross_sectional_idiosyncratic_covariance(ce::Nothing, scomp, mincore, S, ev::VecNum, amsk,
@@ -1137,7 +1137,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Returns the returns data that the Return Forecast of the carry fold of a Cross-Sectional Factor Prior scores its Descriptors over.
 
-The batch fit gives the forecast the returns data that the estimated members read: the returns with the benchmark weights on the panel, and under observed factors the returns net of them. The benchmark weights of a row read that row alone, so the function builds them over the rows that it is given.
+The batch fit gives the forecast the returns data that the estimated members read: the returns with the benchmark weights on the panel, and under observed factors the returns net of them. The benchmark weights of a row read that row alone, so the function builds them over the rows that it is given. The timestamps of `win` stay on the data, because a forecast that cuts its folds at dates reads them.
 
 # Arguments
 
@@ -1159,11 +1159,12 @@ function cross_sectional_forecast_window(pe::CrossSectionalFactorPrior, win::Ret
                                          der::Option{<:NamedTuple})
     (; rdb) = cross_sectional_benchmark_stage(pe, win.X, nothing, win.pnl; ne = win.ne,
                                               E = win.E, iv = win.iv, ivpa = win.ivpa)
-    return if isnothing(der)
+    return if isnothing(der) && isnothing(win.ts)
         rdb
     else
-        ReturnsResult(; nx = rdb.nx, X = der.Xl, nf = rdb.nf, F = rdb.F, ne = rdb.ne,
-                      E = rdb.E, iv = rdb.iv, ivpa = rdb.ivpa, pnl = rdb.pnl)
+        ReturnsResult(; nx = rdb.nx, X = isnothing(der) ? rdb.X : der.Xl, nf = rdb.nf,
+                      F = rdb.F, ne = rdb.ne, E = rdb.E, ts = win.ts, iv = rdb.iv,
+                      ivpa = rdb.ivpa, pnl = rdb.pnl)
     end
 end
 """

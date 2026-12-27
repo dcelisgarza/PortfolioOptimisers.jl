@@ -68,17 +68,48 @@ end
     @test kappa(pr, ReturnsSeries(), 0.1, :kappa_b) ===
           kappa(prk, ReturnsSeries(), 0.1, :kappa_b)
     @test length(CAR.hill_tail_pool(ReturnsSeries(), Xc, 1)) == T * N
-    # The series decides, not the column. A constant loss has a drawdown that moves, so its
-    # drawdown series stays in the pool.
+    # The drawdown of a constant loss moves on a fixed path, which is no tail (#3136).
     Xl = hcat(X, fill(-0.001, T))
-    @test length(CAR.hill_tail_pool(ReturnsSeries(), Xl, -1)) == T * N
-    @test length(CAR.hill_tail_pool(AbsoluteDrawdownSeries(), Xl, -1)) == T * (N + 1)
+    prl = prior(EmpiricalPrior(), Xl)
+    for s in (ReturnsSeries(), AbsoluteDrawdownSeries(), RelativeDrawdownSeries())
+        @test CAR.hill_tail_pool(s, Xl, -1) == CAR.hill_tail_pool(s, X, -1)
+        @test kappa(prl, s) === kappa(prk, s)
+    end
+    # The drawdown of an asset that never falls is constant, although its returns move.
+    Xu = hcat(X, abs.(X[:, 1]))
+    @test length(CAR.hill_tail_pool(AbsoluteDrawdownSeries(), Xu, -1)) == T * N
     # Constants alone have no tail. The error is one that a solve over the rule falls back on.
     p0 = prior(EmpiricalPrior(), repeat([0.01 0.02 0.03], T))
     for s in (ReturnsSeries(), AbsoluteDrawdownSeries())
         @test_throws CAR.SingularFitError kappa(p0, s)
         @test_throws r"is constant" kappa(p0, s)
     end
+    pl0 = prior(EmpiricalPrior(), fill(-0.01, T, 2))
+    @test_throws r"a constant return" kappa(pl0, AbsoluteDrawdownSeries())
+end
+
+@testset "The radial estimate leaves out a constant return (#3136)" begin
+    (; X, T, N) = cash_fixture()
+    kappa(p, s) = RadialTailDecay(; kmin = 5)(:kappa, p, nothing, nothing,
+                                              CalibrationContext(; alpha = 0.1, series = s))
+    @test isnothing(CAR.moving_return_mask(X))
+    @test CAR.moving_return_mask([0.1 -0.2 0.3; 0.1 0.2 0.3]) == [false, true, false]
+    # A gap is not a constant, so the reader of the column sees it.
+    @test isnothing(CAR.moving_return_mask([NaN 0.1; NaN 0.2]))
+    prk = prior(EmpiricalPrior(), X)
+    # The drawdown of a constant loss moves on a fixed path, which is no tail.
+    for c in (0.0003, 0.0, -0.0003),
+        s in (AbsoluteDrawdownSeries(), RelativeDrawdownSeries())
+
+        pr = prior(EmpiricalPrior(), hcat(X[:, 1:4], fill(c, T), X[:, 5:end]))
+        @test kappa(pr, s) === kappa(prk, s)
+        @test size(CAR.radial_series_inputs(s, pr)[1]) == (T, N)
+    end
+    p0 = prior(EmpiricalPrior(), repeat([0.01 -0.02 0.03], T))
+    for s in (ReturnsSeries(), AbsoluteDrawdownSeries(), RelativeDrawdownSeries())
+        @test_throws CAR.SingularFitError kappa(p0, s)
+    end
+    @test_throws r"has a constant return" kappa(p0, AbsoluteDrawdownSeries())
 end
 
 @testset "A regression fits a constant asset exactly (#2975)" begin

@@ -184,8 +184,8 @@ least(S) = minimum(eigvals(Symmetric(Matrix(S))))
         for ce in (GeneralCovariance(; ce = ans), Covariance(; ce = ans),
                    PortfolioOptimisersCovariance(; ce = Covariance(; ce = ans)),
                    CorrelationCovariance(; ce = ans), WindowedCovariance(; ce = ans),
-                   GeodesicShrinkageCovariance(; ce = ans),
-                   ThresholdedCovariance(; ce = ans, t = 0.1, pdm = nothing))
+                   GeodesicShrinkageCovariance(; ce = ans), GraphicalLassoCovariance(; ce = ans),
+                   ThresholdedCovariance(; ce = ans, pdm = nothing))
             @test isapprox(cov(Covariance(; ce = ce), X), cov(ce, X); rtol = 1e-6)
         end
         iv = ImpliedVolatility(; ce = ans, ppy = 252)

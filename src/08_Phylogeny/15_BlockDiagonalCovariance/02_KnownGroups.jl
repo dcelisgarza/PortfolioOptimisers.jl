@@ -39,16 +39,19 @@ Alias for the two forms that state the Known Groups of a fit without a Panel Fie
 const IntCodes_KnownGroups = Union{<:AbstractVecOrMat{<:Integer}, <:KnownGroups}
 """
     known_groups(group::Option{<:AbstractString}, groups::AbstractVecOrMat{<:Integer}, pnl,
-                 T::Integer, N::Integer) -> KnownGroups
-    known_groups(group::Option{<:AbstractString}, groups::KnownGroups, pnl, T::Integer,
+                 amsk, T::Integer, N::Integer) -> KnownGroups
+    known_groups(group::Option{<:AbstractString}, groups::KnownGroups, pnl, amsk, T::Integer,
                  N::Integer) -> KnownGroups
-    known_groups(group::AbstractString, groups::Nothing, pnl::AssetPanel, T::Integer,
+    known_groups(group::AbstractString, groups::Nothing, pnl::AssetPanel, amsk, T::Integer,
                  N::Integer) -> KnownGroups
-    known_groups(group::AbstractString, groups::Nothing, pnl::Nothing, T::Integer,
+    known_groups(group::AbstractString, groups::Nothing, pnl::Nothing, amsk, T::Integer,
                  N::Integer)
-    known_groups(group::Nothing, groups::Nothing, pnl, T::Integer, N::Integer) -> nothing
+    known_groups(group::Nothing, groups::Nothing, pnl, amsk, T::Integer, N::Integer)
+        -> nothing
 
 Resolve the Known Groups of one fit from the codes of the caller or from a Panel Field.
+
+The labels read the active mask of the fit, which [`fit_active_mask`](@ref) gives. An `active_mask` keyword takes the place of the mask of the panel. A cell that the keyword opens then holds its label, and a cell that it closes holds none. Codes and resolved Known Groups of the caller read no mask here.
 
 # Algorithm
 
@@ -65,6 +68,7 @@ The method that Julia selects is the algorithm.
   - `group`: Name of the Panel Field, or `nothing`.
   - `groups`: Codes of the caller, `assets` or `observations × assets`, a [`KnownGroups`](@ref), or `nothing`.
   - `pnl`: The Asset Panel of the returns, or `nothing`.
+  - `amsk`: The active mask of the fit, `observations × assets`, or `nothing`.
   - `T`: Number of observations.
   - `N`: Number of assets.
 
@@ -84,7 +88,7 @@ The method that Julia selects is the algorithm.
   - [`BlockDiagonalCovariance`](@ref)
 """
 function known_groups(::Option{<:AbstractString}, groups::AbstractVecOrMat{<:Integer},
-                      ::Any, T::Integer, N::Integer)
+                      ::Any, ::Option{<:AbstractMatrix{<:Bool}}, T::Integer, N::Integer)
     assert_group_codes(groups, T, N)
     lo = minimum(groups; init = 0)
     @argcheck(lo >= 0,
@@ -92,24 +96,26 @@ function known_groups(::Option{<:AbstractString}, groups::AbstractVecOrMat{<:Int
                           "a code of `groups` is a positive integer for a group, and zero for an asset with no group."))
     return KnownGroups(groups, nothing)
 end
-function known_groups(::Option{<:AbstractString}, groups::KnownGroups, ::Any, T::Integer,
-                      N::Integer)
+function known_groups(::Option{<:AbstractString}, groups::KnownGroups, ::Any,
+                      ::Option{<:AbstractMatrix{<:Bool}}, T::Integer, N::Integer)
     assert_group_codes(groups.codes, T, N)
     return groups
 end
-function known_groups(group::AbstractString, ::Nothing, pnl::AssetPanel, T::Integer,
-                      N::Integer)
+function known_groups(group::AbstractString, ::Nothing, pnl::AssetPanel,
+                      amsk::Option{<:AbstractMatrix{<:Bool}}, T::Integer, N::Integer)
     f = panel_field(pnl, group)
     @argcheck(isa(f, CategoricalPanelField),
               ArgumentError("the Known Groups of a `BlockDiagonalCovariance` are the labels of a categorical Panel Field, and the Panel Field \"$group\" is a $(nameof(typeof(f)))."))
-    codes = panel_group_codes(f, pnl.amsk)
-    assert_group_codes(codes, T, N)
-    return KnownGroups(codes, f.levels)
+    # The walk over the cells reads the mask at each of them, so the shape comes first.
+    assert_group_codes(f.codes, T, N)
+    return KnownGroups(panel_group_codes(f, amsk), f.levels)
 end
-function known_groups(group::AbstractString, ::Nothing, ::Nothing, ::Integer, ::Integer)
+function known_groups(group::AbstractString, ::Nothing, ::Nothing,
+                      ::Option{<:AbstractMatrix{<:Bool}}, ::Integer, ::Integer)
     return throw(ArgumentError("the Known Groups are the labels of the Panel Field \"$group\", and the call holds no Asset Panel. Call `cov(ce, X, pnl)`, or give the codes of the groups with `cov(ce, X; groups)`."))
 end
-function known_groups(::Nothing, ::Nothing, ::Any, ::Integer, ::Integer)
+function known_groups(::Nothing, ::Nothing, ::Any, ::Option{<:AbstractMatrix{<:Bool}},
+                      ::Integer, ::Integer)
     return nothing
 end
 """
@@ -164,7 +170,7 @@ A Known Group is a fact that the caller states, so a label must come from the ra
 # Arguments
 
   - `f`: The Panel Field.
-  - `amsk`: The active mask of the panel, `observations × assets`, or `nothing`. A field that holds at each observation does not read it.
+  - `amsk`: The active mask of the fit, `observations × assets`, or `nothing`. A field that holds at each observation does not read it.
 
 # Returns
 
@@ -209,7 +215,7 @@ A fill of a panel runs within one stretch of activity, so no label passes from o
 
   - `keep`: The cells that hold a label, `observations × assets`, mutated in place.
   - `f`: The Panel Field, with an observed mask.
-  - `amsk`: The active mask of the panel, `observations × assets`, or `nothing`.
+  - `amsk`: The active mask of the fit, `observations × assets`, or `nothing`.
   - `i`: The asset.
   - `rows`: The observations, first to last for a forward fill, and last to first for a backward fill.
 
@@ -317,22 +323,25 @@ function known_group_units(code::VecInt)
     return unit
 end
 """
-    known_group_start(grp::Nothing, i::Integer, j::Integer) -> Int
-    known_group_start(grp::KnownGroups, i::Integer, j::Integer) -> Int
+    known_group_start(grp::Option{<:KnownGroups}, amsk::Option{<:AbstractMatrix{<:Bool}},
+                      i::Integer, j::Integer) -> Int
 
 Return the first observation of the last stretch in which two assets share a Known Group.
 
 A pair that a new label joins has a history from the observation of that label. A new code that both assets take at one observation does not end the stretch, so a rename of a group resets no pair.
 
+An observation at which one of the two assets is inactive does not end the stretch either. An inactive cell holds no label, and the pair shares no return there, so the observation does not show that the groups differ. The covariance estimator decides alone whether it reads the rows before an inactive stretch, see [`restarts_history`](@ref). A pair whose labels differ, or that has no label, at an observation where both assets are active starts after that observation.
+
 # Algorithm
 
  1. With no group, or with codes that hold at each observation, return `1`.
  2. When the two assets share no group at the last observation, return `1`. A link that the correlations show reads the whole history of the pair.
- 3. Find the last observation at which the two codes differ or are `0`, and return the observation after it.
+ 3. Find the last observation at which both assets are active and the two codes differ or are `0`. Return the observation after it, or `1` when there is none.
 
 # Arguments
 
   - `grp`: The Known Groups, or `nothing`.
+  - `amsk`: Active mask of the size of the codes, or `nothing` when each asset is active at each observation.
   - `i`: The first asset.
   - `j`: The second asset.
 
@@ -345,16 +354,22 @@ A pair that a new label joins has a history from the observation of that label. 
   - [`KnownGroups`](@ref)
   - [`shared_rows!`](@ref)
 """
-function known_group_start(::Union{Nothing, KnownGroups{<:AbstractVector}}, ::Integer,
-                           ::Integer)
+function known_group_start(::Union{Nothing, KnownGroups{<:AbstractVector}},
+                           ::Option{<:AbstractMatrix{<:Bool}}, ::Integer, ::Integer)
     return 1
 end
-function known_group_start(grp::KnownGroups{<:AbstractMatrix}, i::Integer, j::Integer)
+function known_group_start(grp::KnownGroups{<:AbstractMatrix},
+                           amsk::Option{<:AbstractMatrix{<:Bool}}, i::Integer, j::Integer)
     g = grp.codes
     function apart(t)
         return iszero(g[t, i]) || g[t, i] != g[t, j]
     end
-    return apart(lastindex(g, 1)) ? 1 : something(findlast(apart, axes(g, 1)), 0) + 1
+    if apart(lastindex(g, 1))
+        return 1
+    end
+    # An inactive cell holds no label, so it is no evidence that the two groups differ.
+    ends(t) = apart(t) && (isnothing(amsk) || (amsk[t, i] && amsk[t, j]))
+    return something(findlast(ends, axes(g, 1)), 0) + 1
 end
 """
     known_groups_view(grp::Nothing, rows, idx) -> nothing
@@ -388,9 +403,9 @@ function known_groups_view(grp::KnownGroups{<:AbstractMatrix}, rows, idx)
     return KnownGroups(view(grp.codes, rows, idx), grp.names)
 end
 """
-    warn_lost_labels(group::Nothing, groups, pnl) -> Nothing
-    warn_lost_labels(group::AbstractString, groups::IntCodes_KnownGroups, pnl) -> Nothing
-    warn_lost_labels(group::AbstractString, groups::Nothing, pnl::AssetPanel) -> Nothing
+    warn_lost_labels(group::Nothing, groups, pnl, amsk) -> Nothing
+    warn_lost_labels(group::AbstractString, groups::IntCodes_KnownGroups, pnl, amsk) -> Nothing
+    warn_lost_labels(group::AbstractString, groups::Nothing, pnl::AssetPanel, amsk) -> Nothing
 
 Warn once with the assets whose last label is filled and gives no Known Group.
 
@@ -401,6 +416,7 @@ Warn once with the assets whose last label is filled and gives no Known Group.
   - `group`: Name of the Panel Field, or `nothing`.
   - `groups`: Codes or resolved groups of the caller, which take the place of the field, or `nothing`.
   - `pnl`: The Asset Panel of the returns, or `nothing`.
+  - `amsk`: The active mask of the fit, `observations × assets`, or `nothing`.
 
 # Returns
 
@@ -412,14 +428,16 @@ Warn once with the assets whose last label is filled and gives no Known Group.
   - [`BlockDiagonalCovariance`](@ref)
 """
 function warn_lost_labels(::Nothing, ::Option{<:IntCodes_KnownGroups},
-                          ::Option{<:AssetPanel})::Nothing
+                          ::Option{<:AssetPanel},
+                          ::Option{<:AbstractMatrix{<:Bool}})::Nothing
     return nothing
 end
-function warn_lost_labels(::AbstractString, ::IntCodes_KnownGroups,
-                          ::Option{<:AssetPanel})::Nothing
+function warn_lost_labels(::AbstractString, ::IntCodes_KnownGroups, ::Option{<:AssetPanel},
+                          ::Option{<:AbstractMatrix{<:Bool}})::Nothing
     return nothing
 end
-function warn_lost_labels(group::AbstractString, ::Nothing, pnl::AssetPanel)::Nothing
+function warn_lost_labels(group::AbstractString, ::Nothing, pnl::AssetPanel,
+                          amsk::Option{<:AbstractMatrix{<:Bool}})::Nothing
     f = panel_field(pnl, group)
     if isnothing(f.omsk)
         return nothing
@@ -429,10 +447,10 @@ function warn_lost_labels(group::AbstractString, ::Nothing, pnl::AssetPanel)::No
     lost = filter(axes(f.codes, ndims(f.codes))) do i
         return !last_cell(f.omsk, i) &&
                (isnothing(f.pmsk) || !last_cell(f.pmsk, i)) &&
-               (isnothing(pnl.amsk) || last_cell(pnl.amsk, i))
+               (isnothing(amsk) || last_cell(amsk, i))
     end
     if !isempty(lost)
-        codes = panel_group_codes(f, pnl.amsk)
+        codes = panel_group_codes(f, amsk)
         filter!(i -> iszero(last_cell(codes, i)), lost)
     end
     if !isempty(lost)

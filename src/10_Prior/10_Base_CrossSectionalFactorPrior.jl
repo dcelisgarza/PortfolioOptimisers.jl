@@ -900,7 +900,7 @@ For each such pair, the rule fits the covariance estimator of the prior on the t
 
 A pair with fewer shared rows than `minobs` asks for keeps no correlation, as under [`DiagonalCompletion`](@ref). A [`FractionOf`](@ref) in `minobs` is a part of the rows that the joint fit of the core keeps, and rounds up by default with [`cross_sectional_least_count`](@ref).
 
-A pair whose fit refuses its rows or warns keeps no correlation too. A fixed point that does not converge warns. One warning names each such pair. The matrix that mixes the pairwise fits with the joint fit need not be positive definite. A [`ThresholdedCovariance`](@ref) in the `ce` of the prior repairs it, and the repair moves the core block only when it acts. `ThresholdedCovariance(; ce, t = 0)` keeps every correlation.
+A pair whose fit refuses its rows or warns keeps no correlation too. A fixed point that does not converge warns. One warning names each such pair. The matrix that mixes the pairwise fits with the joint fit need not be positive definite. A [`ThresholdedCovariance`](@ref) in the `ce` of the prior repairs it, and the repair moves the core block only when it acts. `ThresholdedCovariance(; ce)` keeps every correlation.
 
 # Fields
 

@@ -15,6 +15,12 @@ function thc_reference(S, t)
             for i in axes(S, 1), j in axes(S, 2)]
 end
 
+# An estimator that gives one stated matrix.
+struct THCFixed{T} <: PortfolioOptimisers.AbstractCovarianceEstimator
+    S::T
+end
+Statistics.cov(ce::THCFixed, ::AbstractMatrix; dims::Int = 1, kwargs...) = copy(ce.S)
+
 @testset "ThresholdedCovariance" begin
     rng = StableRNG(3006)
     # Three pairs with a common part each, so their correlations are about 0.8, 0.5 and 0.2.
@@ -28,7 +34,8 @@ end
     @testset "The construction" begin
         ce = ThresholdedCovariance(; t = 0.1)
         @test ce.t === 0.1 && ce.pdm == clip && ce.ce == ExpWeightedCovariance()
-        @test_throws UndefKeywordError ThresholdedCovariance()
+        # The default threshold cuts nothing.
+        @test ThresholdedCovariance().t === 0.0 && ThresholdedCovariance().pdm == clip
         for t in (-0.1, 1.1, NaN)
             @test_throws DomainError ThresholdedCovariance(; t = t)
         end
@@ -73,6 +80,14 @@ end
         fixed = cov(ThresholdedCovariance(; ce = Covariance(), t = 0.7), Y)
         @test isposdef(fixed) && diag(fixed) ≈ ones(3)
         @test fixed ≈ posdef(clip, raw)
+        # The default keeps each entry of an indefinite inner estimate, and only repairs it.
+        B = [1.0 0.9 0.9; 0.9 1.0 -0.9; 0.9 -0.9 1.0]
+        ce = ThresholdedCovariance(; ce = THCFixed(B))
+        @test cov(ThresholdedCovariance(; ce = THCFixed(B), pdm = nothing), Y) == B
+        @test eigmin(cov(ce, Y)) >= -1e-12 && diag(cov(ce, Y)) ≈ ones(3)
+        @test cov(ce, Y) ≈ posdef(clip, B)
+        # It does not move a positive definite estimate.
+        @test cov(ThresholdedCovariance(; ce = Covariance()), X) == S
     end
 
     @testset "An asset with no estimate stays NaN, and the others take the rule" begin
@@ -110,6 +125,12 @@ end
         @test all(k -> getfield(a, k) == getfield(b, k), fieldnames(typeof(b)))
         @test isequal(THC.variance_series(ce, X), THC.variance_series(ew, X))
         @test !THC.reads_panel_fields(ce)
+        @test THC.reads_panel_fields(ThresholdedCovariance(;
+                                                           ce = BlockDiagonalCovariance(;
+                                                                                        group = "issuer")))
+        @test THC.restarts_history(ce)
+        keep = Covariance(; cvg = CoveragePolicy())
+        @test !THC.restarts_history(ThresholdedCovariance(; ce = keep))
         st = partial_fit!(ce, X)
         @test THC.effective_observation_count(st) ≈ THC.effective_observation_count(ew, X)
         @test THC.observation_law(st) ≈ THC.observation_law(ew, X)

@@ -93,9 +93,10 @@ end
     # carries two verbs, so it rose by two. The robust covariance estimators added
     # `MinimumCovarianceDeterminant` and `TylerCovariance` (two verbs each) and `RobustExpectedReturns` (one),
     # so it rose by five. The S and MM estimators added `SCovariance` and `MMCovariance` (two
-    # verbs each), so it rose by four. `BlockDiagonalCovariance` carries two verbs, so it rose
-    # by two. `ThresholdedCovariance` carries two verbs, so it rose by two.
-    @test checked == 69
+    # verbs each), so it rose by four. `GraphicalLassoCovariance` and `BlockDiagonalCovariance`
+    # carry two verbs each, so it rose by four. `ThresholdedCovariance` carries two verbs, so it
+    # rose by two.
+    @test checked == 71
 end
 
 @testset "a panel arm answers the same at both orientations" begin

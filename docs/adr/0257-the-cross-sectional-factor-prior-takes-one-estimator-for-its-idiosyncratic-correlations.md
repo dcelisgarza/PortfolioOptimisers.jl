@@ -22,7 +22,9 @@ prior, and a fourth field would make the rule of `D` harder to read.
    The fields `t` and `pdm` of the prior are gone.
 2. **`ThresholdedCovariance(; ce, t, pdm)` is a covariance estimator** with the rule of the two fields:
    the variances of `ce`, each correlation above `t`, and the repair `pdm`. It is of use outside the
-   prior too. `t` has no default, because no one threshold fits each sample.
+   prior too. `t` has the default `0.0`, as the field of the prior had. It cuts nothing, so
+   `ThresholdedCovariance(; ce)` only repairs the matrix of `ce`. The caller states each threshold that
+   cuts, because no one value fits each sample.
 3. **`ve` gives the variances, and `ce` gives the correlations alone.** The prior fits `ce` on the
    standardised idiosyncratic returns, takes the correlations, and scales them by the published
    variances. The diagonal of `D` is those variances, so no choice of `ce` moves the risk of one asset
@@ -41,8 +43,7 @@ prior, and a fourth field would make the rule of `D` harder to read.
    factors. The constructor refuses a `group` inside another estimator, which would get no panel.
 7. **A plain covariance estimator gets no repair.** An indefinite block has no square root. The prior
    then warns and gives the `NaN` estimate, as it does for each window that it cannot fit, and a solve
-   falls back. `ThresholdedCovariance(; ce, t = 0)` keeps every correlation that is not zero, and
-   repairs.
+   falls back. `ThresholdedCovariance(; ce)` keeps every correlation and repairs.
 8. **`BlockDiagonalCovariance` has no fold in the carry.** The labels and the links of a later
    observation can change a block, so the call with no data fits the blocks over every row.
    `FoldOrRefit()` does so, and `FoldOnly()` refuses it by name.
@@ -64,8 +65,9 @@ entry is 1.2e-3. With the default warm-up of `ve` it is 5.3e-5, from point 4.
   caller asked for. A warning is louder than a silent change.
 - **`ce` gives the variances too.** The scenarios, the weights of the regression and the diagonal
   would then read two variances of one asset.
-- **`t` with a default of zero.** `ThresholdedCovariance()` would then be the inner estimator with a
-  repair, which its name does not say.
+- **`t` with no default.** The name of the estimator does not say that `ThresholdedCovariance(; ce)` cuts
+  nothing. The maintainer chose the default of zero (2026-12-25): it is the default that the field had,
+  it has a use of its own as the repair of a plain estimator, and the docstring states it.
 
 ## Consequences
 

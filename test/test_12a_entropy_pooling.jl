@@ -2550,10 +2550,12 @@ end
     @test lhs == [1//10^30 0//1]
 end
 
-@testset "A function of a view reference raises (#3016)" begin
+@testset "A function of a posterior term raises (#3016)" begin
     #=
     A search for the reference inside the name read `A == sqrt(prior(A))` as `A == prior(A)`,
     and `abs((A, B)) == 0.1` as `(A, B) == 0.1`. No message said that the function was ignored.
+    The first form is now a function of a prior value (#3030). A posterior term beside a prior
+    value in one term is not linear, so it raises, and so does a pair in a function.
     =#
     PO = PortfolioOptimisers
     lce(v) = LinearConstraintEstimator(; val = v)
@@ -2566,28 +2568,28 @@ end
     opt = JuMPEntropyPooling(; slv = slv)
     ask(EP, fam, views) = prior(EP(; sets = se, opt = opt, fam => views), rde)
     # Each family reads its references through the same functions.
-    for ref in
-        ("sqrt(prior(A))", "abs(prior(A))", "prior(A)^2", "1/prior(A)", "prior(A)*prior(B)",
-         "max(prior(A), 0.5)", "0.5*sqrt(prior(A))", "sqrt(prior(g))", "prior(sqrt(A))",
-         "B*prior(A)"), EP in fits
+    alone = r"reads numbers and `prior\(\.\.\.\)` references alone"
+    for ref in ("B*prior(A)", "A/prior(B)", "max(B, prior(A))", "sqrt(abs(prior(A))*B)",
+                "prior(sqrt(A))", "sqrt(prior(abs(A)))", "sqrt(prior(A), prior(B))", "prior(X)*B"),
+        EP in fits
 
         v = lce("A == $(ref)")
         for (fam, views) in
             ((:mu_views, v), (:sigma_views, v), (:sk_views, v), (:kt_views, v),
              (:var_views, ValueatRiskView(; views = v)),
              (:cvar_views, ConditionalValueatRiskView(; views = v)))
-            @test_throws r"as a term of its own" ask(EP, fam, views)
+            @test_throws alone ask(EP, fam, views)
         end
     end
     for (fam, View) in ((:evar_views, EntropicValueatRiskView),
                         (:rlvar_views, RelativisticValueatRiskView))
-        @test_throws r"as a term of its own" ask(EntropyPoolingPrior, fam,
-                                                 View(; views = lce("A == sqrt(prior(A))")))
+        @test_throws alone ask(EntropyPoolingPrior, fam,
+                               View(; views = lce("A == B*sqrt(prior(A))")))
     end
     for fam in (:cov_views, :rho_views), EP in fits
-        for v in ("(A, B) == sqrt(prior(A, B))", "(A, B) == prior(A, B)^2",
-                  "(A, B) == abs(prior(g, h))", "(A, B)*prior(A, C) == 1e-5")
-            @test_throws r"as a term of its own" ask(EP, fam, lce(v))
+        for v in ("(A, B)*prior(A, C) == 1e-5", "(A, B) == max((A, C), prior(A, B))",
+                  "(A, B) == sqrt(prior(sqrt(A), B))")
+            @test_throws alone ask(EP, fam, lce(v))
         end
         for v in ("abs((A, B)) == 1e-5", "(A, B)^2 == 1e-5", "(A, B)*(A, C) == 1e-5",
                   "max(A, B) == 1e-5", "abs((g, h)) == 1e-5")
@@ -2615,9 +2617,369 @@ end
         @test res.vars == ["(B, C)"]
         @test res.rhs / only(res.coef) ≈ val rtol = 1e-12
     end
-    # A name that ends in `prior` is no reference.
-    @test isnothing(PO.prior_reference("myprior(A)"))
+    # A name that ends in `prior` is no reference, and a function of references is none either.
+    @test isnothing(PO.prior_reference("myprior(A)")) && !PO.holds_prior("myprior(A)")
+    @test isnothing(PO.prior_reference("sqrt(prior(A))")) &&
+          PO.holds_prior("sqrt(prior(A))")
     @test PO.prior_reference("prior(A, B)") == "A, B"
+end
+
+# The least work of a view whose references are plain, for the test of its bytes in the set of
+# #3030. The functions stand outside the set, because a name of the package that a local module
+# gives costs a dynamic call.
+function plain_view_loop(res, pr, sets, key)
+    nx = sets.dict[sets.xkey]
+    idx_rm = Vector{Int}(undef, 0)
+    rhs::typeof(res.rhs) = res.rhs
+    for (i, (v, c)) in enumerate(zip(res.vars, res.coef))
+        name = PortfolioOptimisers.prior_reference(v)
+        if !isnothing(name)
+            j = something(findfirst(==(name), nx))
+            rhs -= PortfolioOptimisers.get_pr_value(pr, j, Val(key), nothing) * c
+            push!(idx_rm, i)
+        end
+    end
+    idx = setdiff(1:length(res.vars), idx_rm)
+    vars, coef = res.vars[idx], res.coef[idx]
+    eqn = join(string.(coef) .* "*" .* vars, " + ")
+    return PortfolioOptimisers.ParsingResult(vars, coef, res.op, rhs,
+                                             "$(eqn) $(res.op) $(rhs)")
+end
+function plain_pair_view_loop(res, pr, sets, key)
+    half(x) = PortfolioOptimisers.pair_half_indices(x, sets.dict[sets.xkey])
+    idx_rm = Vector{Int}(undef, 0)
+    jk_idx = Vector{Union{Tuple{Int, Int}, Tuple{Vector{Int}, Vector{Int}}}}(undef, 0)
+    rhs = res.rhs
+    for (i, (v, c)) in enumerate(zip(res.vars, res.coef))
+        n = match(PortfolioOptimisers.pair_term_pattern, v)
+        j, k = something(half(n.captures[1])), something(half(n.captures[2]))
+        if startswith(v, "(")
+            push!(jk_idx, (j, k))
+        else
+            rhs = rhs .- PortfolioOptimisers.get_pr_value(pr, j, k, Val(key)) .* c
+            push!(idx_rm, i)
+        end
+    end
+    idx = setdiff(1:length(res.vars), idx_rm)
+    vars, coef = res.vars[idx], res.coef[idx]
+    eqn = join(string.(coef) .* "*" .* vars, " + ")
+    return PortfolioOptimisers.RhoParsingResult(vars, coef, res.op, rhs,
+                                                "$(eqn) $(res.op) $(rhs)", jk_idx)
+end
+function view_bytes(f, args...)
+    f(args...)
+    return @allocated f(args...)
+end
+@testset "A view evaluates a function of prior values (#3030)" begin
+    using StableRNGs, Logging, LinearAlgebra
+    PO = PortfolioOptimisers
+    nx = ["A", "B", "C", "BTC-USD"]
+    dict = Dict("nx" => nx, "g" => ["A", "B"], "h" => ["B", "C"], "q" => ["A", "BTC-USD"],
+                "one" => ["A"], "e" => String[], "gz" => ["A", "Z", "B"],
+                "u" => ["A", "typo"], "g3" => ["A", "B", "C"], "h3" => ["B", "C", "A"],
+                "x3" => ["Z", "C", "Z"], "dead" => ["Z", "Z"])
+    se = PO.non_investable_sets(UniverseSets(; dict = dict), ["Z"])
+    rho = [1 0.1 0.2 0; 0.1 1 0.4 0; 0.2 0.4 1 0; 0 0 0 1]
+    lop(T) = LowOrderPrior(; X = zeros(T, 2, 4), mu = T.([0.04, 0.09, -0.01, 0.25]),
+                           sigma = T.(rho))
+    function group(v, T, flag, ledger)
+        res = parse_equation(v; datatype = T)
+        return PO.replace_group_by_assets(res, se, false, true, flag; ledger = ledger)
+    end
+    function lin(v, T = Float64; ledger = nothing)
+        return PO.replace_prior_views(group(v, T, false, ledger), lop(T), se, :mu)
+    end
+    function pair(v, T = Float64; key = :rho, ledger = nothing, strict = false)
+        return PO.replace_coprior_views(group(v, T, true, ledger), lop(T), se, key;
+                                        strict = strict, ledger = ledger)
+    end
+    target(r) = r.rhs / only(r.coef)
+
+    # The prior value is read first, and the function is applied to it. The value of a group is
+    # the sum over its members, so the function of a group is the function of the sum.
+    for (term, val) in
+        (("sqrt(prior(A))", 0.2), ("prior(A)^2", 0.0016), ("1/prior(A)", 25.0),
+         ("prior(A)*prior(B)", 0.0036), ("max(prior(A), 0.5)", 0.5),
+         ("min(prior(A), Inf)", 0.04), ("cbrt(prior(C))", cbrt(-0.01)),
+         ("2*sqrt(prior(A)) + 0.1", 0.5), ("sqrt(prior(A)) + prior(B)", 0.29),
+         ("log(exp(prior(A)))", 0.04), ("prior(A)^(1//2)", 0.2),
+         # The members give 0.2 + 0.3 and 0.09 + 0.01.
+         ("sqrt(prior(g))", sqrt(0.13)), ("abs(prior(h))", 0.08), ("sqrt(prior(one))", 0.2),
+         ("sqrt(prior(q))", sqrt(0.29)),
+         # A group with no member is a sum of nothing.
+         ("exp(prior(e))", 1.0), ("0.1 + sqrt(prior(e))", 0.1),
+         # The value of the full term is finite, and a part of it is not.
+         ("min(1/(prior(A) - 0.04), 2)", 2.0)), T in (Float64, Float32, BigFloat)
+
+        r = lin("C == $(term)", T)
+        @test r.vars == ["C"]
+        @test typeof(r.rhs) == T
+        @test target(r) ≈ val rtol = (T == Float32 ? 1.0f-4 : 1e-12)
+        @test target(lin(Meta.parse("C == $(term)"), T)) == target(r)
+    end
+    # The text of the term keeps each digit of a number of a wide type.
+    @test lin("C == sqrt((1//3)*prior(A))", BigFloat).rhs == sqrt(big(1) / 3 * big(0.04))
+    # A pair of groups has one value for each spanned pair, and the function acts on each.
+    for (v, val) in (("(A, B) == sqrt(prior(B, C))", sqrt(0.4)),
+                     ("(g, h) == sqrt(prior(g, h))", sqrt.([0.1, 0.4])),
+                     ("(g, h) == max(prior(g, h), 0.2)", [0.2, 0.4]),
+                     ("(g, h) == prior(g, h)*prior(A, C) + 0.1", [0.12, 0.18])),
+        key in (:rho, :cov)
+
+        @test pair(v; key = key).rhs ≈ val rtol = 1e-12
+        @test eltype(pair(v, Float32; key = key).rhs) == Float32
+    end
+    @test_throws r"different numbers of pairs" pair("(g3, h3) == max(prior(g3, h3), prior(g, h))")
+    @test_throws DimensionMismatch pair("(A, B) == sqrt(prior(g, h))")
+
+    # A value that is not real or not finite raises, and the error names the view.
+    no_value = r"^The term `.*` of the view `.*B.* == .*` (has no real value|is not finite) at `prior\(.*\)` = "
+    for term in ("log(prior(C))", "sqrt(prior(C))", "prior(C)^0.5", "log(prior(A) - 0.04)",
+                 "1/(prior(A) - 0.04)", "exp(1e6*prior(A))")
+        e = @test_throws DomainError lin("B == $(term)")
+        @test occursin(no_value, e.value.msg)
+    end
+    for term in
+        ("log(prior(A, B) - 1)", "sqrt(prior(g, h) - 0.2)", "1/(prior(g, h) - 0.1)")
+        e = @test_throws DomainError pair("(g, h) == $(term)")
+        @test occursin(no_value, e.value.msg)
+    end
+    # An error of another type reaches the caller as it is.
+    root = PO.prior_term_form("sqrt(prior(A))", "row", Float64)
+    @test_throws MethodError PO.prior_term_value(Returns("0.04"), "sqrt(prior(A))", root,
+                                                 "row", Float64)
+    @test_throws Meta.ParseError lin("C == sin(prior(A))")
+    # Only an entropy pooling view reads a prior value.
+    for bl_flag in (false, true)
+        @test_throws r"can only be used in entropy pooling" PO.replace_group_by_assets(parse_equation("C == sqrt(prior(A))"),
+                                                                                       se,
+                                                                                       bl_flag)
+    end
+    @test_throws r"can only be used for rho_views" lin("C == sqrt(prior(A, B))")
+    @test_throws r"prior can only be of the form" pair("(A, B) == sqrt(prior(A))")
+    @test_throws r"must be of the form `prior\(a, b\)`" PO.replace_coprior_views(parse_equation("(A, B) == sqrt(prior(A))"),
+                                                                                 lop(Float64),
+                                                                                 se, :rho)
+
+    # A name inside a function follows the rule of the row (ADR 0125), and the function has no
+    # name of its own.
+    glc = PO.get_linear_constraints
+    typo = r"`typo` not in asset universe.*; row dropped$"
+    for v in ("C == sqrt(prior(typo))", "C == sqrt(prior(A) + prior(typo))",
+              "C == abs(prior(u) + prior(e))", "sqrt(prior(typo)) == 0.1")
+        r = @test_logs lin(v)
+        @test length(r.vars) == length(r.coef)
+        @test isnothing(@test_logs (:warn, typo) glc(r, se))
+        @test_throws r"`typo` not in asset universe" glc(r, se; strict = true)
+    end
+    for v in ("(A, B) == sqrt(prior(A, typo))", "sqrt(prior(A, typo)) == 0.1")
+        @test isempty(@test_logs((:warn, typo), pair(v)).vars)
+        @test_throws r"`typo` not in asset universe" pair(v; strict = true)
+    end
+    for strict in (false, true)
+        ledger = String[]
+        r = @test_logs lin("C == sqrt(prior(A) + prior(Z))"; ledger = ledger)
+        @test isnothing(@test_logs glc(r, se; strict = strict, ledger = ledger))
+        @test length(ledger) == 1
+        empty!(ledger)
+        r = @test_logs pair("(A, B) == sqrt(prior(A, Z))"; strict = strict, ledger = ledger)
+        @test isempty(r.vars) && length(ledger) == 1
+    end
+    # Every name of the row is found before a function is applied, so a value that does not
+    # exist raises only in a row that is kept. The mean of `C` is negative.
+    none = "log(prior(C))"
+    pnone = "log(prior(A, B) - 1)"
+    drops = ("Z == $(none)", "A == $(none) + prior(Z)", "A == prior(Z) + $(none)",
+             "A == $(none)*prior(Z)", "A == prior(Z)*$(none)")
+    pdrops = ("(A, Z) == $(pnone)", "(A, B) == $(pnone) + prior(A, Z)",
+              "(A, B) == $(pnone)*prior(A, Z)", "(A, B) == prior(A, Z)*$(pnone)")
+    for v in drops, strict in (false, true)
+        ledger = String[]
+        @test isnothing(@test_logs glc(lin(v), se; strict = strict, ledger = ledger))
+        @test length(ledger) == 1
+        r = lin(replace(v, "Z" => "typo"))
+        if strict
+            @test_throws r"`typo` not in asset universe" glc(r, se; strict = true)
+        else
+            @test isnothing(@test_logs (:warn, typo) glc(r, se))
+        end
+    end
+    for v in pdrops, strict in (false, true)
+        ledger = String[]
+        @test isempty(@test_logs(pair(v; strict = strict, ledger = ledger)).vars)
+        @test length(ledger) == 1
+        x = replace(v, "Z" => "typo")
+        if strict
+            @test_throws r"`typo` not in asset universe" pair(x; strict = true)
+        else
+            @test isempty(@test_logs((:warn, typo), pair(x)).vars)
+        end
+    end
+    # A dictionary gives the order of the terms of a parsed view, so each order is written here.
+    for name in ("Z", "typo"), vars in Iterators.product(fill(1:3, 3)...)
+        allunique(vars) || continue
+        res = PO.ParsingResult(["A", none, "prior($(name))"][collect(vars)],
+                               [1.0, -2.0, -3.0][collect(vars)], "==", 0.0, "row")
+        r = PO.replace_prior_views(res, lop(Float64), se, :mu)
+        @test sort(r.vars) == sort(["A", "C", name])
+        res = PO.ParsingResult(["(A, B)", pnone, "prior(A, $(name))"][collect(vars)],
+                               [1.0, -2.0, -3.0][collect(vars)], "==", 0.0, "row")
+        ledger = String[]
+        r = with_logger(NullLogger()) do
+            return PO.replace_coprior_views(res, lop(Float64), se, :rho; ledger = ledger)
+        end
+        @test isempty(r.vars) && length(ledger) == (name == "Z")
+    end
+    # The row that is kept still raises, and so does a term of a wrong form in a dropped row.
+    @test_throws DomainError lin("A == $(none) + prior(B)")
+    @test_throws DomainError pair("(A, C) == $(pnone) + prior(B, C)")
+    not_a_function = r"is not a function of prior values that a view can call"
+    @test_throws not_a_function lin("Z == B*prior(A)")
+    @test_throws not_a_function pair("(A, Z) == (A, B)*prior(A, B)")
+    @test_throws DomainError lin("g - A == $(none)")
+    # A row of constants alone and a row whose own terms cancel are dropped too. A group writes
+    # its members as terms of their own, so its row cancels over more than one term of a name,
+    # and `0.3 - (0.1 + 0.2)` leaves the rounding of its terms.
+    for v in ("$(none) == 0.1", "A - A == $(none)", "g - A - B == $(none)",
+              "3*g - 3*A - 3*B == $(none)", "0.3*g - 0.1*A - 0.2*A - 0.3*B == $(none)")
+        @test isnothing(@test_logs (:warn, r"row dropped$") glc(lin(v), se))
+        @test_throws IsZeroError glc(lin(v), se; strict = true)
+    end
+    @test isempty(@test_logs((:warn, r"row dropped$"), pair("$(pnone) == 0.1")).vars)
+    # The report of such a row names its function, which nothing calculated.
+    for v in ("A - A == $(none)", "g - A - B == $(none)")
+        r = lin(v)
+        @test occursin("log(prior(C))", r.eqn) && iszero(r.rhs)
+        @test_throws r"log\(prior\(C\)\)" glc(r, se; strict = true)
+    end
+    # A term with the coefficient zero is no term of a sum. `A` then has two terms, whose sum
+    # 1e-15 is not round-off, so the row and its function stay.
+    r = lin("one - 0.999999999999999*A + 0*g == prior(A)^2")
+    @test r.rhs ≈ 0.0016 rtol = 1e-12
+    @test !isnothing(glc(r, se))
+    # The coefficient of a function does not matter to its value: a kept view has no term with
+    # no value, as it has no unknown name with the coefficient zero.
+    for v in ("A + 0*$(none) == 0.1", "A + $(none) - $(none) == 0.1")
+        @test_throws DomainError lin(v)
+        @test_throws r"`typo` not in asset universe" glc(lin(replace(v, "C" => "typo")), se;
+                                                         strict = true)
+    end
+    r = pair("(A, B) - (A, B) == $(pnone)")
+    @test r.vars == ["(A, B)"] && iszero(r.coef)
+
+    # A view with no function pays nothing for one: it allocates the bytes of the one loop that
+    # reads each reference as it finds it. The verb takes up to 48 bytes more than the loop, as it
+    # did before #3030, and a second pass for a plain view takes 176 bytes or more.
+    for (v, flag) in (("A == prior(A)", false), ("A == prior(g)", false),
+                      ("A + 2*B - C >= prior(A) + prior(B)", false), ("(A, B) == prior(A, B)", true),
+                      ("(g, h) == prior(g, h)", true),
+                      ("(A, B) == prior(A, B) + 0.5*prior(B, C)", true))
+        res, pr = group(v, Float64, flag, nothing), lop(Float64)
+        f, g, key = if flag
+            PO.replace_coprior_views, plain_pair_view_loop, :cov
+        else
+            PO.replace_prior_views, plain_view_loop, :mu
+        end
+        @test f(res, pr, se, key).rhs == g(res, pr, se, key).rhs
+        @test view_bytes(f, res, pr, se, key) <= view_bytes(g, res, pr, se, key) + 96
+    end
+
+    # A user cannot write the text of the empty group, and `[]` is the name of no asset.
+    for v in ("A == prior([])", "A == 0.3 + prior([])", "A == sqrt(prior([]))")
+        r = @test_logs lin(v)
+        @test sort(r.vars) == ["A", "[]"]
+        @test isnothing(@test_logs (:warn, r"`\[\]` not in asset universe.*; row dropped$") glc(r,
+                                                                                                se))
+        @test_throws r"`\[\]` not in asset universe" glc(r, se; strict = true)
+    end
+    for v in ("A == prior()", "A == sqrt(prior())", "A == sqrt(prior(B) + prior())"),
+        x in (v, Meta.parse(v))
+
+        @test_throws Meta.ParseError lin(x)
+    end
+    # A `NaN` has no use in a function, and the error names the view.
+    for T in (Float64, Float32, BigFloat)
+        @test_throws r"of the view .*not a function of prior values that a view can call.*`NaN` is not a number" lin("A == max(prior(A), 0/0)",
+                                                                                                                     T)
+    end
+
+    # A group that lost every member to departures drops the row. It is not the declared empty
+    # group, whose value is zero.
+    for v in ("A == sqrt(prior(dead))", "A == sqrt(prior(B) + prior(dead))"),
+        strict in (false, true)
+
+        ledger = String[]
+        r = @test_logs lin(v; ledger = ledger)
+        @test "Z" in r.vars
+        @test isnothing(@test_logs glc(r, se; strict = strict, ledger = ledger))
+        @test length(ledger) == 2
+    end
+    # A group sheds its departed member first.
+    ledger = String[]
+    @test target(lin("C == sqrt(prior(gz))"; ledger = ledger)) ≈ sqrt(0.13)
+    @test occursin("1 departed member(s) of the group `gz`", only(ledger))
+    # A view of functions alone states a constant.
+    for v in ("sqrt(prior(A)) == 0.1", "sqrt(prior(A)) == prior(B)")
+        r = lin(v)
+        @test isempty(r.vars)
+        @test_throws IsZeroError glc(r, se; strict = true)
+    end
+    @test_throws IsZeroError pair("sqrt(prior(A, B)) == 0.1"; strict = true)
+
+    # Every family and each estimator: the view equals the view with the value written out. The
+    # numbers sit inside the function, so a function that is ignored gives another posterior.
+    X = 0.01 .+ 0.01 .* randn(StableRNG(3021), 120, 3)
+    rd3 = ReturnsResult(; nx = nx[1:3], X = X)
+    s3 = UniverseSets(; dict = Dict("nx" => rd3.nx))
+    lce(v) = LinearConstraintEstimator(; val = v)
+    tail(View, a) = v -> View(; views = lce(v), alpha = a)
+    EP, MEP = EntropyPoolingPrior, MeucciEntropyPoolingPrior
+    for (fam, views, val, EPs) in ((:mu_views, lce, "1.05*prior(B)", (EP, MEP)),
+                                   (:sigma_views, lce, "1.05*prior(B)", (EP, MEP)),
+                                   (:sk_views, lce, "0.05 + prior(B)", (EP, MEP)),
+                                   (:kt_views, lce, "0.05 + prior(B)", (EP, MEP)),
+                                   (:cov_views, lce, "1e-6 + prior(B, C)", (EP, MEP)),
+                                   (:rho_views, lce, "0.01 + prior(B, C)", (EP, MEP)),
+                                   (:var_views, tail(ValueatRiskView, 0.1), "1.25*prior(B)", (EP, MEP)),
+                                   (:cvar_views, tail(ConditionalValueatRiskView, 0.1), "1.05*prior(B)", (MEP,)),
+                                   (:cvar_views, tail(ConditionalValueatRiskView, 1.0), "1.05*prior(B)", (EP, MEP)),
+                                   (:evar_views, tail(EntropicValueatRiskView, 1.0), "1.05*prior(B)", (EP,)),
+                                   (:rlvar_views, tail(RelativisticValueatRiskView, 1.0), "1.05*prior(B)", (EP,))),
+        E in EPs
+
+        name = fam in (:cov_views, :rho_views) ? "(B, C)" : "B"
+        fit(v) = prior(E(; sets = s3, fam => views("$(name) == $(v)")), rd3)
+        ref = fit(val)
+        @test ref.kld > 1e-6
+        @test fit("cbrt(($(val))^3)").w ≈ ref.w rtol = 1e-6
+    end
+    # The value of a tail statistic at its own level.
+    pr3 = prior(EmpiricalPrior(), rd3)
+    w3 = StatsBase.pweights(fill(1 / 120, 120))
+    for View in
+        (ConditionalValueatRiskView, EntropicValueatRiskView, RelativisticValueatRiskView)
+        args = PO.ep_tail_view_prior_args(View(; views = lce("B == 0.1"), alpha = 0.1), w3)
+        value(v) = target(PO.replace_prior_views(parse_equation("C == $(v)"), pr3, s3,
+                                                 args...))
+        @test value("sqrt(prior(A)^2 + prior(B)^2)") ≈
+              hypot(value("prior(A)"), value("prior(B)")) rtol = 1e-10
+    end
+    # Integer returns become floating point before the views read them.
+    Xi = rand(StableRNG(3030), -3:4, 60, 3)
+    posterior(v, X) = prior(EP(; sets = s3, mu_views = lce(v)),
+                            ReturnsResult(; nx = rd3.nx, X = X)).w
+    v = "A == sqrt(abs(prior(A)) + 0.01)"
+    @test posterior(v, Xi) ≈ posterior(v, Float64.(Xi)) rtol = 1e-10
+    # The warning and the error reach the caller of a fit.
+    for E in (EP, MEP)
+        fit(v; kwargs...) = prior(E(; sets = s3, mu_views = lce(v)), rd3; kwargs...)
+        pr = @test_logs (:warn, r"`X` not in asset universe") match_mode = :any fit("A == sqrt(prior(X))")
+        @test iszero(pr.kld)
+        @test_throws r"`X` not in asset universe" fit("A == sqrt(prior(X))"; strict = true)
+        for strict in (false, true)
+            @test_throws DomainError fit("A == log(-prior(A))"; strict = strict)
+        end
+    end
 end
 
 @testset "A constant asset does not reach a moment view that does not name it (#2988)" begin
@@ -2668,6 +3030,111 @@ end
         end
         @test isa(err, DomainError)
         @test occursin(name, sprint(showerror, err))
+    end
+end
+
+# #3061: each pair of groups shed its departed positions by itself, so two pairs that lost
+# different positions had the same length, and a row read the reference of another row.
+@testset "The pairs of groups of one view shed the same positions (#3061)" begin
+    PO = PortfolioOptimisers
+    nx = ["A", "B", "C", "D"]
+    dict = Dict("nx" => nx, "p" => ["A", "Z", "C"], "q" => ["B", "A", "D"],
+                "r" => ["A", "B", "C"], "s" => ["C", "D", "Z"], "r2" => ["A", "B"],
+                "s2" => ["C", "D"], "l" => ["Z", "B", "Z"], "e1" => String[],
+                "e2" => String[], "u" => ["A", "B", "typo"], "t1" => ["A", "typo", "C"],
+                "t2" => ["B", "A", "D"], "t3" => ["A", "Z", "B"], "t4" => ["C", "D", "D"],
+                "f1" => ["A", "typo"], "f2" => ["B", "A"], "f3" => ["Z", "Z"],
+                "f4" => ["B", "Z"], "nx_h" => ["B", "A", "D", "C"],
+                "w1" => ["A", "B", "C", "D", "Z"], "w2" => ["C", "D", "A", "B", "A"])
+    s0 = UniverseSets(; dict = dict)
+    sz = PO.non_investable_sets(s0, ["Z"])
+    # Each pair has its own prior value, so the value names the pair that a row reads.
+    rho = [1 0.12 0.13 0.14; 0.12 1 0.23 0.24; 0.13 0.23 1 0.34; 0.14 0.24 0.34 1]
+    pr = LowOrderPrior(; X = zeros(2, 4), mu = [0.01, 0.02, 0.03, 0.04], sigma = rho)
+    function pair(v; sets = sz, key = :cov, strict = false, ledger = nothing)
+        res = PO.replace_group_by_assets(parse_equation(v), sets, false, true, true;
+                                         ledger = ledger)
+        return PO.replace_coprior_views(res, pr, sets, key; strict = strict,
+                                        ledger = ledger)
+    end
+    # With `Z` departed, `(p, q)` holds the pairs `(A, B)`, none and `(C, D)`, and `(r, s)`
+    # holds `(A, C)`, `(B, D)` and none. The first position alone holds a pair and its
+    # reference: the row on `(A, B)` reads the prior value of `(A, C)`, 0.13. The row on
+    # `(C, D)` goes with its reference `(C, Z)`.
+    for (ref, val) in
+        (("prior(r, s)", 0.13), ("0.5*prior(r, s) + 0.1", 0.165), ("prior(r, s)^2", 0.0169),
+         ("max(prior(r, s), prior(p, q))", 0.13), ("max(prior(p, q), 0.125)", 0.125),
+         ("prior(r, s) + prior(p, q)", 0.25)), key in (:cov, :rho), strict in (false, true)
+
+        ledger = String[]
+        r = @test_logs pair("(p, q) == $(ref)"; key = key, strict = strict, ledger = ledger)
+        # `(p, q)` alone keeps its two pairs.
+        rows = occursin("r, s", ref) ? ([1], [2]) : ([1, 3], [2, 4])
+        @test only(r.ij) == rows
+        @test length(r.rhs) == length(rows[1])
+        @test r.rhs[1] / only(r.coef) ≈ val rtol = 1e-12
+        # Each pair of groups records what it lost itself.
+        @test length(ledger) == 1 + count("prior(", ref)
+        @test all(startswith("1 departed member(s) of the group"), ledger)
+    end
+    # The same view with the third position alive reads each reference in its own row.
+    alive = UniverseSets(;
+                         dict = merge(dict,
+                                      Dict("s" => ["C", "D", "B"], "p" => ["A", "B", "C"],
+                                           "q" => ["B", "A", "D"])))
+    r = pair("(p, q) == prior(r, s)"; sets = alive)
+    @test only(r.ij) == ([1, 2, 3], [2, 1, 4])
+    @test r.rhs ≈ [0.13, 0.24, 0.23] rtol = 1e-12
+    # A departed asset in the universe that no group holds changes nothing.
+    ledger = String[]
+    r2 = pair("(p, q) == prior(r, s)"; sets = PO.non_investable_sets(alive, ["Y"]),
+              ledger = ledger)
+    @test (r2.rhs, r2.ij, r2.eqn) == (r.rhs, r.ij, r.eqn) && isempty(ledger)
+    # No position survives in both pairs, so the whole view goes, with no typo to report.
+    for v in ("(p, q) == prior(l, s)", "(p, q) == sqrt(prior(l, s))"),
+        strict in (false, true)
+
+        ledger = String[]
+        r = @test_logs pair(v; strict = strict, ledger = ledger)
+        @test isempty(r.vars) && isempty(r.ij)
+        @test length(ledger) == 3
+        @test occursin("`prior(l, s)`", ledger[findfirst(contains("2 departed"), ledger)])
+        @test startswith(ledger[end], "the row")
+    end
+    # Plain groups of different stated lengths raise, also when a departure makes them equal.
+    for v in ("(p, q) == prior(r2, s2)", "(p, q) == max(prior(r, s), prior(r2, s2))"),
+        strict in (false, true)
+
+        @test_throws r"different numbers of pairs" pair(v; strict = strict)
+    end
+    # `nx` and `nx_h` hold the investable assets alone, so their positions do not match those
+    # of `w1`, which held the departed asset.
+    @test_throws r"starts with `nx` holds the investable assets" pair("(nx, nx_h) == prior(w1, w2)")
+    # A typo is reported and drops the view, also at a position that a departed asset cuts:
+    # in the view, in the reference, in a function, beside the departed asset in one pair, and
+    # when no position survives.
+    for v in ("(t1, t2) == prior(t3, t4)", "(t3, t4) == prior(t1, t2)",
+              "(t3, t4) == sqrt(prior(t1, t2))", "(f1, f4) == 0.1", "(f1, f4) == prior(r2, s2)",
+              "(f1, f2) == prior(f3, s2)"), key in (:cov, :rho)
+
+        ledger = String[]
+        r = @test_logs((:warn, r"`typo` not in asset universe.*; row dropped$"),
+                       pair(v; key = key, ledger = ledger))
+        @test isempty(r.vars) && isempty(r.ij)
+        @test length(ledger) == 1 && startswith(only(ledger), "the row")
+        @test_throws r"`typo` not in asset universe" pair(v; key = key, strict = true)
+    end
+    # A group with a typo and a pair of empty groups keep their reports.
+    typo = r"`typo` not in asset universe.*; row dropped$"
+    @test isempty(@test_logs((:warn, typo), pair("(p, q) == prior(u, r)")).vars)
+    @test isempty(@test_logs((:warn, r"groups that hold no asset.*; row dropped$"),
+                             pair("(p, q) == prior(e1, e2)")).vars)
+    # A mean view sums each group over its survivors and matches no positions.
+    for (v, rhs) in (("p == prior(s)", 0.07), ("p == prior(p)", 0.04))
+        res = PO.replace_group_by_assets(parse_equation(v), sz, false, true, false)
+        r = PO.replace_prior_views(res, pr, sz, :mu)
+        @test sort(r.vars) == ["A", "C"] && r.coef == [1.0, 1.0]
+        @test r.rhs ≈ rhs rtol = 1e-12
     end
 end
 

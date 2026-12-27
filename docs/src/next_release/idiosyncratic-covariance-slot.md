@@ -17,7 +17,7 @@ Description = "The Cross-Sectional Factor Prior takes any covariance estimator f
 
 **A `ce` with no threshold changes meaning.** Before, the prior read `ce` only when `t` was above zero. Now a covariance estimator in `ce` gives the prior a full idiosyncratic covariance. Remove `ce` when you want the diagonal.
 
-**Zero changes meaning.** The old `t = 0` gave the diagonal, which is now `ce = nothing`. `ThresholdedCovariance(; t = 0)` keeps every correlation. So a grid such as `t = [0, 0.2, 0.5]` moved to `ce.t` gives a full matrix at zero with no message.
+**Zero changes meaning.** The old `t = 0` gave the diagonal, which is now `ce = nothing`. The threshold of a [`ThresholdedCovariance`](@ref) also has the default `0.0`, and there it keeps every correlation. So a grid such as `t = [0, 0.2, 0.5]` moved to `ce.t` gives a full matrix at zero with no message.
 
 **Moved paths.** `pe.t` is now `pe.ce.t`, and `pe.pdm` is now `pe.ce.pdm`, also in the keys of a tuning grid. Both paths need a [`ThresholdedCovariance`](@ref) in `ce`. With a threshold, the old `pe.ce` is now `pe.ce.ce`. A grid that keeps the key `pe.ce` replaces the whole [`ThresholdedCovariance`](@ref), so each candidate gives a full matrix with no threshold and no repair, and with no message.
 
@@ -30,7 +30,7 @@ ce = BlockDiagonalCovariance(; group = "issuer", links = nothing, weak = nothing
 CrossSectionalFactorPrior(; factors, ce)
 ```
 
-Any other covariance estimator gives its correlations with no repair. When that block has no square root, the prior warns and gives the `NaN` estimate. `ThresholdedCovariance(; ce, t = 0)` keeps the correlations and repairs the block.
+Any other covariance estimator gives its correlations with no repair. When that block has no square root, the prior warns and gives the `NaN` estimate. `ThresholdedCovariance(; ce)` keeps the correlations and repairs the block.
 
 **Results that move.** With an estimator in `ce`, the correlation now reads the idiosyncratic returns in the warm-up of the idiosyncratic variance. Before, it left them out, because the prior publishes no variance there. The numbers move for a sample in which an asset is in its warm-up, which includes the first rows of each sample. With `min_obs = 1` in `ve` they equal the numbers before, up to rounding. The variances, the expected returns and the scenarios do not move. The default prior does not move.
 

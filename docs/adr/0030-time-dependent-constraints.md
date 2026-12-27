@@ -158,6 +158,7 @@ where the position is required and neither exists — throws a structured
   original estimator is never mutated and one `TimeDependent` object may be safely shared between
   hosts (e.g. a primary and its fallback).
 - **`bind` chooses the consuming fold loop**: `TimeDependent(val, bind::Symbol = :outermost)`.
+  The constructor takes these two values: `:outermost` and `:nearest`.
   The default `:outermost` is the composition rule above — the outermost fold loop consumes the
   schedule, so an inner estimator's schedule under an outer backtest is resolved against the
   *outer* folds. `:nearest` binds the schedule to the *nearest enclosing* fold loop instead:
@@ -425,7 +426,7 @@ rule above holds for the optimisers alone.
   optimiser, so its `fit` starts with `reset_time_dependent_fields`, the reset of `_optimise`. An
   estimator with no schedule passes unchanged.
 - **The declarations moved.** `TimeDependent`, `NoDefault`, `PreviousWeightsFunction`,
-  `TimeDependentCallable`, `TD` and `TD_Option` moved to `src/01_Base/15_Online_b.jl`, because a
+  `TimeDependentCallable`, `TD` and `TD_Option` moved to `src/01_Base/15_Online_c.jl`, because a
   field bound of a moment estimator names them, and the moments load before the optimisers. The
   machinery of the fold loop stays in `03_TimeDependent.jl`.
 - **A default that reads another field reads its value outside every fold loop.** The default of
@@ -439,3 +440,82 @@ of `TylerCovariance` take none either, because `factory` replaces them at each f
 `needs_previous_weights` and `schedule_reads_previous_weights` take a method for an estimator or
 an algorithm that walks its schedules, so a `PreviousWeightsFunction` in a nested field makes the
 fold loop run in sequence, and it reads the weights of the previous fold.
+
+## Amendment (2026-12-22, #2861)
+
+[#2861](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/2861) removes `assert_stateless_schedule`.
+The online arm resolves a schedule on a field that carries a state before the step, and fits a new
+entry again. The amendment of
+that date to
+[ADR 0140](0140-a-walk-forward-declares-its-fold-fit-and-the-online-arm-threads-the-estimator-from-a-cold-start.md)
+holds the rule.
+
+## Amendment (2026-12-22, #2862)
+
+[#2862](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/2862) gives a schedule to the
+views of the priors that take views, with the machinery of the amendment of 2026-12-07.
+
+- **The fields.** The views, the view confidences, `rf`, `tau` and `sets` of the four
+  Black-Litterman priors, and the `*_views` and `sets` of `EntropyPoolingPrior` and
+  `MeucciEntropyPoolingPrior`. The views of an investor change with time, and before this change a
+  schedule of whole priors was the only way to state them.
+- **They hold no state.** The step of such a prior folds rows and reads no view, so these
+  schedules are not Step Schedules. The online arm resolves them at the fit of each fold, and it
+  folds each row once.
+- **`views` and `sets` have no value outside a fold.** `views` is a required field, and a view
+  that names an asset is wrong with no universe. So `time_dependent_field_defaults` lists both
+  with `NoDefault`, and a fit with no fold asks for the `default` of the schedule. The view fields
+  of the entropy pooling priors are optional, so there a schedule resets to `nothing`, no view.
+
+## Amendment (2026-12-24, #2992)
+
+[#2992](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/2992) replaces the rule of the
+amendment of 2026-09-22 for the `set` of `OnlinePortfolioSelection`. Fold `i` runs its whole history
+under entry `i`.
+
+The older rule ran the rows that fold `j` gained under entry `j`, and carried the allocation from
+entry to entry. Two answers followed from it, and neither was the answer of the batch arm:
+
+| Run, two assets, caps 3/5 and 1 | Fold 1 | Fold 2 |
+| --- | --- | --- |
+| Batch, expanding | `[3/5, 2/5]` | `[8/9, 1/9]` |
+| Online, the head alone | `[3/5, 2/5]` | `[3/4, 1/4]` |
+| Online, the head in a `Blend` | `[4/5, 1/5]` | `[8/9, 1/9]` |
+
+The first asset doubles at each row, the second is flat, and `BuyAndHold` starts at `[1/2, 1/2]`. A
+`Blend` gave the step no fold, so its member stepped inside the `default` of the schedule and broke
+the cap of fold 1.
+
+- **The schedule is a Step Schedule** of
+  [ADR 0140](0140-a-walk-forward-declares-its-fold-fit-and-the-online-arm-threads-the-estimator-from-a-cold-start.md).
+  The head gives `resolve_step_schedules` every schedule that its recursion reads, at any depth in
+  its `set` and in its rule. These are the schedules that the batch fold resolves there, so the
+  prior of a programme set and the forecaster of a rule are among them. The swap of #2861 then starts the head cold at a fold whose entry changes, and folds every row that the fold
+  trains on. A `Blend`, a `PreviousWeights`, a `Pipeline` and a schedule of optimisers forward that
+  function already, so each host is right with no code of its own.
+- **`online_step_fold` takes no context.** The head was the one family with a method of its own, and
+  no step now reads a schedule. The rule for a new family is on `resolve_step_schedules`: a family
+  whose online step reads a scheduled field names that field there.
+- **`rows_needed` answers for one set.** Another entry starts another state, so the seed sizes the
+  buffer for the set of the fold. The method for a schedule is gone.
+- **`bind` has a third value that a caller cannot write.** The swap puts the entry of a fold beside
+  another schedule, and no constructor may pair that entry with the entries of other folds. So the
+  other schedule binds `:threaded`, and the check at construction leaves it out. A schedule that a
+  caller marks so would lose that check, and its error would come after the solves of the first
+  fold. The constructor therefore takes `:outermost` and `:nearest` alone. `threaded_schedule`
+  writes the mark through an inner constructor with no check, as `Online` does for an Online Scheme.
+  A copy with other values keeps the `bind`, because each one goes through the `rebuild_struct` of a
+  schedule. A wrapper type in place of the value was not taken: more than one hundred methods and
+  tests ask whether a value is a `TimeDependent`, and one that misses the wrapper reads a schedule
+  as a static value.
+- **The cost** is one pass over the rows at a fold whose entry changes, which is the cost of the
+  batch arm there. A head with no schedule in its `set` and its rule pays nothing.
+
+Considered and not taken:
+
+- **The older rule with the context passed down through each host.** Batch and online still differ.
+  A `Blend` whose other member swaps folds its rows again in one block, so the head in it would
+  run all of them under one entry.
+- **Both rules, behind a type.** The maintainer ruled that the whole history under the current set
+  is the default and lands first, and that the path through the sets follows as a second form
+  ([#3012](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/3012)).

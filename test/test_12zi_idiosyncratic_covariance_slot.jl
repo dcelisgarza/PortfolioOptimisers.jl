@@ -250,7 +250,7 @@ end
         raw = @test_logs((:warn, r"has no square root"), match_mode = :any,
                          prior(ics_prior(ce), rd))
         @test ICS.prices_no_asset(raw)
-        fixed = prior(ics_prior(ThresholdedCovariance(; ce = ce, t = 0.0)), rd)
+        fixed = prior(ics_prior(ThresholdedCovariance(; ce = ce)), rd)
         i = ics_investable(fixed)
         D = fixed.rr.esigma[i, i]
         @test isposdef(D)

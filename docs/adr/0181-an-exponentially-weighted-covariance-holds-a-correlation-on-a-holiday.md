@@ -285,3 +285,11 @@ the older and larger volatility. `SharedRowVariance()` carries the covariance of
 variances. After a late listing, the covariance of `OwnRowVariance()` reads the new observations
 alone, so it can be nearer to the true one beside variances that are too large. Its correlation is
 then wrong.
+
+## Amendment (2026-12-24)
+
+**The available-case covariance takes the same two rules (#3035).** It reads them through the field
+`pair_variance` of its Coverage Policy. `SharedRowVariance()` is the default there too. The last
+amendment of
+[ADR 0117](0117-a-prior-reduces-to-the-coverage-universe-and-a-plain-moment-estimator-refuses-a-non-finite-sample.md)
+states the recursion and the reason.

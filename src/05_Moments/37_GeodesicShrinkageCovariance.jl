@@ -775,11 +775,12 @@ An inner estimator that reads the gaps of a sample returns `NaN` for an asset it
 # Algorithm
 
  1. Take the block `blk` as the assets whose variance on the diagonal of `sigma` is finite. Return `sigma` when `blk` holds no asset.
- 2. Refuse a non-finite entry inside the block with [`assert_finite_block`](@ref).
- 3. Copy the block out as `block`, or take `sigma` itself when `blk` holds every asset.
- 4. Repair `block` with [`posdef!`](@ref) under `ce.pdm`.
- 5. When `ce.alpha` is positive, write the point at `ce.alpha` on the geodesic into `block`, with [`geodesic_point`](@ref).
- 6. Write `block` back into `sigma`, and return `sigma`.
+ 2. When a variance is zero, set its row and column in the block to zero with [`zero_variance_rows!`](@ref). The correlation of a constant asset can be `NaN`, and the covariance then holds `0 * NaN` where it is zero.
+ 3. Refuse a non-finite entry inside the block with [`assert_finite_block`](@ref).
+ 4. Copy the block out as `block`, or take `sigma` itself when `blk` holds every asset.
+ 5. Repair `block` with [`posdef!`](@ref) under `ce.pdm`.
+ 6. When `ce.alpha` is positive, write the point at `ce.alpha` on the geodesic into `block`, with [`geodesic_point`](@ref).
+ 7. Write `block` back into `sigma`, and return `sigma`.
 
 # Arguments
 
@@ -788,7 +789,7 @@ An inner estimator that reads the gaps of a sample returns `NaN` for an asset it
 
 # Validation
 
-  - The block of `sigma` is finite. The function throws an `IsNonFiniteError` otherwise.
+  - The block of `sigma` is finite, once the rows and columns of its zero variances are zero. The function throws an `IsNonFiniteError` otherwise.
   - Every check of [`geodesic_point`](@ref) applies to the block.
 
 # Returns
@@ -799,12 +800,18 @@ An inner estimator that reads the gaps of a sample returns `NaN` for an asset it
 
   - [`GeodesicShrinkageCovariance`](@ref)
   - [`geodesic_point`](@ref)
+  - [`zero_variance_rows!`](@ref)
   - [`matrix_processing_block!`](@ref): the same rule for a matrix processing estimator.
 """
 function geodesic_shrinkage!(ce::GeodesicShrinkageCovariance, sigma::MatNum)
     blk = isfinite.(LinearAlgebra.diag(sigma))
     if !any(blk)
         return sigma
+    end
+    # The correlation of a constant asset can be `NaN`, so its cells are cleared before the
+    # check. The guard keeps a sample with no zero variance free of the masks (#3103).
+    if any(iszero, view(sigma, LinearAlgebra.diagind(sigma)))
+        zero_variance_rows!(sigma, blk)
     end
     assert_finite_block(view(sigma, blk, blk))
     whole = all(blk)
@@ -828,7 +835,7 @@ Computes the covariance matrix with `ce.ce`, and shrinks it towards `ce.tgt` alo
 
 # Algorithm
 
- 1. Orient `X` to `observations × assets` with [`dims_oriented`](@ref).
+ 1. Orient `X` to `observations × assets` with [`dims_oriented`](@ref), and the keywords with [`dims_oriented_keywords`](@ref).
  2. Compute `sigma` with `Statistics.cov(library_covariance_estimator(ce.ce), X; kwargs...)`.
  3. Copy `sigma` into a new `Matrix`, because step 4 writes in place and the inner estimator can return an immutable matrix.
  4. Repair and shrink the finite block of `sigma` with [`geodesic_shrinkage!`](@ref).
@@ -839,7 +846,7 @@ Computes the covariance matrix with `ce.ce`, and shrinks it towards `ce.tgt` alo
   - `ce`: The geodesic shrinkage covariance estimator.
   - $(arg_dict[:X])
   - $(arg_dict[:dims])
-  - `kwargs...`: Additional keyword arguments passed to `ce.ce`.
+  - `kwargs...`: Additional keyword arguments passed to `ce.ce`. A mask, `iv` and a matrix `groups` have the orientation of `X`.
 
 # Validation
 
@@ -858,7 +865,8 @@ Computes the covariance matrix with `ce.ce`, and shrinks it towards `ce.tgt` alo
 function Statistics.cov(ce::GeodesicShrinkageCovariance, X::MatNum; dims::Int = 1,
                         kwargs...)
     X = dims_oriented(dims, X)
-    sigma = Matrix(Statistics.cov(library_covariance_estimator(ce.ce), X; kwargs...))
+    sigma = Matrix(Statistics.cov(library_covariance_estimator(ce.ce), X;
+                                  dims_oriented_keywords(dims; kwargs...)...))
     return geodesic_shrinkage!(ce, sigma)
 end
 function Statistics.cor(ce::GeodesicShrinkageCovariance, X::MatNum; dims::Int = 1,
@@ -878,7 +886,7 @@ This method overrides the reduce-and-expand root. The inner estimator does the r
 
 # Algorithm
 
- 1. Orient `X` to `observations × assets` with [`dims_oriented`](@ref).
+ 1. Orient `X` to `observations × assets` with [`dims_oriented`](@ref), and the keywords with [`dims_oriented_keywords`](@ref).
  2. Compute `sigma` with the inner estimator, forwarding `pnl` as its third positional argument.
  3. Copy `sigma` into a new `Matrix`, because step 4 writes in place and the inner estimator can return an immutable matrix.
  4. Repair and shrink the finite block of `sigma` with [`geodesic_shrinkage!`](@ref).
@@ -890,7 +898,7 @@ This method overrides the reduce-and-expand root. The inner estimator does the r
   - $(arg_dict[:X])
   - $(arg_dict[:pnl_moment])
   - $(arg_dict[:dims])
-  - `kwargs...`: Additional keyword arguments passed to `ce.ce`.
+  - `kwargs...`: Additional keyword arguments passed to `ce.ce`. A mask, `iv` and a matrix `groups` have the orientation of `X`.
 
 # Validation
 
@@ -911,7 +919,7 @@ function Statistics.cov(ce::GeodesicShrinkageCovariance, X::MatNum,
                         pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)
     X = dims_oriented(dims, X)
     sigma = Matrix(Statistics.cov(library_covariance_estimator(ce.ce), X, pnl; dims = 1,
-                                  kwargs...))
+                                  dims_oriented_keywords(dims; kwargs...)...))
     return geodesic_shrinkage!(ce, sigma)
 end
 function Statistics.cor(ce::GeodesicShrinkageCovariance, X::MatNum,
@@ -964,7 +972,7 @@ The variance of the estimator is the diagonal of its covariance, as the matrix m
   - $(arg_dict[:X])
   - $(arg_dict[:pnl_moment])
   - $(arg_dict[:dims])
-  - `kwargs...`: Additional keyword arguments passed to `ce.ce`.
+  - `kwargs...`: Additional keyword arguments passed to `ce.ce`. A mask, `iv` and a matrix `groups` have the orientation of `X`.
 
 # Validation
 
@@ -994,7 +1002,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Compute the point-in-time variance series of a [`GeodesicShrinkageCovariance`](@ref) over an Asset Panel.
 
-When `ce.ce` is mask-aware, by [`reads_active_mask`](@ref), each row fits the panel method of `var` on the observations `1` to `t`, so it reads the gaps of the window. When `ce.ce` is plain, the series is the reduce-and-expand series of [`coverage_variance_series`](@ref).
+When `ce.ce` is mask-aware, by [`reads_active_mask`](@ref), each row fits the panel method of `var` on the observations `1` to `t`, so it reads the gaps of the window. When `ce.ce` is plain, the series is the reduce-and-expand series of [`coverage_variance_series`](@ref). A call with the keyword `groups` reads each row with [`expanding_panel_series`](@ref), because each row reads its own Known Groups.
 
 # Arguments
 
@@ -1002,7 +1010,7 @@ When `ce.ce` is mask-aware, by [`reads_active_mask`](@ref), each row fits the pa
   - $(arg_dict[:X])
   - $(arg_dict[:pnl_moment])
   - $(arg_dict[:dims])
-  - `kwargs...`: Additional keyword arguments passed to `ce.ce`.
+  - `kwargs...`: Additional keyword arguments passed to `ce.ce`. A mask, `iv` and a matrix `groups` have the orientation of `X`.
 
 # Returns
 
@@ -1016,7 +1024,9 @@ When `ce.ce` is mask-aware, by [`reads_active_mask`](@ref), each row fits the pa
 """
 function variance_series(ce::GeodesicShrinkageCovariance, X::MatNum,
                          pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)
-    return if reads_active_mask(ce) || reads_panel_fields(ce) || haskey(kwargs, :groups)
+    return if !isnothing(get(kwargs, :groups, nothing))
+        expanding_panel_series(ce, X, pnl; dims = dims, kwargs...)
+    elseif reads_active_mask(ce) || reads_panel_fields(ce)
         variance_series(ce, nothing, nothing, X, pnl; dims = dims, kwargs...)
     else
         coverage_variance_series(ce, X, pnl; dims = dims, kwargs...)
@@ -1025,8 +1035,8 @@ end
 function reads_active_mask(ce::GeodesicShrinkageCovariance)
     return reads_active_mask(ce.ce)
 end
-function reads_panel_fields(ce::GeodesicShrinkageCovariance)
-    return reads_panel_fields(ce.ce)
+function restarts_history(ce::GeodesicShrinkageCovariance)
+    return restarts_history(ce.ce)
 end
 function covers_an_asset(ce::GeodesicShrinkageCovariance, X::MatNum,
                          pnl::Option{<:AssetPanel}; kwargs...)

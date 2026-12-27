@@ -83,15 +83,16 @@ refuses an indefinite matrix and a matrix that is not Hermitian, so it hides no 
 ### The calibration warm-up of a fitted forecast is a named rule
 
 Under a cross-validation estimator in `cv`, `TargetReturnForecast` calibrates on out-of-fold
-predictions, and the estimator needs two valid samples per fold. The default of `cv` is
-`PrequentialCalibration()` since [ADR 0200](0200-a-fitted-forecast-calibrates-on-the-forecasts-it-published.md),
-and that rule needs no warm-up of its own. Below that count no prediction is out of fold, so no
-out-of-fold slope exists. The library states that with a `NaN` slope, `NaNWarmup()`, the default.
+predictions. While the valid samples do not fill the folds of the estimator, as the amendments of
+[ADR 0200](0200-a-fitted-forecast-calibrates-on-the-forecasts-it-published.md) state, no prediction
+is out of fold, so no out-of-fold slope exists. The library states that with a `NaN` slope,
+`NaNWarmup()`, the default. The default of `cv` is `PrequentialCalibration()` since ADR 0200, and
+that rule needs no warm-up of its own.
 The oracle then calibrates on the in-sample predictions of the fitted model. An in-sample slope
 is biased upward, because each prediction comes from a model that trained on its own target. But
 it is a biased estimate and not a wrong formula, so `warmup = InSampleWarmup()` gives it
 (#1512). On the fixture of 9 valid samples under five folds, the two agree to round-off. With an
-explicit cross-validation estimator below the count, the oracle refuses. That refusal rejects
+explicit cross-validation estimator in that state, the oracle refuses. That refusal rejects
 valid input, so no keyword reproduces it.
 
 ### A repair returns a positive semidefinite matrix or refuses

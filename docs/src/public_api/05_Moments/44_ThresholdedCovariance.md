@@ -4,7 +4,7 @@ Description = "Thresholded covariance, public API of PortfolioOptimisers.jl: Thr
 
 # Thresholded covariance
 
-[`ThresholdedCovariance`](@ref) wraps any covariance estimator. It keeps the variances, and it keeps each correlation whose size is above a threshold. It writes zero for each other pair, and then repairs the matrix.
+[`ThresholdedCovariance`](@ref) wraps any covariance estimator. It keeps the variances, and it keeps each correlation whose size is above a threshold. It writes zero for each other pair, and then repairs the matrix. The default threshold of zero cuts nothing, so the estimator then only repairs.
 
 ```@docs
 ThresholdedCovariance

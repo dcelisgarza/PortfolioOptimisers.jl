@@ -480,7 +480,7 @@ julia> CrossSectionalFactorPrior(; factors = ["mkt" => ConstantExposure()], lag 
       - `nothing`, the default: the idiosyncratic covariance is diagonal, and the block carries a vector.
       - A [`ThresholdedCovariance`](@ref): each correlation above a threshold stays. Its `pdm` repairs the idiosyncratic covariance. `mp.pdm` repairs a different matrix: the asset covariance, which is the sum of the systematic block and this one.
       - A [`BlockDiagonalCovariance`](@ref): the correlations inside blocks stay, such as those of the share classes of one issuer. Its `group` names a Panel Field, and the fit reads the labels over the whole panel.
-      - Any other covariance estimator: every finite correlation stays, with no repair by the prior. An indefinite matrix has no square root, and the prior then warns and gives the `NaN` estimate. `ThresholdedCovariance(; ce, t = 0)` keeps every correlation and repairs the matrix.
+      - Any other covariance estimator: every finite correlation stays, with no repair by the prior. An indefinite matrix has no square root, and the prior then warns and gives the `NaN` estimate. `ThresholdedCovariance(; ce)` keeps every correlation and repairs the matrix.
 
     The standardised returns have a mean of zero, so `centring = PreCentred()` in an exponentially weighted estimator states the fact. They divide by the variance of [`warmup_variance`](@ref), so an asset in the warm-up of `ve` has a correlation as soon as it has rows. [`gap_fill_value`](@ref) gives the value of the cell of an inactive asset. An estimator that reads gaps gives `NaN`, so the fit passes the gap and the active mask of the panel to it. A plain moment estimator gives zero. The fit then leaves out each observation with no finite cell, and writes zero into each other gap.
 
@@ -816,7 +816,7 @@ The prior states an entry exactly when the model determines it. An asset of ``\\
   - `E`: The Exogenous Series, oriented by `dims` as `X` is. The observed factors read their returns from it.
   - `iv`: Implied volatilities, written onto the rebuilt returns data.
   - `ivpa`: Implied-volatility risk-premium adjustment, written onto the rebuilt returns data.
-  - $(arg_dict[:ts]) It has one entry for each observation of `X`, and the block records the entries of the rows it fits, or `nothing`.
+  - $(arg_dict[:ts]) It has one entry for each observation of `X`, and the block records the entries of the rows it fits, or `nothing`. A [`TargetReturnForecast`](@ref) that calibrates on folds cut at dates reads it too.
   - `nx`: The names of the assets of `X`, which a wrapper prior passes on. The method does not read them and does not pass them on. The verbs that take `kwargs...` fit the factor axis, and a [`PrecomputedDistance`](@ref) there names factors.
   - $(arg_dict[:strict]) It is forwarded to the nested factor prior `pe.pe`.
   - $(arg_dict[:cache_reg])
@@ -1642,7 +1642,8 @@ function cross_sectional_benchmark_stage(pe::CrossSectionalFactorPrior, X::MatNu
     # Every Descriptor of the fit reads its Panel Fields off the returns data, so the
     # returns data is rebuilt here rather than demanded from the caller: the panel is the
     # one field of it a wrapping prior can forward, and no verb of the fit reads `nx`,
-    # `ts`, `nb` or `B`.
+    # `nb` or `B`. The Return Forecast can read `ts`, and the caller adds it for that
+    # forecast (`forecast_timestamps`).
     #
     # A `ReturnsResult` holds names for its returns, and neither a matrix nor a panel
     # states any, so the names are the column numbers. They are read nowhere. Their length
