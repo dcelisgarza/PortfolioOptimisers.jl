@@ -1403,8 +1403,9 @@ end
         a = (r(1, 2) + r(2, 3)) / 2
         late = PairwiseRows(; min_obs = 20, unfitted = BlockAverageCorrelation())
         common = CommonCorrelation(; bcor = PairwiseRows(; min_obs = 20))
-        for (bcor, want) in ((late, [r(1, 2), a, r(2, 3)]), (common, [a, a, a]),
-                             (CommonCorrelation(; measure = 0.9, bcor = pe.ce.bcor), [0.9, 0.9, 0.9]))
+        stated = CommonCorrelation(; measure = 0.9, bcor = PairwiseRows(; min_obs = 20))
+        for (bcor, want) in
+            ((late, [r(1, 2), a, r(2, 3)]), (common, fill(a, 3)), (stated, fill(0.9, 3)))
             prb = prior(fit(bcor), rdb)
             D = prb.rr.esigma[i, i]
             @test LinearAlgebra.diag(D) ≈ prb.rr.vs[end, i]
