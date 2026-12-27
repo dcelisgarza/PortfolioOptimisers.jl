@@ -1061,7 +1061,7 @@ The form has these properties, which the other two algorithms do not have.
   - The two coefficients minimise the quadratic loss ``\\alpha^2 u - 2 \\alpha (u - N/(T-N)) + 2 \\alpha \\beta w - 2 \\beta w + \\beta^2 v``. It is the loss of [bodnar2019](@cite) with its sample estimates in place of the true moments, up to a positive factor and a constant term.
   - The method computes ``\\alpha`` and ``\\beta`` separately, and they do not sum to one. The result is therefore not a point on the segment that joins ``\\hat{\\boldsymbol{\\mu}}`` and ``\\boldsymbol{b}``.
   - The ``w^2`` terms cancel, so ``\\alpha = 1 - \\frac{N}{T-N} \\frac{v}{uv - w^2}``. Thus ``\\alpha < 1`` always, and ``\\alpha < 0`` exactly when ``\\frac{N}{T-N} v > uv - w^2``. The combination then moves away from the sample mean.
-  - ``uv - w^2`` is a Cauchy-Schwarz gap in the inner product ``\\langle \\boldsymbol{x}, \\boldsymbol{y} \\rangle = \\boldsymbol{x}^\\intercal \\hat{\\mathbf{\\Sigma}}^{-1} \\boldsymbol{y}``. For a target that is not zero, it is zero exactly when the sample mean is a multiple of the target. A sample mean of zero is such a multiple. At ``N = 1`` every sample mean is such a multiple, so a one-asset sample raises a `DomainError` under all three targets.
+  - ``uv - w^2`` is a Cauchy-Schwarz gap in the inner product ``\\langle \\boldsymbol{x}, \\boldsymbol{y} \\rangle = \\boldsymbol{x}^\\intercal \\hat{\\mathbf{\\Sigma}}^{-1} \\boldsymbol{y}``. For a target that is not zero, it is zero exactly when the sample mean is a multiple of the target. A sample mean of zero is such a multiple. At ``N = 1`` every sample mean is such a multiple, so a one-asset sample of positive variance raises a `DomainError` under all three targets.
   - ``\\beta \\boldsymbol{b}`` is the projection of ``(1-\\alpha) \\hat{\\boldsymbol{\\mu}}`` onto the line through ``\\boldsymbol{b}`` in the same inner product. It depends on the direction of the target and not on its scale.
   - Every target of this file is a multiple of the vector of ones, ``\\boldsymbol{b} = c \\boldsymbol{1}``, so ``v`` scales with ``c^2`` and ``w`` with ``c``. The factor cancels in ``\\alpha`` and in ``\\beta \\boldsymbol{b}``, so targets that are not zero return the same estimate on one sample.
 
@@ -1090,6 +1090,8 @@ No source states this case. The estimate is not continuous there. The coefficien
 
 A constant asset beside other assets has a zero variance, and [`precision_quadratic_form`](@ref) gives ``q`` in the generalised inverse. The residual of one constant asset is zero, and ``q`` reads the other assets alone. With two constants that are not equal, ``q`` is infinite, and the method returns the sample mean. The same holds at a target of zero for a constant that is not zero.
 
+When every asset is constant, the covariance matrix is exactly zero, and the method returns the sample mean, as [`JamesStein`](@ref) and [`BayesStein`](@ref) do. A sample ``c \\boldsymbol{1} + \\sqrt{e} \\boldsymbol{Z}`` with a gap that is not zero has the same gap at every ``e > 0``. Its estimate differs from ``c`` by a multiple of ``\\sqrt{e}``, so it tends to the sample mean as ``e`` goes to zero.
+
 [bodnar2019](@cite) defines ``N`` for a covariance matrix with an inverse. This method extends it to a matrix with a zero variance, where all the constant assets count as one. [`shrinkage_asset_count`](@ref) states the reason.
 
 The coefficient ``\\alpha`` is Equation 6 of [bodnar2019](@cite). The coefficient ``\\beta`` is Equation 7, which divides by the quadratic form ``v`` of the target. Equation 3.45 of [cajas2025](@cite) divides by ``u`` instead. That quotient does not minimise the quadratic loss from which [bodnar2019](@cite) derives both coefficients, so this method follows [bodnar2019](@cite).
@@ -1105,16 +1107,17 @@ This method differs from Section 3 of [bodnar2019](@cite) in three ways.
  1. Compute the sample expected returns `mu` with `me.me`. Shape a vector along the axis of the assets with [`asset_axis_mean`](@ref).
  2. Compute the covariance matrix `sigma` with `me.ce`.
  3. Read `T` off `size(X)`, and count `N` with [`shrinkage_asset_count`](@ref). Swap the two dimensions when `dims` is `2`. After the check of `T > N`, a non-finite entry of `mu` or of `sigma` gives `NaN` at every asset.
- 4. Solve `sigma \\ LinearAlgebra.I` as `isigma`, or take `nothing` when `sigma` has a zero variance. Pass it to [`target_mean`](@ref), so that the [`VolatilityWeighted`](@ref) branch does not solve a second time.
- 5. Compute the value `b` that the shrinkage target holds at every asset.
- 6. Take the projection `p` of the sample mean onto the line of the target. It is the value of the [`VolatilityWeighted`](@ref) target when `b` is not zero, and zero when `b` is zero.
- 7. Subtract `p` from each sample mean to get the residual `r`, and compute its square `q` with [`precision_quadratic_form`](@ref).
- 8. Return `mu - N / (T - N) / q * r`, a row when `dims` is `1` and a column when `dims` is `2`.
+ 4. Return `mu` when `sigma` is exactly zero.
+ 5. Solve `sigma \\ LinearAlgebra.I` as `isigma`, or take `nothing` when `sigma` has a zero variance. Pass it to [`target_mean`](@ref), so that the [`VolatilityWeighted`](@ref) branch does not solve a second time.
+ 6. Compute the value `b` that the shrinkage target holds at every asset.
+ 7. Take the projection `p` of the sample mean onto the line of the target. It is the value of the [`VolatilityWeighted`](@ref) target when `b` is not zero, and zero when `b` is zero.
+ 8. Subtract `p` from each sample mean to get the residual `r`, and compute its square `q` with [`precision_quadratic_form`](@ref).
+ 9. Return `mu - N / (T - N) / q * r`, a row when `dims` is `1` and a column when `dims` is `2`.
 
 # Validation
 
   - `T > N`. This is the condition that [bodnar2019](@cite) publishes for the estimator. The term ``N/(T-N)`` is undefined at ``T = N`` and negative below it. All the constant assets count as one in `N`.
-  - `!iszero(q)`. Both coefficients divide by the Cauchy-Schwarz gap `u * v - w^2`, which is `q * v`. The residual `r` is exactly zero when every asset has the same sample mean, as at ``N = 1``, or when the sample mean is zero. The coefficient of the sample mean then has no lower bound, and the estimate grows without a bound near such a sample. The check reads the computed means, so means that only round apart do not raise. Raises a `DomainError`.
+  - `!iszero(q)`, when `sigma` is not zero. Both coefficients divide by the Cauchy-Schwarz gap `u * v - w^2`, which is `q * v`. The residual `r` is exactly zero when every asset has the same sample mean, as at ``N = 1``, or when the sample mean is zero. The coefficient of the sample mean then has no lower bound, and the estimate grows without a bound near such a sample. The check reads the computed means, so means that only round apart do not raise. Raises a `DomainError`.
 
 # Related
 
@@ -1149,6 +1152,10 @@ function Statistics.mean(me::ShrunkExpectedReturns{<:Any, <:Any, <:BodnarOkhrinP
     # As in the James-Stein form, a non-finite moment gives the `NaN` mean (#2607).
     if !all(isfinite, sigma) || !all(isfinite, mu)
         return fill(convert(promote_type(eltype(mu), eltype(sigma)), NaN), size(mu))
+    end
+    # As in the James-Stein form, an exactly zero covariance gives the sample mean (#3155).
+    if iszero(sigma)
+        return convert.(promote_type(eltype(mu), eltype(sigma)), mu)
     end
     isigma = isnothing(msk) ? sigma \ LinearAlgebra.I : nothing
     vm = vec(mu)
@@ -1292,12 +1299,13 @@ The count comes from the covariance matrix that the mean method reads, the one o
 
 The check states a limit, and it never raises. The prior calls it outside its `try`, and an error of a fit here stops that prior. Without the fit, the prior gives the `NaN` estimate.
 
-The count stays `p` in four cases:
+The count stays `p` in three cases:
 
   - Fewer than two covered columns are constant over the window. Nothing is fitted. A `me.ce` that reads fewer rows can still give a zero variance there, and the check then gives its cause, which is the safe answer.
   - `me.ce` reads an implied volatility, which the check does not hold.
-  - `me.me` or `me.ce` has a row cause of its own, or a fit raises an error. An `InterruptException` is raised again.
-  - No variance is positive and all the sample means are equal. The mean method then has no estimate, except under a [`MeanSquaredError`](@ref) target with means that are not zero, where it returns the sample mean. The check gives its cause there too, which is the safe answer.
+  - `me.me` or `me.ce` has a row cause of its own, or the fit of `me.ce` raises an error. An `InterruptException` is raised again.
+
+When every covered asset is constant, the count is one, and the mean method returns the sample mean.
 
 # Arguments
 
@@ -1346,7 +1354,7 @@ The function states a limit of a fit, and it never raises. When `me.me` or `me.c
 
 # Returns
 
-  - `n::Int`: The count of [`shrinkage_asset_count`](@ref), or `p` when there is a row cause, an error or no estimate.
+  - `n::Int`: The count of [`shrinkage_asset_count`](@ref), or `p` when there is a row cause or an error.
 
 # Related
 
@@ -1366,13 +1374,8 @@ function bop_fitted_asset_count(me::ShrunkExpectedReturns, X::MatNum,
             return p
         end
         Xc = X[:, findall(cvg)]
-        msk = positive_variance_mask(Statistics.cov(library_covariance_estimator(me.ce),
-                                                    Xc))
-        if !isnothing(msk) && !any(msk) && allequal(Statistics.mean(me.me, Xc))
-            p
-        else
-            shrinkage_asset_count(msk, p)
-        end
+        sigma = Statistics.cov(library_covariance_estimator(me.ce), Xc)
+        shrinkage_asset_count(positive_variance_mask(sigma), p)
     catch err
         if err isa InterruptException
             rethrow()

@@ -6,7 +6,7 @@
 [provenance]
 julia = "1.13.5"
 julia_syntax = "1.0.2"
-commit = "c38519cda7"
+commit = "9f412be4e7"
 
 [file]
 "ext/PortfolioOptimisersCovarianceEstimationExt.jl" = { code = 144 }
@@ -123,7 +123,7 @@ commit = "c38519cda7"
 "src/05_Moments/12_DetoneCovariance.jl" = { code = 12 }
 "src/05_Moments/13_ProcessedCovariance.jl" = { code = 13 }
 "src/05_Moments/14_PortfolioOptimisersCovariance.jl" = { code = 276 }
-"src/05_Moments/15_ShrunkExpectedReturns.jl" = { code = 208 }
+"src/05_Moments/15_ShrunkExpectedReturns.jl" = { code = 262 }
 "src/05_Moments/16_EquilibriumExpectedReturns.jl" = { code = 36 }
 "src/05_Moments/17_ExcessExpectedReturns.jl" = { code = 21 }
 "src/05_Moments/18_Coskewness.jl" = { code = 142 }
