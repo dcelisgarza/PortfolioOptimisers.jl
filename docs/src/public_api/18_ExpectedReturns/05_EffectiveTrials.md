@@ -16,7 +16,7 @@ LiJiTrials
 GalweyTrials
 CentredGalweyTrials
 number_effective_trials
-deflated_sharpe_ratio(x::VecNum_MatNum, R::MatNum; rf::Number = 0, ntrials::Union{Number, AbstractEffectiveTrialsEstimator} = MatchedMaximumTrials())
+deflated_sharpe_ratio(x::VecNum_MatNum, R::MatNum; rf::Number = 0, ntrials::Union{Number, AbstractEffectiveTrialsEstimator} = MatchedMaximumTrials(), constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
 ```
 
 ## References

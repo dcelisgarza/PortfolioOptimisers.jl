@@ -642,3 +642,57 @@ end
     @test_throws PortfolioOptimisers.IsEmptyError deflated_sharpe_ratio(x, ones(500, 2))
     @test_throws DomainError deflated_sharpe_ratio(x, R; ntrials = 0.5)
 end
+
+# The Sharpe ratios, the count and the dispersion read one set of trials. A count that keeps a
+# cash trial divides its round-off by itself, and takes it as one more independent trial.
+@testset "A trial that is constant to round-off" begin
+    PO = PortfolioOptimisers
+    rng = StableRNG(42)
+    R = trials_with_correlation(rng, 500, grouped_correlation(10, 10, 0.9, 0.0))
+    x = R[:, argmax(vec(mean(R; dims = 1) ./ std(R; dims = 1)))]
+    cash = [isodd(t) ? 0.3 / 1000 : (0.1 + 0.2) / 1000 for t in 1:500]
+    @test std(cash) > 0
+    @test number_effective_trials(AllTrials(), hcat(R, cash)) === 100
+    for est in
+        (AllTrials(), MeanCorrelationTrials(), NyholtTrials(), LiJiTrials(), GalweyTrials(),
+         CentredGalweyTrials(), MatchedMaximumTrials(; n_sim = 100, seed = 1))
+        @test isapprox(number_effective_trials(est, hcat(R, cash)),
+                       number_effective_trials(est, R); rtol = 1e-10)
+        @test isapprox(deflated_sharpe_ratio(x, hcat(R, cash); ntrials = est),
+                       deflated_sharpe_ratio(x, R; ntrials = est); rtol = 1e-10)
+    end
+    # A spread between the bounds of the two rules, about 7e-16 and 1.1e-13. The rule reaches
+    # the Sharpe ratios and the count together.
+    count = EntryCountRoundOff()
+    fuzz = [0.0003 + (isodd(t) ? 1e-14 : -1e-14) for t in 1:500]
+    F = hcat(R, fuzz)
+    @test number_effective_trials(AllTrials(), F) === 101
+    for est in
+        (AllTrials(), MeanCorrelationTrials(), NyholtTrials(), LiJiTrials(), GalweyTrials(),
+         CentredGalweyTrials(), MatchedMaximumTrials(; n_sim = 100, seed = 1), 12.5)
+        @test isapprox(number_effective_trials(est, F; constant = count),
+                       number_effective_trials(est, R); rtol = 1e-10)
+        @test isapprox(deflated_sharpe_ratio(x, F; ntrials = est, constant = count),
+                       deflated_sharpe_ratio(x, R; ntrials = est); rtol = 1e-10)
+    end
+    # The selected series meets the same rule.
+    y = 0.0003 .+ 1e-14 .* randn(rng, 500)
+    @test isnan(deflated_sharpe_ratio(y, F; ntrials = AllTrials(), constant = count))
+    @test !isnan(deflated_sharpe_ratio(y, F; ntrials = AllTrials()))
+    # A rule of the user reaches the count.
+    @test number_effective_trials(AllTrials(), F;
+                                  constant = ConstantBelowDistance(1e-13)) === 100
+    # A trial has a column of loadings exactly when it has a Sharpe ratio.
+    G = hcat(R[:, 1:6], cash, fuzz)
+    G[1:3:end, 2] .= NaN
+    G[1:450, 3] .= NaN
+    G[3:end, 4] .= NaN
+    G[1:3:end, 7] .= NaN
+    G[1:100, 8] .= NaN
+    for (r, n) in ((PriceRatioRoundOff(), 6), (count, 5))
+        srs = [PO.sharpe_ratio_moments(g, 0; constant = r)[2] for g in eachcol(G)]
+        @test Base.count(!isnan, srs) == n
+        @test size(PO.trial_null_loadings(G; constant = r), 2) == n
+    end
+    @test_throws PO.IsEmptyError number_effective_trials(AllTrials(), hcat(cash, cash))
+end

@@ -13,12 +13,13 @@ To implement a new count that works seamlessly with the library, subtype `Abstra
 
 ## Count method
 
-  - `number_effective_trials(est::AbstractEffectiveTrialsEstimator, R::MatNum) -> Number`: Counts the trials of a search from their returns.
+  - `number_effective_trials(est::AbstractEffectiveTrialsEstimator, R::MatNum; constant::AbstractConstantSeriesRule) -> Number`: Counts the trials of a search from their returns. [`deflated_sharpe_ratio`](@ref) always passes `constant`, so the method must accept the keyword.
 
 ### Arguments
 
   - `est`: Concrete subtype instance.
   - $(arg_dict[:R_trials])
+  - $(arg_dict[:constant_series])
 
 ### Returns
 
@@ -30,7 +31,8 @@ To implement a new count that works seamlessly with the library, subtype `Abstra
 julia> struct HalfTrials <: PortfolioOptimisers.AbstractEffectiveTrialsEstimator end
 
 julia> function PortfolioOptimisers.number_effective_trials(::HalfTrials,
-                                                            R::PortfolioOptimisers.MatNum)
+                                                            R::PortfolioOptimisers.MatNum;
+                                                            kwargs...)
            return max(1, size(R, 2) / 2)
        end
 
@@ -97,7 +99,7 @@ The law of ``\\boldsymbol{z}`` is symmetric about zero, and ``\\mathbb{E}[\\max_
 
 # Algorithm
 
- 1. Compute the matrix of the trials with [`trial_null_loadings`](@ref). When it holds one trial, the count is one.
+ 1. Compute the matrix of the trials with [`trial_null_loadings`](@ref) under the rule `constant` of the call. When it holds one trial, the count is one.
  2. When the matrix has more rows than columns, replace it with the triangular factor of its QR factorisation. The draws keep their law, and each one costs less.
  3. Take `n_sim` draws with [`null_maximum_and_dispersion`](@ref), to get `a`, the expected maximum, and `s`, the expected dispersion.
  4. When `a` is not above the rounding error of the draws, every trial has the same draws, and the count is one. This is the case for equal trials, and for trials whose returns differ by a constant.
@@ -444,7 +446,8 @@ julia> round(number_effective_trials(CentredGalweyTrials(), R); digits = 4)
 """
 struct CentredGalweyTrials <: AbstractEffectiveTrialsEstimator end
 """
-    trial_null_loadings(R::MatNum) -> MatNum
+    trial_null_loadings(R::MatNum;
+                        constant::AbstractConstantSeriesRule = PriceRatioRoundOff()) -> MatNum
 
 Return the matrix that maps one standard normal number for each observation to the Sharpe ratios of trials with no skill.
 
@@ -453,13 +456,14 @@ Column ``i`` holds ``(r_{ti} - \\bar{r}_{i}) / (T_{i} s_{i})``, the terms of the
 # Algorithm
 
  1. Check `R`, as `# Validation` states.
- 2. For each trial, drop the `NaN` entries, and take the sample mean with [`sample_mean`](@ref) and the corrected sample standard deviation.
- 3. When the trial has fewer than three entries, or its standard deviation is not positive, it has no Sharpe ratio, and the function drops it. [`sharpe_ratio_moments`](@ref) applies the same rule.
+ 2. For each trial, drop the `NaN` entries. When fewer than three remain, drop the trial.
+ 3. Take the sample mean and the corrected sample standard deviation of the trial with [`sample_mean_std`](@ref) under `constant`. A trial that is constant to round-off has a standard deviation of exactly zero. When it is not positive, drop the trial. [`sharpe_ratio_moments`](@ref) makes the same two checks, and a trial has a column here exactly when it has a Sharpe ratio there.
  4. Otherwise subtract the mean from the returns, divide by the product of the count and the standard deviation, and write zero at each gap.
 
 # Arguments
 
   - $(arg_dict[:R_trials])
+  - $(arg_dict[:constant_series])
 
 # Validation
 
@@ -475,8 +479,10 @@ Column ``i`` holds ``(r_{ti} - \\bar{r}_{i}) / (T_{i} s_{i})``, the terms of the
   - [`MatchedMaximumTrials`](@ref)
   - [`trial_correlation`](@ref)
   - [`sharpe_ratio_moments`](@ref)
+  - [`sample_mean_std`](@ref)
 """
-function trial_null_loadings(R::MatNum)
+function trial_null_loadings(R::MatNum;
+                             constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
     @argcheck(!any(isinf, R), IsNonFiniteError("R must not hold an infinite entry"))
     L = zeros(typeof(sqrt(one(eltype(R)))), size(R))
     k = firstindex(L, 2) - 1
@@ -486,19 +492,19 @@ function trial_null_loadings(R::MatNum)
         if T < 3
             continue
         end
-        m = sample_mean(x)
-        s = std(x; mean = m)
+        m, s = sample_mean_std(x, one(eltype(R)); constant = constant)
         if s > zero(s)
             k += 1
             view(L, :, k) .= ifelse.(isnan.(r), zero(s), (r .- m) ./ (T * s))
         end
     end
     @argcheck(k > 0,
-              IsEmptyError("R must hold at least one trial with a Sharpe ratio, a column with three entries that are not NaN and a positive standard deviation"))
+              IsEmptyError("R must hold at least one trial with a Sharpe ratio, a column with three entries that are not NaN and a spread above their round-off"))
     return view(L, :, 1:k)
 end
 """
-    trial_correlation(R::MatNum) -> MatNum
+    trial_correlation(R::MatNum;
+                      constant::AbstractConstantSeriesRule = PriceRatioRoundOff()) -> MatNum
 
 Return the correlation matrix of the Sharpe ratios of the trials of a search.
 
@@ -507,6 +513,7 @@ With no gap it is the sample correlation matrix of the returns. With gaps, a pai
 # Arguments
 
   - $(arg_dict[:R_trials])
+  - $(arg_dict[:constant_series])
 
 # Validation
 
@@ -523,8 +530,9 @@ With no gap it is the sample correlation matrix of the returns. With gaps, a pai
   - [`MeanCorrelationTrials`](@ref)
   - [`NyholtTrials`](@ref)
 """
-function trial_correlation(R::MatNum)
-    L = trial_null_loadings(R)
+function trial_correlation(R::MatNum;
+                           constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
+    L = trial_null_loadings(R; constant = constant)
     C = L' * L
     return StatsBase.cov2cor!(C, sqrt.(LinearAlgebra.diag(C)))
 end
@@ -663,18 +671,21 @@ function galwey_count(l::VecNum)
     return max(n, one(n))
 end
 """
-    number_effective_trials(est::AbstractEffectiveTrialsEstimator, R::MatNum) -> Number
-    number_effective_trials(n::Number, R::MatNum) -> Number
+    number_effective_trials(est::AbstractEffectiveTrialsEstimator, R::MatNum;
+                            constant::AbstractConstantSeriesRule = PriceRatioRoundOff()) -> Number
+    number_effective_trials(n::Number, R::MatNum; kwargs...) -> Number
 
 Count the trials of a search from their returns, as the estimator `est` counts them.
 
-[`deflated_sharpe_ratio`](@ref) and [`expected_max_sharpe_ratio`](@ref) read the count. A trial that has no Sharpe ratio, such as a constant series, does not count. A number is its own count.
+[`deflated_sharpe_ratio`](@ref) and [`expected_max_sharpe_ratio`](@ref) read the count. A trial that has no Sharpe ratio, such as a constant series, does not count. The rule `constant` decides which series is constant, and the same rule in [`deflated_sharpe_ratio`](@ref) and in [`sharpe_ratio_moments`](@ref) keeps the same trials. A number is its own count.
 
 # Arguments
 
   - `est`: A concrete subtype of [`AbstractEffectiveTrialsEstimator`](@ref), such as [`MatchedMaximumTrials`](@ref).
   - `n`: Number of independent trials that the caller states.
   - $(arg_dict[:R_trials])
+  - $(arg_dict[:constant_series])
+  - `kwargs...`: Ignored. The method on a number takes the keyword `constant` of the other methods.
 
 # Validation
 
@@ -705,28 +716,32 @@ julia> round(number_effective_trials(LiJiTrials(), R); digits = 4)
   - [`implied_independent_trials`](@ref): The closed form of [`MeanCorrelationTrials`](@ref), from a count and a mean correlation.
   - [`number_effective_assets`](@ref)
 """
-function number_effective_trials(n::Number, ::MatNum)
+function number_effective_trials(n::Number, ::MatNum; kwargs...)
     return n
 end
-function number_effective_trials(::AllTrials, R::MatNum)
-    return size(trial_null_loadings(R), 2)
+function number_effective_trials(::AllTrials, R::MatNum;
+                                 constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
+    return size(trial_null_loadings(R; constant = constant), 2)
 end
-function number_effective_trials(::MeanCorrelationTrials, R::MatNum)
-    C = trial_correlation(R)
+function number_effective_trials(::MeanCorrelationTrials, R::MatNum;
+                                 constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
+    C = trial_correlation(R; constant = constant)
     M = size(C, 1)
     # `rho + (1 - rho) M`, with the mean `rho` of the entries off the unit diagonal. The sum of
     # the entries is not negative, so the count needs no check at `rho = -1 / (M - 1)`.
     return 1 + M - sum(C) / M
 end
-function number_effective_trials(::NyholtTrials, R::MatNum)
-    C = trial_correlation(R)
+function number_effective_trials(::NyholtTrials, R::MatNum;
+                                 constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
+    C = trial_correlation(R; constant = constant)
     M = size(C, 1)
     # The sum of the squared entries is the sum of the squared eigenvalues, so the variance
     # of the eigenvalues needs no eigendecomposition.
     return 1 + M - sum(abs2, C) / M
 end
-function number_effective_trials(::LiJiTrials, R::MatNum)
-    l, tol = trial_spectrum(trial_correlation(R))
+function number_effective_trials(::LiJiTrials, R::MatNum;
+                                 constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
+    l, tol = trial_spectrum(trial_correlation(R; constant = constant))
     return sum(l) do x
         # The count jumps at each integer, so an eigenvalue within the noise of one is it.
         y = round(x)
@@ -734,12 +749,14 @@ function number_effective_trials(::LiJiTrials, R::MatNum)
         return (v >= one(v)) + v - floor(v)
     end
 end
-function number_effective_trials(::GalweyTrials, R::MatNum)
-    l, _ = trial_spectrum(trial_correlation(R))
+function number_effective_trials(::GalweyTrials, R::MatNum;
+                                 constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
+    l, _ = trial_spectrum(trial_correlation(R; constant = constant))
     return galwey_count(l)
 end
-function number_effective_trials(::CentredGalweyTrials, R::MatNum)
-    C = trial_correlation(R)
+function number_effective_trials(::CentredGalweyTrials, R::MatNum;
+                                 constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
+    C = trial_correlation(R; constant = constant)
     M = size(C, 1)
     mu = mean(C; dims = 1)
     C .= C .- mu .- mu' .+ mean(mu)
@@ -750,8 +767,9 @@ function number_effective_trials(::CentredGalweyTrials, R::MatNum)
     l, _ = trial_spectrum(C)
     return galwey_count(l)
 end
-function number_effective_trials(est::MatchedMaximumTrials, R::MatNum)
-    L = trial_null_loadings(R)
+function number_effective_trials(est::MatchedMaximumTrials, R::MatNum;
+                                 constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
+    L = trial_null_loadings(R; constant = constant)
     T, M = size(L)
     u = one(eltype(L))
     if isone(M)
@@ -765,18 +783,19 @@ function number_effective_trials(est::MatchedMaximumTrials, R::MatNum)
 end
 """
     deflated_sharpe_ratio(x::VecNum_MatNum, R::MatNum; rf::Number = 0,
-                          ntrials::Union{Number, AbstractEffectiveTrialsEstimator} = MatchedMaximumTrials())
+                          ntrials::Union{Number, AbstractEffectiveTrialsEstimator} = MatchedMaximumTrials(),
+                          constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
 
 Compute the Deflated Sharpe Ratio of the best of several trials from the returns of every trial.
 
-The method computes the Sharpe ratio of each trial, counts the trials with `ntrials`, and gives both to the method that reads the Sharpe ratios. The default count draws random numbers. Two calls differ a little, unless the estimator holds a `seed`. Every quantity is per period, and `x` and `R` must have one frequency.
+The method computes the Sharpe ratio of each trial, counts the trials with `ntrials`, and gives both to the method that reads the Sharpe ratios. One rule `constant` decides which trials have a Sharpe ratio, for the dispersion and for the count. The default count draws random numbers. Two calls differ a little, unless the estimator holds a `seed`. Every quantity is per period, and `x` and `R` must have one frequency.
 
 # Algorithm
 
  1. Check `R` and `rf`, as `# Validation` states.
- 2. Compute `srs`, the sample Sharpe ratio of each column of `R` against `rf`, with [`sharpe_ratio_moments`](@ref). A column with no Sharpe ratio gives a `NaN`.
- 3. Count the trials with [`number_effective_trials`](@ref).
- 4. Compute the ratio with the method of [`deflated_sharpe_ratio`](@ref) on `srs`, which drops each `NaN`.
+ 2. Compute `srs`, the sample Sharpe ratio of each column of `R` against `rf`, with [`sharpe_ratio_moments`](@ref) under `constant`. A column with no Sharpe ratio gives a `NaN`.
+ 3. Count the trials with [`number_effective_trials`](@ref) under `constant`.
+ 4. Compute the ratio with the method of [`deflated_sharpe_ratio`](@ref) on `srs` under `constant`, which drops each `NaN`.
 
 # Arguments
 
@@ -784,6 +803,7 @@ The method computes the Sharpe ratio of each trial, counts the trials with `ntri
   - $(arg_dict[:R_trials]) The selected trial is one of them.
   - $(arg_dict[:rf]) It defaults to `0`, in the frequency of `x`.
   - `ntrials`: An estimator of the family of [`AbstractEffectiveTrialsEstimator`](@ref), or the number of independent trials. It defaults to [`MatchedMaximumTrials`](@ref), the count that belongs to the dispersion across the trials. [`AllTrials`](@ref) counts each trial.
+  - $(arg_dict[:constant_series])
 
 # Validation
 
@@ -815,18 +835,20 @@ julia> round(deflated_sharpe_ratio(R[:, 1], R; ntrials = AllTrials()); digits = 
   - [`number_effective_trials`](@ref)
   - [`expected_max_sharpe_ratio`](@ref)
   - [`probabilistic_sharpe_ratio`](@ref)
+  - [`multiple_testing_hurdle`](@ref): The hurdle for the t-statistic of each trial of the search.
 
 # References
 
   - $(ref_dict[:bailey2014deflated]) Equation 2.
 """
 function deflated_sharpe_ratio(x::VecNum_MatNum, R::MatNum; rf::Number = 0,
-                               ntrials::Union{Number, AbstractEffectiveTrialsEstimator} = MatchedMaximumTrials())
+                               ntrials::Union{Number, AbstractEffectiveTrialsEstimator} = MatchedMaximumTrials(),
+                               constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
     @argcheck(!any(isinf, R), IsNonFiniteError("R must not hold an infinite entry"))
     @argcheck(isfinite(rf), IsNonFiniteError("rf must be finite, got $rf"))
-    srs = [sharpe_ratio_moments(r, rf)[2] for r in eachcol(R)]
-    return deflated_sharpe_ratio(x, srs; rf = rf,
-                                 ntrials = number_effective_trials(ntrials, R))
+    srs = [sharpe_ratio_moments(r, rf; constant = constant)[2] for r in eachcol(R)]
+    n = number_effective_trials(ntrials, R; constant = constant)
+    return deflated_sharpe_ratio(x, srs; rf = rf, ntrials = n, constant = constant)
 end
 
 export MatchedMaximumTrials, AllTrials, MeanCorrelationTrials, NyholtTrials, LiJiTrials,
