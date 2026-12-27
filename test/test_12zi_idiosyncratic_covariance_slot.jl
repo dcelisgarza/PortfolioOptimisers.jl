@@ -243,9 +243,9 @@ end
         @test_throws r"holds no Panel Field named `not_there`" prior(ics_prior(bad), rd)
     end
 
-    @testset "A plain estimator with an indefinite block gives the `NaN` estimate, and a threshold of zero repairs it" begin
-        # The prior repairs no plain estimator. The threshold of zero keeps each correlation
-        # that is not zero and repairs the block.
+    @testset "A plain estimator with an indefinite block gives the `NaN` estimate, and the default threshold of zero repairs it" begin
+        # The prior repairs no plain estimator. The default threshold of zero cuts nothing and
+        # repairs the block.
         ce = IcsIndefiniteCov()
         raw = @test_logs((:warn, r"has no square root"), match_mode = :any,
                          prior(ics_prior(ce), rd))
