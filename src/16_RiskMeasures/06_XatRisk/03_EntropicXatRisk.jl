@@ -327,7 +327,7 @@ Where:
   - ``u_i``: Variable of observation ``i`` in the exponential cone programme.
   - $(math_dict[:K_exp])
 
-With observation weights ``\\boldsymbol{w}``, the radius term reads ``\\alpha W_{T}`` in place of ``\\alpha T``, and the budget row reads ``\\boldsymbol{w}^\\intercal \\boldsymbol{u} \\leq z``. The natural logarithm takes the total weight out of the sum, so the measure is that of the probabilities ``w_t / W_{T}``. A positive weight so small that its probability is zero in the data type gives `NaN`. Give the returns and the weights in a wider type, such as `BigFloat`, for such weights.
+With observation weights ``\\boldsymbol{w}``, the radius term reads ``\\alpha W_{T}`` in place of ``\\alpha T``, and the budget row reads ``\\boldsymbol{w}^\\intercal \\boldsymbol{u} \\leq z``. The natural logarithm takes the total weight out of the sum, so the measure is that of the probabilities ``w_t / W_{T}``. A positive weight so small that its probability is zero in the data type can give `NaN`. Give the returns and the weights in a wider type, such as `BigFloat`, for such weights.
 
 Where:
 
