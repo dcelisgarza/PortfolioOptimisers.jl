@@ -1316,8 +1316,7 @@ function absolute_drawdown_vec(x::VecNum)
     return dd
 end
 """
-    best_positive_weight_loss(x::VecNum, ::Nothing) -> Number
-    best_positive_weight_loss(x::VecNum, w::VecNum) -> Number
+$(DocStringExtensions.TYPEDSIGNATURES)
 
 Return the smallest loss of `x` among the observations with positive weight.
 
@@ -1326,7 +1325,7 @@ This is the value of an empirical quantile at significance level one, where the 
 # Arguments
 
   - `x`: Return or drawdown series. A loss is a negative entry. Not modified.
-  - `w`: Resolved observation weights from [`checked_observation_weights`](@ref), or `nothing`. The weights have at least one positive entry.
+  - `w`: Resolved observation weights from [`checked_observation_weights`](@ref). They have at least one positive entry.
 
 # Returns
 
@@ -1337,9 +1336,6 @@ This is the value of an empirical quantile at significance level one, where the 
   - [`worst_positive_weight_loss`](@ref)
   - [`checked_observation_weights`](@ref)
 """
-function best_positive_weight_loss(x::VecNum, ::Nothing)
-    return zero_safe_neg(maximum(x))
-end
 function best_positive_weight_loss(x::VecNum, w::VecNum)
     return zero_safe_neg(maximum(x[t] for t in axes(x, 1) if zero(w[t]) < w[t]))
 end
