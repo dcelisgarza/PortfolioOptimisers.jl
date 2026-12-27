@@ -152,7 +152,8 @@ end
                     rows::VecInt, min_obs) -> Tuple
     refit_estimator(ce::WindowedCovariance, rows::VecInt, min_obs) -> Tuple
     refit_estimator(ce::Union{PortfolioOptimisersCovariance, CorrelationCovariance,
-                              GeodesicShrinkageCovariance}, rows::VecInt, min_obs) -> Tuple
+                              GeodesicShrinkageCovariance, GraphicalLassoCovariance},
+                    rows::VecInt, min_obs) -> Tuple
 
 Return the covariance estimator that a refit runs, and the observations that it selects from.
 
@@ -205,8 +206,8 @@ function refit_estimator(ce::WindowedCovariance, rows::VecInt,
     return rebuild_struct(ce, (; ce = inner, window = nothing)), rows
 end
 function refit_estimator(ce::Union{PortfolioOptimisersCovariance, CorrelationCovariance,
-                                   GeodesicShrinkageCovariance}, rows::VecInt,
-                         min_obs::Option{<:AbstractCountOrFraction})
+                                   GeodesicShrinkageCovariance, GraphicalLassoCovariance},
+                         rows::VecInt, min_obs::Option{<:AbstractCountOrFraction})
     inner, rows = refit_estimator(ce.ce, rows, min_obs)
     return inner === ce.ce ? ce : rebuild_struct(ce, (; ce = inner)), rows
 end

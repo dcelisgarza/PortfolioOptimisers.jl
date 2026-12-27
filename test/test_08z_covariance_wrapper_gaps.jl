@@ -459,6 +459,12 @@ end
             inner = Covariance(; cvg = CoveragePolicy(; alg = alg))
             @test PO.restarts_history(wrap(inner)) == PO.restarts_history(inner)
         end
+        # A refit of a block estimator resolves the window of the inner estimator one time, and
+        # lowers its `min_obs` to the count that the rule asks for.
+        ce, rows = PO.refit_estimator(wrap(windowed(ExpWeightedCovariance(; min_obs = 30))),
+                                      1:T, CountOf(5))
+        @test isnothing(ce.ce.window) && ce.ce.ce.min_obs == 5
+        @test rows == (1:T)[PO.get_window(windowed(PLAIN).window, 1:T)]
         # The window of the inner estimator leaves the warm-up of the beta, or it does not. A
         # correlation has no variance to read, whatever its window is.
         @test_throws ArgumentError ExpWeightedResidualVolatility(; ce = wrap(PLAIN))
