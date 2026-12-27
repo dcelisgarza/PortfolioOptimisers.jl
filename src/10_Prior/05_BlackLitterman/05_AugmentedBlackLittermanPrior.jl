@@ -153,6 +153,7 @@ The views that resolve names against an axis are the only views that need that a
   - If `a_constant` or `f_constant` names its ratios, `!isnothing(sets)`.
   - If `tau` is not `nothing`, `tau > 0`.
   - Each entry of a schedule meets the rules, see [`assert_time_dependent_substitution`](@ref). The rebuild at each fold checks the rules again.
+  - No moment estimator or regression that the prior holds has a [`FoldOnStep`](@ref) in its tree, see [`assert_fold_rule_place`](@ref). An `ArgumentError` is thrown otherwise.
   - `x_src` is `nothing`, `DataSource()` or `ExcessSource()`, see [`assert_returns_source`](@ref).
   - The `x_src` of `a_pe`, `f_pe`, `re` is `nothing`, because the prior picks the returns that it reads, see [`assert_inner_reader`](@ref).
 
@@ -391,6 +392,7 @@ This prior has no exact incremental recursion, and it takes the online step by a
         assert_inner_reader(a_pe, :a_pe, :AugmentedBlackLittermanPrior)
         assert_inner_reader(f_pe, :f_pe, :AugmentedBlackLittermanPrior)
         assert_inner_reader(re, :re, :AugmentedBlackLittermanPrior)
+        assert_fold_rule_place(re, :re, "AugmentedBlackLittermanPrior")
         if !isnothing(w)
             @argcheck(!isempty(w), IsEmptyError("w cannot be empty"))
         end

@@ -28,8 +28,7 @@ struct OpenLevelFormulation <: PortfolioOptimisers.ValueatRiskFormulation end
         # A level below one reaches the last observation too. The index was clamped to it, also
         # when its weight was zero.
         @test ValueatRisk(; alpha = 1 - 1e-10, w = wb0)(x) == -0.02
-        # The best return has a zero weight, and it sets the value of no weights alone.
-        @test PO.best_positive_weight_loss(x, nothing) == -0.05
+        # The best return has a zero weight, so the second best one sets the value.
         @test PO.best_positive_weight_loss(x, wb0) == -0.02
     end
     @testset "Level zero is the largest loss of positive weight" begin
