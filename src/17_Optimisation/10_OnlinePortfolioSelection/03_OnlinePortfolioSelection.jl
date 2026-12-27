@@ -634,7 +634,7 @@ function fold_online_rows(opt::OnlinePortfolioSelection,
                           state::OnlinePortfolioSelectionState, rd::ReturnsResult,
                           set::AbstractAllocationSet)
     R = benchmark_relative_returns(rd, opt.x_src)
-    amsk = step_active_mask(rd)
+    amsk = step_active_mask(opt, rd, set)
     w, st, X, n = state.w, state.st, state.X, state.n
     last_amsk = state.amsk
     hold = state.hold
@@ -650,6 +650,11 @@ function fold_online_rows(opt::OnlinePortfolioSelection,
                                          nb = state.nb, pnl = state.pnl, amsk = last_amsk,
                                          ts = fold_column(state.ts, rd.ts, nothing),
                                          hold = hold, fbr = state.fbr)
+end
+function step_reads_estimation_mask(opt::OnlinePortfolioSelection, set = opt.set)::Bool
+    return reads_estimation_mask(set) ||
+           any(f -> !(f in (:set, :fees, :fb)) && reads_estimation_mask(getfield(opt, f)),
+               fieldnames(typeof(opt)))
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -1005,7 +1010,7 @@ end
 
 Returns the active masks of a rows buffer as the [`AssetPanel`](@ref) of a Returns Result, or `nothing` when the buffer records none, which is the static panel.
 
-The panel uses the active mask as its estimation mask too, because [`step_active_mask`](@ref) admits only that panel.
+The panel uses the active mask as its estimation mask too. The buffer records no other mask, and [`step_active_mask`](@ref) refuses a step whose estimation mask differs when a member of the head reads that mask.
 
 # Related
 
@@ -1116,7 +1121,7 @@ The fallback needs the rows too, because the buffer of the rules holds only the 
 # Algorithm
 
  1. Fold `rd` into the recursion with [`fold_online_selection`](@ref), giving the state `cache`.
- 2. When [`holds_step_schedule`](@ref) answers `true` for `opt.fb`, fold `rd` into the rows `fbr` of `cache` with [`fold_context`](@ref), under no cap, and keep `opt.fb` unchanged.
+ 2. When [`holds_step_schedule`](@ref) answers `true` for `opt.fb`, fold `rd` into the rows `fbr` of `cache` with [`fold_context`](@ref), under no cap, and keep `opt.fb` unchanged. The rows record the estimation mask when [`reads_estimation_mask`](@ref) answers `true` for `opt.fb`. An entry that reads the mask then fits the universe of its batch fit.
  3. Otherwise step `opt.fb` with [`step_fallback`](@ref). `fbr` stays `nothing`.
 
 # Arguments
@@ -1147,7 +1152,8 @@ function partial_fit!(opt::OnlinePortfolioSelection{<:Any, <:Any, <:Any, <:Any, 
                       rd::ReturnsResult)
     cache = fold_online_selection(opt, opt.cache, rd)
     return if holds_step_schedule(opt.fb)
-        fbr = fold_context(cache.fbr, rd, nothing, true, true, true)
+        fbr = fold_context(cache.fbr, rd, nothing, true, true, true,
+                           reads_estimation_mask(opt.fb))
         rebuild_struct(opt, (; cache = rebuild_struct(cache, (; fbr = fbr))))
     else
         rebuild_struct(opt, (; cache = cache, fb = step_fallback(opt.fb, rd)))

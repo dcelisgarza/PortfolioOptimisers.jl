@@ -391,6 +391,7 @@ Keywords correspond to the struct's fields. `factors`, `neutralise` and `familie
   - Under [`FoldOnly`](@ref) in `carry`, no part makes the cost of a step of the carry fold grow with the stream, as [`assert_carry_rule`](@ref) states.
   - Under `srep = nothing`, `mp` is a [`MatrixProcessing`](@ref), as [`assert_systematic_repair`](@ref) states.
   - `mp` states the estimator with which the lift repairs the asset covariance, see [`assert_matrix_processing_posdef`](@ref).
+  - No moment estimator, regression or Descriptor that the prior holds has a [`FoldOnStep`](@ref) in its tree, see [`assert_fold_rule_place`](@ref). An `ArgumentError` is thrown otherwise.
   - `x_src` is `nothing`, `DataSource()` or `ExcessSource()`, see [`assert_returns_source`](@ref).
   - The `x_src` of `pe` is `nothing`, because the prior picks the returns that it reads, see [`assert_inner_reader`](@ref).
 
@@ -629,6 +630,13 @@ julia> CrossSectionalFactorPrior(; factors = ["mkt" => ConstantExposure()], lag 
         assert_returns_source(x_src, DATA_RETURNS_SOURCES, :CrossSectionalFactorPrior)
         assert_inner_reader(pe, :pe, :CrossSectionalFactorPrior)
         assert_covariance_estimator(ce, :ce)
+        assert_fold_rule_place(ve, :ve, "CrossSectionalFactorPrior")
+        assert_fold_rule_place(ce, :ce, "CrossSectionalFactorPrior")
+        assert_fold_rule_place(factors, :factors, "CrossSectionalFactorPrior")
+        assert_fold_rule_place(neutralise, :neutralise, "CrossSectionalFactorPrior")
+        assert_fold_rule_place(cre, :cre, "CrossSectionalFactorPrior")
+        assert_fold_rule_place(wa, :wa, "CrossSectionalFactorPrior")
+        assert_fold_rule_place(rfe, :rfe, "CrossSectionalFactorPrior")
         assert_closed_unit_interval(t, :t)
         assert_finite(bp, :bp)
         assert_nonneg(bp, :bp)
@@ -774,7 +782,7 @@ The prior states an entry exactly when the model determines it. An asset of ``\\
  5. Neutralise the exposures with [`neutralise_exposures!`](@ref), under the benchmark weights and the prior's own regression estimator.
  6. Build the Factor Family Basis `fb` with [`cross_sectional_family_basis`](@ref), and reduce the exposures through it.
  7. Lag the reduced exposures and the market capitalisation by `pe.lag`, giving `Zl` and `mcl`. Trim the observed factors to the fitted observations with [`cross_sectional_observed_block`](@ref), which refuses an infinite observed return among them and keeps a `NaN` as a gap. Take the eligibility mask `msk` of the fit with [`cross_sectional_eligible`](@ref) on `Xl`, and drop from it every pair whose lagged market capitalisation is not finite.
- 8. Take the design of the regression under the Unseen Member rule `unseen` with [`unseen_member_design`](@ref). Regress each observation's `Xl` on the design it gives with [`cross_sectional_live_regression`](@ref), and map the coefficients back with [`unseen_member_returns`](@ref), giving `csr` and the mask `lv` of the factors that are not empty, under the weights `W` of [`cs_weights_initial`](@ref). Refuse a `csr` that carries an intercept with [`assert_cross_sectional_no_intercept`](@ref). When [`needs_second_pass`](@ref) answers `true`, refine the weights with [`cs_weights_refine`](@ref) and regress again. The refinement reads the idiosyncratic variance under the two universe masks, as step 9 does. Mark the Unfitted Factor Returns of the last pass in `csr.uf` with [`cross_sectional_unfitted`](@ref).
+ 8. Take the design of the regression under the Unseen Member rule `unseen` with [`unseen_member_design`](@ref). Regress each observation's `Xl` on the design it gives with [`cross_sectional_live_regression`](@ref), and map the coefficients back with [`unseen_member_returns`](@ref), giving `csr` and the mask `lv` of the factors that are not empty, under the weights `W` of [`cs_weights_initial`](@ref). Refuse a `csr` that carries an intercept with [`assert_cross_sectional_no_intercept`](@ref). When [`needs_second_pass`](@ref) answers `true`, refine the weights with [`cs_weights_refine`](@ref) and regress again. The refinement reads the idiosyncratic variance under the two universe masks, as step 9 does, and the leverage-one mask of the first pass. Mark the Unfitted Factor Returns of the last pass in `csr.uf` with [`cross_sectional_unfitted`](@ref).
  9. Take the idiosyncratic variance history `vs` with [`variance_series`](@ref), under the active mask and the estimation mask of the fitted observations. An estimator that reads the masks resets an asset that the active mask turns off, and measures its regime over the estimation universe alone. An estimator that reads no mask ignores them. Standardise the idiosyncratic returns by `vs` with [`cross_sectional_standardised_residuals`](@ref) under the rule `pe.residual_fill`, giving `S`. Take the latest idiosyncratic covariance `esigma` with [`cross_sectional_idiosyncratic_covariance`](@ref), from the same residuals with no fill, so a gap stays a gap for the correlation. Record the degrees of freedom and the divisor of each variance with [`variance_count`](@ref) and [`cross_sectional_variance_counts`](@ref).
 10. Append the observed factors after the estimated ones with [`cross_sectional_observed_append`](@ref): the observed returns after the factor returns, the observed exposures after the loadings and the exposure history, the names and the family labels, and pass-through factors on the Factor Family Basis. Fit `pe.pe` on the combined reduced factor returns of the factors that are not empty with [`cross_sectional_factor_moments`](@ref), read under the Unfitted Return Mask `pe.ufmask` with [`unfitted_factor_returns`](@ref), giving `f_pr`, which refuses a non-finite factor moment, divides the scenario weights by their sum, and processes the factor covariance under `pe.f_mp`, the matrix processing estimator of the factor axis and not the asset one. An Observed Factor is never empty. The method passes `strict` to `pe.pe`, as [`FactorPrior`](@ref) does, because the slot admits [`BlackLittermanPrior`](@ref) and [`EntropyPoolingPrior`](@ref), which resolve view names against a universe. [`cross_sectional_assemble`](@ref) runs the standardisation and the counts of step 9 and the steps 11 to 17, and the call with no data of the carry fold runs it too.
 11. Build the [`CrossSectionalFactorModel`](@ref) block `csfm`, with the raw exposures of the latest observation in `M`, the reduced ones `L` beside them, a zero `b`, and the observed returns in `fx`. Record the rows of `X` that the fit covers, `rw[r]`, in `idx`, and their timestamps in `ts` when `ts` is given. Under a family re-basis, expand the combined factor returns onto the raw axis with [`cross_sectional_expand`](@ref), each row with the basis of its lagged exposures, and store them in `fr`.
@@ -918,8 +926,8 @@ The returns-matrix method of [`prior`](@ref) calls it after the variance history
 
  1. Record the degrees of freedom and the divisor of each variance with [`cross_sectional_variance_counts`](@ref), from the count `cnt`.
  2. Standardise the idiosyncratic returns by `vs` with [`cross_sectional_standardised_residuals`](@ref) under the rule `pe.residual_fill`, giving `S`, unless `fit` carries them. Rebuild the asset return scenarios `Xs` with [`cross_sectional_scenarios`](@ref), and take the base-currency returns of the rows that they keep. The covariance estimator `ce` can need more observations than the residuals hold, see [`cross_sectional_scatter_message`](@ref). Then return the `NaN` estimate over `Xs` with a warning that names the cause, through [`cross_sectional_no_asset_prior`](@ref). Otherwise, take the latest idiosyncratic covariance `esigma` with [`cross_sectional_idiosyncratic_covariance`](@ref), from the same residuals with no fill, so a gap stays a gap for the correlation, and repair it under `pe.pdm`. When `fit` carries the `ce` that the carry fold folded over those residuals, read the covariance from its state instead.
- 3. Build the [`CrossSectionalFactorModel`](@ref) block `csfm`, with the raw exposures of the latest observation in `M`, the reduced ones `L` beside them, a zero `b`, and the Unseen Member rule `pe.unseen`, which the diagnostics and the attribution read. Under a family re-basis, expand the factor returns onto the raw axis with [`cross_sectional_expand`](@ref), each row with the basis of its lagged exposures, and store them in `fr`.
- 4. Fit the Return Forecast under the Orthogonal Forecast Fit `pe.ofit` with [`cross_sectional_return_forecast`](@ref) on `rde`, giving the spanned coefficients `g`, the orthogonal part `ap` before `c`, and the history when a slot answers `true` to [`reads_forecast_history`](@ref). The history extends the rows `hist` of `fit` when the carry fold carries them. The forecast is the Result `rf` of `fit` when the carry fold carries it. Store the cache of the refit on the block with [`cross_sectional_stored_cache`](@ref): the active mask and the history, when `cache_reg` is `true`.
+ 3. Build the [`CrossSectionalFactorModel`](@ref) block `csfm`, with the raw exposures of the latest observation in `M`, the reduced ones `L` beside them, a zero `b`, the Unseen Member rule `pe.unseen`, which the diagnostics and the attribution read, and the active mask `amr`, which each reader of the variances needs. Under a family re-basis, expand the factor returns onto the raw axis with [`cross_sectional_expand`](@ref), each row with the basis of its lagged exposures, and store them in `fr`.
+ 4. Fit the Return Forecast under the Orthogonal Forecast Fit `pe.ofit` with [`cross_sectional_return_forecast`](@ref) on `rde`, giving the spanned coefficients `g`, the orthogonal part `ap` before `c`, and the history when a slot answers `true` to [`reads_forecast_history`](@ref). The history extends the rows `hist` of `fit` when the carry fold carries them. The forecast is the Result `rf` of `fit` when the carry fold carries it. Store the history on the block with [`cross_sectional_stored_cache`](@ref) when `cache_reg` is `true`.
  5. Run the steps that read the factor moments with [`cross_sectional_moment_prior`](@ref): the refusal of a fit that determines no asset, the Calibration Slots, the blend, the expansion, the investable assets and the lift.
 
 # Arguments
@@ -929,7 +937,7 @@ The returns-matrix method of [`prior`](@ref) calls it after the variance history
   - `ca`: The estimated factors with the observed factors appended, an [`AppendedFactorModel`](@ref) from [`cross_sectional_observed_append`](@ref).
   - `fit`: The fitted observations: `csr`, the regression; `W`, its weights; `vs`, the idiosyncratic variance history; `cnt`, the answer of [`variance_count`](@ref) on the residuals; `amr`, the active mask; `bwr`, the benchmark weights; `Xo`, the base-currency returns; `r`, the fitted rows among the rows after the Descriptor warm-up; `hist`, the rows of the Return Forecast history that the carry fold carries, or `nothing`; `S` and `Sc`, the standardised idiosyncratic returns with and with no fill that the carry fold carries, or `nothing`; `ce`, the covariance estimator `ce` of the prior that the carry fold folded over `Sc`, or `nothing`; `idx`, the position of each fitted row in the returns data; `ts`, the timestamp of each fitted row, or `nothing`; and `rf`, the Return Forecast Result that the carry fold of a forecast that folds carries, or `nothing`.
   - `rde`: The returns data that the estimated members read, which the Return Forecast reads.
-  - `cache_reg`: If `true`, the block stores the cache that the refit of [`scenario_prior`](@ref) reads: the active mask and, when a slot reads it, the Return Forecast history.
+  - `cache_reg`: If `true`, the block also stores the Return Forecast history when a slot reads it, so that the refit of [`scenario_prior`](@ref) runs no regression.
   - `kwargs...`: Additional keyword arguments passed to [`cross_sectional_lift`](@ref).
 
 # Validation
@@ -1012,7 +1020,7 @@ function cross_sectional_assemble(pe::CrossSectionalFactorPrior, f_pr::FactorPri
                                      vs = vs, esigma = esigma, edof = edof, ediv = ediv,
                                      rw = W, bw = bwr, nf = ca.nf, fam = ca.fam, fcb = fnow,
                                      unseen = pe.unseen, lag = pe.lag, fx = ca.fx, fr = fr,
-                                     idx = fit.idx, ts = fit.ts)
+                                     idx = fit.idx, ts = fit.ts, amr = amr)
     # The forecast reads the returns the estimated members read, so under observed factors it
     # forecasts the net return, which the split measures against loadings of the same returns.
     # The split comes first and the scale after it, because a rule in `c` reads the unscaled
@@ -1020,7 +1028,7 @@ function cross_sectional_assemble(pe::CrossSectionalFactorPrior, f_pr::FactorPri
     reads = reads_forecast_history(pe.lambda) || reads_forecast_history(pe.c)
     sp = cross_sectional_return_forecast(pe.ofit, pe.rfe, rde, csfm, pe.cre, reads,
                                          fit.hist, fit.rf)
-    csfm = cross_sectional_stored_cache(csfm, cache_reg, amr, sp.hist)
+    csfm = cross_sectional_stored_cache(csfm, cache_reg, sp.hist)
     return cross_sectional_moment_prior(pe, f_pr, csfm, sp, L, view(amr, size(amr, 1), :),
                                         Xs, Xo[rs, :]; kwargs...)
 end
@@ -1704,64 +1712,25 @@ function prior(pe::CrossSectionalFactorPrior, rd::ReturnsResult; strict::Bool = 
     return stamp_returns_source(shared_series_record(pr, rows, T), pe)
 end
 """
-    cross_sectional_pin_choice(choice::BatchChoice, pe::CrossSectionalFactorPrior) -> CrossSectionalFactorPrior
-    cross_sectional_pin_choice(choice::PinnedChoice, pe::CrossSectionalFactorPrior) -> CrossSectionalFactorPrior
-
-Applies the Choice Rule of a Cross-Sectional Factor Prior after an online step.
-
-A batch choice chooses again at each call with no data, so the step returns `pe` unchanged. A pinned choice writes the dropped member of each Factor Family into `families`, once the buffer holds the rows of a first fit.
-
-# Algorithm
-
-The method that Julia selects is the algorithm.
-
- 1. [`BatchChoice`](@ref): return `pe`.
- 2. [`PinnedChoice`](@ref): take the families with [`cross_sectional_pinned_families`](@ref). Return `pe` when it answers `nothing`, and otherwise `pe` rebuilt with those families.
-
-# Arguments
-
-  - `choice`: The Choice Rule of `pe`.
-  - `pe`: The prior after the fold of the step.
-
-# Validation
-
-  - The rules of [`cross_sectional_pinned_families`](@ref).
-
-# Returns
-
-  - `pe::CrossSectionalFactorPrior`: The prior that the step returns.
-
-# Related
-
-  - [`partial_fit!`](@ref)
-  - [`cross_sectional_pinned_families`](@ref)
-"""
-function cross_sectional_pin_choice(::BatchChoice, pe::CrossSectionalFactorPrior)
-    return pe
-end
-function cross_sectional_pin_choice(::PinnedChoice, pe::CrossSectionalFactorPrior)
-    families = cross_sectional_pinned_families(pe)
-    return isnothing(families) ? pe : rebuild_struct(pe, (; families = families))
-end
-"""
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Returns the Factor Families of a Cross-Sectional Factor Prior with the dropped member of each one named, as the fit over the rows of its buffer chooses it, or `nothing` when there is nothing to pin yet.
+Returns the Factor Families of a Cross-Sectional Factor Prior with the dropped member of each one named, or `nothing` when the rows give no fit. The fit over `X` chooses the member.
 
-This is the step of a [`PinnedChoice`](@ref). It runs the steps of the fit that the choice reads, with [`cross_sectional_exposure_stage`](@ref), the Neutralisation and [`factor_family_basis`](@ref), over the rows of the buffer. So the name it writes is the member that the call with no data after the same step drops, and every later call with no data drops it too.
+[`pin_prior_choice`](@ref) calls it at a step of a [`PinnedChoice`](@ref), over the rows that the fit of the prior reads. The function runs the steps of that fit that the choice reads: [`cross_sectional_exposure_stage`](@ref), the Neutralisation and [`factor_family_basis`](@ref). The name that it gives is the member that the call with no data after the same step drops. Every later call with no data drops it too.
 
 # Algorithm
 
- 1. Answer `nothing` when `pe.families` is `nothing`, or names the dropped member of every family. Nothing is left to pin.
- 2. Answer `nothing` when every observation of the buffer has a Shared Series gap, because the fit keeps none, which [`buffer_fits_none`](@ref) answers. Otherwise drop the observations with a gap from the buffer and from a copy of `pe` with [`shared_series_buffer_fit`](@ref), as the call with no data drops them. A fixed weight vector of the copy loses the weights of the dropped observations. The later steps read the copy, and `pe` keeps its weights.
- 3. Answer `nothing` when the buffer records no Asset Panel. The call with no data refuses that buffer, so no fit is made.
- 4. Run [`cross_sectional_exposure_stage`](@ref) over the rows of the buffer, with the Exogenous Series that the buffer records. Answer `nothing` when fewer than `pe.lag + 2` rows remain after the Descriptor warm-up. The fit gives the `NaN` estimate over them, so no first fit is made yet.
- 5. Neutralise the exposures after the warm-up with [`neutralise_exposures!`](@ref), and build the Factor Family Basis with [`factor_family_basis`](@ref).
- 6. Name the dropped member of each family in the order of `pe.families`.
+ 1. With no `pnl`, the other method answers `nothing`. The fit refuses such rows, so there is no first fit.
+ 2. Run [`cross_sectional_exposure_stage`](@ref) over `X`, with the Exogenous Series and the implied volatilities. Answer `nothing` when fewer than `pe.lag + 2` rows remain after the Descriptor warm-up. The fit gives the `NaN` estimate over them, so no first fit is made yet.
+ 3. Neutralise the exposures after the warm-up with [`neutralise_exposures!`](@ref), and build the Factor Family Basis with [`factor_family_basis`](@ref).
+ 4. Name the dropped member of each family in the order of `pe.families`.
 
 # Arguments
 
-  - `pe`: Cross-Sectional Factor Prior estimator whose `cache` holds a [`SampleBufferState`](@ref).
+  - `pe`: Cross-Sectional Factor Prior estimator whose `families` is not `nothing`.
+  - `X`: The returns of the fit, `observations × assets`, with no observation that has a Shared Series gap.
+  - $(arg_dict[:pnl_prior])
+  - `kwargs...`: The keywords of the fit. The function reads `ne`, `E`, `iv` and `ivpa`.
 
 # Validation
 
@@ -1773,37 +1742,28 @@ This is the step of a [`PinnedChoice`](@ref). It runs the steps of the fit that 
 
 # Related
 
-  - [`cross_sectional_pin_choice`](@ref)
+  - [`pin_prior_choice`](@ref)
   - [`PinnedChoice`](@ref)
   - [`factor_family_basis`](@ref)
 """
-function cross_sectional_pinned_families(pe::CrossSectionalFactorPrior)
-    if isnothing(pe.families) || all(p -> !isnothing(last(p)), pe.families)
-        return nothing
-    end
-    state = pe.cache
-    if buffer_fits_none(state)
-        return nothing
-    end
-    # The fit reads a copy cut at the kept observations, so a fixed weight vector of the tree
-    # loses the weights of the marked observations. The answer is the choice alone, so the
-    # copy never becomes the estimator of the step.
-    cut, state = shared_series_buffer_fit(pe, state)
-    pnl = sample_buffer_panel(state)
-    if isnothing(pnl)
-        return nothing
-    end
-    (; BW, Ms, nf, fam, rw) = cross_sectional_exposure_stage(cut, sample_buffer(state),
-                                                             nothing, pnl;
-                                                             exogenous_buffer_kwargs(state)...,
-                                                             implied_volatility_buffer_kwargs(state)...)
-    if length(rw) - cut.lag < 2
+function cross_sectional_pinned_families(::CrossSectionalFactorPrior, ::MatNum, ::Nothing;
+                                         kwargs...)
+    return nothing
+end
+function cross_sectional_pinned_families(pe::CrossSectionalFactorPrior, X::MatNum,
+                                         pnl::AssetPanel; ne::Option{<:VecStr} = nothing,
+                                         E::Option{<:MatNum} = nothing,
+                                         iv::Option{<:MatNum} = nothing,
+                                         ivpa::Option{<:Num_VecNum} = nothing, kwargs...)
+    (; BW, Ms, nf, fam, rw) = cross_sectional_exposure_stage(pe, X, nothing, pnl; ne = ne,
+                                                             E = E, iv = iv, ivpa = ivpa)
+    if length(rw) - pe.lag < 2
         return nothing
     end
     # The choice reads `Ms` through `Msw` alone, so the Neutralisation can write into it (#1973).
     Msw = view(Ms, :, :, rw)
     bww = BW[rw, :]
-    neutralise_exposures!(Msw, cut.neutralise, cut.cre, bww, nf, fam)
+    neutralise_exposures!(Msw, pe.neutralise, pe.cre, bww, nf, fam)
     return cross_sectional_dropped_names(pe.families,
                                          factor_family_basis(pe.families, Msw, bww, nf,
                                                              fam), nf)

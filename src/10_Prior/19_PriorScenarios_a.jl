@@ -622,8 +622,8 @@ function cross_sectional_regression_stage(pe::CrossSectionalFactorPrior, st::Exp
     # ignores the two keywords.
     emr = emsk[rw[r], :]
     if needs_second_pass(pe.wa)
-        W = cs_weights_refine(pe.wa, W, csr.eps, pe.ve, msk; estimation_mask = emr,
-                              active_mask = amr)
+        W = cs_weights_refine(pe.wa, W, csr.eps, pe.ve, msk; h1 = csr.h1,
+                              estimation_mask = emr, active_mask = amr)
         ud = unseen_member_design(pe.unseen, fbl, Bl, Zl, W)
         (; csr, lv) = cross_sectional_live_regression(pe.cre, ud.Z, Xr, W)
         csr = unseen_member_returns(csr, ud.P)
@@ -706,7 +706,7 @@ end
 
 Return the block of the fit `pr` of a [`CrossSectionalFactorPrior`](@ref) when it holds the cache that a refit under new scenario weights reads, and `nothing` otherwise.
 
-A fit of `prior` with `cache_reg = true` stores the cache. [`EntropyPoolingPrior`](@ref) and [`MeucciEntropyPoolingPrior`](@ref) fit the prior that they wrap with it, and give the result of that fit to [`scenario_prior`](@ref) and [`scenario_factory`](@ref). The regression, the cross-sectional weights, the residual block and the Return Forecast of a refit are those of the fit, so the refit reads them from the block and runs no regression. A result with no cache gives `nothing`, and the refit then runs the whole fit.
+A fit of `prior` with `cache_reg = true` stores the cache. A plain fit holds all of it but the Return Forecast history, so its block serves a prior whose Calibration Slots do not read that history. [`EntropyPoolingPrior`](@ref) and [`MeucciEntropyPoolingPrior`](@ref) fit the prior that they wrap with it, and give the result of that fit to [`scenario_prior`](@ref) and [`scenario_factory`](@ref). The regression, the cross-sectional weights, the residual block and the Return Forecast of a refit are those of the fit, so the refit reads them from the block and runs no regression. A result with no cache gives `nothing`, and the refit then runs the whole fit.
 
 # Algorithm
 
@@ -1262,18 +1262,16 @@ function cross_sectional_moment_prior(pe::CrossSectionalFactorPrior,
 end
 """
     cross_sectional_stored_cache(csfm::CrossSectionalFactorModel, cache_reg::Bool,
-                                 amr::AbstractMatrix{Bool}, hist::Option{<:MatNum})
-        -> CrossSectionalFactorModel
+                                 hist::Option{<:MatNum}) -> CrossSectionalFactorModel
 
 Store the cache that the refit of an entropy pooling prior reads on the block of a [`CrossSectionalFactorPrior`](@ref).
 
-[`cross_sectional_assemble`](@ref) calls it after the Return Forecast. A plain fit stores nothing, and a fit with `cache_reg = true` stores the active mask of the fitted rows in `amr` and the Return Forecast history in `hist`, which is `nothing` when no Calibration Slot reads it.
+[`cross_sectional_assemble`](@ref) calls it after the Return Forecast. Every fit holds the regression and the active mask that the refit reads, because other readers of the block need them. A plain fit stores nothing more. A fit with `cache_reg = true` stores the Return Forecast history in `hist`, which is `nothing` when no Calibration Slot reads it.
 
 # Arguments
 
   - `csfm`: The factor-model block.
   - `cache_reg`: If `true`, store the cache.
-  - `amr`: The active mask of the fitted rows.
   - `hist`: The Return Forecast history, or `nothing`.
 
 # Returns
@@ -1286,8 +1284,8 @@ Store the cache that the refit of an entropy pooling prior reads on the block of
   - [`cross_sectional_cached_block`](@ref)
 """
 function cross_sectional_stored_cache(csfm::CrossSectionalFactorModel, cache_reg::Bool,
-                                      amr::AbstractMatrix{Bool}, hist::Option{<:MatNum})
-    return cache_reg ? rebuild_struct(csfm, (; amr = amr, hist = hist)) : csfm
+                                      hist::Option{<:MatNum})
+    return cache_reg ? rebuild_struct(csfm, (; hist = hist)) : csfm
 end
 """
     cross_sectional_kept_cache(f_pr::FactorPriorMoments, pf::Option{<:AbstractPriorResult})

@@ -1174,6 +1174,8 @@ const RULED_DEFAULTS = Dict{Symbol, Tuple{String, String}}(#
                                                                refusal_check("a precomputed phylogeny result in a nested `FactorRiskContribution`"),
                                                            :assert_online_optimiser_entry =>
                                                                refusal_check("an `Online` optimiser under a scheme that is not an Online Scheme"),
+                                                           :assert_carry_members =>
+                                                               refusal_check("a `FoldOnStep` or a `SeedWindow` in a member that the first online step of a prior does not fold"),
                                                            :assert_online_fee_source =>
                                                                refusal_check("an `OnlinePortfolioSelection` whose turnover fees have no Previous-Weights Source"),
                                                            :rethrow_parse_error =>

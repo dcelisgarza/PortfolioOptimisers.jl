@@ -24,8 +24,8 @@ $(DocStringExtensions.FIELDS)
                              amsk = nothing, emsk = nothing, sums = nothing,
                              families = nothing, fcb = nothing, Z = nothing, csr = nothing,
                              lv1 = nothing, lv = nothing, W = nothing, vs = nothing,
-                             ve = nothing, ve1 = nothing, pe = nothing,
-                             seed::Integer = 0, hist = nothing, S = nothing,
+                             ve = nothing, ve1 = nothing, mark1 = nothing,
+                             pe = nothing, seed::Integer = 0, hist = nothing, S = nothing,
                              Sc = nothing, ce = nothing, fsc = nothing, fh = nothing,
                              fst = nothing, xf = nothing, fds = nothing,
                              tip::Base.RefValue{Int} = Ref(0)) -> CrossSectionalCarryState
@@ -138,6 +138,10 @@ Keywords correspond to the struct's fields, and every field but `buf` and `tip` 
     """
     ve1
     """
+    One entry per asset: `true` when the last residual of the asset that `ve1` read is of a Leverage-One Pair. A step reads the entry only where `ve1` has a variance of the asset. It is the last row of [`leverage_one_lagged_mask`](@ref). It is `nothing` when `ve1` is `nothing` or the regression states no mask.
+    """
+    mark1
+    """
     The factor prior `pe` of the prior, folded over the factor returns, or the factor prior as it is when it does not fold.
     """
     pe
@@ -193,15 +197,16 @@ function CrossSectionalCarryState(; buf::SampleBufferState = SampleBufferState()
                                   amsk = nothing, emsk = nothing, sums = nothing,
                                   families = nothing, fcb = nothing, Z = nothing,
                                   csr = nothing, lv1 = nothing, lv = nothing, W = nothing,
-                                  vs = nothing, ve = nothing, ve1 = nothing, pe = nothing,
-                                  seed::Integer = 0, hist = nothing, S = nothing,
-                                  Sc = nothing, ce = nothing, fsc = nothing, fh = nothing,
-                                  fst = nothing, xf = nothing, fds = nothing,
+                                  vs = nothing, ve = nothing, ve1 = nothing,
+                                  mark1 = nothing, pe = nothing, seed::Integer = 0,
+                                  hist = nothing, S = nothing, Sc = nothing, ce = nothing,
+                                  fsc = nothing, fh = nothing, fst = nothing, xf = nothing,
+                                  fds = nothing,
                                   tip::Base.RefValue{Int} = Ref(0))::CrossSectionalCarryState
     return CrossSectionalCarryState(buf, win, der, nf, fam, Ms, X, Xl, obs, bw, mcap, amsk,
                                     emsk, sums, families, fcb, Z, csr, lv1, lv, W, vs, ve,
-                                    ve1, pe, seed, hist, S, Sc, ce, fsc, fh, fst, xf, fds,
-                                    tip)
+                                    ve1, mark1, pe, seed, hist, S, Sc, ce, fsc, fh, fst, xf,
+                                    fds, tip)
 end
 function returns_buffer(state::CrossSectionalCarryState)
     return state.buf
@@ -556,7 +561,7 @@ This is the verb of a factor prior that folds, and it is `public`. A prior that 
 
 The verb is not [`supports_partial_fit`](@ref). That verb answers `false` for an `EmpiricalPrior`, because the prior keeps its rows, and an outer estimator that holds the rows already refits it from them. The carry fold gives the factor prior its rows and reads its state, so it folds the prior.
 
-An `EmpiricalPrior` on its carry route answers `true` when `me` and `ce` both answer [`supports_partial_fit`](@ref). Its fold refits a member that does not fold over every carried row, as [`fold_member`](@ref) states. Every other prior answers `false`, an `EmpiricalPrior` that holds a [`SampleBufferState`](@ref) included.
+An `EmpiricalPrior` on its carry route answers `true` when [`mean_carry_folds`](@ref) answers `true` for `me`, and [`supports_partial_fit`](@ref) for `ce`. Its fold refits a member that does not fold over every carried row, as [`fold_member`](@ref) states. Every other prior answers `false`, an `EmpiricalPrior` that holds a [`SampleBufferState`](@ref) included.
 
 # Arguments
 
@@ -579,7 +584,7 @@ function carry_folds(::AbstractPriorEstimator)::Bool
 end
 function carry_folds(pe::EmpiricalPrior{<:Any, <:Any, <:Any, <:Any, <:Any,
                                         <:Option{<:PriorCarryState}})::Bool
-    return supports_partial_fit(pe.me) && supports_partial_fit(pe.ce)
+    return mean_carry_folds(pe.me) && supports_partial_fit(pe.ce)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -651,6 +656,10 @@ $(DocStringExtensions.FIELDS)
     `ve1`: The first-pass variance estimator, folded over the block, or `nothing` with one pass.
     """
     ve1
+    """
+    `mark1`: One entry per asset, `true` when the last residual of the asset that `ve1` read is of a Leverage-One Pair. It is `nothing` with one pass or no leverage-one mask.
+    """
+    mark1
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -663,13 +672,13 @@ The batch fit runs the same passes over every observation. Each observation is f
 
  1. Take the eligibility mask `msk` with [`cross_sectional_eligible`](@ref), drop every pair whose lagged market capitalisation is not finite, and refuse an observation below [`cross_sectional_minra`](@ref).
  2. Take the first-pass weights with [`cs_weights_initial`](@ref), and run the first pass with [`cross_sectional_fold_pass`](@ref).
- 3. When [`needs_second_pass`](@ref) answers `true`, fold `ve1` over the first-pass residuals with [`cross_sectional_fold_variance`](@ref). Invert the variance of the row before each observation with [`cross_sectional_lagged_inverse`](@ref), blend the weights with [`cs_weights_blend`](@ref), and run the second pass with [`cross_sectional_fold_pass`](@ref).
+ 3. When [`needs_second_pass`](@ref) answers `true`, fold `ve1` over the first-pass residuals with [`cross_sectional_fold_variance`](@ref). Invert the variance of the row before each observation with [`cross_sectional_lagged_inverse`](@ref), and take its marks with [`leverage_one_lagged_mask`](@ref). Blend the weights with [`cs_weights_blend`](@ref), and run the second pass with [`cross_sectional_fold_pass`](@ref).
 
 # Arguments
 
   - `pe`: Cross-Sectional Factor Prior estimator.
   - `blk`: The observations: `Zl`, the lagged reduced exposures; `Xr`, the returns; `em` and `am`, the masks; `mcl`, the lagged market capitalisation or `nothing`; `cb`, the observed factors of the block or `nothing`; `fcb`, the Factor Family Basis of the lagged exposures or `nothing`; `B`, the lagged exposures on the raw axis; and `t0`, the number of fitted observations before the block, which a refusal adds to the row of the block it names.
-  - `prev`: The marks `lv1` and `lv`, the folded estimator `ve1` and the number `seed` of rows to fold as one block.
+  - `prev`: The marks `lv1` and `lv`, the folded estimator `ve1` and the marks `mark1` of its variances. Its `seed` is the number of rows to fold as one block.
 
 # Validation
 
@@ -677,7 +686,7 @@ The batch fit runs the same passes over every observation. Each observation is f
 
 # Returns
 
-  - `fit::Option{<:FoldRegression}`: The regression `csr`, its weights `W`, the marks `lv1` and `lv` of the two passes and the folded first-pass estimator `ve1`, or `nothing` when a factor comes alive and the regression estimator does not fold it.
+  - `fit::Option{<:FoldRegression}`: The regression `csr`, its weights `W`, the marks `lv1` and `lv` of the two passes, the folded first-pass estimator `ve1` and the marks `mark1` of its variances. It is `nothing` when a factor comes alive and the regression estimator does not fold it.
 
 # Related
 
@@ -699,25 +708,22 @@ function cross_sectional_fold_regression(pe::CrossSectionalFactorPrior, blk::Nam
         return if isnothing(p1)
             nothing
         else
-            FoldRegression(p1.csr, W, p1.lv, p1.lv, nothing)
+            FoldRegression(p1.csr, W, p1.lv, p1.lv, nothing, nothing)
         end
     end
     # The variance of the row before the block, read before the fold writes into the state.
     v0 = cross_sectional_previous_variance(prev.ve1)
     V1, ve1 = cross_sectional_fold_variance(something(prev.ve1, pe.ve), p1.csr.eps, em, am,
                                             prev.seed)
-    IV = if isnothing(v0)
-        cross_sectional_lagged_inverse(V1, msk)
-    else
-        cross_sectional_lagged_inverse(vcat(permutedims(v0), V1),
-                                       vcat(falses(1, size(msk, 2)), msk))[2:end, :]
-    end
-    W = cs_weights_blend(pe.wa, W, IV, msk)
+    # The last row marks the last residuals of the block, which the next step reads.
+    marks = leverage_one_lagged_mask(p1.csr.h1, p1.csr.eps, V1, am, prev.mark1, v0)
+    W = cs_weights_blend(pe.wa, W, cross_sectional_lagged_inverse(V1, msk, v0), msk, marks)
     p2 = cross_sectional_fold_pass(pe, blk, W, prev.lv)
     return if isnothing(p2)
         nothing
     else
-        FoldRegression(p2.csr, W, p1.lv, p2.lv, ve1)
+        FoldRegression(p2.csr, W, p1.lv, p2.lv, ve1,
+                       leverage_one_last_mark(p1.csr.h1, marks))
     end
 end
 """
@@ -1176,7 +1182,7 @@ function cross_sectional_fold_refit(pe::CrossSectionalFactorPrior,
            fcb = factor_basis_slice(fb.fcb, 1:D), B = st.Ms[:, :, 1:D], t0 = 0)
     reg = cross_sectional_fold_regression(pe, blk,
                                           (; lv1 = nothing, lv = nothing, ve1 = nothing,
-                                           seed = seed))
+                                           mark1 = nothing, seed = seed))
     V, ve = cross_sectional_fold_variance(pe.ve, reg.csr.eps, blk.em, blk.am, seed)
     f = cross_sectional_fold_factor_returns(unfitted_factor_returns(pe.ufmask, reg.csr.uf,
                                                                     reg.csr.f), reg.lv, cb)
@@ -1188,8 +1194,8 @@ function cross_sectional_fold_refit(pe::CrossSectionalFactorPrior,
                                                                                 st.nf),
                                        fcb = fb.fcb, Z = fb.Ms[:, :, (D + 1):Tf],
                                        csr = reg.csr, lv1 = reg.lv1, lv = reg.lv, W = reg.W,
-                                       vs = V, ve = ve, ve1 = reg.ve1, pe = pf,
-                                       seed = seed))
+                                       vs = V, ve = ve, ve1 = reg.ve1, mark1 = reg.mark1,
+                                       pe = pf, seed = seed))
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -1237,7 +1243,7 @@ function cross_sectional_fold_step(pe::CrossSectionalFactorPrior,
            t0 = Tf - m - pe.lag)
     reg = cross_sectional_fold_regression(pe, blk,
                                           (; lv1 = st.lv1, lv = st.lv, ve1 = st.ve1,
-                                           seed = 0))
+                                           mark1 = st.mark1, seed = 0))
     if isnothing(reg)
         return nothing
     end
@@ -1247,7 +1253,8 @@ function cross_sectional_fold_step(pe::CrossSectionalFactorPrior,
                                       (; fcb = fcb, Z = Zc[:, :, (m + 1):end], csr = csr,
                                        W = cross_sectional_fold_append(st.W, reg.W),
                                        vs = cross_sectional_fold_append(st.vs, V), ve = ve,
-                                       ve1 = reg.ve1, lv1 = reg.lv1, lv = reg.lv,
+                                       ve1 = reg.ve1, mark1 = reg.mark1, lv1 = reg.lv1,
+                                       lv = reg.lv,
                                        pe = cross_sectional_step_factors(pe, st, csr,
                                                                          reg.lv)))
 end
@@ -1399,7 +1406,7 @@ This is the method of [`fold_prior_step`](@ref) for a Cross-Sectional Factor Pri
 
 An unwrapped prior follows the rule of the carry fold: it folds what folds and refits the rest. Its first step seeds a [`CrossSectionalCarryState`](@ref), as the carry of [`EmpiricalPrior`](@ref) seeds its own state. Each step computes the Factor Exposures and the observed factors of the new observations from the carried panel rows, runs the regression on the new observations alone, and folds the idiosyncratic variance and the factor prior. A prior whose tree reads the Exogenous Series, as [`reads_exogenous_series`](@ref) answers, records it, so each step must bring it. [`cross_sectional_carry_fold`](@ref) states the step. The call with no data `prior(pe)` equals the batch fit over the folded observations up to rounding, until a [`SeedWindow`](@ref) or a [`PinnedChoice`](@ref) keeps a value of the first fit. A pinned choice is recorded in the state, and `families` stays as the caller wrote it.
 
-[`Online`](@ref) seeds the `cache` with a [`SampleBufferState`](@ref) instead, and the prior then refits: the fold of [`refit_prior_fold`](@ref), then its Choice Rule with [`cross_sectional_pin_choice`](@ref). The matrix form refuses through the generic method, because a matrix carries no Asset Panel, and the prior reads its Factor Exposures off one.
+[`Online`](@ref) seeds the `cache` with a [`SampleBufferState`](@ref) instead, and the prior then refits: the fold of [`refit_prior_fold`](@ref), then its Choice Rule with [`pin_buffer_choice`](@ref). The matrix form refuses through the generic method, because a matrix carries no Asset Panel, and the prior reads its Factor Exposures off one.
 
 # Algorithm
 
@@ -1454,7 +1461,7 @@ The method that Julia selects is the algorithm.
      2. Fold `rd` and `gaps` with [`cross_sectional_carry_fold`](@ref). The step succeeded, so record the state it returns as the newest one of its lineage in `tip`. A step that throws leaves the counter, and the next step of the same state writes the same spare rows.
      3. Rebuild the prior with the state.
 
- 2. The refit, any other state: fold `rd` and `gaps` with [`refit_prior_fold`](@ref), and pin the dropped members under a [`PinnedChoice`](@ref) with [`cross_sectional_pin_choice`](@ref).
+ 2. The refit, any other state: fold `rd` and `gaps` with [`refit_prior_fold`](@ref), and pin the dropped members under a [`PinnedChoice`](@ref) with [`pin_buffer_choice`](@ref).
 
 # Arguments
 
@@ -1465,8 +1472,8 @@ The method that Julia selects is the algorithm.
 
 # Validation
 
-  - With `cache` at `nothing`, no member of `pe` holds a partial-fit state. The carry reads every member as configuration, and keeps each state that it folds in its own state, so a state that the caller folded into a member would enter the first step, and the prior would no longer equal the batch fit. An `ArgumentError` is thrown otherwise, and it names the path of the state, see [`assert_cold_carry_entry`](@ref).
-  - For the carry fold, the rules of [`cross_sectional_carry_fold`](@ref). For the refit, the rules of [`refit_prior_fold`](@ref) and of [`cross_sectional_pinned_families`](@ref).
+  - With `cache` at `nothing`, no member of `pe` holds a partial-fit state. The carry reads every member as configuration, and keeps each state that it folds in its own state, so a state that the caller folded into a member would enter the first step, and the prior would no longer equal the batch fit. An `ArgumentError` is thrown otherwise, and it names the path of the state, see [`assert_cold_carry_entry`](@ref). The rules of [`assert_carry_members`](@ref) hold too.
+  - For the carry fold, the rules of [`cross_sectional_carry_fold`](@ref). For the refit, the rules of [`refit_prior_fold`](@ref) and of [`pin_buffer_choice`](@ref).
 
 # Returns
 
@@ -1478,12 +1485,13 @@ The method that Julia selects is the algorithm.
   - [`CrossSectionalCarryState`](@ref)
   - [`cross_sectional_carry_fold`](@ref)
   - [`refit_prior_fold`](@ref)
-  - [`cross_sectional_pin_choice`](@ref)
+  - [`pin_buffer_choice`](@ref)
 """
 function fold_prior_step(pe::CrossSectionalFactorPrior,
                          cache::Option{<:CrossSectionalCarryState}, rd::ReturnsResult,
                          gaps::Option{<:AbstractVector{Bool}})
     assert_cold_carry_entry(pe, cache, "CrossSectionalFactorPrior")
+    assert_carry_members(pe, cache)
     st = if isnothing(cache)
         CrossSectionalCarryState()
     else
