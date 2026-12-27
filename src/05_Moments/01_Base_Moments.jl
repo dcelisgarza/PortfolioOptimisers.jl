@@ -312,6 +312,53 @@ function assert_covariance_estimator(ce::AbstractVarianceEstimator, name::Symbol
 end
 @define_pretty_show(AbstractCovarianceEstimator)
 """
+    buffer_refit(f, ce::AbstractCovarianceEstimator, state::SampleBufferState, pnl::Nothing;
+                 kwargs...)
+    buffer_refit(f, ce::AbstractCovarianceEstimator, state::SampleBufferState,
+                 pnl::AssetPanel; kwargs...)
+
+Run the batch verb of a covariance estimator over the rows of its buffer.
+
+When the buffer records Panel Fields, the verb reads the Asset Panel of these rows too.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. `pnl` is `nothing`: call `f` on the rows, with the masks of [`sample_buffer_kwargs`](@ref) as keywords.
+ 2. `pnl` is an Asset Panel: call `f` on the rows and `pnl`, which holds the masks.
+
+Both give the implied volatilities of [`implied_volatility_buffer_kwargs`](@ref).
+
+# Arguments
+
+  - `f`: The batch verb, `Statistics.cov`, `Statistics.cor` or [`graphical_lasso`](@ref).
+  - $(arg_dict[:ce])
+  - `state`: The buffer to read.
+  - `pnl`: The panel of [`sample_buffer_panel`](@ref), or `nothing`.
+  - `kwargs...`: More keyword arguments, passed to the batch verb.
+
+# Returns
+
+  - `val`: The answer of `f`.
+
+# Related
+
+  - [`SampleBufferState`](@ref)
+  - [`sample_buffer_panel`](@ref)
+  - [`reads_panel_fields`](@ref)
+"""
+function buffer_refit(f::F, ce::AbstractCovarianceEstimator, state::SampleBufferState,
+                      ::Nothing; kwargs...) where {F}
+    return f(ce, sample_buffer(state); sample_buffer_kwargs(state)...,
+             implied_volatility_buffer_kwargs(state)..., kwargs...)
+end
+function buffer_refit(f::F, ce::AbstractCovarianceEstimator, state::SampleBufferState,
+                      pnl::AssetPanel; kwargs...) where {F}
+    return f(ce, sample_buffer(state), pnl; implied_volatility_buffer_kwargs(state)...,
+             kwargs...)
+end
+"""
 $(DocStringExtensions.TYPEDSIGNATURES)
 
 Computes a covariance matrix from the observations of a [`SampleBufferState`](@ref) with the batch verb.
@@ -320,7 +367,7 @@ An estimator in an [`Online`](@ref) wrapper holds a refit Sample Buffer and not 
 
 The method does no [`assert_partial_fittable`](@ref) check of its own. The batch verb accepts configurations that an incremental fold refuses, and the wrapper gives a caller access to them.
 
-The buffer also keeps the masks of each observation that it folded. The method gives them to the batch verb, so a wrapped estimator under a [`CoveragePolicy`](@ref) returns the same value as an unwrapped one. The buffer keeps the implied volatilities and the `ivpa` of each fold too, so a wrapped [`ImpliedVolatility`](@ref) reads its surface over the same rows.
+The buffer also keeps the masks of each observation that it folded. The method gives them to the batch verb, so a wrapped estimator under a [`CoveragePolicy`](@ref) returns the same value as an unwrapped one. The buffer keeps the implied volatilities and the `ivpa` of each fold too, so a wrapped [`ImpliedVolatility`](@ref) reads its surface over the same rows. An estimator that reads Panel Fields, as [`reads_panel_fields`](@ref) answers, gets the panel of the rows, see [`buffer_refit`](@ref).
 
 # Arguments
 
@@ -341,8 +388,7 @@ The buffer also keeps the masks of each observation that it folded. The method g
 """
 function Statistics.cov(ce::AbstractCovarianceEstimator, state::SampleBufferState;
                         kwargs...)
-    return Statistics.cov(ce, sample_buffer(state); sample_buffer_kwargs(state)...,
-                          implied_volatility_buffer_kwargs(state)..., kwargs...)
+    return buffer_refit(Statistics.cov, ce, state, sample_buffer_panel(state); kwargs...)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -353,7 +399,7 @@ An estimator in an [`Online`](@ref) wrapper holds a refit Sample Buffer and not 
 
 The method does no [`assert_partial_fittable`](@ref) check of its own. The batch verb accepts configurations that an incremental fold refuses, and the wrapper gives a caller access to them.
 
-The buffer also keeps the masks of each observation that it folded. The method gives them to the batch verb, so a wrapped estimator under a [`CoveragePolicy`](@ref) returns the same value as an unwrapped one. The buffer keeps the implied volatilities and the `ivpa` of each fold too, so a wrapped [`ImpliedVolatility`](@ref) reads its surface over the same rows.
+The buffer also keeps the masks of each observation that it folded. The method gives them to the batch verb, so a wrapped estimator under a [`CoveragePolicy`](@ref) returns the same value as an unwrapped one. The buffer keeps the implied volatilities and the `ivpa` of each fold too, so a wrapped [`ImpliedVolatility`](@ref) reads its surface over the same rows. An estimator that reads Panel Fields, as [`reads_panel_fields`](@ref) answers, gets the panel of the rows, see [`buffer_refit`](@ref).
 
 # Arguments
 
@@ -374,8 +420,7 @@ The buffer also keeps the masks of each observation that it folded. The method g
 """
 function Statistics.cor(ce::AbstractCovarianceEstimator, state::SampleBufferState;
                         kwargs...)
-    return Statistics.cor(ce, sample_buffer(state); sample_buffer_kwargs(state)...,
-                          implied_volatility_buffer_kwargs(state)..., kwargs...)
+    return buffer_refit(Statistics.cor, ce, state, sample_buffer_panel(state); kwargs...)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -609,11 +654,18 @@ To implement a new concrete type, subtype `AbstractReturnForecastEstimator` and 
 
   - `rf::AbstractReturnForecastResult`: The member's own Result.
 
+## `reads_timestamps` (optional)
+
+  - `reads_timestamps(rfe::MyReturnForecastEstimator) -> Bool`: Returns `true` when the member reads the timestamps `rd.ts`.
+
+A [`CrossSectionalFactorPrior`](@ref) then gives `rd` its timestamps, in the batch fit and in the online step. The fallback returns `false`, and the member receives `rd.ts = nothing`. A member that holds another Return Forecast Estimator returns the answer of that estimator.
+
 # Related
 
   - [`AbstractEstimator`](@ref)
   - [`AbstractReturnForecastResult`](@ref)
   - [`return_forecast`](@ref)
+  - [`reads_timestamps`](@ref)
   - [`CustomValueReturnForecast`](@ref)
   - [`FixedWeightedReturnForecast`](@ref)
   - [`DescriptorScores`](@ref)
@@ -852,7 +904,7 @@ function coverage_comoment_block(alg::AbstractMomentAlgorithm, cvg::CoveragePoli
     o = transpose(ones(Int, size(Xo, 2)))
     z = kron(o, Y) ⊙ kron(Y, o)
     zc = kron(o, Mi) ⊙ kron(Mi, o)
-    counts = CoverageCounts(vec(sum(Mi; dims = 1)), nothing, active, stale)
+    counts = CoverageCounts(vec(sum(Mi; dims = 1)), nothing, active, stale, nothing)
     return Xo, Y, Mi, z, zc, coverage_admission(cvg, counts, size(Xo, 1))
 end
 """
@@ -880,7 +932,7 @@ Where:
 
  1. Estimate the correlation matrix with `Statistics.cor(ce, X)`.
  2. Estimate the marginal standard deviations with `Statistics.std(library_covariance_estimator(ce.ve), X)`.
- 3. Scale the correlation matrix into a covariance matrix with `StatsBase.cor2cov!`. The call writes in place, over the matrix that step 1 returned.
+ 3. Scale the correlation matrix into a covariance matrix with [`cor2cov_zero!`](@ref), which gives a constant asset a zero row and column. The call writes in place, over the matrix that step 1 returned.
 
 # Arguments
 
@@ -901,9 +953,9 @@ Where:
 """
 function Statistics.cov(ce::AbstractCovarianceEstimator, X::MatNum; dims::Int = 1,
                         kwargs...)
-    return StatsBase.cor2cov!(Statistics.cor(ce, X; dims = dims, kwargs...),
-                              Statistics.std(library_covariance_estimator(ce.ve), X;
-                                             dims = dims, kwargs...))
+    return cor2cov_zero!(Statistics.cor(ce, X; dims = dims, kwargs...),
+                         Statistics.std(library_covariance_estimator(ce.ve), X; dims = dims,
+                                        kwargs...))
 end
 """
     gap_fill_value(ce::StatsBase.CovarianceEstimator) -> Number
@@ -1011,6 +1063,32 @@ function moment_window_and_weights(X::VecNum, w::Option{<:ObsWeights}, window::V
     return X, w
 end
 """
+    asset_axis_mean(mu::Option{<:Num_ArrNum}, dims::Int) -> Option{<:Num_ArrNum}
+
+Shape a mean that is a vector along the axis of the assets, so that a broadcast subtracts it from the returns.
+
+A vector holds one value for each asset. Most expected returns estimators return a matrix with one row or one column. [`ExpWeightedExpectedReturns`](@ref), [`EquilibriumExpectedReturns`](@ref) and an estimator of a user can return a vector for both values of `dims`. A broadcast reads a vector as a column. Under `dims = 1`, it then subtracts the value of one asset from one observation of every asset. The sizes agree when the sample has as many observations as assets, so the result is wrong with no error.
+
+# Arguments
+
+  - `mu`: The mean, an array or a number. It is `nothing` when a caller gives no mean.
+  - $(arg_dict[:dims])
+
+# Returns
+
+  - `mu::Option{<:Num_ArrNum}`: A `(1, N)` matrix if `mu` is a vector and `dims == 1`, and an `(N, 1)` matrix if `mu` is a vector and `dims == 2`. Every other `mu` is the input without change.
+
+# Related
+
+  - [`weighted_centre`](@ref)
+  - [`GeneralCovariance`](@ref)
+  - [`ShrunkExpectedReturns`](@ref)
+  - [`AbstractExpectedReturnsEstimator`](@ref)
+"""
+function asset_axis_mean(mu::Option{<:Num_ArrNum}, dims::Int)
+    return isa(mu, AbstractVector) ? insertdims(mu; dims = dims) : mu
+end
+"""
     weighted_centre(X::MatNum, me::AbstractExpectedReturnsEstimator,
                     w::Option{<:ObsWeights}; dims::Int = 1, mean = nothing,
                     kwargs...) -> Union{Number, ArrNum}
@@ -1021,9 +1099,10 @@ The observation weights of a moment estimator apply to its centre, and not only 
 
 # Algorithm
 
- 1. When `mean` is not `nothing`, return it unchanged. Use the keyword for a centre that `w` does not describe.
- 2. When `w` is `nothing`, return `Statistics.mean(me, X; dims = dims, kwargs...)`.
- 3. Otherwise, rebuild `me` with `w` through [`factory`](@ref), so that the centre has the weights of the deviations. Return the mean of the rebuilt estimator.
+ 1. When `mean` is not `nothing`, take it as the centre. Use the keyword for a centre that `w` does not describe.
+ 2. When `w` is `nothing`, take `Statistics.mean(me, X; dims = dims, kwargs...)`.
+ 3. Otherwise, rebuild `me` with `w` through [`factory`](@ref), so that the centre has the weights of the deviations. Take the mean of the rebuilt estimator.
+ 4. Shape a centre that is a vector along the axis of the assets with [`asset_axis_mean`](@ref), and return it. Every other centre keeps its shape.
 
 Step 2 makes the function faster and does not change the value. `w` comes from a field, so its type selects the branch. Without step 2, a windowed loop rebuilds the estimator tree of `me` once for each window.
 
@@ -1038,24 +1117,26 @@ Step 2 makes the function faster and does not change the value. `w` comes from a
 
 # Returns
 
-  - `mu::Union{Number, ArrNum}`: The centre, weighted by `w` when `w` is not `nothing`.
+  - `mu::Union{Number, ArrNum}`: The centre, weighted by `w` when `w` is not `nothing`. A broadcast subtracts it from `X`.
 
 # Related
 
   - [`AbstractExpectedReturnsEstimator`](@ref)
+  - [`asset_axis_mean`](@ref)
   - [`demean_returns`](@ref)
   - [`covariance_centre_and_estimator`](@ref)
   - [`factory`](@ref)
 """
 function weighted_centre(X::MatNum, me::AbstractExpectedReturnsEstimator,
                          w::Option{<:ObsWeights}; dims::Int = 1, mean = nothing, kwargs...)
-    return if !isnothing(mean)
+    mu = if !isnothing(mean)
         mean
     elseif isnothing(w)
         Statistics.mean(me, X; dims = dims, kwargs...)
     else
         Statistics.mean(factory(me, w), X; dims = dims, kwargs...)
     end
+    return asset_axis_mean(mu, dims)
 end
 """
     covariance_centre(ce::StatsBase.SimpleCovariance, X::MatNum,
@@ -1105,7 +1186,7 @@ The expected returns estimator `me` computes the mean, unless the caller gives `
 # Algorithm
 
  1. Resolve the centre `mu` with [`weighted_centre`](@ref). When `mean` is `nothing`, the estimator computes `mu`. Otherwise `mu` is `mean`. The estimator uses its own weights, and this function adds no weights.
- 2. Subtract `mu` from `X` by broadcast, and return the result. `dims` is the axis of the observations, and the estimator shapes `mu` along the other axis. The broadcast then subtracts one value for each asset from every observation of that asset.
+ 2. Subtract `mu` from `X` by broadcast, and return the result. `dims` is the axis of the observations, and [`weighted_centre`](@ref) gives `mu` along the other axis. The broadcast then subtracts one value for each asset from every observation of that asset.
 
 # Arguments
 
@@ -1158,6 +1239,42 @@ The correlation of asset ``i`` with itself is ``\\sigma_{ii} / (s_i s_i)``. A ze
 """
 function cov2cor_nan!(sigma::MatNum, s::VecNum = sqrt.(LinearAlgebra.diag(sigma)))
     return undefined_correlation_diagonal!(StatsBase.cov2cor!(sigma, s), s)
+end
+"""
+    cor2cov_zero!(rho::MatNum, s::ArrNum) -> MatNum
+
+Scale the correlation matrix `rho` into a covariance matrix in place, and give each asset with a scale of zero a zero row and column.
+
+The correlation of a constant asset is `0 / 0`, so the library writes `NaN` on its row, see [`cov2cor_nan!`](@ref). The covariance of that asset with every other one is zero. The product of `StatsBase.cor2cov!` is `0 * NaN` there, which is `NaN`.
+
+# Algorithm
+
+ 1. Scale `rho` with `StatsBase.cor2cov!`.
+ 2. When an entry of `s` is zero, set the rows and columns of the zero variances to zero with [`zero_variance_rows!`](@ref). The step reads the assets with a finite scale alone, so the `NaN` row of an asset that the fit did not estimate stays.
+ 3. Return `rho`. A `NaN` between two assets with a positive scale stays.
+
+# Arguments
+
+  - `rho`: The correlation matrix, `assets × assets`. It must be mutable.
+  - `s`: The standard deviations of the assets.
+
+# Returns
+
+  - `sigma::MatNum`: The input matrix, which holds the covariances.
+
+# Related
+
+  - [`cov2cor_nan!`](@ref)
+  - [`zero_variance_rows!`](@ref)
+  - [`cov(ce::AbstractCovarianceEstimator, X::MatNum; dims::Int = 1, kwargs...)`](@ref)
+  - [`cov(ce::ImpliedVolatility, X::MatNum; dims::Int = 1, mean = nothing, iv::Option{<:MatNum} = nothing, ivpa::Option{<:Num_VecNum} = nothing, kwargs...)`](@ref)
+"""
+function cor2cov_zero!(rho::MatNum, s::ArrNum)
+    StatsBase.cor2cov!(rho, s)
+    if any(iszero, s)
+        zero_variance_rows!(rho, isfinite.(vec(s)))
+    end
+    return rho
 end
 """
     undefined_correlation_diagonal!(rho::AbstractMatrix, s::VecNum) -> AbstractMatrix

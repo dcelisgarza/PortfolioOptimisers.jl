@@ -1,29 +1,31 @@
 """
-$(DocStringExtensions.TYPEDSIGNATURES)
+    step_active_mask(est, rd::ReturnsResult, args...) -> Option{<:AbstractMatrix{<:Bool}}
 
-Reads the active mask of the Asset Panel that a step carries to an exact fold that is not a prior, and refuses what that fold cannot carry.
+Reads the active mask of the Asset Panel that a step carries to a fold that is not a prior, and refuses what that fold cannot carry.
 
 The step of a covariance estimator in [`covariance_forecast_evaluation`](@ref) and the step of an online portfolio selection read the mask through this function. Each caller decides on the implied volatilities itself: the head of an online portfolio selection records them with its rows, and the covariance step gives them to a buffer and nothing to an exact fold. A prior does not: it folds through [`partial_fit!`](@ref) over the `ReturnsResult`, whose route decides what the step honours. A [`ReturnsResult`](@ref) with no panel, or with a static one, gives no mask, because the fold context pins a static panel. A time-varying panel that holds masks alone, which is the shape the ingestion layer writes, gives its active mask, and the fold records the mask beside the rows. This function refuses a time-varying panel that holds Panel Fields, because these folds read none and hold numbers alone.
 
-The estimation mask does not travel these folds. The exact folds of the moment layer take an active mask and no estimation mask, so a step whose estimation universe is narrower than its active universe would fit the wrong universe without a word. The function refuses such a panel with an `ArgumentError`.
+The caller gets the active mask alone. The function accepts an estimation mask that differs from it only when no member of `est` reads the estimation mask, as [`step_reads_estimation_mask`](@ref) answers. Without the refusal, a member that reads it fits the wrong universe, and nothing reports it. The fallback of an online portfolio selection is not such a member, because it gets both masks apart from the rows of the rules, see [`step_reads_estimation_mask`](@ref). The step of a covariance estimator takes the estimation mask itself, through [`step_panel_kwargs`](@ref).
 
 # Algorithm
 
  1. Refuse `rd` without returns with [`assert_prior_fold_returns`](@ref).
  2. Return `nothing` when `rd` holds no panel, or when its panel is static.
  3. Refuse a time-varying panel that holds a Panel Field.
- 4. Refuse a time-varying panel whose estimation mask differs from its active mask.
+ 4. Refuse a time-varying panel whose estimation mask differs from its active mask, when `est` reads the estimation mask.
  5. Return the active mask `pnl.amsk`.
 
 # Arguments
 
+  - `est`: The estimator that takes the step, or `nothing` when the caller passes the estimation mask itself.
   - `rd`: The returns data to fold.
+  - `args...`: The other arguments of [`step_reads_estimation_mask`](@ref), such as the Allocation Set of the fold.
 
 # Validation
 
   - The rules of [`assert_prior_fold_returns`](@ref).
   - A time-varying `rd.pnl` holds no Panel Field. An `ArgumentError` is thrown otherwise.
-  - A time-varying `rd.pnl` has an estimation mask equal to its active mask. An `ArgumentError` is thrown otherwise.
+  - When `est` reads the estimation mask, a time-varying `rd.pnl` has an estimation mask equal to its active mask. An `ArgumentError` is thrown otherwise.
 
 # Returns
 
@@ -32,10 +34,11 @@ The estimation mask does not travel these folds. The exact folds of the moment l
 # Related
 
   - [`partial_fit!`](@ref)
+  - [`step_reads_estimation_mask`](@ref)
   - [`ReturnsBufferState`](@ref)
   - [`AssetPanel`](@ref)
 """
-function step_active_mask(rd::ReturnsResult)
+function step_active_mask(est, rd::ReturnsResult, args...)
     assert_prior_fold_returns(rd)
     pnl = rd.pnl
     if isnothing(pnl) || panel_is_static(pnl)
@@ -43,9 +46,41 @@ function step_active_mask(rd::ReturnsResult)
     end
     @argcheck(isnothing(pnl.pf),
               ArgumentError("the online step carries a time-varying Asset Panel through its masks alone, and this one holds $(length(pnl.pf)) Panel Field(s): this fold reads no Panel Field and records none, so the step has nowhere to keep them and a call with no returns could not rebuild the panel. Drop the fields from the panel handed to the step, or fit in batch."))
-    @argcheck(pnl.emsk == pnl.amsk,
-              ArgumentError("the estimation mask does not travel the online step: the exact folds of the moment layer take an active mask and no estimation mask, so an estimation universe narrower than the active one cannot be honoured online. This panel's `emsk` differs from its `amsk` at $(count(pnl.emsk .!= pnl.amsk)) cell(s). Pass the active mask as both, or fit in batch."))
+    @argcheck(pnl.emsk == pnl.amsk || !step_reads_estimation_mask(est, args...),
+              ArgumentError("a member of `$(nameof(typeof(est)))` reads the estimation mask, or a schedule that is a function can give a member that reads it, and this online step records the active mask alone, so the member would fit an estimation universe that is not the one of the panel. This panel's `emsk` differs from its `amsk` at $(count(pnl.emsk .!= pnl.amsk)) cell(s). Pass the active mask as both, or fit in batch."))
     return pnl.amsk
+end
+"""
+    step_reads_estimation_mask(est) -> Bool
+    step_reads_estimation_mask(opt::OnlinePortfolioSelection, set = opt.set) -> Bool
+
+Answer whether the fold that takes the active mask from [`step_active_mask`](@ref) feeds a member that reads the estimation mask.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. Any estimator: the answer of [`reads_estimation_mask`](@ref) for its tree.
+ 2. An [`OnlinePortfolioSelection`](@ref): the answer for `set` and for every other field but its fallback and its fees. The fallback never reads the rows of the rules. [`step_fallback`](@ref) folds the returns data with both masks into it. For a fallback that holds a Step Schedule, the head keeps rows with the mask that an entry reads, and [`fallback_result`](@ref) fits the entry on them. A fee holds numbers and fits nothing. The fold loop gives the set of the fold, so a schedule of sets answers for the set that the step uses.
+
+# Arguments
+
+  - `est`, `opt`: The estimator that takes the step.
+  - `set`: The Allocation Set of the step.
+
+# Returns
+
+  - `reads::Bool`: `true` when a member that the fold feeds reads the estimation mask.
+
+# Related
+
+  - [`step_active_mask`](@ref)
+  - [`reads_estimation_mask`](@ref)
+  - [`step_fallback`](@ref)
+  - [`fallback_result`](@ref)
+"""
+function step_reads_estimation_mask(est)::Bool
+    return reads_estimation_mask(est)
 end
 """
     prior_step_returns(rd::ReturnsResult, x_src::Nothing)
@@ -104,9 +139,9 @@ end
 
 Forwards the observations of `rd` to the prior, in the arity of the prior's own step.
 
-This is the one forward that the step of an optimiser makes. An optimiser forwards each observation to its prior and to nothing else. `optimise(opt)` with no returns fits every other member in batch, from the fold context it rebuilds. The step folds `rd` through [`fold_prior_step`](@ref), the verb of [`partial_fit!`](@ref) over the `ReturnsResult`, which reads it as [`prior`](@ref) reads it in batch. The route of the prior decides what the step honours. A refit honours the estimation mask and records the Panel Fields of a prior that reads them. The carry of [`EmpiricalPrior`](@ref) refuses an estimation mask that differs from the active mask, and each route refuses a Panel Field that its prior does not read. The tree of the prior decides what to do with `F`, as its batch function does.
+This is the one forward that the step of an optimiser makes. An optimiser forwards each observation to its prior and to nothing else. `optimise(opt)` with no returns fits every other member in batch, from the fold context it rebuilds. The step folds `rd` through [`fold_prior_step`](@ref), the verb of [`partial_fit!`](@ref) over the `ReturnsResult`, which reads it as [`prior`](@ref) reads it in batch. The route of the prior decides what the step records. A refit records both masks, and the Panel Fields of a prior that reads them. The carry of [`EmpiricalPrior`](@ref) records the estimation mask as its field `mask_record` states, and each route refuses a Panel Field that its prior does not read. The tree of the prior decides what to do with `F`, as its batch function does.
 
-A prior that is already an [`AbstractPriorResult`](@ref) has no state to fold into. It is batch configuration, and an optimiser that holds one runs `optimise(opt, rd)`. This function also refuses a [`TimeDependent`](@ref) schedule on the prior. A schedule swaps the estimator that carries the state, and a member that never saw the folded rows cannot take them over.
+A prior that is already an [`AbstractPriorResult`](@ref) has no state to fold into. It is batch configuration, and an optimiser that holds one runs `optimise(opt, rd)`. This function also refuses a [`TimeDependent`](@ref) schedule on the prior. The fold loop puts the entry of the fold in place before it steps, see [`swap_step_schedules`](@ref). A step taken by hand has no fold to read an entry from.
 
 The prior folds the returns that its batch fit reads, in the frame that its own `x_src` states. Under [`ExcessSource`](@ref) these are the returns in excess of the benchmark, as [`prior`](@ref) reads them, so [`prior_step_returns`](@ref) gives the prior the observations of `rd` with `X - B` in place of `X`.
 
@@ -142,7 +177,7 @@ A batch fit drops an observation with a gap in a Shared Series that it reads, se
   - [`reads_panel_fields`](@ref)
   - [`needs_factor_returns`](@ref)
   - [`prior`](@ref)
-  - [`assert_online_entry`](@ref): refuses a schedule on the prior before the warm-up of the fold loop.
+  - [`swap_step_schedules`](@ref): resolves a schedule of priors before the step of the fold loop.
 """
 function fold_prior(pe::AbstractPriorEstimator, rd::ReturnsResult,
                     gsrc::Option{<:AbstractReturnsSource} = returns_source(pe))
@@ -158,7 +193,7 @@ function fold_prior(pe::AbstractPriorResult, ::ReturnsResult,
 end
 function fold_prior(pe::TimeDependent, ::ReturnsResult,
                     ::Option{<:AbstractReturnsSource} = nothing)
-    return throw(ArgumentError("`pe` holds a `TimeDependent` schedule of priors, and the online step cannot fold into a schedule: it swaps the estimator that carries the state, and a member that never saw the folded rows cannot be handed them. No loop resolves a schedule before stepping — a schedule reaches stateless fields only. Hold one prior in `pe`, and schedule a field that carries no state."))
+    return throw(ArgumentError("`pe` holds a `TimeDependent` schedule of priors, and a step taken by hand has no fold to read its entry from. The fold loop of an Online Scheme resolves the schedule at each fold and fits a new entry again from the rows of the fold: run `cross_val_predict(opt, rd, OnlineIndexWalkForward(…))`. To step by hand, hold one prior in `pe`."))
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -168,7 +203,7 @@ Folds the observations of `rd` into the fold context of an optimiser, and seeds 
 # Algorithm
 
  1. Take `cache` as the context `state`. When `cache` is `nothing`, seed an empty [`ReturnsBufferState`](@ref) with the cap `max_history` instead.
- 2. Fold `rd` into `state` with [`partial_fit!`](@ref), under `own_returns`, `own_factors` and `own_exogenous`.
+ 2. Fold `rd` into `state` with [`partial_fit!`](@ref), under `own_returns`, `own_factors`, `own_exogenous` and `estimation_mask`.
 
 # Arguments
 
@@ -178,6 +213,7 @@ Folds the observations of `rd` into the fold context of an optimiser, and seeds 
   - `own_returns`: Whether the context keeps the returns itself. It is `true` for a head that holds no prior.
   - `own_factors`: Whether the context keeps the factor column itself. It is `true` for a head that holds no prior, and for an optimiser whose prior never reads factor returns.
   - `own_exogenous`: Whether the context keeps the Exogenous Series itself. It is `true` for a head that holds no prior, and for an optimiser whose prior never reads the series.
+  - `estimation_mask`: Whether a context that keeps the returns records the estimation mask beside them. It is `true` when an optimiser that the head holds reads the mask, see [`members_read_estimation_mask`](@ref).
 
 # Validation
 
@@ -194,10 +230,10 @@ Folds the observations of `rd` into the fold context of an optimiser, and seeds 
 """
 function fold_context(cache::Option{<:ReturnsBufferState}, rd::ReturnsResult,
                       max_history::Option{<:Integer}, own_returns::Bool, own_factors::Bool,
-                      own_exogenous::Bool)
+                      own_exogenous::Bool, estimation_mask::Bool)
     state = isnothing(cache) ? ReturnsBufferState(; max_history = max_history) : cache
     return partial_fit!(state, rd; own_returns = own_returns, own_factors = own_factors,
-                        own_exogenous = own_exogenous)
+                        own_exogenous = own_exogenous, estimation_mask = estimation_mask)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -210,12 +246,16 @@ The prior folds the returns in the frame that its own `x_src` states. Under [`Ex
 
 One place holds `F`. The context keeps the factor column only when the tree of the prior never reads it, that is, when [`needs_factor_returns`](@ref) answers `false`. Otherwise the buffer of the prior records it, and `optimise(opt)` with no returns reads it back through [`prior_returns_buffer`](@ref), as it reads the returns. One place holds the Exogenous Series on the same terms. The context keeps it only when [`reads_exogenous_series`](@ref) answers `false`, and the buffer of the prior records it otherwise.
 
+The buffer that holds the raw returns also holds the masks of a time-varying Asset Panel. A plain [`EmpiricalPrior`](@ref) records the active mask alone, and the rebuilt panel then has a copy of it as its estimation mask. An optimiser that the head holds, such as a fallback, can read the estimation mask, see [`members_read_estimation_mask`](@ref).
+
+The step then records the mask of the panel. The buffer of the prior records it through [`pin_mask_record`](@ref), or the context records it when it keeps the raw returns. The member then fits the panel that the batch call gives it. A head with no such member stores one mask.
+
 # Algorithm
 
- 1. Fold `rd` into `opt.pe` with [`fold_prior`](@ref) under the source of the group `gsrc`, giving the folded prior `pe`.
+ 1. When `emsk` is `true` and the buffer of the prior holds the raw returns, make the prior record the estimation mask with [`pin_mask_record`](@ref). Fold `rd` into it with [`fold_prior`](@ref) under the source of the group `gsrc`, giving the folded prior `pe`.
  2. Read the buffer `rows` of `pe` with [`prior_returns_buffer`](@ref).
  3. Set `own_factors` to `true` when `needs_factor_returns(pe) === false`, and `own_exogenous` to `true` when `reads_exogenous_series(pe)` is `false`.
- 4. Fold `rd` into `opt.cache` with [`fold_context`](@ref), under the cap `rows.max_history`, giving `cache`. The context keeps the raw returns when the prior states a source other than `nothing` and [`DataSource`](@ref), because the buffer of the prior then holds another matrix. Otherwise it keeps no returns.
+ 4. Fold `rd` into `opt.cache` with [`fold_context`](@ref), under the cap `rows.max_history`, giving `cache`. The context keeps the raw returns when the prior states a source other than `nothing` and [`DataSource`](@ref). The buffer of the prior then holds another matrix. The context then records the estimation mask too when `emsk` is `true`. Otherwise it keeps no returns.
  5. Rebuild `opt` with `pe` and `cache`.
 
 # Arguments
@@ -223,6 +263,7 @@ One place holds `F`. The context keeps the factor column only when the tree of t
   - `opt`: An estimator that holds `pe` and `cache`.
   - `rd`: The returns data to fold, `observations × assets`.
   - `gsrc`: The source of the group of the head that holds `opt`, see [`group_source`](@ref). The default is the group of `opt` itself.
+  - `emsk`: Whether a member optimiser of the head reads the estimation mask, see [`members_read_estimation_mask`](@ref). The default is the answer of `opt` itself.
 
 # Validation
 
@@ -239,18 +280,73 @@ One place holds `F`. The context keeps the factor column only when the tree of t
   - [`prior_returns_buffer`](@ref)
   - [`needs_factor_returns`](@ref)
   - [`reads_exogenous_series`](@ref)
+  - [`members_read_estimation_mask`](@ref)
 """
 function fold_returns(opt, rd::ReturnsResult,
-                      gsrc::Option{<:AbstractReturnsSource} = group_source(opt))
-    pe = fold_prior(opt.pe, rd, gsrc)
-    rows = prior_returns_buffer(pe)
-    own_factors = needs_factor_returns(pe) === false
+                      gsrc::Option{<:AbstractReturnsSource} = group_source(opt),
+                      emsk::Bool = members_read_estimation_mask(opt))
     # A buffer of another matrix, such as `X - B` in the Excess Frame, makes the context keep
     # the raw rows, and `optimise(opt)` with no returns rebuilds the returns data the caller gave.
     own_returns = !folds_raw_returns(returns_source(opt.pe))
+    # The mask of the Excess Frame marks the gaps of the benchmark, so the raw mask goes beside
+    # the raw rows.
+    pe = fold_prior(emsk && !own_returns ? pin_mask_record(opt.pe) : opt.pe, rd, gsrc)
+    rows = prior_returns_buffer(pe)
+    own_factors = needs_factor_returns(pe) === false
     cache = fold_context(opt.cache, rd, rows.max_history, own_returns, own_factors,
-                         !reads_exogenous_series(pe))
+                         !reads_exogenous_series(pe), emsk)
     return rebuild_struct(opt, (; pe = pe, cache = cache))
+end
+"""
+    members_read_estimation_mask(opt) -> Bool
+    members_read_estimation_mask(opt::Union{JuMPOptimiser, BaseClusteringOptimisationEstimator}) -> false
+    members_read_estimation_mask(opt::Union{NestedClustered, BaseStackingOptimisationEstimator}) -> Bool
+    members_read_estimation_mask(opt::BaseSubsetResamplingOptimisationEstimator) -> Bool
+
+Answer whether an optimiser that another optimiser holds reads the estimation mask of the Asset Panel.
+
+`optimise(opt)` with no returns gives the rebuilt returns data to each optimiser that `opt` holds. Such a member fits a prior of its own over the panel. The online step of `opt` thus records the estimation mask when a member reads it, see [`fold_returns`](@ref). No other field of `opt` reads it. A clustering estimator and an uncertainty set get the returns with no panel, in batch and online.
+
+The step does not change these members, so the answer is the same at each step. Each member answers through its whole tree, with [`reads_estimation_mask`](@ref). A [`TimeDependent`](@ref) schedule of a member answers for each of its entries. A schedule that is a function answers `true`, because the function can give a member that reads the mask. A clustering over a [`RegimeAdjustedExpWeightedCovariance`](@ref) inside a member also gives `true`. The step then records a mask that nothing reads, and no result changes.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. A head, or a [`Blend`](@ref) whose members step themselves: the answer for its fallback `fb`.
+ 2. The bundle of a JuMP head or of a hierarchical head: `false`. It holds no optimiser, and its head passes its own answer to the step.
+ 3. A [`NestedClustered`](@ref) or a [`Stacking`](@ref): `true` when `fb`, an inner optimiser `opti` or the outer optimiser `opto` reads the mask.
+ 4. A [`SubsetResampling`](@ref): `true` when `fb` or the inner optimiser `opt` reads the mask.
+
+# Arguments
+
+  - `opt`: The optimiser that takes the step.
+
+# Returns
+
+  - `reads::Bool`: `true` when a member optimiser reads the estimation mask.
+
+# Related
+
+  - [`fold_returns`](@ref)
+  - [`reads_estimation_mask`](@ref)
+  - [`pin_mask_record`](@ref)
+"""
+function members_read_estimation_mask(opt)::Bool
+    return reads_estimation_mask(opt.fb)
+end
+function members_read_estimation_mask(::Union{JuMPOptimiser,
+                                              BaseClusteringOptimisationEstimator})::Bool
+    return false
+end
+function members_read_estimation_mask(opt::Union{NestedClustered,
+                                                 BaseStackingOptimisationEstimator})::Bool
+    return reads_estimation_mask(opt.fb) ||
+           reads_estimation_mask(opt.opti) ||
+           reads_estimation_mask(opt.opto)
+end
+function members_read_estimation_mask(opt::BaseSubsetResamplingOptimisationEstimator)::Bool
+    return reads_estimation_mask(opt.fb) || reads_estimation_mask(opt.opt)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -305,7 +401,7 @@ After `t` observations, `optimise(opt)` equals `optimise(opt, rd[1:t])`. The `Re
  1. An optimiser that holds a prior refuses a [`ReturnsTracking`](@ref) anywhere in its tree, through [`assert_step_tracks_no_series`](@ref).
  2. A JuMP head or a hierarchical head steps the bundle it holds in `opt` through [`fold_returns`](@ref), under the source of its own group, see [`group_source`](@ref). It rebuilds itself around the result.
  3. An optimiser that holds a prior steps through [`fold_returns`](@ref).
- 4. A head that holds no prior checks that `rd.X` is present. It then folds `rd` into its own context with [`fold_context`](@ref), and the context keeps the returns and the factor column. It steps the prior of its weight finaliser with [`step_head_finaliser`](@ref).
+ 4. A head that holds no prior checks that `rd.X` is present. It then folds `rd` into its own context with [`fold_context`](@ref), and the context keeps the returns and the factor column. The context also keeps the estimation mask when the fallback reads it. The head steps the prior of its weight finaliser with [`step_head_finaliser`](@ref).
  5. [`PreviousWeights`](@ref) steps its fallback through [`step_fallback`](@ref), and rebuilds itself around the result. It keeps `w`.
 
 # Arguments
@@ -316,7 +412,7 @@ After `t` observations, `optimise(opt)` equals `optimise(opt, rd[1:t])`. The `Re
 # Validation
 
   - `opt` is not a finite allocation. An `ArgumentError` is thrown otherwise, because a finite allocation converts a weight vector and prices into share counts and reads no returns window.
-  - `opt` is not a [`TimeDependent`](@ref) schedule of optimisers. An `ArgumentError` is thrown otherwise, because a schedule swaps the optimiser that carries the state.
+  - `opt` is not a [`TimeDependent`](@ref) schedule of optimisers. An `ArgumentError` is thrown otherwise, because a step taken by hand has no fold to read an entry from.
   - No field in the tree of an optimiser that holds a prior holds a [`ReturnsTracking`](@ref). An `ArgumentError` that names the field is thrown otherwise.
   - `rd.X` is not `nothing`. An `IsNothingError` is thrown otherwise.
   - Everything [`fold_prior`](@ref) and the step of [`ReturnsBufferState`](@ref) refuse.
@@ -351,31 +447,39 @@ end
     fold_optimiser(opt::Union{JuMPOptimisationEstimator, HierarchicalRiskParity,
                               HierarchicalEqualRiskContribution,
                               SchurComplementHierarchicalRiskParity},
-                   rd::ReturnsResult, gsrc::Option{<:AbstractReturnsSource})
+                   rd::ReturnsResult, gsrc::Option{<:AbstractReturnsSource},
+                   emsk::Bool = false)
     fold_optimiser(opt::Union{JuMPOptimiser, BaseClusteringOptimisationEstimator,
                               InverseVolatility, NestedClustered, BaseStackingOptimisationEstimator,
                               BaseSubsetResamplingOptimisationEstimator},
-                   rd::ReturnsResult, gsrc::Option{<:AbstractReturnsSource})
+                   rd::ReturnsResult, gsrc::Option{<:AbstractReturnsSource},
+                   emsk::Bool = false)
+    fold_optimiser(opt::Union{EqualWeighted, RandomWeighted, BestConstantRebalancedPortfolio, Blend},
+                   rd::ReturnsResult, gsrc::Option{<:AbstractReturnsSource}, emsk::Bool = false)
     fold_optimiser(opt::OptimisationEstimator, rd::ReturnsResult,
-                   gsrc::Option{<:AbstractReturnsSource})
+                   gsrc::Option{<:AbstractReturnsSource}, emsk::Bool = false)
 
-Takes the online step of an optimiser that holds a prior, with the marks of a gap of a vector benchmark under the group source `gsrc`.
+Takes the online step of an optimiser, with the marks of a gap of a vector benchmark under the group source `gsrc`.
 
-This is the step of [`partial_fit!`](@ref), which passes the source of the group of `opt` itself, see [`group_source`](@ref). A [`Pipeline`](@ref) whose optimiser owns the rows passes the source of the group of the Pipeline instead, because the steps whose values the optimiser receives join that group, see [`pipeline_gap_sources`](@ref). An optimiser that holds no prior marks no gap, so it takes its own step and ignores `gsrc`.
+This is the step of [`partial_fit!`](@ref), which passes the source of the group of `opt` itself, see [`group_source`](@ref). A [`Pipeline`](@ref) whose optimiser owns the rows passes the source of the group of the Pipeline instead, because the steps whose values the optimiser receives join that group, see [`pipeline_gap_sources`](@ref). An optimiser that holds no prior marks no gap, so it ignores `gsrc`.
+
+`optimise(opt)` with no returns gives the rebuilt returns data to the optimisers that `opt` holds. `fit(pipe)` with no data gives it to the other steps of the Pipeline. `emsk` states that one of those steps reads the estimation mask. The step records the mask when `emsk` is `true`, or when [`members_read_estimation_mask`](@ref) answers `true` for `opt`.
 
 # Algorithm
 
 The method that Julia selects is the algorithm.
 
- 1. A JuMP head or a hierarchical head refuses a [`ReturnsTracking`](@ref) in its tree, through [`assert_step_tracks_no_series`](@ref). It folds the bundle it holds in `opt` under `gsrc` with the method of step 2. The bundle does not see the risk measures of the head. It rebuilds itself around the result.
+ 1. A JuMP head or a hierarchical head refuses a [`ReturnsTracking`](@ref) in its tree, through [`assert_step_tracks_no_series`](@ref). It folds the bundle it holds in `opt` under `gsrc` with the method of step 2. The bundle does not see the risk measures of the head, nor its fallback, so the head passes `gsrc`. It passes `true` for `emsk` when one of its own members reads the mask. It rebuilds itself around the result.
  2. A configuration or a meta-optimiser refuses a `ReturnsTracking` in the same way, and folds through `fold_returns` under `gsrc`. It then steps the prior of its weight finaliser under `gsrc`, with [`step_head_finaliser`](@ref).
- 3. Any other optimiser takes its step through [`partial_fit!`](@ref).
+ 3. A head that holds no prior checks that `rd.X` is present, and folds `rd` into its own context with [`fold_context`](@ref). It then steps the prior of its weight finaliser. A [`Blend`](@ref) also steps its members.
+ 4. Any other optimiser takes its step through [`partial_fit!`](@ref), and ignores `emsk`.
 
 # Arguments
 
   - `opt`: The optimiser to fold into.
   - `rd`: The returns data to fold, `observations × assets`.
   - `gsrc`: The source that decides the marks of a gap of a vector benchmark, see [`group_source`](@ref).
+  - `emsk`: Whether a reader outside `opt` reads the estimation mask of the rebuilt returns data, see [`steps_read_estimation_mask`](@ref).
 
 # Validation
 
@@ -394,20 +498,36 @@ The method that Julia selects is the algorithm.
 function fold_optimiser(opt::Union{JuMPOptimisationEstimator, HierarchicalRiskParity,
                                    HierarchicalEqualRiskContribution,
                                    SchurComplementHierarchicalRiskParity},
-                        rd::ReturnsResult, gsrc::Option{<:AbstractReturnsSource})
+                        rd::ReturnsResult, gsrc::Option{<:AbstractReturnsSource},
+                        emsk::Bool = false)
     assert_step_tracks_no_series(opt)
-    return rebuild_struct(opt, (; opt = fold_optimiser(opt.opt, rd, gsrc)))
+    emsk = emsk || members_read_estimation_mask(opt)
+    return rebuild_struct(opt, (; opt = fold_optimiser(opt.opt, rd, gsrc, emsk)))
 end
 function fold_optimiser(opt::Union{JuMPOptimiser, BaseClusteringOptimisationEstimator,
                                    InverseVolatility, NestedClustered,
                                    BaseStackingOptimisationEstimator,
                                    BaseSubsetResamplingOptimisationEstimator},
-                        rd::ReturnsResult, gsrc::Option{<:AbstractReturnsSource})
+                        rd::ReturnsResult, gsrc::Option{<:AbstractReturnsSource},
+                        emsk::Bool = false)
     assert_step_tracks_no_series(opt)
-    return step_head_finaliser(fold_returns(opt, rd, gsrc), rd, gsrc)
+    emsk = emsk || members_read_estimation_mask(opt)
+    return step_head_finaliser(fold_returns(opt, rd, gsrc, emsk), rd, gsrc)
+end
+function fold_optimiser(opt::Union{EqualWeighted, RandomWeighted,
+                                   BestConstantRebalancedPortfolio}, rd::ReturnsResult,
+                        ::Option{<:AbstractReturnsSource}, emsk::Bool = false)
+    @argcheck(!isnothing(rd.X), IsNothingError("rd.X cannot be nothing"))
+    max_history = isnothing(opt.cache) ? nothing : opt.cache.max_history
+    emsk = emsk || members_read_estimation_mask(opt)
+    opt = rebuild_struct(opt,
+                         (;
+                          cache = fold_context(opt.cache, rd, max_history, true, true, true,
+                                               emsk)))
+    return step_head_finaliser(opt, rd)
 end
 function fold_optimiser(opt::OptimisationEstimator, rd::ReturnsResult,
-                        ::Option{<:AbstractReturnsSource})
+                        ::Option{<:AbstractReturnsSource}, ::Bool = false)
     return partial_fit!(opt, rd)
 end
 """
@@ -810,13 +930,7 @@ function set_result_prior(res::Union{RiskJuMPOptimisationResult,
 end
 function partial_fit!(opt::Union{EqualWeighted, RandomWeighted,
                                  BestConstantRebalancedPortfolio}, rd::ReturnsResult)
-    @argcheck(!isnothing(rd.X), IsNothingError("rd.X cannot be nothing"))
-    max_history = isnothing(opt.cache) ? nothing : opt.cache.max_history
-    opt = rebuild_struct(opt,
-                         (;
-                          cache = fold_context(opt.cache, rd, max_history, true, true,
-                                               true)))
-    return step_head_finaliser(opt, rd)
+    return fold_optimiser(opt, rd, nothing)
 end
 function partial_fit!(opt::PreviousWeights, rd::ReturnsResult)
     return rebuild_struct(opt, (; fb = step_fallback(opt.fb, rd)))
@@ -827,7 +941,9 @@ end
 
 Folds the rows of an online step into the fallback of a head that rebuilds no returns data.
 
-Two heads read out with no returns data to hand on: an [`OnlinePortfolioSelection`](@ref) head reads out a Recursion Result, and a [`PreviousWeights`](@ref) reads only its `w`. So their fallback gets no rows when `optimise(opt)` runs with no data. A fallback that steps with the head holds its own state, and `optimise(fb)` with no data reads that state out as the online step of any optimiser does. So every fallback that the batch verb admits also answers online, and so does the fallback of a `PreviousWeights` that is itself a fallback. A fallback estimator steps through [`partial_fit!`](@ref). Any other value passes unchanged: `nothing`, a precomputed result, which answers itself, and a [`TimeDependent`](@ref) schedule, whose entries are batch configuration and carry no state.
+Two heads read out with no returns data to hand on: an [`OnlinePortfolioSelection`](@ref) head reads out a Recursion Result, and a [`PreviousWeights`](@ref) reads only its `w`. So their fallback gets no rows when `optimise(opt)` runs with no data. A fallback that steps with the head holds its own state, and `optimise(fb)` with no data reads that state out as the online step of any optimiser does. So every fallback that the batch verb admits also answers online, and so does the fallback of a `PreviousWeights` that is itself a fallback. A fallback estimator steps through [`partial_fit!`](@ref). Any other value passes unchanged: `nothing`, and a precomputed result, which answers itself.
+
+In the fold loop, the entry of a schedule in the fallback of a `PreviousWeights` is in place before this step, see [`resolve_step_schedules`](@ref). A fallback of an `OnlinePortfolioSelection` head that holds a Step Schedule does not step. A swap of its entry must not start the recursion of the head again. The head keeps its rows instead, and [`fallback_result`](@ref) fits the entry of the fold on them.
 
 # Arguments
 
@@ -856,22 +972,71 @@ function step_fallback(fb, ::ReturnsResult)
     return fb
 end
 """
-    read_out_fallback(opt::OptimisationEstimator, res::OptimisationResult; kwargs...)
+    fallback_result(fb, ::Nothing; kwargs...)
+    fallback_result(fb, rows::ReturnsBufferState; kwargs...)
+
+Returns the Result of the fallback `fb` of a head that reads out with no data.
+
+A fallback that stepped with the head holds its own state, and the head keeps no rows for it. The first method reads that state out. A fallback that holds a Step Schedule does not step, see [`holds_step_schedule`](@ref), and the head keeps every row for it in `rows`. The fold loop puts the entry of the fold in `fb`, and the second method fits it on these rows, as the batch walk-forward does. It runs only at a fold whose head fails, so an entry that no fold needs costs no fit.
+
+# Algorithm
+
+ 1. With no kept rows, return `optimise(fb; kwargs...)`.
+ 2. With kept rows, refuse an entry that is not the configuration alone with [`assert_online_entry`](@ref). The entry of a function schedule meets its first check here. Then rebuild the returns data of the rows with [`returns_result`](@ref), giving `rd`.
+ 3. When no [`Online`](@ref) is in `fb`, return the batch answer of `fb` on `rd`, from [`batch_optimise`](@ref). A precomputed result answers itself.
+ 4. Otherwise resolve the wrappers with [`update_online_estimator`](@ref), fold `rd` with [`partial_fit!`](@ref), and read the state out. The batch verb refuses a wrapper, and each entry declares its own window.
+
+# Arguments
+
+  - `fb`: The fallback of the head, with the entry of the fold in place.
+  - `rows`: The rows that the head keeps for the fallback.
+  - `kwargs`: The keyword arguments of `optimise`, passed on unchanged.
+
+# Validation
+
+  - Everything that `optimise` refuses on `fb`.
+  - With kept rows, everything that [`assert_online_entry`](@ref) refuses on `fb`.
+
+# Returns
+
+  - `res::OptimisationResult`: The Result of the fallback.
+
+# Related
+
+  - [`read_out_fallback`](@ref)
+  - [`step_fallback`](@ref)
+  - [`holds_step_schedule`](@ref)
+  - [`OnlinePortfolioSelection`](@ref)
+"""
+function fallback_result(fb, ::Nothing; kwargs...)
+    return optimise(fb; kwargs...)
+end
+function fallback_result(fb, rows::ReturnsBufferState; kwargs...)
+    assert_online_entry(fb)
+    rd = returns_result(rows, rows.X)
+    if isnothing(online_wrapper_path(fb))
+        return batch_optimise(fb, rd; kwargs...)
+    end
+    return optimise(partial_fit!(update_online_estimator(fb), rd); kwargs...)
+end
+"""
+    read_out_fallback(opt::OptimisationEstimator, res::OptimisationResult, rows::Option{<:ReturnsBufferState} = nothing; kwargs...)
 
 Walks the fallback chain of a head that reads out with no data, after its own result `res`. The two callers are the methods of `optimise(opt)` with no data for [`OnlinePortfolioSelection`](@ref) and [`PreviousWeights`](@ref).
 
-The batch verb hands the returns data of the head to each fallback. A head that reads out with no data has none to hand on, so each fallback reads itself out with `optimise(fb)` and no data, from the rows that [`step_fallback`](@ref) folded into it. The chain of the answer then starts with the failed pair of the head, and the chain that the fallback walked follows it, as in the batch verb.
+The batch verb hands the returns data of the head to each fallback. A head that reads out with no data has none to hand on. Each fallback then answers from the rows that [`step_fallback`](@ref) folded into it, or from the rows that the head keeps for it. The chain of the answer then starts with the failed pair of the head, and the chain that the fallback walked follows it, as in the batch verb.
 
 # Algorithm
 
  1. Return `res` when [`any_solved`](@ref) holds of its return code, or when `opt.fb` is `nothing`.
- 2. Otherwise warn, and read the fallback out with `optimise(opt.fb; kwargs...)`, giving `fbres`.
+ 2. Otherwise warn, and read the fallback out with [`fallback_result`](@ref), giving `fbres`.
  3. Return `fbres` through [`factory`](@ref) with the chain of the failed pair of `opt` and `res`, followed by the chain of `fbres` when the fallback is an estimator that walked one. A precomputed result answers itself, and its own `fb` is not a chain that this function walked.
 
 # Arguments
 
   - `opt`: The head, with its [`TimeDependent`](@ref) schedules reset.
   - `res`: The result of the head with no data.
+  - `rows`: The rows that the head keeps for a fallback that did not step, or `nothing`.
   - `kwargs`: The keyword arguments of `optimise` with no data on the fallback, passed on unchanged.
 
 # Returns
@@ -880,18 +1045,20 @@ The batch verb hands the returns data of the head to each fallback. A head that 
 
 # Related
 
+  - [`fallback_result`](@ref)
   - [`step_fallback`](@ref)
   - [`optimise`](@ref)
   - [`FbChain`](@ref)
 """
-function read_out_fallback(opt::OptimisationEstimator, res::OptimisationResult; kwargs...)
+function read_out_fallback(opt::OptimisationEstimator, res::OptimisationResult,
+                           rows::Option{<:ReturnsBufferState} = nothing; kwargs...)
     if any_solved(res.retcode) || isnothing(opt.fb)
         return res
     end
     fb = Tuple{OptimisationEstimator, OptimisationResult}[(opt, res)]
     @warn("Using fallback method. Please ignore previous optimisation failure warnings.",
           maxlog = log_limit(:warn), _id = @log_id(typeof(opt)))
-    fbres = optimise(opt.fb; kwargs...)
+    fbres = fallback_result(opt.fb, rows; kwargs...)
     if isa(opt.fb, OptimisationEstimator) && isa(fbres.fb, FbChain)
         append!(fb, fbres.fb)
     end
@@ -901,7 +1068,7 @@ function partial_fit!(opt::FiniteAllocationOptimisationEstimator, ::ReturnsResul
     return throw(ArgumentError("a `$(typeof(opt))` has no online step: a finite allocation converts a weight vector and prices into share counts and reads no returns window, so there is nothing to fold. Take the step on the optimiser that produces the weights, and allocate its result with `optimise(da, FiniteAllocationInput(res; prices))`, or end a `Pipeline` with a `WeightsToShares` step, which allocates at the last price row."))
 end
 function partial_fit!(::TD_OptE_Opt, ::ReturnsResult)
-    return throw(ArgumentError("a `TimeDependent` schedule of optimisers has no online step: a schedule swaps the optimiser that carries the state, and no loop resolves a schedule before stepping — a schedule reaches stateless fields only. Step one optimiser, and schedule a field that carries no state."))
+    return throw(ArgumentError("a `TimeDependent` schedule of optimisers has no online step: a step taken by hand has no fold to read an entry from. The fold loop of an Online Scheme resolves the schedule at each fold and fits a new entry again from the rows of the fold: run `cross_val_predict(td, rd, OnlineIndexWalkForward(…))`. To step by hand, step one optimiser."))
 end
 """
     online_state_seed(opt::Union{EqualWeighted, RandomWeighted, BestConstantRebalancedPortfolio}, max_history)
@@ -961,13 +1128,14 @@ The memory reaches a bare HRP or Schur. It reaches an inner or the outer optimis
     In these cases each fold fits the seriation from its configuration, with no memory of the last fold:
 
       - A [`TimeDependent`](@ref) schedule in `ser`. A schedule replaces the value of its field at each fold, and no schedule carries a state across a swap.
+      - A fold at which a Step Schedule swaps its entry, see [`swap_step_schedules`](@ref). The refit starts cold.
       - An inner or the outer optimiser of a [`NestedClustered`](@ref). The clusters change from fold to fold, so the universe of an inner optimiser changes, and the coordinates of two clusters are not comparable.
       - The inner optimiser of a [`SubsetResampling`](@ref). Each subset is another universe, so the coordinates of two subsets are not comparable.
       - The optimisation step of a `Pipeline` nested in the optimisation step of a `Pipeline`.
-      - A [`TimeDependent`](@ref) schedule of the members of a `Blend`, or of one member, which `Online(blend)` admits. A schedule replaces the member at each fold.
+      - A [`TimeDependent`](@ref) schedule of the members of a `Blend`, or of one member, under `Online(blend)`. A schedule replaces the member at each fold.
       - A fallback in `fb`.
 
-    A finite allocation and a schedule of optimisers take no online step, so [`partial_fit!`](@ref) refuses them before the first fold.
+    A finite allocation takes no online step, so [`partial_fit!`](@ref) refuses it before the first fold.
 
 # Algorithm
 
@@ -1123,7 +1291,7 @@ end
 
 Resolves the [`Online`](@ref) wrappers in the prior of an optimiser, and in the prior `pe` of its weight finaliser, at the warm-up.
 
-The JuMP and hierarchical heads resolve the bundle they hold, and the bundle, the meta-optimisers and [`InverseVolatility`](@ref) resolve their `pe`. The slot takes a prior estimator, a prior result or a schedule. A prior result and a schedule hold no wrapper to resolve, so they pass unchanged, and [`fold_prior`](@ref) refuses them later at the step with the reason.
+The JuMP and hierarchical heads resolve the bundle they hold, and the bundle, the meta-optimisers and [`InverseVolatility`](@ref) resolve their `pe`. The slot takes a prior estimator, a prior result or a schedule. A prior result holds no wrapper to resolve, so it passes unchanged, and [`fold_prior`](@ref) refuses it later at the step with the reason. A schedule passes unchanged too. The fold loop puts the entry of a fold in its place first, and then this function resolves the wrapper of the entry, see [`swap_step_schedules`](@ref).
 
 Every optimiser that holds a weight finaliser `wf` also resolves the wrappers in it. Its step folds the prior of a [`JuMPWeightFinaliser`](@ref) too, see [`step_head_finaliser`](@ref). The step forwards observations to these priors alone, so this function resolves no other wrapper. A wrapper in an inner optimiser of a meta-optimiser, in a fallback, or in any other field stays unresolved, and the entry of the online arm of the fold loop refuses it with an error that names the field.
 
@@ -1204,89 +1372,64 @@ The warm-up of an optimiser resolves the wrappers in its prior alone, through [`
 function online_unreached_path(opt)
     return online_wrapper_path(update_online_estimator(opt))
 end
-"""
-    assert_stateless_schedule(opt::JuMPOptimisationEstimator)
-    assert_stateless_schedule(opt::Union{HierarchicalRiskParity, HierarchicalEqualRiskContribution, SchurComplementHierarchicalRiskParity})
-    assert_stateless_schedule(opt::Union{JuMPOptimiser, BaseClusteringOptimisationEstimator, InverseVolatility, NestedClustered, BaseStackingOptimisationEstimator, BaseSubsetResamplingOptimisationEstimator})
-    assert_stateless_schedule(opt)
-    assert_stateless_schedule(pe::TimeDependent, opt)
-    assert_stateless_schedule(pe, opt)
-
-Refuses a [`TimeDependent`](@ref) schedule on a field that carries a state, with an error that names the field.
-
-A schedule replaces the value of its field at every fold, and the loop threads the state through that value. The replacement drops the state, so the value that a fold receives never saw the rows folded before it. The one such field that a schedule can reach is the `pe` of an optimiser, whose type bound admits a schedule. The `opt` field of a JuMP head or of a hierarchical head holds the bundle, and its bound refuses a schedule at construction, so the heads only recurse. This function walks the route of [`update_online_estimator`](@ref). A schedule on any other field passes, the inner optimisers of a meta-optimiser included. The loop resolves such a schedule on the copy it fits at each fold, and the state stays on the estimator it threads. No schedule carries a state across a swap.
-
-# Algorithm
-
-The method that Julia selects is the algorithm.
-
- 1. A JuMP head or a hierarchical head: recurse on the bundle in `opt.opt`.
- 2. An optimiser that holds a prior: check its prior with the two-argument method, `assert_stateless_schedule(opt.pe, opt)`. The optimiser is the second argument, so that the message names it.
- 3. A `TimeDependent` prior: throw. Any other prior passes.
- 4. Any other estimator passes.
-
-# Arguments
-
-  - `opt`: The estimator that enters the online arm of the fold loop, or the optimiser that holds `pe`.
-  - `pe`: The prior of `opt`.
-
-# Validation
-
-  - No `pe` on the route of the step is a [`TimeDependent`](@ref). An `ArgumentError` that names the optimiser is thrown otherwise.
-
-# Related
-
-  - [`assert_online_entry`](@ref)
-  - [`update_online_estimator`](@ref)
-  - [`TimeDependent`](@ref)
-"""
-function assert_stateless_schedule(opt::JuMPOptimisationEstimator)
-    return assert_stateless_schedule(opt.opt)
+function resolve_step_schedules(f,
+                                opt::Union{JuMPOptimisationEstimator,
+                                           HierarchicalRiskParity,
+                                           HierarchicalEqualRiskContribution,
+                                           SchurComplementHierarchicalRiskParity})
+    bundle, entries = resolve_step_schedules(f, opt.opt)
+    return if isempty(entries)
+        (opt, ())
+    else
+        (rebuild_step_estimator(f, opt, (; opt = bundle)), entries)
+    end
 end
-function assert_stateless_schedule(opt::Union{HierarchicalRiskParity,
-                                              HierarchicalEqualRiskContribution,
-                                              SchurComplementHierarchicalRiskParity})
-    return assert_stateless_schedule(opt.opt)
+function resolve_step_schedules(f,
+                                opt::Union{JuMPOptimiser,
+                                           BaseClusteringOptimisationEstimator,
+                                           InverseVolatility, NestedClustered,
+                                           BaseStackingOptimisationEstimator,
+                                           BaseSubsetResamplingOptimisationEstimator})
+    pe, entries = resolve_schedule_value(resolve_step_schedules, f, opt.pe)
+    return if isempty(entries)
+        (opt, ())
+    else
+        (rebuild_step_estimator(f, opt, (; pe = pe)), entries)
+    end
 end
-function assert_stateless_schedule(opt::Union{JuMPOptimiser,
-                                              BaseClusteringOptimisationEstimator,
-                                              InverseVolatility, NestedClustered,
-                                              BaseStackingOptimisationEstimator,
-                                              BaseSubsetResamplingOptimisationEstimator})
-    return assert_stateless_schedule(opt.pe, opt)
-end
-function assert_stateless_schedule(::Any)
-    return nothing
-end
-function assert_stateless_schedule(::TimeDependent, opt)
-    return throw(ArgumentError("`$(typeof(opt).name.name).pe` holds a `TimeDependent` schedule, and the online arm of the fold loop cannot step it: `pe` carries the partial-fit state the loop threads from fold to fold, and a schedule replaces that value every fold, so the prior a fold is handed never saw the rows folded before it. A schedule reaches stateless fields only. Hold one prior in `pe`, and schedule a field that carries no state, or refit every fold with a batch scheme, such as `IndexWalkForward`."))
-end
-function assert_stateless_schedule(::Any, ::Any)
-    return nothing
+function resolve_step_schedules(f, opt::PreviousWeights)
+    # An entry `nothing` turns the fallback off at a fold, so the value of the schedule takes no
+    # check for an optimiser here. The constructor checks it.
+    (fb, entries) = if isa(opt.fb, TimeDependent)
+        resolve_schedule_value(resolve_step_schedules, f, opt.fb)
+    else
+        resolve_step_schedules(f, opt.fb)
+    end
+    return if isempty(entries)
+        (opt, ())
+    else
+        (rebuild_step_estimator(f, opt, (; fb = fb)), entries)
+    end
 end
 function online_entry_state(::TimeDependent)
-    # A schedule's entries are batch configuration, resolved per fold; the loop threads no
-    # state through them, so a state one of them carries is not a state at entry.
-    return nothing
-end
-function online_wrapper_path(::TimeDependent)
-    # A wrapper among a schedule's entries, or as its default, is refused at construction.
+    # The entries of a schedule off the route of the step are batch configuration. The entry
+    # check reads the entries of a schedule on that route itself, see `assert_online_entry`.
     return nothing
 end
 """
     assert_online_entry(est::TimeDependent)
     assert_online_entry(est)
 
-Refuses, at the entry of the online arm of the fold loop, an estimator that is not the configuration alone.
+Refuses, at the entry of the online arm of the fold loop, an estimator that is not the configuration alone. The loop calls it again on the entries that a schedule swaps in, see [`swap_step_schedules`](@ref).
 
 The loop starts cold. It reads its argument as configuration, as the batch loop does, where `prior(pe, X)` ignores any state that `pe` carries. The warm-up folds the first training window into an estimator that has folded nothing, so a state at entry would count its rows twice. [`Resume`](@ref) is the entry for an estimator that carries a state. Every refusal runs before the first solve.
 
 # Algorithm
 
- 1. Refuse a [`TimeDependent`](@ref) schedule of optimisers at the root.
- 2. Refuse a schedule on the `pe` of an optimiser, through [`assert_stateless_schedule`](@ref).
- 3. Find the first state in the tree of `est` with [`online_entry_state`](@ref), and refuse `est` when there is one.
- 4. Find the first wrapper that the warm-up leaves unresolved with [`online_unreached_path`](@ref), and refuse `est` when there is one.
+ 1. For a [`TimeDependent`](@ref) schedule, check each entry of a vector with this function. The value of a function schedule does not exist yet, so the check of its first swap reads it.
+ 2. For any other estimator, find the first state in the tree of `est` with [`online_entry_state`](@ref), and refuse `est` when there is one.
+ 3. Check the entries of each Step Schedule by step 1, and take these schedules out of `est` with [`resolve_step_schedules`](@ref) and a [`StepScheduleMask`](@ref). The loop resolves the wrappers in them at a swap. Treat a fallback of a selection head that holds a Step Schedule in the same way, in each estimator that can hold the head.
+ 4. Find the first wrapper that is left and that the warm-up leaves unresolved with [`online_unreached_path`](@ref), and refuse `est` when there is one.
 
 # Arguments
 
@@ -1294,29 +1437,30 @@ The loop starts cold. It reads its argument as configuration, as the batch loop 
 
 # Validation
 
-  - `est` is not a `TimeDependent`. An `ArgumentError` is thrown otherwise, because the loop threads one estimator and a schedule is a different one at each fold.
-  - No `pe` on the route of the step holds a `TimeDependent`. An `ArgumentError` is thrown otherwise.
   - No `cache` in the tree of `est` holds a state. An `ArgumentError` that names the field is thrown otherwise.
-  - Every [`Online`](@ref) wrapper in `est` sits where the warm-up resolves it. An `ArgumentError` that names the field is thrown otherwise.
+  - Every [`Online`](@ref) wrapper in `est` sits where the warm-up or a swap resolves it. An `ArgumentError` that names the field is thrown otherwise.
+  - Each entry of a Step Schedule passes the same checks.
 
 # Related
 
   - [`online_folds`](@ref)
-  - [`assert_stateless_schedule`](@ref)
+  - [`resolve_step_schedules`](@ref)
+  - [`StepScheduleMask`](@ref)
   - [`online_entry_state`](@ref)
   - [`online_unreached_path`](@ref)
   - [`OnlineIndexWalkForward`](@ref)
   - [`Resume`](@ref)
 """
-function assert_online_entry(::TimeDependent)
-    return throw(ArgumentError("the online arm of the fold loop takes one estimator and threads it from fold to fold, and a `TimeDependent` schedule of optimisers is a different one per fold, so it has no state to thread. A schedule reaches stateless fields only. Step one optimiser, and schedule a field that carries no state, or refit every fold with a batch scheme, such as `IndexWalkForward`."))
+function assert_online_entry(td::TimeDependent)
+    foreach(assert_online_entry, schedule_entries(td))
+    return nothing
 end
 """
     assert_online_fee_source(est, pws)
 
 Refuses, at the entry of the online arm of the fold loop, an estimator whose fee needs a Previous-Weights Source that the scheme does not give.
 
-This method passes every estimator. The one family that refuses, [`OnlinePortfolioSelection`](@ref), adds its own method.
+This method passes every estimator. The one family that refuses, [`OnlinePortfolioSelection`](@ref), adds its own method. A vector schedule of optimisers checks each entry, and [`swap_step_schedules`](@ref) checks the value of a function schedule at the fold that takes it.
 
 # Related
 
@@ -1326,12 +1470,19 @@ This method passes every estimator. The one family that refuses, [`OnlinePortfol
 function assert_online_fee_source(::Any, ::Any)::Nothing
     return nothing
 end
+function assert_online_fee_source(td::TimeDependent, pws)::Nothing
+    foreach(x -> assert_online_fee_source(x, pws), schedule_entries(td))
+    return nothing
+end
 function assert_online_entry(est)
-    assert_stateless_schedule(est)
     path = online_entry_state(est)
     @argcheck(isnothing(path),
               ArgumentError("`$(typeof(est).name.name)` enters the online arm of the fold loop carrying a partial-fit state at `$(path)`, and the loop starts cold: its argument is the configuration alone, and the warm-up folds the first training window into an estimator that has folded nothing. Hand the loop the estimator with every `cache` at `nothing`, or read the stepped estimator out by hand with `fit_and_predict(opt, rd, nothing, test_idx)`."))
-    wpath = online_unreached_path(est)
+    # An opaque function schedule stands in for each schedule that the loop resolves before a
+    # step, so the walk below reads the rest of the tree alone.
+    mask = StepScheduleMask(slot -> (assert_online_entry(slot); TimeDependent(identity)))
+    rest = first(resolve_step_schedules(mask, est))
+    wpath = online_unreached_path(rest)
     @argcheck(isnothing(wpath),
               ArgumentError("`$(typeof(est).name.name)` enters the online arm of the fold loop holding an `Online` at `$(wpath)`, where the warm-up does not resolve it. The online step forwards each observation to the prior of the optimiser alone, so a wrapper in any other field never gets a buffer, and the batch fit of `optimise(opt)` with no returns would refuse it. Move the wrapper to the prior of the optimiser, or set `$(wpath)` to the estimator it wraps, and `optimise(opt)` with no returns refits it from the folded rows."))
     return nothing
@@ -1388,13 +1539,16 @@ end
     held_timestamps(opt::Union{JuMPOptimiser, BaseClusteringOptimisationEstimator, InverseVolatility, NestedClustered, BaseStackingOptimisationEstimator, BaseSubsetResamplingOptimisationEstimator, EqualWeighted, RandomWeighted, BestConstantRebalancedPortfolio})
     held_timestamps(opt::JuMPOptimisationEstimator)
     held_timestamps(opt::Union{HierarchicalRiskParity, HierarchicalEqualRiskContribution, SchurComplementHierarchicalRiskParity})
-    held_timestamps(::PreviousWeights)
+    held_timestamps(::Union{PreviousWeights, OptimisationResult})
+    held_timestamps(est::ScheduledOnlineEstimator)
     held_timestamps(cache::ReturnsBufferState)
     held_timestamps(::Nothing)
 
 Reads the timestamps that the fold context of an optimiser holds, or answers `nothing` when it holds none.
 
 The alignment check of [`Resume`](@ref) reads this accessor. The [`ReturnsBufferState`](@ref) keeps the timestamps of the folded observations and drops the oldest under a cap, so under `Online(pe; max_history = w)` it holds the last `w`. A head forwards to the bundle it holds, and an optimiser that holds the context reads its `cache`, as in [`returns_result`](@ref). A Fold Context answers its timestamps. An optimiser that has taken no step holds no context, so it answers `nothing`. [`PreviousWeights`](@ref) reads no observation and keeps no context, so it answers `nothing`, and a resume refuses it.
+
+A [`ScheduledOnlineEstimator`](@ref) answers for the estimator that it stepped. That can be a precomputed result, which folded nothing and answers `nothing`.
 
 # Arguments
 
@@ -1434,6 +1588,9 @@ function held_timestamps(opt::Union{HierarchicalRiskParity,
                                     SchurComplementHierarchicalRiskParity})
     return held_timestamps(opt.opt)
 end
-function held_timestamps(::PreviousWeights)
+function held_timestamps(::Union{PreviousWeights, OptimisationResult})
     return nothing
+end
+function held_timestamps(est::ScheduledOnlineEstimator)
+    return held_timestamps(est.step)
 end

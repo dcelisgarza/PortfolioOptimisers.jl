@@ -62,17 +62,32 @@ end
 testsuite = find_tests(@__DIR__)
 filter!(kv -> startswith(basename(first(kv)), "test_"), testsuite)
 
+# Each job of CI runs one part of the suite, `--part=<k>-of-<n>` (#3110). `test/suite_parts.jl` says
+# which files a part holds. A run with no `--part`, as `Pkg.test()` starts it, runs every file.
+include(joinpath(@__DIR__, "suite_parts.jl"))
+include(joinpath(@__DIR__, "suite_monitor.jl"))
+args = parse_args(ARGS; custom = ["part"])
+part = args.custom["part"]
+if part !== nothing
+    println(SuiteParts.keep_part!(testsuite, string(something(part))))
+end
+
 # A failure that a row of `test/known_red.toml` covers does not turn the run red, so a new red
 # behind a known one stays visible (#1781). `test/known_red.jl` explains the filter. A terminal
 # keeps the live status lines of the runner, which it draws only on a `TTY`, and the old verdict.
 include(joinpath(@__DIR__, "known_red.jl"))
 if stdout isa Base.TTY
-    runtests(PortfolioOptimisers, ARGS; init_code, testsuite)
+    runtests(PortfolioOptimisers, args; init_code, testsuite)
 else
     buffer = IOBuffer()
     io = IOContext(KnownRedRows.Tee(stdout, buffer), :color => get(stdout, :color, false))
+    # The log of a part gets a line a minute with the free memory and the running files. The line
+    # goes to `stdout` and not through the tee, because `KnownRedRows` reads what the tee holds.
+    monitor = SuiteMonitor.Monitor()
+    timer = part === nothing ? nothing : SuiteMonitor.start(monitor, stdout)
     try
-        runtests(PortfolioOptimisers, ARGS; init_code, testsuite, stdout = io)
+        runtests(PortfolioOptimisers, args; init_code, testsuite, stdout = io,
+                 test_worker = name -> SuiteMonitor.note!(monitor, name))
     catch e
         if !(e isa Test.FallbackTestSetException)
             rethrow()
@@ -81,6 +96,10 @@ else
         foreach(println, lines)
         if !(green)
             rethrow()
+        end
+    finally
+        if timer !== nothing
+            close(timer)
         end
     end
 end

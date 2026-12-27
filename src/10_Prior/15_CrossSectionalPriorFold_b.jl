@@ -12,7 +12,7 @@ The call with no data builds the Prior Result with [`cross_sectional_assemble`](
  3. Read the factor prior with [`cross_sectional_factor_prior`](@ref) over the factor returns of the factors that are not empty and the observed returns, with the [`FactorFillLabels`](@ref) of the factors. Process and expand its moments with [`cross_sectional_factor_moments`](@ref). An Observed Factor is never empty.
  4. Count the residuals of each asset with [`variance_count`](@ref) on the folded `ve`.
  5. Take the returns data of the Return Forecast with [`cross_sectional_carry_forecast_returns`](@ref).
- 6. Build the result with [`cross_sectional_assemble`](@ref), with the Return Forecast history and the standardised idiosyncratic returns that the state carries. The block records the position of each fitted row among the kept observations, and no timestamp, because the buffer keeps none.
+ 6. Build the result with [`cross_sectional_assemble`](@ref), with the Return Forecast history and the standardised idiosyncratic returns that the state carries. The block records the position of each fitted row among the kept observations, and no timestamp. The state keeps the timestamps only for a Return Forecast that reads them.
  7. Record the Shared Series cut of the buffer with [`shared_series_record`](@ref), which writes the marks of the dropped observations and maps each position to its observation among the folded observations.
 
 # Arguments
@@ -85,5 +85,30 @@ function prior(pe::CrossSectionalFactorPrior, st::CrossSectionalCarryState;
 end
 function fold_prior_step(pe::CrossSectionalFactorPrior, ::AbstractPartialFitState,
                          rd::ReturnsResult, gaps::Option{<:AbstractVector{Bool}})
-    return cross_sectional_pin_choice(pe.choice, refit_prior_fold(pe, rd, gaps))
+    return pin_buffer_choice(refit_prior_fold(pe, rd, gaps))
+end
+# The methods of `pending_choice`, `pin_prior_choice` and `adopt_pinned_choice`, which
+# `src/10_Prior/12_PriorPartialFit_b.jl` documents. They live here, beside the choice they pin.
+# The state of the carry fold keeps the choice itself, so no other step pins it.
+function pending_choice(pe::CrossSectionalFactorPrior)
+    return isa(pe.choice, PinnedChoice) &&
+           isa(pe.cache, Option{<:SampleBufferState}) &&
+           !isnothing(pe.families) &&
+           any(p -> isnothing(last(p)), pe.families)
+end
+function pin_prior_choice(pe::CrossSectionalFactorPrior, X::MatNum, ::Any, ::Any = nothing,
+                          pnl::Option{<:AssetPanel} = nothing; kwargs...)
+    if !pending_choice(pe)
+        return pe
+    end
+    families = cross_sectional_pinned_families(pe, X, pnl; kwargs...)
+    return isnothing(families) ? pe : rebuild_struct(pe, (; families = families))
+end
+function adopt_pinned_choice(pe::CrossSectionalFactorPrior,
+                             pinned::CrossSectionalFactorPrior)
+    return if pinned.families == pe.families
+        pe
+    else
+        rebuild_struct(pe, (; families = pinned.families))
+    end
 end

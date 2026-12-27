@@ -1367,6 +1367,10 @@ struct HookObjective03d <: PortfolioOptimisers.CustomJuMPObjective end
         p = Symbol("")
         @test PO.state_key(p, :ret_, 1) == :ret_1
         @test PO.state_key(:a_, :x) == :a_x
+        # An integer index and an index that is a symbol give the same spelling.
+        for i in (1, 12, Int32(7), big(3))
+            @test PO.state_key(:a_, :x_, i) === PO.state_key(:a_, :x_, Symbol(i))
+        end
         # Two different sets of parts give one key, and the second registration raises.
         @test PO.state_key(p, :tr_dr_, 11) == PO.state_key(p, :tr_dr_1, 1)
         @test PO.state_set!(model, p, :tr_dr_1, 1, :first) == :first
@@ -1836,6 +1840,10 @@ end
         @test tv.default == [7.0, 9.0]
         f = c -> 1
         @test PO.nothing_scalar_array_view(TimeDependent(f), [1]).val === f
+        # A constant function reads no context, so its value is sliced as an entry is.
+        tc = TimeDependent(Returns([1.0, 2.0, 3.0]); default = [7.0, 8.0, 9.0])
+        tv = PO.nothing_scalar_array_view(tc, [1, 3])
+        @test tv.val(nothing) == [1.0, 3.0] && tv.default == [7.0, 9.0]
         # `factory` reaches the entries and the default.
         tf = factory(TimeDependent([nres, nres]; default = nres), [0.2, 0.3, 0.5])
         @test all(x -> x === nres, tf.val)

@@ -132,11 +132,14 @@ the minimum variance portfolio over that of the optimal one:
 - **A whole count stays whole.** `AnalyticalNonlinearShrinkage` rounds the sum down. The rounded sum
   of equal weights is below the number of rows in about half of all cases, in `Float32`, `Float64`
   and `BigFloat` alike, so a wider type does not cure it. The extension reads a count that is whole
-  but for rounding as that number. The tolerance is 32 units of rounding of the type, because the
-  rounding of 60 to 20000 equal weights was at most 12.5 units in `Float32` and `Float64`. Julia
-  adds a `BigFloat` term by term, and there the rounding was 107 units at 1000 rows and 1265 at
-  20000. Each other type therefore gets one unit more for each row. A `Rational` count is exact and gets no
-  tolerance. The default tolerance of `isapprox`
+  but for rounding as that number. The comparison reads the count from sums with two corrections. The
+  rounding of the count was at most 3.7 units for 60 to 1000000 equal weights in `Float32` and
+  `Float64`, and the tolerance is 8 units of rounding of the type. With one correction, a count of
+  100000 rows in `Float32` was 20 units off. The
+  first form compared the plain sum, with 32 units and one more for each row in a type such as
+  `BigFloat`. A plain sum follows the order in which Julia adds, and a process that checks each
+  bound passed 32 units, so equal weights lost an observation there (#3060). A `Rational` count is
+  exact and gets no tolerance. The default tolerance of `isapprox`
   is too wide in `Float32`: from a count of about 1450 it reads every count as whole. A count that is
   not whole keeps the rounding of the package.
 - **A sample that is too small raises a `SingularFitError`**, through `assert_covariance_rows`, with

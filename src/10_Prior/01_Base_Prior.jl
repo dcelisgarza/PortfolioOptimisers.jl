@@ -38,6 +38,12 @@ This file defines the [`ReturnsResult`](@ref) method of [`prior`](@ref), so a ne
 
 A prior that returns `true` also implements two methods. `partial_fit!(pe, f::MatNum) -> pe` folds factor returns into a state that the prior holds, and `prior(pe; strict::Bool = false) -> LowOrderPrior` reads that state. The fallback returns `false`, which is correct for every prior. The cost of `false` is on the carry fold. [`FoldOrRefit`](@ref) fits the factor prior again over every carried factor return at each step, and [`FoldOnly`](@ref) refuses the prior.
 
+## `reads_timestamps` (optional)
+
+  - `reads_timestamps(pe::MyPriorEstimator) -> Bool`: Returns `true` when the fit of the prior needs the timestamps `rd.ts` of the returns data.
+
+The [`ReturnsResult`](@ref) method of [`prior`](@ref) then passes them to the returns-matrix method as the keyword `ts`. The fallback returns `false`, and the prior receives no `ts`. A prior that wraps another returns the answer of the prior that it wraps, and passes the keyword to it.
+
 ## `returns_source` (optional)
 
   - `returns_source(pe::MyPriorEstimator) -> Option{<:AbstractReturnsSource}`: Returns the source of the returns that the prior fits on. This is usually a field `x_src::Option{<:AbstractReturnsSource}`, which the inner constructor checks with `PortfolioOptimisers.assert_returns_source(x_src, PortfolioOptimisers.DATA_RETURNS_SOURCES, :MyPriorEstimator)`.
@@ -91,6 +97,7 @@ LowOrderPrior
   - [`prior`](@ref)
   - [`forward_prior`](@ref)
   - [`carry_folds`](@ref)
+  - [`reads_timestamps`](@ref)
 """
 abstract type AbstractPriorEstimator <: AbstractEstimator end
 """
@@ -416,7 +423,7 @@ Compute a prior result from the returns data with a prior estimator.
  4. Read the source that `pe` states with [`returns_source`](@ref). Call it `x_src`.
  5. Drop the observations of a Shared Series gap with [`shared_series_view`](@ref). These are a gap of a vector benchmark under `x_src = ExcessSource()`, and a gap of the factor returns when [`needs_factor_returns`](@ref) answers `true`. Every field of `rd` loses the same observations, and every fixed observation weight in the tree of `pe` loses them too, through [`shared_series_estimator`](@ref).
  6. Read the asset returns `X` with [`benchmark_relative_returns`](@ref) under `x_src`. `X` is `rd.X`, or `rd.X - rd.B` under `ExcessSource()`.
- 7. Call the returns-matrix method of the estimator with `X`, `rd.F` and `rd.pnl`. Pass `rd.iv`, `rd.ivpa`, `rd.ne`, `rd.E`, the asset names `rd.nx` as `nx`, `strict` and `cache_reg` as keyword arguments. A wrapper prior passes its keyword arguments to the estimator that it holds. The names reach the matrix processing of the asset covariance, where a [`PrecomputedDistance`](@ref) in a [`LoGo`](@ref) selects the assets of the call by name. The Exogenous Series gets to a [`CrossSectionalFactorPrior`](@ref) whose observed factors read it, and every other estimator ignores it. The call passes `dims = 1`, because a `ReturnsResult` holds its observations along the rows. The keyword `dims` has no effect.
+ 7. Call the returns-matrix method of the estimator with `X`, `rd.F` and `rd.pnl`. Pass `rd.iv`, `rd.ivpa`, `rd.ne`, `rd.E`, the asset names `rd.nx` as `nx`, `strict` and `cache_reg` as keyword arguments. A wrapper prior passes its keyword arguments to the estimator that it holds. The names reach the matrix processing of the asset covariance, where a [`PrecomputedDistance`](@ref) in a [`LoGo`](@ref) selects the assets of the call by name. The Exogenous Series gets to a [`CrossSectionalFactorPrior`](@ref) whose observed factors read it, and every other estimator ignores it. The call passes the timestamps `rd.ts` as `ts` when [`reads_timestamps`](@ref) answers `true`. It passes `dims = 1`, because a `ReturnsResult` holds its observations along the rows. The keyword `dims` has no effect.
  8. Record the observations that step 5 dropped with [`shared_series_record`](@ref). A reader that holds `rd` then pairs the rows of `X` with the correct observations.
  9. Record `x_src` in the prior result with [`stamp_returns_source`](@ref).
 
@@ -463,7 +470,7 @@ function prior(pe::AbstractPriorEstimator, rd::ReturnsResult; strict::Bool = fal
     rd = shared_series_view(rd, x_src, rf)
     pr = prior(shared_series_estimator(pe, rows, T), benchmark_relative_returns(rd, x_src),
                rd.F, rd.pnl; iv = rd.iv, ivpa = rd.ivpa, ne = rd.ne, E = rd.E, nx = rd.nx,
-               strict = strict, dims = 1, cache_reg = cache_reg)
+               strict = strict, dims = 1, cache_reg = cache_reg, ts_kwargs(pe, rd)...)
     return stamp_returns_source(shared_series_record(pr, rows, T), pe)
 end
 """

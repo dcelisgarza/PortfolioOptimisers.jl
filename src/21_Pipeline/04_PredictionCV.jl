@@ -1,5 +1,6 @@
 """
-    const Pipeline_OnlPipe = Union{Pipeline, Online{<:Pipeline}, Resume{<:Any, <:Pipeline}}
+    const Pipeline_OnlPipe = Union{Pipeline, Online{<:Pipeline},
+                               Resume{<:Any, <:Union{Pipeline, ScheduledOnlineEstimator{<:Pipeline}}}}
 
 Alias for the three estimators that the `cross_val_predict` methods of a Pipeline give to the fold loop. The group exists because the three share one body for each scheme, and this alias is the type that the method of each scheme dispatches on. [`cross_val_predict(pipe::Pipeline, data::Prices_RR, cv::CVER)`](@ref) and [`cross_val_predict(pipe::Pipeline, data::Prices_RR, cv::MultipleRandomised)`](@ref) are the two methods.
 
@@ -12,7 +13,10 @@ A plain pipeline takes the fold route. `Online(pipe)` declares a refit from a bu
   - [`Resume`](@ref)
   - [`PipelineBufferState`](@ref)
 """
-const Pipeline_OnlPipe = Union{Pipeline, Online{<:Pipeline}, Resume{<:Any, <:Pipeline}}
+const Pipeline_OnlPipe = Union{Pipeline, Online{<:Pipeline},
+                               Resume{<:Any,
+                                      <:Union{Pipeline,
+                                              ScheduledOnlineEstimator{<:Pipeline}}}}
 #! Begin: TimeDependent schedules as pipeline optimisation steps.
 """
 $(DocStringExtensions.TYPEDSIGNATURES)

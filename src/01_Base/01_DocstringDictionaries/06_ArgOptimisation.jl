@@ -62,6 +62,7 @@ unique_key_dict!(arg_dict, :arg_dict,
                  :cbr => "`cbr`: The Resolved Constraint Block of the fit, a [`ResolvedConstraintBlock`](@ref), or a vector of them.",#
                  :retcode => "`retcode`: Optimisation return code.",#
                  :sol => "`sol`: Optimisation solution.",#
+                 :wl => "`wl`: The [`WeightLevels`](@ref) of `w`, on the assets of `w`, or `nothing` when each zero of `w` is a true zero. Beside a risk of exactly zero, each other weight is zero. An optimiser that mixes books reads the ratios of these weights here. On an efficient frontier it holds one entry for each point.",#
                  :imsk => "`imsk`: The Investable Mask the optimisation reduced on: `true` at every asset whose prior moments were finite. It is `nothing` when every asset was investable, and that sentinel is what skips both the reduction and the expansion. [`investable_mask`](@ref) derives it once from the full-universe prior result, and the result carries it, because the reduced prior can no longer yield it.",#
                  :fb => "`fb`: Fallback result or estimator.",#
                  :fb_res => "`fb`: The fallback chain that answered this result: the `(estimator, result)` pair of every attempt [`optimise`](@ref) made before this one, in the order they ran, or `nothing` when the estimator it was asked of answered (see [`FbChain`](@ref)).",#
@@ -307,6 +308,7 @@ unique_key_dict!(arg_dict, :arg_dict,
                  # Inference on the Sharpe ratio of a return series.
                  :sr_x => "`x`: Periodic return series, or a matrix with one return series in each column. A `NaN` entry is an observation that is not available, and the function drops it.",#
                  :bsr => "`bsr`: Benchmark Sharpe ratio per period, in the frequency of `x`.",#
+                 :R_trials => "`R`: Periodic returns of every trial of the search, observations × trials. A `NaN` entry is an observation that the trial does not have.",#
                  # The value-level verbs that reduce a prior to the Investable Mask.
                  :strict_inv => "`strict`: If `true`, weights that hold an asset outside the Investable Mask raise an `ArgumentError` that names the assets. If `false`, a warning names the assets, and the function drops their weights.",#
                  # The fold context of the online step.

@@ -1,5 +1,5 @@
 ```@meta
-Description = "Regime adjusted exp weighted covariance (b), private API of PortfolioOptimisers.jl: regime_target_statistic, diagonal_law_factor, diagonal_law_correlation, …"
+Description = "Regime adjusted exp weighted covariance (b), private API of PortfolioOptimisers.jl: regime_adjusted_covariance, regime_target_statistic, …"
 ```
 
 # Regime adjusted exp weighted covariance (b): private API
@@ -7,6 +7,7 @@ Description = "Regime adjusted exp weighted covariance (b), private API of Portf
 ## Functions
 
 ```@docs
+regime_adjusted_covariance
 regime_target_statistic
 diagonal_law_factor
 diagonal_law_correlation

@@ -376,8 +376,160 @@ function n_splits(mre::MultipleRandomised, rd::Prices_RR)
     end
     return n_subsets * n_splits(mre.cv, rd)
 end
-function calibration_fold_count(mre::MultipleRandomised, rd::ReturnsResult)::Integer
-    return div(n_splits(mre, rd), get_n_subsets(mre.n_subsets, rd))
+function splits_by_date(mre::MultipleRandomised)::Bool
+    return splits_by_date(mre.cv)
+end
+function calibrates_out_of_fold(mre::MultipleRandomised, rd::ReturnsResult)::Bool
+    return if splits_by_date(mre.cv)
+        any_calibration_window(Base.Fix1(calibrates_out_of_fold, mre.cv), mre.window_size,
+                               rd)
+    else
+        calibrates_on_windows(mre.window_size, mre.cv, rd)
+    end
+end
+function purge_empties_training(mre::MultipleRandomised, rd::ReturnsResult)::Bool
+    return any_calibration_window(Base.Fix1(purge_empties_training, mre.cv),
+                                  mre.window_size, rd)
+end
+"""
+    calibrates_on_windows(window_size::Nothing, cv::WalkForward_Onl,
+                          rd::ReturnsResult) -> Bool
+    calibrates_on_windows(window_size::CountOf, cv::WalkForward_Onl,
+                          rd::ReturnsResult) -> Bool
+    calibrates_on_windows(window_size::Union{FractionOf, WindowSizeEC}, cv::WalkForward_Onl,
+                          rd::ReturnsResult) -> Bool
+
+Answer [`calibrates_out_of_fold`](@ref) for a [`MultipleRandomised`](@ref) scheme over a walk-forward that counts rows, from its window size.
+
+A walk-forward that counts rows has the same folds in every window, so one window gives the answer for all of them.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. `nothing`: return the answer of `cv` on `rd`.
+ 2. [`CountOf`](@ref): return `true` when `rd` holds one window. More rows do not make the window longer, so the answer does not read `cv`.
+ 3. Any other size: count the rows of the window with [`window_row_count`](@ref). Return `false` when `rd` holds fewer. Otherwise return the answer of `cv` on the first window.
+
+# Arguments
+
+  - `window_size`: The window size of the scheme.
+  - `cv`: The walk-forward of the scheme.
+  - `rd`: The returns data that the scheme splits.
+
+# Validation
+
+  - A window holds at least two rows. Raises a `DomainError`, as [`get_window_size`](@ref) does.
+
+# Returns
+
+  - `flag::Bool`: Whether the scheme forms its folds.
+
+# Related
+
+  - [`calibrates_out_of_fold`](@ref)
+  - [`any_calibration_window`](@ref)
+  - [`window_row_count`](@ref)
+"""
+function calibrates_on_windows(::Nothing, cv::WalkForward_Onl, rd::ReturnsResult)::Bool
+    return calibrates_out_of_fold(cv, rd)
+end
+function calibrates_on_windows(window_size::CountOf, ::WalkForward_Onl,
+                               rd::ReturnsResult)::Bool
+    return window_size.val <= cv_nobs(rd)
+end
+function calibrates_on_windows(window_size::Union{FractionOf, WindowSizeEC},
+                               cv::WalkForward_Onl, rd::ReturnsResult)::Bool
+    n = window_row_count(window_size, rd)
+    # A size below two breaks the contract of a window size, so it is an error on every count
+    # of rows. A window that is too long is not, because more rows cure it.
+    assert_nonempty_nonneg_finite_val(n - 2, "window_size - 2")
+    return n <= cv_nobs(rd) && calibrates_out_of_fold(cv, port_opt_view(rd, 1:n, :))
+end
+"""
+    any_calibration_window(f, window_size::Nothing, rd::ReturnsResult) -> Bool
+    any_calibration_window(f, window_size::Union{AbstractCountOrFraction, WindowSizeEC},
+                           rd::ReturnsResult) -> Bool
+
+Answer whether `f` is `true` on one of the windows that a [`MultipleRandomised`](@ref) scheme can draw.
+
+A walk-forward that cuts at dates can form its folds in one window and not in another window of the same length. The function therefore asks each window, from the first one on. It stops at the first `true`.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. `nothing`: all of `rd` is the one window. Return `f(rd)`.
+ 2. A window size: count the rows of the window with [`window_row_count`](@ref). Return `false` when `rd` holds fewer. Otherwise return `true` when `f` is `true` on one run of that many rows.
+
+# Arguments
+
+  - `f`: A function of the returns data of one window that gives a `Bool`.
+  - `window_size`: The window size of the scheme.
+  - `rd`: The returns data that the scheme splits.
+
+# Validation
+
+  - A window holds at least two rows. Raises a `DomainError`, as [`get_window_size`](@ref) does.
+
+# Returns
+
+  - `flag::Bool`: Whether `f` is `true` on one window.
+
+# Related
+
+  - [`calibrates_out_of_fold`](@ref)
+  - [`purge_empties_training`](@ref)
+  - [`calibration_split`](@ref)
+"""
+function any_calibration_window(f::F, ::Nothing, rd::ReturnsResult)::Bool where {F}
+    return f(rd)
+end
+function any_calibration_window(f::F,
+                                window_size::Union{AbstractCountOrFraction, WindowSizeEC},
+                                rd::ReturnsResult)::Bool where {F}
+    n = window_row_count(window_size, rd)
+    assert_nonempty_nonneg_finite_val(n - 2, "window_size - 2")
+    return any(s -> f(port_opt_view(rd, s:(s + n - 1), :)), 1:(cv_nobs(rd) - n + 1))
+end
+function calibration_split(mre::MultipleRandomised, rd::ReturnsResult,
+                           usable::F)::Option{<:Tuple} where {F}
+    subset_size = get_subset_size(mre.subset_size, rd)
+    n_subsets = get_n_subsets(mre.n_subsets, rd)
+    window_size = get_window_size(mre.window_size, rd)
+    rng = resolve_rng(mre.rng, mre.seed)
+    n = something(window_size, cv_nobs(rd))
+    # The folds of the window after `o` rows, as rows of `rd`, or `nothing`.
+    function window_folds(o::Integer)
+        fld = calibration_split(mre.cv, port_opt_view(rd, (o + 1):(o + n), :),
+                                (tr, te) -> usable(tr .+ o, te .+ o))
+        return if isnothing(fld)
+            nothing
+        else
+            ([r .+ o for r in fld[1]], [r .+ o for r in fld[2]])
+        end
+    end
+    offsets = 0:(cv_nobs(rd) - n)
+    good = empty(offsets)
+    train_idx, test_idx = UnitRange{Int}[], UnitRange{Int}[]
+    for i in 1:n_subsets
+        _, offset, _ = randomised_path(mre, rd, nothing, subset_size, window_size, rng, i)
+        fld = window_folds(offset)
+        if isnothing(fld)
+            # The first draw misses with the share of the windows that hold no usable fold, so a
+            # second draw among the others makes each of them equally likely.
+            if isempty(good)
+                good = filter(o -> !isnothing(window_folds(o)), offsets)
+                if isempty(good)
+                    return nothing
+                end
+            end
+            fld = window_folds(rand(rng, good))::Tuple
+        end
+        append!(train_idx, fld[1])
+        append!(test_idx, fld[2])
+    end
+    return train_idx, test_idx
 end
 function n_splits(mrr::MultipleRandomisedResult, ::Option{<:Prices_RR} = nothing)
     return length(mrr.path_ids)
@@ -551,31 +703,61 @@ Resolves the window size from `nothing` (no windowing), a [`CountOf`](@ref) of o
 # Related
 
   - [`MultipleRandomised`](@ref)
+  - [`window_row_count`](@ref)
   - [`get_subset_size`](@ref)
   - [`fraction_count`](@ref)
 """
 function get_window_size(::Nothing, ::Any)
     return nothing
 end
-function get_window_size(window_size::CountOf, rd::Union{Pr_RR, AbstractPricesResult})
+function get_window_size(window_size::Union{AbstractCountOrFraction, WindowSizeEC},
+                         rd::Union{Pr_RR, AbstractPricesResult})
     # Every row count in this file is the whole sample a cross-validation window is cut out
     # of. It is not the model-wide `:T` of any one fit, which covers a single window.
-    @argcheck(window_size.val <= size(rd.X, 1),
-              "window_size must not be greater than the number of observations")
-    return window_size.val
-end
-function get_window_size(window_size::FractionOf, rd::Union{Pr_RR, AbstractPricesResult})
-    window_size = max(fraction_count(window_size, size(rd.X, 1), RoundNearestTiesUp), 2)
-    @argcheck(window_size <= size(rd.X, 1),
-              "window_size must not be greater than the number of observations")
-    return window_size
-end
-function get_window_size(window_size::WindowSizeEC, rd::Union{Pr_RR, AbstractPricesResult})
-    res = window_size(rd)
+    res = window_row_count(window_size, rd)
     assert_nonempty_nonneg_finite_val(res - 2, "window_size - 2")
     @argcheck(res <= size(rd.X, 1),
               "window_size must not be greater than the number of observations")
     return res
+end
+"""
+    window_row_count(window_size::CountOf, rd)
+    window_row_count(window_size::FractionOf, rd)
+    window_row_count(window_size::WindowSizeEC, rd)
+
+Count the rows that a window size asks for, before any check against the rows of `rd`.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. [`CountOf`](@ref): the count.
+ 2. [`FractionOf`](@ref): the count of the rows from [`fraction_count`](@ref), and at least two. By default it is the nearest count, and an exact half rounds up.
+ 3. A [`WindowSizeEstimator`](@ref) or a function: its value at `rd`.
+
+# Arguments
+
+  - `window_size`: The window size.
+  - `rd`: Returns result, prior result or prices result.
+
+# Returns
+
+  - `n::Integer`: The number of rows of a window.
+
+# Related
+
+  - [`get_window_size`](@ref)
+  - [`fraction_count`](@ref)
+  - [`calibrates_on_windows`](@ref)
+"""
+function window_row_count(window_size::CountOf, ::Union{Pr_RR, AbstractPricesResult})
+    return window_size.val
+end
+function window_row_count(window_size::FractionOf, rd::Union{Pr_RR, AbstractPricesResult})
+    return max(fraction_count(window_size, size(rd.X, 1), RoundNearestTiesUp), 2)
+end
+function window_row_count(window_size::WindowSizeEC, rd::Union{Pr_RR, AbstractPricesResult})
+    return window_size(rd)
 end
 """
     get_n_subsets(n_subsets, args...)
@@ -675,44 +857,25 @@ whole sample. A window whose Coverage Universe is smaller than `subset_size` thr
   - [`n_splits`](@ref)
 """
 function Base.split(mrcv::MultipleRandomised, rd::Prices_RR, reader = nothing)
-    T, N = size(rd.X)
-    (; cv, max_comb, seed) = mrcv
+    T = size(rd.X, 1)
     # Each resolved count takes a name of its own, so that no local holds a `Union` of a
     # field type and its count.
     subset_size = get_subset_size(mrcv.subset_size, rd)
     n_subsets = get_n_subsets(mrcv.n_subsets, rd)
     window_size = get_window_size(mrcv.window_size, rd)
-    # Resolve once: this single stream must serve BOTH the per-path window offsets
-    # (`rand(rng, ...)` in the loop) and the asset-subset sampling that follows each of them,
-    # so `seed` governs the whole split. `sample_unique_assets` is therefore handed the
-    # already-resolved rng and no seed.
-    rng = resolve_rng(mrcv.rng, seed)
+    # Resolve once: this single stream must serve BOTH the per-path window offsets and the
+    # asset-subset sampling that follows each of them, so `seed` governs the whole split.
+    # `sample_unique_assets` is therefore handed the already-resolved rng and no seed.
+    rng = resolve_rng(mrcv.rng, mrcv.seed)
     path_ids = Vector{typeof(n_subsets)}(undef, 0)
     train_indices = Vector{UnitRange{typeof(T)}}(undef, 0)
     test_indices = Vector{UnitRange{typeof(T)}}(undef, 0)
     asset_indices = Vector{Vector{typeof(T)}}(undef, 0)
     for i in 1:n_subsets
-        if isnothing(window_size)
-            start_obs = 1
-            rdi = rd
-        else
-            # A window of `window_size` rows fits at `T - window_size + 1` starts, the last
-            # of which ends on row `T`; a window of all `T` rows has the one start `1`.
-            start_obs = rand(rng, 1:(T - window_size + 1))
-            idx = start_obs:(start_obs + window_size - 1)
-            rdi = port_opt_view(rd, idx, :)
-        end
-        live = cv_live_assets(rdi, reader)
-        @argcheck(subset_size <= length(live),
-                  IsEmptyError("path $i draws $subset_size assets from the Coverage Universe of its own window, which holds $(length(live)) of the $N assets; lower subset_size, widen window_size, or give the window assets that are listed and quoted throughout it"))
-        cols = live[vec(sample_unique_assets(length(live), subset_size, 1;
-                                             max_comb = max_comb, rng = rng))]
-        # The comprehensions below capture the offset. A captured name that is assigned
-        # again is boxed, and the window above is then not inferred, so the offset takes a
-        # name of its own.
-        offset = start_obs - 1
+        rdi, offset, cols = randomised_path(mrcv, rd, reader, subset_size, window_size, rng,
+                                            i)
         (; train_idx, test_idx) = try
-            split(cv, rdi)
+            split(mrcv.cv, rdi)
         catch err
             if isa(err, IsEmptyError)
                 throw(IsEmptyError(err.msg *
@@ -729,6 +892,64 @@ function Base.split(mrcv::MultipleRandomised, rd::Prices_RR, reader = nothing)
     end
     return MultipleRandomisedResult(; train_idx = train_indices, test_idx = test_indices,
                                     asset_idx = asset_indices, path_ids = path_ids)
+end
+"""
+    randomised_path(mrcv::MultipleRandomised, rd::Prices_RR, reader, subset_size::Integer,
+                    window_size::Option{<:Integer}, rng::Random.AbstractRNG,
+                    i::Integer) -> Tuple
+
+Draw the window and the assets of one path of a [`MultipleRandomised`](@ref) scheme.
+
+# Algorithm
+
+ 1. Draw the first row of the window from `rng`, and take the view of the window. With no window size, take all of `rd` and draw no row.
+ 2. Find the assets that `reader` can price over the window, with [`cv_live_assets`](@ref).
+ 3. Draw `subset_size` of them from `rng`, with [`sample_unique_assets`](@ref).
+
+# Arguments
+
+  - `mrcv`: Multiple randomised cross-validation estimator.
+  - `rd`: Price- or returns-level data to split.
+  - `reader`: The optimiser or the [`Pipeline`](@ref) that fits the paths, a vector of the candidates of a search, or `nothing`.
+  - `subset_size`: The number of assets of a path, from [`get_subset_size`](@ref).
+  - `window_size`: The number of rows of a window, from [`get_window_size`](@ref), or `nothing` for all the rows.
+  - `rng`: The random number generator of the whole split. The function moves it.
+  - `i`: The number of the path, which the error names.
+
+# Validation
+
+  - The Coverage Universe of the window holds at least `subset_size` assets. Raises an [`IsEmptyError`](@ref).
+
+# Returns
+
+  - `(rdi, offset, cols)::Tuple`: The returns or price data of the window, the number of rows before it, and the columns of the drawn assets.
+
+# Related
+
+  - [`Base.split`](@ref)
+  - [`calibration_split`](@ref)
+  - [`cv_live_assets`](@ref)
+"""
+function randomised_path(mrcv::MultipleRandomised, rd::Prices_RR, reader,
+                         subset_size::Integer, window_size::Option{<:Integer},
+                         rng::Random.AbstractRNG, i::Integer)
+    T, N = size(rd.X)
+    if isnothing(window_size)
+        start_obs = 1
+        rdi = rd
+    else
+        # A window of `window_size` rows fits at `T - window_size + 1` starts, the last
+        # of which ends on row `T`; a window of all `T` rows has the one start `1`.
+        start_obs = rand(rng, 1:(T - window_size + 1))
+        idx = start_obs:(start_obs + window_size - 1)
+        rdi = port_opt_view(rd, idx, :)
+    end
+    live = cv_live_assets(rdi, reader)
+    @argcheck(subset_size <= length(live),
+              IsEmptyError("path $i draws $subset_size assets from the Coverage Universe of its own window, which holds $(length(live)) of the $N assets; lower subset_size, widen window_size, or give the window assets that are listed and quoted throughout it"))
+    cols = live[vec(sample_unique_assets(length(live), subset_size, 1;
+                                         max_comb = mrcv.max_comb, rng = rng))]
+    return rdi, start_obs - 1, cols
 end
 """
     reader_coverage_flags(rd::AbstractReturnsResult, reader) -> BitVector

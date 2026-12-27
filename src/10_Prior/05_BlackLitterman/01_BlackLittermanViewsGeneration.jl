@@ -139,10 +139,10 @@ The cause of the failure decides only whether the function reports the drop. [`c
 # Algorithm
 
  1. When `lcs` is a vector, check that it is not empty.
- 2. Find the universe key `k`, which is `key` when it is not `nothing` and `sets.xkey` otherwise. Read the universe `nx = sets.dict[k]`. Read its axis `axis` for the messages with [`universe_axis`](@ref), and read the counterpart axis with [`counterpart_axis_names`](@ref).
+ 2. Read the universe key `k`, the universe `nx`, the name of its axis and its counterpart axis with [`constraint_row_universe`](@ref).
  3. For each parsed view `lc`, in the order that the caller wrote them, set each of the `length(nx)` coefficients of the row accumulator `At` to zero, with the sums `Sa` of their absolute terms and the counts `nt` of their terms, mark the view as kept, and do steps 4 to 7.
- 4. For each pair `(v, c)` of a variable and its coefficient in `lc`, build the indicator `Ai = (nx .== v)`. When `Ai` selects no entry, mark the row as dropped. If `v` is not on the counterpart axis, report it through [`strict_diagnostic`](@ref). If it is, record the row in `ledger` with [`record_non_investable_drop!`](@ref), once for each row. Otherwise add `Ai * c` to `At` with [`add_constraint_row_term!`](@ref), which also updates `Sa` and `nt`. The function reads each name of the row, so it reports both typos of a row that holds two.
- 5. When the row is marked as dropped, push the index `i` of the view onto `excl`, and go to the next view.
+ 4. For each pair `(v, c)` of a variable and its coefficient in `lc`, build the indicator `Ai = (nx .== v)`. When `Ai` selects no entry, mark the row as dropped, and end the reading of the row. Otherwise add `Ai * c` to `At` with [`add_constraint_row_term!`](@ref), which also updates `Sa` and `nt`.
+ 5. When the row is marked as dropped, report its names with [`report_unresolved_names`](@ref). That function names each typo of the row once, and records the row in `ledger` when it holds a name on the counterpart axis. Push the index `i` of the view onto `excl`, and go to the next view.
  6. Set each entry of `At` that is round-off of its terms to zero, with [`zero_round_off_sum`](@ref). When each entry of `At` is zero, each name of the view resolved and the coefficients cancel. Report the row through [`strict_diagnostic`](@ref), push `i` onto `excl`, and go to the next view. Do not write a row.
  7. Append `At` to `P` and `lc.rhs` to `Q`.
  8. When `P` holds at least one row, reshape it to `length(nx)` rows and transpose it, so each row of `P` is one view. Return a [`BlackLittermanViews`](@ref) of `P`, `Q` and `excl`, with `nothing` in place of an empty `excl`. When `P` is empty, return `nothing`.
@@ -154,7 +154,7 @@ The cause of the failure decides only whether the function reports the drop. [`c
   - $(arg_dict[:ekey])
   - `datatype`: The numeric type of the coefficients and of the view returns.
   - `strict`: If `true`, a name that resolves against neither axis raises an `ArgumentError`, and a row whose coefficients cancel raises an [`IsZeroError`](@ref). If `false`, both warn.
-  - $(arg_dict[:ledger]) The function records in it each row that it drops for a name on the counterpart axis, through [`record_non_investable_drop!`](@ref).
+  - $(arg_dict[:ledger]) The function records in it each row that it drops for a name on the counterpart axis, through [`report_unresolved_names`](@ref).
 
 # Validation
 
@@ -207,10 +207,8 @@ function get_black_litterman_views(lcs::PR_VecPR, sets::UniverseSets,
     P = Vector{datatype}(undef, 0)
     Q = Vector{datatype}(undef, 0)
     excl = Vector{Int}(undef, 0)
-    k = ifelse(isnothing(key), sets.xkey, key)
-    nx = sets.dict[k]
-    axis = universe_axis(sets, k)
-    other = counterpart_axis_names(sets, k)
+    universe = constraint_row_universe(nothing, sets, key)
+    k, nx, axis = universe
     At = Vector{datatype}(undef, length(nx))
     Sa = similar(At)
     nt = Vector{Int}(undef, length(nx))
@@ -225,27 +223,18 @@ function get_black_litterman_views(lcs::PR_VecPR, sets::UniverseSets,
                 # A view is a **row**: `a + c == 0.05` fitted without `c` asserts
                 # `a == 0.05`, which is a different and stronger claim than the caller
                 # wrote — and one the Black-Litterman update would then blend the prior
-                # against. So the row goes whole, whatever the name's failure was. A name on
-                # the counterpart axis goes in silence, because it was correct over the
-                # universe the caller was handed and the data moved it; a name on neither
-                # axis is still a typo and is still reported. See ADR 0125.
-                if v ∉ other
-                    msg = unknown_variable_msg(v, nx, k; axis = axis)
-                    strict_diagnostic(msg, strict; id = @log_id(v, k),
-                                      consequence = "row dropped")
-                elseif !dropped
-                    # Once per row, not once per departed name in it: the row is the unit
-                    # that went, and `ni` already names every asset that left.
-                    record_non_investable_drop!(ledger, "the view row `$(lc.eqn)`")
-                end
+                # against. So the row goes whole, whatever the name's failure was. See ADR
+                # 0125.
                 dropped = true
-                continue
+                break
             end
             add_constraint_row_term!(At, Sa, nt, Ai * c)
         end
         # `excl` carries the index either way, so `remove_excl_views` drops the confidence
         # of a row that went to a departure exactly as it drops one that resolved nothing.
         if dropped
+            report_unresolved_names(lc.vars, "the view row `$(lc.eqn)`", universe, strict,
+                                    ledger)
             push!(excl, i)
             continue
         end
@@ -255,7 +244,8 @@ function get_black_litterman_views(lcs::PR_VecPR, sets::UniverseSets,
             # Every name of the row resolved — one that did not took the row with it above
             # — so this row resolved and still summed to zero, by its own cancelling
             # coefficients or by holding no name at all. It is not a typo.
-            msg = empty_row_msg(lc.eqn, nx, k; noun = "view", axis = axis)
+            msg = empty_row_msg(lc.eqn, nx, k; noun = "view", axis = axis,
+                                constant = isempty(lc.vars))
             strict_diagnostic(msg, strict; id = @log_id(lc.eqn, k), exception = IsZeroError,
                               consequence = "row dropped")
             push!(excl, i)

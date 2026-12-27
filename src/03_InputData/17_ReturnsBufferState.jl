@@ -7,7 +7,7 @@ An optimiser's online step sends each observation to its prior and to nothing el
 
 Each column has one owner. The prior at the bottom of the chain keeps the returns in its own state. This state keeps them only for a head that holds no prior, which is [`EqualWeighted`](@ref), [`RandomWeighted`](@ref) or [`BestConstantRebalancedPortfolio`](@ref). The prior's buffer keeps the factor column when the prior's estimator tree reads it, and this state keeps it when [`needs_factor_returns`](@ref) answers `false` or when there is no prior. The Exogenous Series follows the factor column. This state always keeps the benchmark column, the Exogenous Graphs and the timestamps.
 
-The first step pins the asset, factor, benchmark, Exogenous Series and Exogenous Graph names and a static [`AssetPanel`](@ref), and every later step must carry the same values. A time-varying panel is not pinned. Its active mask goes into the returns buffer with the rows it describes, and `optimise(opt)` with no data rebuilds the panel from it.
+The first step pins the asset, factor, benchmark, Exogenous Series and Exogenous Graph names and a static [`AssetPanel`](@ref), and every later step must carry the same values. A time-varying panel is not pinned. Its active mask goes into the returns buffer with the rows it describes, and `optimise(opt)` with no data rebuilds the panel from it. The estimation mask goes with it when an optimiser that the head holds reads it.
 
 Each matrix column is a [`SampleBufferState`](@ref), so each column takes its orientation, cap, merge, copy and asset slice from that type, and `max_history` caps every column at once. The timestamps and a single-column benchmark are plain vectors, because no asset indexes them.
 
@@ -299,13 +299,13 @@ end
 
 Appends one block of a column to its buffer, and seeds the buffer on the first step.
 
-The vector arm writes into `buffer` and returns it.
+The vector arm writes into `buffer` and returns it. A block of a wider element type, such as `DateTime` after `Date`, gives a new vector of the promoted type. A concatenation does the same, so no value is cut.
 
 # Algorithm
 
  1. When the returns data does not hold the column, return `nothing`.
  2. For a matrix column, seed a [`SampleBufferState`](@ref) with the cap when `buffer` is `nothing`, and append `column` to it with [`partial_fit!`](@ref).
- 3. For a vector column, seed an empty vector with the element type of `column` when `buffer` is `nothing`, and append `column` to it.
+ 3. For a vector column, seed an empty vector with the element type of `column` when `buffer` is `nothing`, and append `column` to it. When the promoted type of the two is not the type of `buffer`, concatenate them into a new vector.
  4. When the vector is longer than `max_history`, delete its first entries, so it keeps the last `max_history`, as a capped buffer drops its oldest rows.
 
 # Arguments
@@ -338,7 +338,12 @@ end
 function fold_column(buffer::Option{<:AbstractVector}, column::AbstractVector,
                      max_history::Option{<:Integer})
     buffer = isnothing(buffer) ? similar(column, 0) : buffer
-    append!(buffer, column)
+    # `append!` cuts a `DateTime` to its day in a vector of `Date`.
+    buffer = if promote_type(eltype(buffer), eltype(column)) === eltype(buffer)
+        append!(buffer, column)
+    else
+        vcat(buffer, column)
+    end
     if !isnothing(max_history) && length(buffer) > max_history
         # A capped vector drops from the front, as the buffer drops its oldest rows.
         deleteat!(buffer, 1:(length(buffer) - max_history))
@@ -352,7 +357,7 @@ Folds the observations of a [`ReturnsResult`](@ref) into a [`ReturnsBufferState`
 
 The step of the state itself. The state always keeps the Exogenous Graphs, because no prior reads one. The optimiser decides once which columns the state owns. `own_returns` is `true` for a head that holds no prior, and for an optimiser whose prior folds another matrix than the raw returns, such as the returns in excess of the benchmark, because its buffer then holds no raw row. A state whose prior keeps the raw rows appends no `X` and no mask. `own_factors` is `false` when the prior's tree reads `F`. The prior's buffer then records the factor column, and its own first-append rule refuses a column that comes and goes, so this state does not keep `F` and does not check its presence. `own_exogenous` is `false` when the prior's tree reads the Exogenous Series. The prior's buffer then records every column of the series and its names, so this state keeps neither `E` nor `ne`, and the buffer pins the names.
 
-A head that holds no prior keeps the active mask of a time-varying panel and nothing else of that panel. The estimation mask and the Panel Fields do not reach the state, and no such head reads them. An optimiser with a prior refuses returns data that holds a part its route cannot record, in [`fold_prior`](@ref). The implied volatilities and `ivpa` travel with the returns, so the buffer that holds the rows records them: the prior's buffer, or the state's own `X` for a head that holds no prior.
+A state that keeps the returns keeps the active mask of a time-varying panel with them. It keeps the estimation mask when `estimation_mask` is `true`, which the head sets when an optimiser that it holds, such as its fallback, reads the mask. The Panel Fields do not reach the state. An optimiser with a prior refuses returns data that holds a part its route cannot record, in [`fold_prior`](@ref). The implied volatilities and `ivpa` travel with the returns, so the buffer that holds the rows records them: the prior's buffer, or the state's own `X` for a head that holds no prior.
 
 # Algorithm
 
@@ -360,7 +365,7 @@ A head that holds no prior keeps the active mask of a time-varying panel and not
  2. Read `pnl`, which is the panel when it is static and `nothing` when it is time-varying.
  3. On the first step, when the state covers no observation, pin `nx`, `nf`, `nb`, `ng` and `pnl`, and pin `ne` when the state owns the series.
  4. On every later step, refuse an `rd` whose names or static panel differ from the pinned ones, and an `rd` that adds or drops a column the state owns.
- 5. When the state owns the rows, append `X` with [`fold_column_masked`](@ref), with the active mask of a time-varying panel, and with `rd.iv` and `rd.ivpa`.
+ 5. When the state owns the rows, append `X` with [`fold_column_masked`](@ref), with the masks of a time-varying panel, `rd.iv` and `rd.ivpa`.
  6. When the state owns the factor column, append `F` with [`fold_column`](@ref). When it owns the series, append `E` with [`fold_column`](@ref).
  7. Join the Exogenous Graphs with [`fold_graphs`](@ref), which reads the timestamps of the state before the block joins them.
  8. Append `B` and `ts` with [`fold_column`](@ref), count the rows that stay after the cap, and return the new state.
@@ -372,6 +377,7 @@ A head that holds no prior keeps the active mask of a time-varying panel and not
   - `own_returns`: Whether the state keeps the returns. It is `true` for a head that holds no prior, and for an optimiser whose prior states a source other than `nothing` and `DataSource()`, such as `x_src = ExcessSource()`, and so folds another matrix than the raw returns, see [`folds_raw_returns`](@ref). It is `false` otherwise.
   - `own_factors`: Whether the state keeps the factor column. It is `true` for a head that holds no prior and for an optimiser whose prior's tree never reads `F`, and `false` otherwise.
   - `own_exogenous`: Whether the state keeps the Exogenous Series and its names. It is `true` for a head that holds no prior and for an optimiser whose prior's tree never reads the series, and `false` otherwise.
+  - `estimation_mask`: Whether a state that keeps the returns records the estimation mask of a time-varying panel beside the active mask. A state that keeps no returns ignores it.
 
 # Validation
 
@@ -395,7 +401,7 @@ A head that holds no prior keeps the active mask of a time-varying panel and not
 """
 function partial_fit!(state::ReturnsBufferState, rd::ReturnsResult;
                       own_returns::Bool = false, own_factors::Bool = true,
-                      own_exogenous::Bool = true)
+                      own_exogenous::Bool = true, estimation_mask::Bool = false)
     @argcheck(!isnothing(rd.X), IsNothingError("rd.X cannot be nothing"))
     static = isnothing(rd.pnl) || panel_is_static(rd.pnl)
     pnl = static ? rd.pnl : nothing
@@ -422,8 +428,7 @@ function partial_fit!(state::ReturnsBufferState, rd::ReturnsResult;
         assert_column_presence(state.ts, rd.ts, :ts)
     end
     X = if own_returns
-        amsk = static ? nothing : rd.pnl.amsk
-        fold_column_masked(state.X, rd, amsk, state.max_history)
+        fold_column_masked(state.X, rd, estimation_mask, state.max_history)
     else
         state.X
     end
@@ -526,18 +531,18 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Appends a block of returns to the buffer that a head with no prior owns, with the active mask of its panel and the implied volatilities of the block.
 
-The form of [`fold_column`](@ref) for the one column that carries a mask. The buffer records the active mask of a time-varying panel with the rows, so `optimise(opt)` with no data can rebuild the panel from it. A static panel gives no mask. The buffer records the implied volatilities with the rows, and pins `ivpa`, so `optimise(opt)` with no data gives them back.
+The form of [`fold_column`](@ref) for the one column that carries a mask. The buffer records the active mask of a time-varying panel with the rows, and the estimation mask when the head asks for it. `optimise(opt)` with no data rebuilds the panel from them. A static panel gives no mask. The buffer records the implied volatilities with the rows, and pins `ivpa`, so `optimise(opt)` with no data gives them back.
 
 # Algorithm
 
  1. Seed a [`SampleBufferState`](@ref) with the cap when `buffer` is `nothing`.
- 2. Append `rd.X` to the buffer with [`partial_fit!`](@ref), with `amsk` as its active mask, and with `rd.iv` and `rd.ivpa`.
+ 2. Append `rd.X` to the buffer with [`partial_fit!`](@ref), with the active mask of [`step_active_kwargs`](@ref), with the estimation mask under `estimation_mask`, and with `rd.iv` and `rd.ivpa`.
 
 # Arguments
 
   - `buffer`: The returns buffer, or `nothing` before the first step.
-  - `rd`: The returns data of the block. The function reads `X`, `iv` and `ivpa`.
-  - `amsk`: The active mask of the block, or `nothing`.
+  - `rd`: The returns data of the block. The function reads `X`, `iv`, `ivpa` and the masks of `pnl`.
+  - `estimation_mask`: Whether the buffer records the estimation mask of the block.
   - `max_history`: The cap of the state.
 
 # Returns
@@ -550,10 +555,13 @@ The form of [`fold_column`](@ref) for the one column that carries a mask. The bu
   - [`fold_column`](@ref)
 """
 function fold_column_masked(buffer::Option{<:SampleBufferState}, rd::ReturnsResult,
-                            amsk::Option{<:AbstractMatrix{<:Bool}},
-                            max_history::Option{<:Integer})
+                            estimation_mask::Bool, max_history::Option{<:Integer})
     buffer = isnothing(buffer) ? SampleBufferState(; max_history = max_history) : buffer
-    return partial_fit!(buffer, rd.X; active_mask = amsk, iv = rd.iv, ivpa = rd.ivpa)
+    masks = step_active_kwargs(rd.pnl)
+    if estimation_mask && !isempty(masks)
+        masks = (; masks..., estimation_mask = rd.pnl.emsk)
+    end
+    return partial_fit!(buffer, rd.X; masks..., iv = rd.iv, ivpa = rd.ivpa)
 end
 """
     returns_result(state::ReturnsBufferState, rows::SampleBufferState)
@@ -566,7 +574,7 @@ The reconstitution verb of `optimise(opt)` with no data. `rows` is the buffer th
 
  1. Refuse a state whose count `n` differs from the count of `rows`.
  2. Copy the valid rows of the state's own returns into `X` when the state keeps them, and the valid rows of `rows` otherwise. The state keeps them for a head that holds no prior, where `rows` is the same buffer, and for an optimiser whose prior folds the returns in excess of the benchmark.
- 3. When `rows` records an active mask, rebuild a time-varying [`AssetPanel`](@ref) from it with [`buffer_asset_panel`](@ref). Its estimation mask is the one that `rows` records or, when `rows` records none, a copy of the active mask. The step of a refit prior records both masks, and the carry of [`EmpiricalPrior`](@ref) and a head with no prior record the active mask alone. Its Panel Fields are the ones that `rows` records, which it records for a prior that reads them, and none otherwise. When `rows` records no active mask, take the static panel that the state pinned, or `nothing`.
+ 3. When `rows` records an active mask, rebuild a time-varying [`AssetPanel`](@ref) from it with [`context_asset_panel`](@ref). Its estimation mask is the one that the state's own returns or `rows` record. It is a copy of the active mask when neither records one. The step of a refit prior records both masks. The carry of [`EmpiricalPrior`](@ref) records the estimation mask when a member that the call with no data fits again reads it. The carry and a head with no prior also record it for an optimiser that the head holds, and for another step of the Pipeline. Its Panel Fields are the ones that `rows` records, which it records for a prior that reads them, and none otherwise. When `rows` records no active mask, take the static panel that the state pinned, or `nothing`.
  4. Take `F` from the state when the state keeps the factor column, and from [`factor_buffer`](@ref) of `rows` otherwise. Take `ne` and `E` from the state when the state keeps the series, and from [`exogenous_buffer_kwargs`](@ref) of `rows` otherwise.
  5. Take `iv` and `ivpa` from [`implied_volatility_buffer_kwargs`](@ref) of `rows`, which records them beside the returns.
  6. Copy `B` and `ts` from the state, take `ng` and `G` from it, and build the `ReturnsResult`.
@@ -582,7 +590,7 @@ The reconstitution verb of `optimise(opt)` with no data. `rows` is the buffer th
 
 # Returns
 
-  - `rd::ReturnsResult`: The rebuilt returns data. Field by field, it is equal to the `ReturnsResult` that a batch fit over the same observations reads, with two exceptions. A key `nothing` at the first row of an Exogenous Graph Series, which states that no graph is in force there, can stay where the batch series has no such key. The graph in force at each row is the same. A time-varying panel comes back with the parts that the route of the prior recorded: both masks and the Panel Fields for a refit prior that reads them, both masks and no Panel Field on the carry fold of a [`CrossSectionalFactorPrior`](@ref), and the active mask alone on the carry of another prior or with no prior. An optimiser with a prior refuses a step that carries a part its route cannot record, and a head with no prior reads none of them. A capped buffer gives back the `iv` of the rows that it keeps, as it gives back `X`.
+  - `rd::ReturnsResult`: The rebuilt returns data. Field by field, it is equal to the `ReturnsResult` that a batch fit over the same observations reads, with two exceptions. A key `nothing` at the first row of an Exogenous Graph Series, which states that no graph is in force there, can stay where the batch series has no such key. The graph in force at each row is the same. A time-varying panel comes back with the parts that the step recorded. A refit prior records both masks, and the Panel Fields that it reads. The carry fold of a [`CrossSectionalFactorPrior`](@ref) records both masks and no Panel Field. The carry of an [`EmpiricalPrior`](@ref) and a head with no prior record the active mask. There, the panel has its own estimation mask when step 3 records it, and a copy of the active mask otherwise. Nothing reads the copy as an estimation mask of its own. A capped buffer gives back the `iv` of the rows that it keeps, as it gives back `X`.
 
 # Related
 
@@ -594,7 +602,7 @@ The reconstitution verb of `optimise(opt)` with no data. `rows` is the buffer th
   - [`factor_buffer`](@ref)
   - [`exogenous_buffer_kwargs`](@ref)
   - [`implied_volatility_buffer_kwargs`](@ref)
-  - [`buffer_asset_panel`](@ref)
+  - [`context_asset_panel`](@ref)
 """
 function returns_result(state::ReturnsBufferState, rows::SampleBufferState)
     @argcheck(state.n == rows.n,
@@ -602,7 +610,7 @@ function returns_result(state::ReturnsBufferState, rows::SampleBufferState)
     # A context that keeps the returns holds the raw rows. Under `x_src = ExcessSource()`
     # the buffer of the prior holds the excess returns, and the rebuilt returns data is raw.
     X = Matrix(sample_buffer(isnothing(state.X) ? rows : state.X))
-    pnl = something(buffer_asset_panel(rows), Some(state.pnl))
+    pnl = something(context_asset_panel(state.X, rows), Some(state.pnl))
     F = isnothing(state.F) ? column_matrix(factor_buffer(rows)) : column_matrix(state.F)
     ex = isnothing(state.E) ? exogenous_buffer_kwargs(rows) : (; ne = state.ne, E = state.E)
     vols = implied_volatility_buffer_kwargs(rows)
@@ -612,6 +620,45 @@ function returns_result(state::ReturnsBufferState, rows::SampleBufferState)
                          G = state.G, ts = column_matrix(state.ts),
                          iv = column_matrix(get(vols, :iv, nothing)),
                          ivpa = copy_column(get(vols, :ivpa, nothing)), pnl = pnl)
+end
+"""
+    context_asset_panel(X::Nothing, rows::SampleBufferState) -> Option{<:AssetPanel}
+    context_asset_panel(X::SampleBufferState, rows::SampleBufferState) -> Option{<:AssetPanel}
+
+Rebuild the time-varying Asset Panel of the observations that an optimiser folded, from its Fold Context and the buffer of its prior.
+
+The buffer of a prior under [`ExcessSource`](@ref) holds the excess returns, and its estimation mask also marks the gaps of the benchmark. The context then keeps the raw rows, and the raw estimation mask when an optimiser that the head holds reads it. The raw mask then takes the place of the other one.
+
+# Algorithm
+
+ 1. Rebuild the panel of `rows` with [`buffer_asset_panel`](@ref). This is the answer when the context keeps no returns, when its buffer records no estimation mask, or when `rows` gives no panel.
+ 2. Otherwise put a copy of the estimation mask of `X` in the panel.
+
+# Arguments
+
+  - `X`: The returns buffer of the context, or `nothing` when the prior keeps the raw rows.
+  - `rows`: The buffer of the prior, or `X` itself for a head that holds no prior.
+
+# Returns
+
+  - `pnl::Option{<:AssetPanel}`: The panel, or `nothing` when `rows` records no active mask.
+
+# Related
+
+  - [`returns_result`](@ref)
+  - [`buffer_asset_panel`](@ref)
+  - [`ReturnsBufferState`](@ref)
+"""
+function context_asset_panel(::Nothing, rows::SampleBufferState)
+    return buffer_asset_panel(rows)
+end
+function context_asset_panel(X::SampleBufferState, rows::SampleBufferState)
+    pnl = buffer_asset_panel(rows)
+    if isnothing(X.M) || isnothing(pnl)
+        return pnl
+    end
+    emsk = Matrix(sample_buffer_kwargs(X).estimation_mask)
+    return rebuild_struct(pnl, (; emsk = emsk))
 end
 """
     column_matrix(buffer::Nothing)
