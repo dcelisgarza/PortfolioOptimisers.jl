@@ -53,7 +53,9 @@ Where:
 
 The split factor ``\\alpha_n`` is Step 2.4 of Section 12.2.2 of [cajas2025](@cite), where the risk of a branch is the sum of the risks of its clusters. The branch with the lower risk receives more weight. Step 3 of [raffinot2018](@cite) prints the factor of the first branch as ``\\mathcal{RC}_1 / (\\mathcal{RC}_1 + \\mathcal{RC}_2)``, which gives the first branch more weight when its risk is higher. This type does not follow that print. The shares ``v_i`` are the naive risk parity weights of Step 4 of [raffinot2018](@cite).
 
-Two ratios have no value when a risk is exactly zero, and each one takes its limit there. The assets of zero risk share a cluster equally in ``\\boldsymbol{v}`` and in ``\\tilde{\\boldsymbol{w}}(C_k)``, see [`normalise_inverse_risks!`](@ref). Two branches of zero risk split at ``\\alpha_n = 1/2``, whatever their numbers of clusters, see [`risk_split_factor`](@ref).
+Two ratios have no value when a risk is exactly zero, and each one takes its limit there. One asset, or one branch, of zero risk takes all of the weight. Several share it equally, which is the limit when their risks go to zero at an equal rate. That rate needs no order of the assets. The assets of zero risk then share a cluster equally in ``\\boldsymbol{v}`` and in ``\\tilde{\\boldsymbol{w}}(C_k)``, see [`normalise_inverse_risks!`](@ref). Two branches of zero risk split at ``\\alpha_n = 1/2``, whatever their numbers of clusters, see [`risk_split_factor`](@ref).
+
+An upper bound can cut an asset of zero risk. The weight finaliser then starts from the weights of [`level_weights`](@ref). It gives the limit of its own answer as the risks of zero go to zero. Each risk that is exactly zero is the same small number at each ratio that reads it, see [`herc_levels`](@ref). Under a measure of degree one, such as [`StandardDeviation`](@ref), another rate of the risk of a cluster gives other weights.
 
 When `ri` is a vector, [`herc_intra_cluster_weights`](@ref) states the shares ``v_i`` that the scalariser `scai` makes. When `ro` is a vector, [`herc_cluster_risk`](@ref) states the risk ``\\tilde{\\rho}_o(C_k)`` that the scalariser `scao` makes.
 
@@ -467,10 +469,310 @@ function herc_intra_cluster_weights(sca::Union{Nothing, SumScalariser, LogSumExp
 end
 function herc_intra_cluster_weights(sca::Union{MaximumScalariser, MinimumScalariser},
                                     rs::VecOptRM, rkus::VecVecNum, cl::VecInt)
-    k = scalarise(sca, pairs(rs); by = first) do (k, r)
+    k = herc_selected_measure(sca, rs, rkus, cl)
+    return herc_intra_cluster_weights(sca, rs[k], rkus[k], cl)
+end
+"""
+    herc_selected_measure(sca::Union{MaximumScalariser, MinimumScalariser}, rs::VecOptRM,
+                          rkus::VecVecNum, cl::VecInt) -> Integer
+
+Gives the position of the measure that a maximum or a minimum selects for the shares of cluster `cl`.
+
+[`herc_intra_cluster_weights`](@ref) states the selection, by the total scaled unitary risk over the cluster.
+
+# Arguments
+
+  - `sca`: Scalarisation strategy.
+  - `rs`: The risk measures, already resolved by [`factory`](@ref).
+  - `rkus`: The unitary risks of each measure of `rs`, from [`unitary_expected_risks`](@ref).
+  - `cl`: Asset indices of the cluster.
+
+# Returns
+
+  - `k::Integer`: The position in `rs`.
+
+# Related
+
+  - [`herc_intra_cluster_weights`](@ref)
+  - [`herc_share_levels`](@ref)
+"""
+function herc_selected_measure(sca::Union{MaximumScalariser, MinimumScalariser},
+                               rs::VecOptRM, rkus::VecVecNum, cl::VecInt)
+    return scalarise(sca, pairs(rs); by = first) do (k, r)
         return (r.settings.scale * sum(view(rkus[k], cl)), k)
     end[2]
-    return herc_intra_cluster_weights(sca, rs[k], rkus[k], cl)
+end
+"""
+    herc_share_levels(sca::Option{<:Scalariser}, r::OptimisationRiskMeasure, rku::VecNum,
+                      cl::VecInt) -> WeightLevels
+    herc_share_levels(sca::Option{<:Scalariser}, rs::VecOptRM, rkus::VecVecNum, cl::VecInt)
+        -> WeightLevels
+
+Gives the coefficient and the level of the share of each asset of cluster `cl`.
+
+A share that is not zero has the level zero, and it is its own coefficient. [`herc_intra_cluster_weights`](@ref) gives the shares.
+
+# Algorithm
+
+ 1. One measure: give the levels of [`inverse_risk_levels`](@ref) for the risks of the cluster.
+ 2. A vector under [`MaximumScalariser`](@ref) or [`MinimumScalariser`](@ref): give the levels of the measure that [`herc_selected_measure`](@ref) selects.
+ 3. A vector of one measure under [`LogSumExpScalariser`](@ref): give the levels of that measure.
+ 4. A longer vector under [`LogSumExpScalariser`](@ref): give each share the level zero. No share is zero there, because the logarithm of the number of measures is positive.
+ 5. A vector under a sum: a share is zero when it is zero under each measure. Its level is one, and its coefficient is the average of the coefficients of the measures, weighted by their scales.
+
+# Arguments
+
+  - `sca`: Scalarisation strategy.
+  - `r`, `rs`: A risk measure, or a vector of them, already resolved by [`factory`](@ref).
+  - `rku`, `rkus`: The unitary risks of `r`, or of each measure of `rs`, from [`unitary_expected_risks`](@ref).
+  - `cl`: Asset indices of the cluster.
+
+# Returns
+
+  - `wl::WeightLevels`: The levels, in the order of `cl`.
+
+# Related
+
+  - [`herc_levels`](@ref)
+  - [`herc_intra_cluster_weights`](@ref)
+"""
+function herc_share_levels(::Option{<:Scalariser}, ::OptimisationRiskMeasure, rku::VecNum,
+                           cl::VecInt)
+    return inverse_risk_levels(view(rku, cl))
+end
+function herc_share_levels(sca::Union{MaximumScalariser, MinimumScalariser}, rs::VecOptRM,
+                           rkus::VecVecNum, cl::VecInt)
+    k = herc_selected_measure(sca, rs, rkus, cl)
+    return herc_share_levels(sca, rs[k], rkus[k], cl)
+end
+function herc_share_levels(sca::LogSumExpScalariser, rs::VecOptRM, rkus::VecVecNum,
+                           cl::VecInt)
+    return if isone(length(rs))
+        herc_share_levels(sca, only(rs), only(rkus), cl)
+    else
+        WeightLevels(herc_intra_cluster_weights(sca, rs, rkus, cl), zeros(Int, length(cl)))
+    end
+end
+function herc_share_levels(sca::Option{<:SumScalariser}, rs::VecOptRM, rkus::VecVecNum,
+                           cl::VecInt)
+    u = herc_intra_cluster_weights(sca, rs, rkus, cl)
+    c = sum(zip(rs, rkus)) do (r, rku)
+        return r.settings.scale * herc_share_levels(sca, r, rku, cl).c
+    end
+    z = iszero.(u)
+    return WeightLevels(ifelse.(z, c ./ sum(r -> r.settings.scale, rs), u), Int.(z))
+end
+"""
+    branch_level(own::Number, other::Number) -> Tuple{Number, Int}
+
+Gives the coefficient and the level of the part of a node that goes to one of its two branches.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+\\left(c,\\, k\\right) &= \\begin{cases}
+\\left(\\dfrac{1}{2},\\, 0\\right) & \\rho = \\rho' = 0\\,,\\\\
+\\left(1,\\, 0\\right) & \\rho = 0,\\, \\rho' \\neq 0\\,,\\\\
+\\left(\\dfrac{1}{\\rho},\\, 1\\right) & \\rho \\neq 0,\\, \\rho' = 0\\,,\\\\
+\\left(\\dfrac{\\rho'}{\\rho + \\rho'},\\, 0\\right) & \\textrm{otherwise}\\,.
+\\end{cases}
+\\end{align}
+```
+
+Where:
+
+  - ``\\rho``, ``\\rho'``: Risk of the branch, and risk of the other branch of the node.
+  - ``c``, ``k``: The coefficient and the level. A risk ``e`` in place of each risk of zero gives the branch the part ``c\\, e^{k}`` to leading order.
+
+# Arguments
+
+  - `own`: Risk of the branch.
+  - `other`: Risk of the other branch.
+
+# Returns
+
+  - `(c, k)::Tuple`: The coefficient and the level.
+
+# Related
+
+  - [`split_branch!`](@ref)
+  - [`risk_split_factor`](@ref)
+"""
+function branch_level(own::Number, other::Number)
+    o = one(own + other)
+    return if iszero(own)
+        (iszero(other) ? o / 2 : o / 1, 0)
+    elseif iszero(other)
+        (o / own, 1)
+    else
+        (other / (own + other), 0)
+    end
+end
+"""
+    split_branch!(w::VecNum, ln, rn, lrisk::Number, rrisk::Number) -> Nothing
+    split_branch!(wl::WeightLevels, ln, rn, lrisk::Number, rrisk::Number) -> Nothing
+
+Scale the weights of the two branches of a node by their parts of the node, in place.
+
+The method for weights multiplies them by the factors of [`risk_split_factor`](@ref). The method for [`WeightLevels`](@ref) multiplies the coefficients and adds the levels of [`branch_level`](@ref).
+
+# Arguments
+
+  - `w`, `wl`: The weights, or their levels, over the whole universe. The function changes them.
+  - `ln`, `rn`: Asset indices of the left and of the right branch.
+  - `lrisk`, `rrisk`: Risk of the left and of the right branch.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`herc_split!`](@ref)
+"""
+function split_branch!(w::VecNum, ln, rn, lrisk::Number, rrisk::Number)
+    alpha = risk_split_factor(lrisk, rrisk)
+    w[ln] .*= alpha
+    w[rn] .*= one(alpha) - alpha
+    return nothing
+end
+function split_branch!(wl::WeightLevels, ln, rn, lrisk::Number, rrisk::Number)
+    for (n, own, other) in ((ln, lrisk, rrisk), (rn, rrisk, lrisk))
+        c, k = branch_level(own, other)
+        wl.c[n] .*= c
+        wl.k[n] .+= k
+    end
+    return nothing
+end
+"""
+    herc_split!(s::Union{VecNum, WeightLevels}, clr::AbstractClusteringResult,
+                cls::VecVecInt, rkcl::VecNum) -> Nothing
+
+Scale the shares of the assets by the split factors of the nodes above the cut of the dendrogram, in place.
+
+# Algorithm
+
+ 1. Build the nodes `nd` of the dendrogram of `N` assets with [`to_tree`](@ref). The cut does the first `N - clr.k` merges of [`cophenetic_order`](@ref), as [`cut_dendrogram`](@ref) does. The other `clr.k - 1` merges are the nodes above the cut, also on a tree with an inversion.
+ 2. For each node above the cut, read the assets `ln` and `rn` of its two branches, and the clusters `lc` and `rc` inside them.
+ 3. Sum the risks of `lc` and of `rc`, and scale the two branches with [`split_branch!`](@ref).
+
+# Arguments
+
+  - `s`: The shares of each cluster, or their levels, over the whole universe. The function changes them.
+  - `clr`: The clustering result.
+  - `cls`: Asset indices of each cluster, one entry per cluster.
+  - `rkcl`: Risk of each cluster.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`HierarchicalEqualRiskContribution`](@ref)
+  - [`herc_risk`](@ref)
+  - [`herc_levels`](@ref)
+"""
+function herc_split!(s::Union{VecNum, WeightLevels}, clr::AbstractClusteringResult,
+                     cls::VecVecInt, rkcl::VecNum)
+    nd = to_tree(clr.res)[2]
+    N = sum(length, cls)
+    # `cut_dendrogram` does the first `N - k` merges of `cophenetic_order`, so the last
+    # `k - 1` merges of that order are the nodes above the cut. A sort of the nodes by height
+    # alone picks a node inside a cluster when two heights tie at the cut, or below an
+    # inversion, and the split factor of that node is `0 / 0`.
+    lc = Vector{Int}(undef, 0)
+    rc = Vector{Int}(undef, 0)
+    for j in view(cophenetic_order(clr.res), (N - clr.k + 1):(N - 1))
+        node = nd[N + j]
+        ln = pre_order(node.left)
+        rn = pre_order(node.right)
+        for (i, cl) in pairs(cls)
+            if issubset(cl, ln)
+                push!(lc, i)
+            elseif issubset(cl, rn)
+                push!(rc, i)
+            end
+        end
+        split_branch!(s, ln, rn, sum(view(rkcl, lc)), sum(view(rkcl, rc)))
+        empty!(lc)
+        empty!(rc)
+    end
+    return nothing
+end
+"""
+    herc_levels(sca::Option{<:Scalariser}, r::OptRM_VecOptRM, rku::AbstractVector,
+                clr::AbstractClusteringResult, cls::VecVecInt, rkcl::VecNum, u::Number)
+        -> WeightLevels
+
+Gives the coefficient and the level of each raw weight of HERC.
+
+A raw weight is the product of the share of the asset in its cluster and of the split factors above the cluster. The coefficients multiply and the levels add, so a book can hold more than two levels. An asset of zero risk in each of two clusters is the least case with three levels.
+
+Each risk that is exactly zero counts as the same small number, at each ratio that reads it. This is the rule by which two branches of zero risk split at one half, see [`risk_split_factor`](@ref).
+
+# Arguments
+
+  - `sca`: The scalariser of the shares.
+  - `r`: The inner risk measure, or a vector of them, already resolved by [`factory`](@ref).
+  - `rku`: The unitary risks of `r`, or of each measure of it, from [`unitary_expected_risks`](@ref).
+  - `clr`: The clustering result.
+  - `cls`: Asset indices of each cluster, one entry per cluster.
+  - `rkcl`: Risk of each cluster, from [`herc_risk`](@ref).
+  - `u`: The number of small risks that a cluster risk of zero stands for, from [`zero_cluster_risk_unit`](@ref).
+
+# Returns
+
+  - `wl::WeightLevels`: The levels, over the whole universe.
+
+# Related
+
+  - [`HierarchicalEqualRiskContribution`](@ref)
+  - [`herc_share_levels`](@ref)
+  - [`herc_split!`](@ref)
+  - [`zero_weight_levels`](@ref)
+"""
+function herc_levels(sca::Option{<:Scalariser}, r::OptRM_VecOptRM, rku::AbstractVector,
+                     clr::AbstractClusteringResult, cls::VecVecInt, rkcl::VecNum, u::Number)
+    N = sum(length, cls)
+    wl = WeightLevels(Vector{eltype(rkcl)}(undef, N), Vector{Int}(undef, N))
+    for cl in cls
+        s = herc_share_levels(sca, r, rku, cl)
+        wl.c[cl] = s.c
+        wl.k[cl] = s.k
+    end
+    herc_split!(wl, clr, cls, rkcl ./ u)
+    return wl
+end
+"""
+    zero_cluster_risk_unit(sca::Option{<:Scalariser}, r::OptimisationRiskMeasure) -> Integer
+    zero_cluster_risk_unit(sca::Option{<:Scalariser}, rs::VecOptRM) -> Number
+
+Gives the number of small risks that a cluster risk of exactly zero stands for.
+
+[`herc_cluster_risk`](@ref) combines the scaled risks of a vector of measures. With the small risk ``e`` in place of each zero, the cluster risk is ``e`` times the same combination of the scales alone. One measure has no scale there, and its number is one. A vector that holds one measure two times thus gives the weights of that measure.
+
+# Arguments
+
+  - `sca`: The scalariser of the cluster risks.
+  - `r`, `rs`: The outer risk measure, or a vector of them.
+
+# Returns
+
+  - `u::Number`: The combination of the scales, or one when it is zero. Each cluster risk is then zero, and the scales give no ratio.
+
+# Related
+
+  - [`herc_levels`](@ref)
+  - [`scalarise`](@ref)
+"""
+function zero_cluster_risk_unit(::Option{<:Scalariser}, ::OptimisationRiskMeasure)
+    return 1
+end
+function zero_cluster_risk_unit(sca::Option{<:Scalariser}, rs::VecOptRM)
+    u = scalarise(r -> r.settings.scale, sca, rs)
+    return iszero(u) ? one(u) : u
 end
 """
     herc_cluster_risk(sca::Option{<:Scalariser}, r::OptimisationRiskMeasure, rku::VecNum,
@@ -567,7 +869,7 @@ Compute the shares inside each cluster and the risk of each cluster that HERC al
 
 # Returns
 
-  - `(w, rkcl, ri, ro)::Tuple`: The shares over the whole universe, the risk of each cluster, and the two resolved measures. The shares of each cluster sum to one, so the split factors still have to scale them.
+  - `(w, rkcl, ri, ro, riku)::Tuple`: The shares over the whole universe, the risk of each cluster, the two resolved measures, and the unitary risks of the inner measure. The shares of each cluster sum to one, so the split factors still have to scale them.
 
 # Related
 
@@ -592,7 +894,7 @@ function herc_risk(hec::HierarchicalEqualRiskContribution, pr::AbstractPriorResu
         w[cl] = herc_intra_cluster_weights(hec.scai, ri, riku, cl)
         rkcl[i] = herc_cluster_risk(hec.scao, ro, roku, cl, X, fees)
     end
-    return w, rkcl, ri, ro
+    return w, rkcl, ri, ro, riku
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -610,10 +912,10 @@ Run the Hierarchical Equal Risk Contribution optimisation.
  5. Reduce `pr`, `hec` and `rd` to the assets of `imsk`, with [`investable_reduction`](@ref). `X` is the returns matrix of the reduced `pr`, and `N` its number of assets.
  6. Cluster the assets with `cle`, giving `clr`, and cut its dendrogram into `clr.k` clusters, giving `cls`, the asset indices of each cluster.
  7. Compute the shares `w` and the cluster risks `rkcl` with [`herc_risk`](@ref).
- 8. Build the nodes `nd` of the dendrogram with [`to_tree`](@ref). The cut does the first `N - clr.k` merges of [`cophenetic_order`](@ref), as [`cut_dendrogram`](@ref) does, so the other `clr.k - 1` merges are the nodes above the cut, also on a tree with an inversion.
- 9. For each node above the cut, read the assets `ln` and `rn` of its two branches, and the clusters `lc` and `rc` inside them.
-10. Form the split factor `alpha` from the risks of `lc` and `rc`, with [`risk_split_factor`](@ref). Multiply `w[ln]` by `alpha` and `w[rn]` by `1 - alpha`.
-11. Resolve the weight bounds `wb` from `opt.wb` and `opt.sets`. Divide `w` by its sum, and apply the weight finaliser `opt.wf` with [`finalise_weight_bounds`](@ref), giving `retcode` and the final `w`.
+ 8. Scale the shares `w` by the split factors of the nodes above the cut, with [`herc_split!`](@ref).
+ 9. Resolve the weight bounds `wb` from `opt.wb` and `opt.sets`, and divide `w` by its sum.
+10. When a weight is zero, compute the levels `wl` of the book with [`herc_levels`](@ref), through [`zero_weight_levels`](@ref).
+11. Apply `opt.wf` with [`finalise_levelled_weights`](@ref), giving `retcode`, the final `w` and its levels `wl`.
 12. Return a [`HierarchicalEqualRiskContributionResult`](@ref). Its [`HierarchicalResult`](@ref) expands `w` back onto the full asset universe through `imsk`.
 
 # Arguments
@@ -684,43 +986,21 @@ function _optimise(hec::HierarchicalEqualRiskContribution,
     assert_clustering_universe(clr, N)
     idx = assignments(clr)
     cls = [findall(x -> x == i, idx) for i in 1:(clr.k)]
-    w, rkcl, ri, ro = herc_risk(hec, pr, cls, cfees, rd)
-    nd = to_tree(clr.res)[2]
-    # `cut_dendrogram` does the first `N - k` merges of `cophenetic_order`, so the last
-    # `k - 1` merges of that order are the nodes above the cut. A sort of the nodes by height
-    # alone picks a node inside a cluster when two heights tie at the cut, or below an
-    # inversion, and the split factor of that node is `0 / 0`.
-    lc = Vector{Int}(undef, 0)
-    rc = Vector{Int}(undef, 0)
-    for j in view(cophenetic_order(clr.res), (N - clr.k + 1):(N - 1))
-        node = nd[N + j]
-        ln = pre_order(node.left)
-        rn = pre_order(node.right)
-        for (i, cl) in pairs(cls)
-            if issubset(cl, ln)
-                push!(lc, i)
-            elseif issubset(cl, rn)
-                push!(rc, i)
-            end
-        end
-        lrisk = sum(view(rkcl, lc))
-        rrisk = sum(view(rkcl, rc))
-        alpha = risk_split_factor(lrisk, rrisk)
-        w[ln] .*= alpha
-        w[rn] .*= one(alpha) - alpha
-        empty!(lc)
-        empty!(rc)
-    end
+    w, rkcl, ri, ro, riku = herc_risk(hec, pr, cls, cfees, rd)
+    herc_split!(w, clr, cls, rkcl)
     wb = weight_bounds_constraints(hec.opt.wb, hec.opt.sets; rd = rd, N = N,
                                    strict = hec.opt.strict, datatype = T)
-    retcode, w = finalise_weight_bounds(rwf, wb, w / sum(w), pr, rd, hec.opt.sets, fees,
-                                        hec.opt.strict)
+    w /= sum(w)
+    wl = zero_weight_levels(w, herc_levels, hec.scai, ri, riku, clr, cls, rkcl,
+                            zero_cluster_risk_unit(hec.scao, ro))
+    retcode, w, wl = finalise_levelled_weights(rwf, wb, w, wl, pr, rd, hec.opt.sets, fees,
+                                               hec.opt.strict)
     return HierarchicalEqualRiskContributionResult(;
                                                    hr = HierarchicalResult(; pr = pr,
                                                                            wb = wb,
                                                                            fees = fees,
                                                                            retcode = retcode,
-                                                                           w = w,
+                                                                           w = w, wl = wl,
                                                                            imsk = imsk),
                                                    clr = clr, ri = ri, ro = ro,
                                                    scai = hec.scai, scao = hec.scao,

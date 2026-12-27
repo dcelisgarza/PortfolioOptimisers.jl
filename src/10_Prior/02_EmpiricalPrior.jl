@@ -1,6 +1,49 @@
 """
 $(DocStringExtensions.TYPEDEF)
 
+Abstract supertype for the rules that state when the online step of an empirical prior records the estimation mask.
+
+The estimation mask of an [`AssetPanel`](@ref) says which assets enter an estimate at each observation. Few estimators read it, and a record of it costs the bytes of a second mask at each step. The field `mask_record` of an [`EmpiricalPrior`](@ref) holds the rule, and `nothing` is its default. The online step then records the mask only when a member that the call with no data fits again reads it, as [`reads_estimation_mask`](@ref) answers.
+
+# Interfaces
+
+A rule is a marker for dispatch, and it holds no data. A new rule needs a method of [`records_estimation_mask`](@ref).
+
+# Related
+
+  - [`RecordEstimationMask`](@ref)
+  - [`records_estimation_mask`](@ref)
+  - [`reads_estimation_mask`](@ref)
+  - [`EmpiricalPrior`](@ref)
+"""
+abstract type AbstractMaskRecord <: AbstractAlgorithm end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+Records the estimation mask at each online step of an empirical prior, also when no member of the prior reads it.
+
+The field `mask_record` of an [`EmpiricalPrior`](@ref) takes it. Use it when a later change can give the prior a member that reads the mask. That member then has the mask of the earlier steps. The online step of an optimiser sets it when an optimiser that the head holds, such as a fallback, reads the mask.
+
+# Constructors
+
+    RecordEstimationMask() -> RecordEstimationMask
+
+# Examples
+
+```jldoctest
+julia> RecordEstimationMask()
+RecordEstimationMask()
+```
+
+# Related
+
+  - [`AbstractMaskRecord`](@ref)
+  - [`EmpiricalPrior`](@ref)
+"""
+struct RecordEstimationMask <: AbstractMaskRecord end
+"""
+$(DocStringExtensions.TYPEDEF)
+
 Empirical prior estimator for asset returns.
 
 `EmpiricalPrior` is a low order prior estimator. It fits the mean of the asset returns with `me` and their covariance with `ce`. With a `horizon`, it fits both moments on the log-returns, scales them to the horizon, and converts them back to arithmetic returns.
@@ -18,7 +61,8 @@ $(DocStringExtensions.FIELDS)
         fill_limit::Option{<:Real} = nothing,
         max_scenarios::Option{<:Integer} = nothing,
         cache::Option{<:AbstractPartialFitState} = nothing,
-        x_src::Option{<:AbstractReturnsSource} = nothing
+        x_src::Option{<:AbstractReturnsSource} = nothing,
+        mask_record::Option{<:AbstractMaskRecord} = nothing
     ) -> EmpiricalPrior
 
 Keywords correspond to the struct's fields.
@@ -30,10 +74,13 @@ Keywords correspond to the struct's fields.
   - If `fill_limit` is not `nothing`, `0 < fill_limit <= 1`. The constructor refuses zero. Where no arm states a coverage floor, `nothing` already names every fill. The fit refuses a value above `1 - min_coverage` of the binding floor of the arms, because such a value can never fire.
   - If `max_scenarios` is not `nothing`, `max_scenarios > 0`.
   - `x_src` is `nothing`, `DataSource()` or `ExcessSource()`, see [`assert_returns_source`](@ref).
+  - `ce` holds no [`FoldOnStep`](@ref), and `me` holds none below another estimator, see [`assert_fold_rule_place`](@ref). An `ArgumentError` is thrown otherwise.
 
 ## The incremental fit
 
 The empirical prior folds its moments and carries its rows. [`partial_fit!`](@ref) folds each observation into each member of `me` and `ce` that folds, and appends the row to a [`PriorCarryState`](@ref) of its own. The one-argument [`prior`](@ref) reads `mu` and `sigma` off the state of a folded member, and `X` off the carried rows. A member that does not fold runs its batch verb over the carried rows, see [`read_member`](@ref). When both members fold, the cost of a step grows with the square of the number of assets, and not with the number of observations folded. The prior carries the rows because [`LowOrderPrior`](@ref) holds `X` for the scenario risk measures.
+
+A step takes an Asset Panel whose estimation mask differs from its active mask. The carry folds the estimation mask into a covariance that reads it. It records the mask when a member that does not fold reads it. `mask_record = RecordEstimationMask()` records the mask at each step.
 
 ## Two caps, two names
 
@@ -102,6 +149,7 @@ EmpiricalPrior
   - [`partial_fit!`](@ref)
   - [`PriorCarryState`](@ref)
   - [`Online`](@ref)
+  - [`AbstractMaskRecord`](@ref)
 
 # References
 
@@ -136,13 +184,20 @@ EmpiricalPrior
     $(field_dict[:x_src_pe])
     """
     x_src
+    """
+    The rule that states when the online step records the estimation mask. `nothing` records it only when a member that the prior fits again reads it.
+    """
+    mask_record
     function EmpiricalPrior(ce::StatsBase.CovarianceEstimator,
                             me::AbstractExpectedReturnsEstimator, horizon::Option{<:Number},
                             fill_limit::Option{<:Real}, max_scenarios::Option{<:Integer},
                             cache::Option{<:AbstractPartialFitState},
-                            x_src::Option{<:AbstractReturnsSource})
+                            x_src::Option{<:AbstractReturnsSource},
+                            mask_record::Option{<:AbstractMaskRecord})
         assert_covariance_estimator(ce, :ce)
         assert_returns_source(x_src, DATA_RETURNS_SOURCES, :EmpiricalPrior)
+        assert_fold_rule_place(ce, :ce, "EmpiricalPrior")
+        assert_fold_rule_place(me, :me, "EmpiricalPrior")
         if !isnothing(horizon)
             @argcheck(horizon > 0, DomainError(horizon, "horizon must be > 0"))
         end
@@ -157,10 +212,9 @@ EmpiricalPrior
                                   "max_scenarios is the number of observations the result carries as scenarios, so it must be positive. Pass `nothing`, the default, to carry every observation the fit read."))
         end
         return new{typeof(ce), typeof(me), typeof(horizon), typeof(fill_limit),
-                   typeof(max_scenarios), typeof(cache), typeof(x_src)}(ce, me, horizon,
-                                                                        fill_limit,
-                                                                        max_scenarios,
-                                                                        cache, x_src)
+                   typeof(max_scenarios), typeof(cache), typeof(x_src),
+                   typeof(mask_record)}(ce, me, horizon, fill_limit, max_scenarios, cache,
+                                        x_src, mask_record)
     end
 end
 function EmpiricalPrior(;
@@ -170,15 +224,17 @@ function EmpiricalPrior(;
                         fill_limit::Option{<:Real} = nothing,
                         max_scenarios::Option{<:Integer} = nothing,
                         cache::Option{<:AbstractPartialFitState} = nothing,
-                        x_src::Option{<:AbstractReturnsSource} = nothing)::EmpiricalPrior
-    return EmpiricalPrior(ce, me, horizon, fill_limit, max_scenarios, cache, x_src)
+                        x_src::Option{<:AbstractReturnsSource} = nothing,
+                        mask_record::Option{<:AbstractMaskRecord} = nothing)::EmpiricalPrior
+    return EmpiricalPrior(ce, me, horizon, fill_limit, max_scenarios, cache, x_src,
+                          mask_record)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Renders every field of an [`EmpiricalPrior`](@ref) except `cache`, and `max_scenarios` only where it is set.
+Renders every field of an [`EmpiricalPrior`](@ref) except `cache`, and `max_scenarios` and `mask_record` only where they are set.
 
-The state in `cache` belongs to an incremental fit and is not part of the configuration, and it would print under the estimator at every site that renders one. Most callers leave `max_scenarios` at `nothing`, and a `nothing` row would change the rendering of every estimator that holds a prior. The row appears only when a caller sets a cap. Set `set_show_nothing_fields!(:EmpiricalPrior, true)` to render both.
+The state in `cache` belongs to an incremental fit and is not part of the configuration, and it would print under the estimator at every site that renders one. Most callers leave `max_scenarios` and `mask_record` at `nothing`, and a `nothing` row would change the rendering of every estimator that holds a prior. Each row appears only when a caller sets its field. Set `set_show_nothing_fields!(:EmpiricalPrior, true)` to render all of them.
 
 # Arguments
 
@@ -186,7 +242,7 @@ The state in `cache` belongs to an incremental fit and is not part of the config
 
 # Returns
 
-  - `fields::Tuple`: The field names to render, which is `(:ce, :me, :horizon, :fill_limit, :x_src)` with no scenario cap and `(:ce, :me, :horizon, :fill_limit, :max_scenarios, :x_src)` with one.
+  - `fields::Tuple`: The field names to render, which is `(:ce, :me, :horizon, :fill_limit, :x_src)` with no scenario cap and `(:ce, :me, :horizon, :fill_limit, :max_scenarios, :x_src)` with one. A `mask_record` that is set adds `:mask_record` at the end.
 
 # Related
 
@@ -195,11 +251,9 @@ The state in `cache` belongs to an incremental fit and is not part of the config
   - [`set_show_nothing_fields!`](@ref)
 """
 function show_fields(pe::EmpiricalPrior)
-    return if isnothing(pe.max_scenarios)
-        (:ce, :me, :horizon, :fill_limit, :x_src)
-    else
-        (:ce, :me, :horizon, :fill_limit, :max_scenarios, :x_src)
-    end
+    cap = isnothing(pe.max_scenarios) ? () : (:max_scenarios,)
+    record = isnothing(pe.mask_record) ? () : (:mask_record,)
+    return (:ce, :me, :horizon, :fill_limit, cap..., :x_src, record...)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -736,4 +790,5 @@ function buffer_refit_members(pe::EmpiricalPrior, state::SampleBufferState)
                            ce = buffer_refit_member(pe.ce, state))), buf
 end
 
-export EmpiricalPrior
+export EmpiricalPrior, RecordEstimationMask
+public AbstractMaskRecord

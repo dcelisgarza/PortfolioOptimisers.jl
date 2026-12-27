@@ -32,6 +32,7 @@ Keywords correspond to the struct's fields.
 
 ## Validation
 
+  - No moment estimator or regression that the prior holds has a [`FoldOnStep`](@ref) in its tree, see [`assert_fold_rule_place`](@ref). An `ArgumentError` is thrown otherwise.
   - `x_src` is `nothing`, `DataSource()` or `ExcessSource()`, see [`assert_returns_source`](@ref).
   - The `x_src` of `pe`, `re` is `nothing`, because the prior picks the returns that it reads, see [`assert_inner_reader`](@ref).
   - When `rsd` is `true`, `mp` states the estimator that repairs the covariance, see [`assert_matrix_processing_posdef`](@ref).
@@ -185,6 +186,8 @@ FactorPrior
         assert_returns_source(x_src, DATA_RETURNS_SOURCES, :FactorPrior)
         assert_inner_reader(pe, :pe, :FactorPrior)
         assert_inner_reader(re, :re, :FactorPrior)
+        assert_fold_rule_place(re, :re, "FactorPrior")
+        assert_fold_rule_place(ve, :ve, "FactorPrior")
         if rsd
             assert_matrix_processing_posdef(mp)
         end
