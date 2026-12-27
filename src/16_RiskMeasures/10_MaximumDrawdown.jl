@@ -5,6 +5,8 @@ Measures the Maximum Drawdown, the deepest fall of the uncompounded cumulative r
 
 The drawdown series is the one of [`absolute_drawdown_vec`](@ref): the cumulative return is a sum of the returns, and its running peak starts at ``c_0 = 0``. A first return that is negative is thus a drawdown. [`RelativeMaximumDrawdown`](@ref) takes the deepest point of the compounded drawdown series.
 
+A vector of risk measures can repeat `MaximumDrawdown`, and each instance applies its own settings. The section "Repeated measures" of [`RiskMeasureSettings`](@ref) states the rule.
+
 # Mathematical definition
 
 ```math

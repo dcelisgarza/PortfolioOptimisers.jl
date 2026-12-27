@@ -262,7 +262,8 @@ end
 
     @testset "HierarchicalResult expands in the keyword constructor alone" begin
         @test hk.w == [0.2, 0.0, 0.3, 0.5, 0.0]
-        hp = HierarchicalResult(nothing, nothing, nothing, OptimisationSuccess(), wr, imsk)
+        hp = HierarchicalResult(nothing, nothing, nothing, OptimisationSuccess(), wr,
+                                nothing, imsk)
         @test hp.w === wr
         hn = HierarchicalResult(; pr = nothing, wb = nothing, fees = nothing,
                                 retcode = OptimisationSuccess(), w = wr)

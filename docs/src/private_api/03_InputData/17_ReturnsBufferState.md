@@ -22,6 +22,7 @@ PortfolioOptimisers.fold_graphs
 PortfolioOptimisers.fold_column
 PortfolioOptimisers.fold_column_masked
 PortfolioOptimisers.returns_result(state::PortfolioOptimisers.ReturnsBufferState, rows::PortfolioOptimisers.SampleBufferState)
+PortfolioOptimisers.context_asset_panel
 PortfolioOptimisers.column_matrix
 PortfolioOptimisers.merge_column
 Base.copy(x::PortfolioOptimisers.ReturnsBufferState)

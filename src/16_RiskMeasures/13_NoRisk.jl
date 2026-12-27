@@ -13,6 +13,8 @@ The JuMP formulation adds a zero risk expression and no row, so a linear program
 
 A refusal is an `ArgumentError` from the constructor of the optimiser, and [`zero_risk_expression_cause`](@ref) names the cause in its message. A bound `settings.ub` has no effect, because [`RiskMeasureSettings`](@ref) refuses a negative bound and the risk is always zero.
 
+A vector of risk measures can repeat `NoRisk`, and each instance applies its own settings. The section "Repeated measures" of [`RiskMeasureSettings`](@ref) states the rule.
+
 # Mathematical definition
 
 ```math

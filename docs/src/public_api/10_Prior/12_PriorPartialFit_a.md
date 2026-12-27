@@ -1,5 +1,5 @@
 ```@meta
-Description = "Prior partial fit (a), public API of PortfolioOptimisers.jl: partial_fit!, port_opt_view, merge_states, prior, reads_timestamps."
+Description = "Prior partial fit (a), public API of PortfolioOptimisers.jl: partial_fit!, port_opt_view, merge_states, prior, reads_timestamps, fold_prior_step."
 ```
 
 # Prior partial fit (a)
@@ -14,7 +14,7 @@ A [`CrossSectionalFactorPrior`](@ref) that [`Online`](@ref) does not wrap carrie
 
 `partial_fit!(pe, rd)` updates a prior from a [`ReturnsResult`](@ref), as `prior(pe, rd)` fits it. It reads the returns, the factor returns and the two masks of the panel of `rd`. It also reads the per-asset data of that panel when the prior reads them, as [`PortfolioOptimisers.reads_panel_fields`](@ref) answers. The same holds for the exogenous series and for the timestamps of `rd`. A prior or a forecast of your own that needs the timestamps states it with [`PortfolioOptimisers.reads_timestamps`](@ref). A step whose timestamps do not come after the last one is refused.
 
-A prior with no exact update stores all of these, so it takes a narrower estimation universe and the per-asset data. A prior that updates its moments exactly takes the active mask alone, so it refuses an estimation mask that differs from the active mask. When its expected returns hold another prior, through a [`PriorExpectedReturns`](@ref), it stores the data that the other prior reads, and refits that prior over its rows.
+A prior with no exact update stores all of these, so it takes a narrower estimation universe and the per-asset data. A prior that updates its moments exactly takes a narrower estimation universe too. It stores the estimation mask when a member that it refits reads it, as [`PortfolioOptimisers.reads_estimation_mask`](@ref) answers, or at each update when `mask_record` is [`RecordEstimationMask`](@ref). When its expected returns hold another prior, through a [`PriorExpectedReturns`](@ref), it stores the data that the other prior reads, and refits that prior over its rows. The rule [`FoldOnStep`](@ref) updates the other prior at each step instead.
 
 ```@docs
 PortfolioOptimisers.partial_fit!(state::PortfolioOptimisers.PriorCarryState, x::PortfolioOptimisers.VecNum)
@@ -25,4 +25,6 @@ PortfolioOptimisers.partial_fit!(pe::PortfolioOptimisers.AbstractPriorEstimator,
 PortfolioOptimisers.partial_fit!(pe::PortfolioOptimisers.AbstractPriorEstimator, rd::ReturnsResult)
 PortfolioOptimisers.partial_fit!(pe::EmpiricalPrior{<:Any, <:Any, Nothing, <:Any, <:Any, <:Option{<:PortfolioOptimisers.PriorCarryState}}, x::PortfolioOptimisers.VecNum, ::PortfolioOptimisers.Option{<:PortfolioOptimisers.VecNum_MatNum} = nothing; kwargs...)
 PortfolioOptimisers.reads_timestamps
+PortfolioOptimisers.fold_prior_step(pe::PortfolioOptimisers.AbstractPriorEstimator, rd::ReturnsResult, gaps::PortfolioOptimisers.Option{<:AbstractVector{Bool}})
+PortfolioOptimisers.fold_prior_step(pe::EmpiricalPrior{<:Any, <:Any, <:Any, <:Any, <:Any, <:PortfolioOptimisers.Option{<:PortfolioOptimisers.PriorCarryState}}, rd::ReturnsResult, gaps::PortfolioOptimisers.Option{<:AbstractVector{Bool}})
 ```

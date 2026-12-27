@@ -115,6 +115,46 @@
         @test_throws "that no warm-up resolved" partial_fit!(po, rd)
     end
 
+    @testset "a refit keeps the seed window of a selection head (#3072)" begin
+        # A fit of the head is a pass from the first row that it gets, and the pass folds the
+        # forecaster. So the refit, the member step and the batch pass read one window.
+        ew = ExpWeightedExpectedReturns(; decay = 0.95, min_obs = 5)
+        mean_of(rule) = WindowedExpectedReturns(; me = ew, window = 10, rule = rule)
+        head(me) = OnlinePortfolioSelection(;
+                                            alg = ForecastReversion(; me = me, eps = 1.001))
+        blend(h) = Blend(; members = [h, EqualWeighted()], ex = seq)
+        pipeline(h) = Pipeline(; steps = [h])
+        stepped(o) = foldl((e, r) -> partial_fit!(e, rows(r)), (1:200, 201:201, 202:260);
+                           init = PO.update_online_estimator(o))
+        weights(o::Blend) = optimise(o).w
+        weights(o::Pipeline) = fit(o).ctx.opt.w
+        weights(o::Blend, r) = optimise(o, r).w
+        weights(o::Pipeline, r) = fit(o, r).ctx.opt.w
+        h, roll = head(mean_of(SeedWindow())), head(mean_of(RollingWindow()))
+        for make in (blend, pipeline)
+            w = weights(stepped(Online(make(h))))
+            @test w ≈ weights(make(h), rows(1:260))
+            @test !isapprox(w, weights(make(roll), rows(1:260)); rtol = 1e-3)
+            # A cap starts the pass at the first row of the window, the allocation too.
+            c = weights(stepped(Online(make(h); max_history = 100)))
+            @test c ≈ weights(make(h), rows(161:260))
+            @test !isapprox(c, w; rtol = 1e-3)
+        end
+        @test weights(stepped(Online(blend(h)))) ≈ weights(stepped(blend(h)))
+        # A window that holds one row or more keeps the first row of the pass, so the numbers
+        # are those of the forecaster with no window.
+        @test weights(stepped(Online(blend(h)))) ≈ weights(blend(head(ew)), rows(1:260))
+        # The forecaster of a Gradient Predictor folds in the same way.
+        hint = MirrorDescent(; predictor = ForecastGradient(; me = mean_of(SeedWindow())))
+        @test isnothing(PO.seed_window_path(OnlinePortfolioSelection(; alg = hint)))
+        @test Online(blend(OnlinePortfolioSelection(; alg = hint))) isa Online
+        # The head fits a forecaster that does not fold again at each row, so no pass keeps its
+        # window.
+        again = PriorExpectedReturns(; pe = EmpiricalPrior(; me = mean_of(SeedWindow())))
+        @test_throws "`members[1].alg.me.pe.me.rule`" Online(blend(head(again)))
+        @test_throws "`steps[1].alg.me.pe.me.rule`" Online(pipeline(head(again)))
+    end
+
     @testset "an Online Scheme equals the batch expanding walk-forward" begin
         sc = TimeDependent([[1, 0, 1], [1, 1, 1], [0, 1, 0], [1, 1, 1]])
         blc = Blend(;

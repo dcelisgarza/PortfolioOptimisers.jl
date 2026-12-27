@@ -121,7 +121,7 @@ commit = "391be5e"
 "src/05_Moments/12_DetoneCovariance.jl" = { lines = 4, misses = 0 }
 "src/05_Moments/13_ProcessedCovariance.jl" = { lines = 4, misses = 0 }
 "src/05_Moments/14_PortfolioOptimisersCovariance.jl" = { lines = 118, misses = 0 }
-"src/05_Moments/15_ShrunkExpectedReturns.jl" = { lines = 97, misses = 0 }
+"src/05_Moments/15_ShrunkExpectedReturns.jl" = { lines = 152, misses = 1 }
 "src/05_Moments/16_EquilibriumExpectedReturns.jl" = { lines = 17, misses = 0 }
 "src/05_Moments/17_ExcessExpectedReturns.jl" = { lines = 9, misses = 0 }
 "src/05_Moments/18_Coskewness.jl" = { lines = 80, misses = 0 }
@@ -230,6 +230,7 @@ commit = "391be5e"
 "src/05_Moments/40_RobustCovariance/15_TylerJointLocation.jl" = { lines = 219, misses = 0 }
 "src/05_Moments/41_FittedCentre.jl" = { lines = 15, misses = 0 }
 "src/05_Moments/42_ObservationLaw.jl" = { lines = 21, misses = 0 }
+"src/05_Moments/43_WarmupVariance.jl" = { lines = 30, misses = 0 }
 "src/05_Moments/45_GraphicalLasso/01_GraphicalLassoSolver.jl" = { lines = 135, misses = 0 }
 "src/05_Moments/45_GraphicalLasso/02_GraphicalLassoCovariance.jl" = { lines = 191, misses = 0 }
 "src/05_Moments/45_GraphicalLasso/03_GraphicalLassoCrossValidation.jl" = { lines = 99, misses = 0 }
@@ -271,6 +272,10 @@ commit = "391be5e"
 "src/08_Phylogeny/12_AssetPhylogeny.jl" = { lines = 9, misses = 0 }
 "src/08_Phylogeny/13_Seriation.jl" = { lines = 31, misses = 0 }
 "src/08_Phylogeny/14_SpectralSeriation.jl" = { lines = 116, misses = 0 }
+"src/08_Phylogeny/15_BlockDiagonalCovariance/01_CorrelationLinks.jl" = { lines = 37, misses = 0 }
+"src/08_Phylogeny/15_BlockDiagonalCovariance/02_KnownGroups.jl" = { lines = 109, misses = 0 }
+"src/08_Phylogeny/15_BlockDiagonalCovariance/03_BlockCorrelation.jl" = { lines = 209, misses = 0 }
+"src/08_Phylogeny/15_BlockDiagonalCovariance/04_BlockDiagonalCovariance.jl" = { lines = 158, misses = 0 }
 "src/09_ConstraintGeneration/01_Base_ConstraintGeneration.jl" = { lines = 26, misses = 0 }
 "src/09_ConstraintGeneration/02_LinearConstraintGeneration_a.jl" = { lines = 269, misses = 0 }
 "src/09_ConstraintGeneration/02_LinearConstraintGeneration_b.jl" = { lines = 242, misses = 0 }
@@ -326,7 +331,8 @@ commit = "391be5e"
 "src/11_UncertaintySets/03_NormalUncertaintySets.jl" = { lines = 204, misses = 0 }
 "src/11_UncertaintySets/04_BootstrapUncertaintySets.jl" = { lines = 192, misses = 0 }
 "src/11_UncertaintySets/05_L1UncertaintySets.jl" = { lines = 138, misses = 0 }
-"src/11_UncertaintySets/06_CalibrationRules.jl" = { lines = 273, misses = 0 }
+"src/11_UncertaintySets/06_CalibrationRules_a.jl" = { lines = 209, misses = 0 }
+"src/11_UncertaintySets/06_CalibrationRules_b.jl" = { lines = 80, misses = 0 }
 "src/11_UncertaintySets/07_CompactUncertaintySets.jl" = { lines = 35, misses = 0 }
 "src/11_UncertaintySets/08_NormBallUncertaintySets.jl" = { lines = 83, misses = 0 }
 "src/11_UncertaintySets/09_OrthogonalUncertaintySets.jl" = { lines = 96, misses = 0 }
@@ -482,6 +488,7 @@ commit = "391be5e"
 "src/17_Optimisation/13_Blend/01_Blend.jl" = { lines = 151, misses = 0 }
 "src/17_Optimisation/13_Blend/02_BlendCandidates.jl" = { lines = 47, misses = 0 }
 "src/17_Optimisation/13_Blend/03_BlendPredictions.jl" = { lines = 107, misses = 0 }
+"src/17_Optimisation/14_LevelledWeightProgramme.jl" = { lines = 334, misses = 0 }
 "src/18_ExpectedReturns/01_ExpectedReturns.jl" = { lines = 110, misses = 0 }
 "src/18_ExpectedReturns/02_BrinsonAttribution.jl" = { lines = 28, misses = 0 }
 "src/18_ExpectedReturns/03_PerformanceSummary.jl" = { lines = 215, misses = 0 }
