@@ -4,7 +4,7 @@ Description = "A covariance estimator that holds another one passes it each gap,
 
 # [The gaps and the location of a nested covariance estimator](@id migration-next-covariance-wrapper-gaps)
 
-`CorrelationCovariance`, `GeodesicShrinkageCovariance`, `WindowedCovariance` and `ImpliedVolatility` hold another covariance estimator. That inner estimator now states the location that the forecast is about. In the first three, it also decides what a gap in the returns does. Before, the outer estimator answered some of these questions itself, and its answer was wrong. `ImpliedVolatility` still reduces a panel to the assets with no gap, and it still refuses a gapped matrix.
+`CorrelationCovariance`, `GeodesicShrinkageCovariance`, `GraphicalLassoCovariance`, `WindowedCovariance` and `ImpliedVolatility` hold another covariance estimator. That inner estimator now states the location that the forecast is about. In the first four, it also decides what a gap in the returns does. Before, the outer estimator answered some of these questions itself, and its answer was wrong. `ImpliedVolatility` still reduces a panel to the assets with no gap, and it still refuses a gapped matrix.
 
 With an inner estimator of the library and `dims = 1`, a sample with no gap and no mask keeps every bit of its `cov`, `cor`, `var` and `std`. The exception is an `ImpliedVolatility` over constant returns, below. One case with an inner estimator of your own moves too. `var` and `std` of a `WindowedCovariance` over an asset panel now call the `var` of the inner estimator. Before, they took the diagonal of its `cov`. The two differ when your `var` is not that diagonal.
 
@@ -23,15 +23,14 @@ With an inner estimator of the library and `dims = 1`, a sample with no gap and 
 
 **The forecast location moves**, with gaps or without. `forecast_location` and `covariance_forecast_evaluation` of these estimators, and of a `GeneralCovariance` over an estimator of the library, now centre the realised returns on the location of the inner estimator, over the observations of its window. Before, most of them centred on the mean of the whole sample. An evaluation over an inner estimator with `PreCentred()` centring moves most, because its location is zero.
 
-**The intercept of a `DimensionReductionRegression` moves** when its `ve` is a `GeodesicShrinkageCovariance` or a `BlockDiagonalCovariance` over a `Covariance` with a mean estimator of its own. The regression now standardises about that mean.
+**The intercept of a `DimensionReductionRegression` moves** when its `ve` is a `GeodesicShrinkageCovariance`, a `GraphicalLassoCovariance` or a `BlockDiagonalCovariance` over a `Covariance` with a mean estimator of its own. The regression now standardises about that mean.
 
 **These calls now have an answer.** Before, each one raised an error:
 
 - `cov` and `cor` of a `PortfolioOptimisersCovariance` around a `WindowedCovariance` over a gap-aware estimator, on returns with gaps.
 - `forecast_location` of a weighted `Covariance` with a `CoveragePolicy`, and an evaluation of it. The location is the weighted mean of each asset over its own valid observations.
 - `variance_series` of an estimator that gives a matrix `groups` to a `BlockDiagonalCovariance` with `links = nothing` in its `ce`, its `me` or its `ve`, such as a `Covariance`. A row with no group is `NaN`. The call can have an asset panel or none.
-- `variance_series` over an asset panel with `iv`, for an `ImpliedVolatility` or an estimator that holds one. A gap in `iv` takes the asset out of the rows from that gap on, as it does in one fit. The keyword `active_mask` also works in this series, and in the one of a `PortfolioOptimisersCovariance` over an estimator that folds, such as `ExpWeightedCovariance`.
-- `cov`, and `variance_series` with a panel or with none, of a `PortfolioOptimisersCovariance` or a `GeodesicShrinkageCovariance` over an `ImpliedVolatility`, when an asset has constant returns, and at the first row of the series. The assets with no correlation are `NaN`, and the matrix processing takes the others.
+- `cov`, and `variance_series` with a panel or with none, of a `PortfolioOptimisersCovariance`, a `GeodesicShrinkageCovariance` or a `GraphicalLassoCovariance` over an `ImpliedVolatility`, when an asset has constant returns, and at the first row of the series. The assets with no correlation are `NaN`, and the matrix processing takes the others.
 - `prior` of a `HighOrderFactorPriorEstimator` with an `active_mask` that excludes a cell. The mask describes the assets, and the co-moments of the factors no longer read it.
 - Every moment over an asset panel with a gap and a `mean`, or an `estimation_mask`, that holds each asset. The estimator now gets the values of the assets that it fits.
 - `ImpliedVolatility` over an asset panel, around a `BlockDiagonalCovariance`, with the codes `groups` and a gap, or with the name of a field of the panel in `group`.
@@ -41,26 +40,22 @@ With an inner estimator of the library and `dims = 1`, a sample with no gap and 
 
 | Estimator | Keywords |
 | --- | --- |
-| `PortfolioOptimisersCovariance` | `iv`, `estimation_mask`, `mean`, a matrix `groups`, and `active_mask` beside an asset panel |
-| `GeodesicShrinkageCovariance` | `iv`, `active_mask`, `estimation_mask`, `mean`, a matrix `groups` |
-| `ImpliedVolatility` | `active_mask`, `estimation_mask`, `mean` and a matrix `groups`, for its inner estimator |
 | `GerberCovariance`, `SmythBrobyCovariance`, `GerberIQCovariance` | `active_mask` and `mean`, for a `ve` or a `me` that reads it |
 | `Coskewness`, `Cokurtosis` | `mean` |
 | `TylerCovariance`, `SCovariance`, `MMCovariance`, `MinimumCovarianceDeterminant` | `active_mask`, `estimation_mask`, `iv` and a matrix `groups`, for a `me` or a `ve` that reads it |
 | `prior` of a returns matrix, for `EmpiricalPrior`, the high order, Black-Litterman, entropy pooling and opinion pooling priors | `active_mask`, `estimation_mask`, `iv`, a matrix `groups`, and `E` for a prior that they hold |
 | `prior` of a returns matrix, for `CrossSectionalFactorPrior` | `iv` |
-| `partial_fit!` of an `EmpiricalPrior` | `active_mask` |
 
 So change the call from this form:
 
 ```julia
-cov(GeodesicShrinkageCovariance(; ce), transpose(X); dims = 2, active_mask = A)
+prior(EmpiricalPrior(; ce), transpose(X); dims = 2, active_mask = A)
 ```
 
 to this one:
 
 ```julia
-cov(GeodesicShrinkageCovariance(; ce), transpose(X); dims = 2, active_mask = transpose(A))
+prior(EmpiricalPrior(; ce), transpose(X); dims = 2, active_mask = transpose(A))
 ```
 
 A `mean` of `1 × assets` with `dims = 2` keeps its result.
@@ -70,5 +65,5 @@ A `mean` of `1 × assets` with `dims = 2` keeps its result.
 - A windowed estimator, and `variance_series` of any estimator that refits each row, with a mask, `iv` or a matrix `groups` that has more or fewer observations than the returns. The error is a `DimensionMismatch`. Before, a longer keyword was cut to the first rows with no message, and these can be the wrong ones. Pass the rows of the keyword that belong to the returns. A window that cuts an asset panel with another number of observations than the returns is refused in the same way.
 - `prior` of a `HighOrderPriorEstimator` over a prior that keeps only the last rows as scenarios, with a mask, `iv`, a matrix `groups` or an asset panel that has more or fewer observations than the returns. The error is a `DimensionMismatch`.
 - `prior` of an `OpinionPoolingPrior` whose `pe1` drops scenarios, with a windowed `ce` or `me` in another prior of the pool, and a mask or an asset panel. The error is a `DimensionMismatch`. Before, the window read the wrong rows of the mask.
-- A `Covariance` over a `GeodesicShrinkageCovariance`, a `CorrelationCovariance` or a `BlockDiagonalCovariance` that holds a robust estimator refuses a sample with too few observations for the centre of its `me`, with a `DomainError`. A `Covariance` over the robust estimator itself already refused it.
+- A `Covariance` over a `GeodesicShrinkageCovariance`, a `GraphicalLassoCovariance`, a `CorrelationCovariance` or a `BlockDiagonalCovariance` that holds a robust estimator refuses a sample with too few observations for the centre of its `me`, with a `DomainError`. A `Covariance` over the robust estimator itself already refused it.
 - `ExpWeightedVolatility` and `ExpWeightedResidualVolatility`, and their downside forms, refuse a `ce` that is a `CorrelationCovariance` or holds one, with an `ArgumentError`. Each variance of a correlation matrix is one, so the Descriptor was constant. Pass the estimator inside the `CorrelationCovariance`.

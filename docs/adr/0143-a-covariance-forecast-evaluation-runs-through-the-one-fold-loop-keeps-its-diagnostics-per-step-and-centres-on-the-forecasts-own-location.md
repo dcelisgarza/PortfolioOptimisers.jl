@@ -359,7 +359,7 @@ weights alone.
 
 **Each wrapper answers the location of the estimator that it holds.** The decision above names the
 sample mean "for an estimator that keeps no location". `GeodesicShrinkageCovariance`,
-`WindowedCovariance` and `ImpliedVolatility` took that fallback, although the second moment that
+`GraphicalLassoCovariance`, `WindowedCovariance` and `ImpliedVolatility` took that fallback, although the second moment that
 they give is about the centre of their inner estimator. A `PreCentred` estimator inside one of them
 was then judged at the column means and not at zero. They now forward, as
 `PortfolioOptimisersCovariance` does, and so does a `GeneralCovariance` over an estimator of the
