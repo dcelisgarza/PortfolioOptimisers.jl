@@ -442,6 +442,44 @@ end
         @test iszero(res.w[6]) && held(S3 * res.w) == 1
     end
 
+    # The thresholds of that call keep one number for each sub-group, for an asset of each of
+    # them (#3139). `g2` holds 0.7 or nothing, and it holds less with no threshold.
+    # A threshold on each side makes the net weight of the sub-group at least 0.7 in size.
+    long_short = (; wb = WeightBounds(; lb = -1, ub = 1), sbgt = 1, bgt = 1)
+    grps = AssetSetsMatrixEstimator(; val = "nx_grp")
+    lce2 = LinearConstraintEstimator(; key = "ux_grp", val = "g2 == 1")
+    th2 = ThresholdEstimator(; val = ["g2" => 0.7], key = "ux_grp")
+    for j in (1, 3, 6), side in ((;), long_short)
+        Xj = copy(Xc)
+        Xj[5, j] = NaN
+        rdj = ReturnsResult(; nx = nxc, X = Xj)
+        for (t, sgm) in ((th2, grps), (Threshold([0.0, 0.7, 0.0]), S3))
+            res = solve_c(rdj; sgcarde = lce2, sglt = t, sgst = t, sgmtx = sgm, side...)
+            @test iszero(res.w[j]) && abs(sum(res.w[3:4])) >= 0.7 - 1e-7
+        end
+        if isempty(side)
+            @test sum(solve_c(rdj; sgcarde = lce2, sgmtx = grps).w[3:4]) < 0.7
+        end
+    end
+
+    # With names in `on`, each number acts on the sub-group that it names (#3139). Before, the
+    # number of `g1` acted on `g2`, because `on` dropped the row of `g1`.
+    on = AssetSetsMatrixEstimator(; val = "nx_grp", on = ["c", "d", "e", "f"])
+    for side in ((;), long_short), g in (2, 3)
+        t = ThresholdEstimator(; val = ["g$g" => 0.7], key = "ux_grp")
+        res = solve_c(; sglt = t, sgst = t, sgmtx = on,
+                      sgcarde = LinearConstraintEstimator(; val = "g$g == 1",
+                                                          key = "ux_grp"), side...)
+        @test abs(dot(S3[g, :], res.w)) >= 0.7 - 1e-7
+    end
+    # A sub-group that `on` leaves out has a row with no asset, so its number limits nothing.
+    w_all = solve_c().w
+    res = solve_c(; sglt = ThresholdEstimator(; val = ["g1" => 0.9], key = "ux_grp"),
+                  sgmtx = on)
+    @test isapprox(res.w, w_all; rtol = 1e-6)
+    # A vector with a number too many has no meaning, and the held rows refuse it.
+    @test_throws DimensionMismatch solve_c(; sglt = Threshold([0.0, 0.7, 0.0]), sgmtx = S2)
+
     # A sorted unique-entry group limits the sector that each number names, and gives the
     # answer of the group in the order of the first use, also in a view that drops a sector
     # and in one that changes the first use (#3139).

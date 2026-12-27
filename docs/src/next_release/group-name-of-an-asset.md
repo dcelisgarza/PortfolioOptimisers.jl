@@ -58,6 +58,10 @@ sgmtx = AssetSetsMatrixEstimator(; val = "nx_sector")
 
 [`asset_sets_matrix`](@ref) gives its rows in the order of the list, so the first row is now `Energy`. A view keeps the order of the list too, and leaves out a sector that has no asset. Before, a view put the sectors in the order of their first use, so a list in the order of `unique` can also have another order in a fold or a cluster. Its limits act on the same sectors as before, and the solver can move a weight in the last digits. If you give a sub-group limit as a plain vector of numbers, or read the rows of the matrix by position, write the numbers in the order of the list.
 
+The field `on` of an [`AssetSetsMatrixEstimator`](@ref) now keeps a row for each entry of the list, when the sets hold one. Before, it dropped the row of a sector with none of the named assets, so a threshold with `key = "ux_sector"` could act on the wrong sector. The row of such a sector is now zero, and its number limits nothing. If you wrote the numbers for the rows that remained, write one number for each entry of the list. A concentration limit needs no change.
+
+A sub-group threshold in `slt`, `sst`, `sglt` or `sgst` keeps its numbers when an asset leaves the universe, because it has one number for each sub-group. Before, the fit raised a `BoundsError`. A vector of numbers that does not have one for each sub-group now raises a `DimensionMismatch`, where some long-only models read the first numbers and ignored the rest.
+
 The outer optimiser of a [`NestedClustered`](@ref) sees one synthetic asset for each cluster, with the names `"_1"`, `"_2"` and so on. The fit writes these names into the sets of the outer optimiser. A group with such a name, unless it is `"_1" => ["_1"]`, raises there, after the inner optimisers ran. Give the group another name.
 
 [`cross_sectional_factor_sets`](@ref) follows the same rule, because it writes one group for each family of factors. Rename a family that has the name of an asset, or a group that has the name of a factor.

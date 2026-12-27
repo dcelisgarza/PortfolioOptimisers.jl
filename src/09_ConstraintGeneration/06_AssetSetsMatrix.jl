@@ -5,7 +5,7 @@ Names the Universe Sets key whose groups become the rows of a binary asset-group
 
 [`asset_sets_matrix`](@ref) reads the key from a [`UniverseSets`](@ref). It returns one row for each distinct group value and one column for each asset. The rows have the order of the unique-entry group of the key, such as `"ux_sector"` for `"nx_sector"`, when the sets hold that group. A row is the indicator of one group, and a sub-group constraint sums over the assets that the row marks.
 
-The field `on` limits the matrix to some assets. It names assets or groups of `sets.dict`, and only the assets that it names give rows. A group of the key that holds none of these assets gives no row. So one key of issuers can serve two rules: a rule over the standard issuers and a rule over the issuers of covered bonds, see [`ConcentrationLimitEstimator`](@ref).
+The field `on` limits the matrix to some assets. It names assets or groups of `sets.dict`, and a row marks only the assets that it names. A group of the key that holds none of these assets gives no row, unless the sets hold the unique-entry group of the key. A constraint over that group gives one number for each of its entries, so each entry then keeps its row. A row that marks no asset limits nothing. So one key of issuers can serve two rules: a rule over the standard issuers and a rule over the issuers of covered bonds, see [`ConcentrationLimitEstimator`](@ref).
 
 # Fields
 
@@ -158,6 +158,48 @@ function taxonomy_column(sets::UniverseSets, key::AbstractString, need::Abstract
     return sets.dict[key]
 end
 """
+    unique_entry_key(sets::UniverseSets, key::AbstractString) -> Option{<:AbstractString}
+
+Return the key of the unique-entry group of the partition `key`, or `nothing` when `sets` holds no such group.
+
+The key has the prefix `sets.uxkey` in place of `sets.xkey`, so `"nx_sector"` gives `"ux_sector"`. A key that does not start with `sets.xkey` names a plain group, which has no unique-entry group.
+
+# Arguments
+
+  - `sets`: The [`UniverseSets`](@ref) that holds the partition.
+  - `key`: The key of the partition, for example `"nx_sector"`.
+
+# Returns
+
+  - `ukey::Option{<:AbstractString}`: The key of the group in `sets.dict`, or `nothing`.
+
+# Examples
+
+```jldoctest
+julia> sets = UniverseSets(;
+                           dict = Dict("nx" => ["A", "B"], "nx_sector" => ["Tech", "Energy"],
+                                       "ux_sector" => ["Energy", "Tech"],
+                                       "nx_country" => ["X", "Y"]));
+
+julia> PortfolioOptimisers.unique_entry_key(sets, "nx_sector")
+"ux_sector"
+
+julia> isnothing(PortfolioOptimisers.unique_entry_key(sets, "nx_country"))
+true
+```
+
+# Related
+
+  - [`partition_groups`](@ref)
+  - [`asset_sets_matrix`](@ref)
+  - [`UniverseSets`](@ref)
+"""
+function unique_entry_key(sets::UniverseSets, key::AbstractString)
+    (; xkey, uxkey, dict) = sets
+    ukey = uxkey * chopprefix(key, xkey)
+    return startswith(key, xkey) && haskey(dict, ukey) ? ukey : nothing
+end
+"""
     partition_groups(sets::UniverseSets, key::AbstractString, labels::AbstractVector) -> AbstractVector
 
 Return the groups that occur in `labels`, in the order of the unique-entry group of the partition `key`.
@@ -166,7 +208,7 @@ A constraint or a threshold over a unique-entry group, such as `"ux_sector"`, gi
 
 # Algorithm
 
- 1. When `key` starts with `sets.xkey`, read the unique-entry group of the partition from `sets.dict`. Its key has the prefix `sets.uxkey` in place of `sets.xkey`.
+ 1. Find the key of the unique-entry group of the partition with [`unique_entry_key`](@ref).
  2. When `sets.dict` holds no such group, return `unique(labels)`, the groups in the order of their first use.
  3. Otherwise return the entries of the group that occur in `labels`, in the order of the group.
 
@@ -201,20 +243,18 @@ julia> PortfolioOptimisers.partition_groups(sets, "nx_sector", view(sectors, [1,
 
 # Related
 
+  - [`unique_entry_key`](@ref)
   - [`asset_sets_matrix`](@ref)
   - [`port_opt_view`](@ref)
   - [`assert_unique_entry_groups`](@ref)
   - [`UniverseSets`](@ref)
 """
 function partition_groups(sets::UniverseSets, key::AbstractString, labels::AbstractVector)
-    (; xkey, uxkey, dict) = sets
-    ukey = uxkey * chopprefix(key, xkey)
-    if !(startswith(key, xkey) && haskey(dict, ukey))
-        return unique(labels)
-    end
-    # A `Set` of the labels allocates for each asset, and one of the groups does not.
-    held = Set(unique(labels))
-    return [g for g in dict[ukey] if g in held]
+    ukey = unique_entry_key(sets, key)
+    held = unique(labels)
+    # `intersect` keeps the order of its first argument, and gives a vector for a tuple too.
+    # A comprehension over the untyped value leads JET into `Transducers` (issue #1341).
+    return isnothing(ukey) ? held : intersect(sets.dict[ukey], held)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -329,7 +369,9 @@ The method that reads the names in `on`:
 
  1. Build the matrix of the key, `asset_sets_matrix(smtx.val, sets)`.
  2. Make the mask of the assets that `smtx.on` names, with [`asset_name_mask`](@ref).
- 3. Clear each column of the matrix whose asset is not in the mask. Then drop each row that holds no asset, and return the rows that remain as a `BitMatrix`.
+ 3. Clear each column of the matrix whose asset is not in the mask, which gives a `BitMatrix`.
+ 4. When `sets` holds the unique-entry group of the key, return every row. Row `i` is then entry `i` of the group. A threshold or a constraint with that group as its `key` thus acts on the group that each number names.
+ 5. Otherwise drop each row that holds no asset, and return the rows that remain.
 
 # Arguments
 
@@ -362,7 +404,29 @@ function asset_sets_matrix(smtx::AssetSetsMatrixEstimator, sets::UniverseSets;
                            strict::Bool = false)
     A = asset_sets_matrix(smtx.val, sets)
     B = A .& transpose(asset_name_mask(smtx.on, sets, strict))
-    return B[vec(any(B; dims = 2)), :]
+    # A constraint over the unique-entry group counts each entry, so each one keeps its row.
+    return isnothing(unique_entry_key(sets, smtx.val)) ? drop_empty_rows(B) : B
+end
+"""
+    drop_empty_rows(A::MatNum) -> MatNum
+
+Return the rows of the membership matrix `A` that hold an asset, in their order.
+
+# Arguments
+
+  - `A`: A membership matrix, `groups × assets`.
+
+# Returns
+
+  - `A::MatNum`: A copy of the rows with an entry other than zero.
+
+# Related
+
+  - [`asset_sets_matrix`](@ref)
+  - [`concentration_limit_constraints`](@ref)
+"""
+function drop_empty_rows(A::MatNum)
+    return A[vec(any(!iszero, A; dims = 2)), :]
 end
 """
     asset_name_mask(on::Union{AbstractString, VecStr}, sets::UniverseSets, strict::Bool)
