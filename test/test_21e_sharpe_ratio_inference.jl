@@ -505,6 +505,9 @@ end
         # One trial, and one trial given many times.
         @test isapprox(number_effective_trials(est, reshape(x, :, 1)), 1; atol = 1e-8)
         @test isapprox(number_effective_trials(est, repeat(x, 1, 40)), 1; atol = 1e-8)
+        # One strategy at two leverages, and one strategy before and after a constant fee.
+        @test isapprox(number_effective_trials(est, [x 2x]), 1; atol = 1e-8)
+        @test isapprox(number_effective_trials(est, [x x .- 1e-4]), 1; atol = 1e-8)
     end
     # A number is its own count.
     @test number_effective_trials(7.5, R) === 7.5
@@ -541,7 +544,7 @@ end
     @test isapprox(ng, 32.6; rtol = 0.03)
     # More trials than observations take the draws on the observations.
     @test 1 < count(randn(rng, 50, 100)) < 101
-    # Two trials that differ have one value, whatever the draws are.
+    # Two trials with a correlation below one have one value, whatever the draws are.
     X = randn(rng, 60, 2)
     @test isapprox(count(X; n = 1), 2.4835167; atol = 1e-6)
     @test isapprox(count(X; n = 7), 2.4835167; atol = 1e-6)

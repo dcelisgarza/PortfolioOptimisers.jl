@@ -95,14 +95,14 @@ Where:
   - $(math_dict[:Phi_normal])
   - ``e``: Euler's number.
 
-The law of ``\\boldsymbol{z}`` is symmetric about zero, and ``\\mathbb{E}[\\max_{i} z_{i}] = \\mathbb{E}[\\max_{i} z_{i} - \\min_{i} z_{i}] / 2``. The count inverts the approximation ``b`` and not the exact expected maximum of normal numbers. The error of the approximation then cancels in the benchmark. For a small ``M`` the approximation is low, and the count can be above ``M``. Two trials that are not equal always give ``2.48``.
+The law of ``\\boldsymbol{z}`` is symmetric about zero, and ``\\mathbb{E}[\\max_{i} z_{i}] = \\mathbb{E}[\\max_{i} z_{i} - \\min_{i} z_{i}] / 2``. The count inverts the approximation ``b`` and not the exact expected maximum of normal numbers. The error of the approximation then cancels in the benchmark. For a small ``M`` the approximation is low, and the count can be above ``M``. Two trials whose correlation is below one always give ``2.48``.
 
 # Algorithm
 
  1. Compute the matrix of the trials with [`trial_null_loadings`](@ref) under the rule `constant` of the call. When it holds one trial, the count is one.
  2. When the matrix has more rows than columns, replace it with the triangular factor of its QR factorisation. The draws keep their law, and each one costs less.
  3. Take `n_sim` draws with [`null_maximum_and_dispersion`](@ref), to get `a`, the expected maximum, and `s`, the expected dispersion.
- 4. When `a` is not above the rounding error of the draws, every trial has the same draws, and the count is one. This is the case for equal trials, and for trials whose returns differ by a constant.
+ 4. When `a` is not above the rounding error of the draws, every trial has the same draws, and the count is one. This is the case for equal trials, and for trials whose returns differ by a constant or by a positive factor.
  5. Find the count whose expected maximum is `a / s` with [`matched_trials`](@ref).
 
 # Fields
