@@ -5146,7 +5146,7 @@ One surveyed slot does NOT widen. `alpha_i` on `OrderedWeightsArrayTailGini` is 
 point of the inner tail-Gini integration. It is not a quantity to estimate, so it keeps
 `::Number`.
 
-The joint `0 < alpha_i < alpha < 1` bound is the whole of the ordering validation. Only
+The joint `0 <= alpha_i < alpha <= 1` bound is the whole of the ordering validation. Only
 `alpha` moves, so a rule that returns a value at or below the stated `alpha_i` is refused
 when the rebuild runs, at fold time, and no new guard exists.
 =#

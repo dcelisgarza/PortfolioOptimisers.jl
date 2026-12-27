@@ -223,6 +223,20 @@ struct OpenLevelFormulation <: PortfolioOptimisers.ValueatRiskFormulation end
                 @test isapprox(risk, val; atol = 1e-6)
                 @test isapprox(wa, a; atol = 1e-5)
             end
+            for (r, slv) in ((ValueatRiskRange(; alpha = 0, beta = 0, w = w), highs),
+                             (OWA_CVaR_RG(; alpha = 0, beta = 0, w = w, alg = exact), clarabel))
+                risk, wa, _ = solved(r, slv)
+                @test isapprox(risk, val; atol = 1e-6)
+                @test isapprox(wa, a; atol = 1e-5)
+            end
+        end
+        # The sorting network takes no weights that differ.
+        network = SortingNetworkOrderedWeightsArray()
+        for (r, val) in ((OWA_CVaR(; alpha = 0, alg = network), 0.16 / 13),
+                         (OWA_CVaR_RG(; alpha = 0, beta = 0, alg = network), 0.33 / 13))
+            risk, wa, _ = solved(r, clarabel)
+            @test isapprox(risk, val; atol = 1e-6)
+            @test isapprox(wa, 7 / 13; atol = 1e-5)
         end
         for w in (nothing, w1), R in (RelativisticDrawdownatRisk, PowerNormDrawdownatRisk)
             risk, _, _ = solved(R(; alpha = 0, w = w), clarabel)
