@@ -6,6 +6,9 @@ end
 function blend_member_output(::RealisedWeights, res::RealisedWeightsResult)
     return res.retcode, res.w, nothing
 end
+function blend_member_levels(::TargetWeights, res::RealisedWeightsResult)
+    return blend_member_levels(TargetWeights(), res.opt)
+end
 """
     assert_blend_member(o::Online)
 

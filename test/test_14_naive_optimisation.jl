@@ -230,7 +230,7 @@
                                          retcode = OptimisationSuccess(), w = [0.5, 0.5],
                                          imsk = m, fb = nothing).w == [0.5, 0.0, 0.5]
         @test po.NaiveOptimisationResult(nothing, nothing, nothing, OptimisationSuccess(),
-                                         [0.5, 0.5], m, nothing).w == [0.5, 0.5]
+                                         [0.5, 0.5], nothing, m, nothing).w == [0.5, 0.5]
 
         # A fee whose turnover is not fixed, and a PreviousWeights fallback, each need the
         # previous weights; a bare head does not.
