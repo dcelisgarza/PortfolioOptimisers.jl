@@ -587,7 +587,7 @@ The buffer also keeps the masks of each observation that it folded. The method g
 
 # Returns
 
-  - `mu::VecNum`: Expected returns of the observations the buffer holds, `assets × 1`.
+  - `mu::MatNum`: Expected returns of the observations the buffer holds, `1 × assets`.
 
 # Related
 
@@ -1067,7 +1067,9 @@ end
 
 Shape a mean that is a vector along the axis of the assets, so that a broadcast subtracts it from the returns.
 
-A vector holds one value for each asset. Most expected returns estimators return a matrix with one row or one column. [`ExpWeightedExpectedReturns`](@ref), [`EquilibriumExpectedReturns`](@ref) and an estimator of a user can return a vector for both values of `dims`. A broadcast reads a vector as a column. Under `dims = 1`, it then subtracts the value of one asset from one observation of every asset. The sizes agree when the sample has as many observations as assets, so the result is wrong with no error.
+A vector holds one value for each asset. Each expected returns estimator of the library returns a matrix with one row or one column, as `Statistics.mean(X; dims = dims)` does. The estimators that compute a vector shape it with this function. An estimator of a user and the `mean` keyword of a caller can still give a vector.
+
+A broadcast reads a vector as a column. Under `dims = 1`, it then subtracts the value of one asset from one observation of every asset. The sizes agree when the sample has as many observations as assets, so the result is wrong with no error.
 
 # Arguments
 
