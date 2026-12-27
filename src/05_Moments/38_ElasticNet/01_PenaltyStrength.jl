@@ -23,7 +23,7 @@ To add a strength rule, subtype `AbstractPenaltyStrength`, keep its parameters i
 
 ### Returns
 
-  - `gamma::Real`: The regularisation strength, non-negative.
+  - `gamma::Real`: The regularisation strength, non-negative and finite. The fit throws a `DomainError` otherwise, also when every entry of `g` is zero.
 
 ## `penalty_strength_gradient`
 
@@ -155,7 +155,7 @@ Keywords correspond to the struct's fields.
 
 ## Validation
 
-  - `gamma > 0`. A `DomainError` is thrown otherwise.
+  - `0 < gamma < Inf`. A `DomainError` is thrown otherwise.
 
 # Examples
 
@@ -182,7 +182,8 @@ FixedStrength
     """
     gamma
     function FixedStrength(gamma::Real)
-        @argcheck(gamma > zero(gamma), DomainError(gamma, "gamma must be positive"))
+        @argcheck(zero(gamma) < gamma < Inf,
+                  DomainError(gamma, "gamma must be positive and finite"))
         return new{typeof(gamma)}(gamma)
     end
 end

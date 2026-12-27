@@ -112,7 +112,7 @@ julia> cov(ce, X)[3, 1:2]
     """
     @fprop @vprop ce
     """
-    Name of the categorical Panel Field whose labels are the Known Groups, or `nothing`. A filled label counts only when the sample of the fit holds an observation of it. A window or a fold that starts after the observation loses the label, and the fit warns with the assets. A blank label at an observation where both assets are active starts the history of a pair again. A [`ForwardPanelFill`](@ref) of the field avoids it.
+    Name of the categorical Panel Field whose labels are the Known Groups, or `nothing`. A filled label counts only when the sample of the fit holds an observation of it. A window or a fold that starts after the observation loses the label, and the fit warns with the assets. A blank label at an observation where both assets are active starts the history of a pair again. A [`ForwardPanelFill`](@ref) of the field avoids it. An [`Online`](@ref) wrapper records no field of a static panel, so its call with no data takes the codes through the keyword `groups`.
     """
     group
     """
@@ -578,7 +578,7 @@ julia> X = 0.01 * [sin.(1:60) cos.(1:60) sin.(2:61)];
 julia> ce = BlockDiagonalCovariance(; links = nothing, weak = nothing);
 
 julia> iszero.(cov(ce, X; groups = [7, 0, 7]))
-3×3 Matrix{Bool}:
+3×3 BitMatrix:
  0  1  0
  1  0  1
  0  1  0

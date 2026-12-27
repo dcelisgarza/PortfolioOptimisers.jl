@@ -196,14 +196,14 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Cut the keywords of a windowed moment call that have one entry for each observation to the observations of a resolved window.
 
-A mask-aware estimator, such as [`ExpWeightedCovariance`](@ref), takes an `active_mask` keyword. A regime-adjusted estimator also takes an `estimation_mask` keyword. Each mask has the size of the returns. A [`PriorExpectedReturns`](@ref) gives the Exogenous Series `E` and the timestamps `ts` to its prior, and both have one entry for each observation. A [`BlockDiagonalCovariance`](@ref) takes a `groups` keyword, which has one entry for each observation when it holds one code for each observation and asset.
+A mask-aware estimator, such as [`ExpWeightedCovariance`](@ref), takes an `active_mask` keyword. A regime-adjusted estimator also takes an `estimation_mask` keyword. An [`ImpliedVolatility`](@ref) takes an `iv` keyword. Each of them has the size of the returns. A [`PriorExpectedReturns`](@ref) gives the Exogenous Series `E` and the timestamps `ts` to its prior, and both have one entry for each observation. A [`BlockDiagonalCovariance`](@ref) takes a `groups` keyword, which has one entry for each observation when it holds one code for each observation and asset.
 
 The windowed estimator cuts the returns to the window, so the function cuts these keywords with them. It passes every other keyword unchanged, and it adds no keyword that the caller did not give.
 
 # Algorithm
 
  1. Read the keywords as the `NamedTuple` `kw`.
- 2. Cut the entries `active_mask`, `estimation_mask`, `E` and `ts`, and a matrix `groups`, with [`windowed_rows`](@ref). Keep every other entry.
+ 2. Cut the entries `active_mask`, `estimation_mask`, `iv`, `E` and `ts`, and a matrix `groups`, with [`windowed_rows`](@ref). Keep every other entry.
  3. Return the entries under the names of `kw`.
 
 # Arguments
@@ -224,7 +224,7 @@ The windowed estimator cuts the returns to the window, so the function cuts thes
 function windowed_keywords(win, dims::Int; kwargs...)
     kw = values(kwargs)
     cut = map(keys(kw), values(kw)) do k, v
-        return if k in (:active_mask, :estimation_mask, :E, :ts) ||
+        return if k in (:active_mask, :estimation_mask, :iv, :E, :ts) ||
                   (k === :groups && isa(v, AbstractMatrix))
             windowed_rows(v, win, dims)
         else
@@ -380,7 +380,7 @@ Step 2 passes `iv = ivt` also when `ivt` is `nothing`, as the generated `var` me
 function windowed_series_row(est, w::Option{<:ObsWeights}, rows::VecInt, X::MatNum,
                              ::Nothing; dims::Int = 1, kwargs...)
     inner, Xt, ivt, kw = windowed_preamble(est, w, rows, X; dims = dims, kwargs...)
-    if haskey(kw, :groups) &&
+    if !isnothing(get(kw, :groups, nothing)) &&
        !covers_an_asset(inner, Xt, nothing; dims = dims, iv = ivt, kw...)
         return coverage_nan_frame(similar(Xt, size(Xt, 3 - dims)))
     end
@@ -647,6 +647,48 @@ function variance_series(est, w::Option{<:ObsWeights}, window::Option{<:Int_VecI
         else
             val[t, :] = windowed_series_row(est, w, rows, X, pnl; dims = dims, kwargs...)
         end
+    end
+    return isone(dims) ? val : permutedims(val)
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Compute a variance series over an Asset Panel by one fit of the panel method of `var` at each row.
+
+It is the series of an estimator, or of a call, that the reduce-and-expand series of [`coverage_variance_series`](@ref) does not answer. An example is a call with the codes `groups` of Known Groups, which can change with time. [`panel_series_row`](@ref) reduces the window to its Coverage Universe for a plain estimator, with and without an Asset Panel. It cuts the codes and the implied volatilities to the rows and the assets of the fit.
+
+# Algorithm
+
+ 1. Orient `X` to `observations × assets` with [`dims_oriented`](@ref), and the keywords with [`dims_oriented_keywords`](@ref).
+ 2. Allocate the `NaN` frame with [`coverage_series_frame`](@ref), which checks the size of the active mask.
+ 3. Write the row of [`panel_series_row`](@ref) on the rows `1` to `t` into each row `t`.
+ 4. Return the series, transposed when `dims == 2`.
+
+# Arguments
+
+  - `est`: The covariance estimator.
+  - $(arg_dict[:X])
+  - $(arg_dict[:pnl_moment])
+  - $(arg_dict[:dims])
+  - `kwargs...`: Keywords of the fit. A mask, `iv` and a matrix `groups` have the orientation of `X`.
+
+# Returns
+
+  - `val::Matrix{<:Number}`: The variance series, shaped as `(T, N)` if `dims == 1` or `(N, T)` if `dims == 2`.
+
+# Related
+
+  - [`panel_series_row`](@ref)
+  - [`coverage_variance_series`](@ref)
+  - [`variance_series(est, w::Option{<:ObsWeights}, window::Option{<:Int_VecInt}, X::MatNum, pnl::Option{<:AssetPanel})`](@ref)
+"""
+function expanding_panel_series(est, X::MatNum, pnl::Option{<:AssetPanel}; dims::Int = 1,
+                                kwargs...)
+    X = dims_oriented(dims, X)
+    kw = dims_oriented_keywords(dims; kwargs...)
+    val, _ = coverage_series_frame(X, pnl, get(kw, :active_mask, nothing))
+    for t in axes(val, 1)
+        val[t, :] = panel_series_row(est, nothing, 1:t, X, pnl; dims = 1, kw...)
     end
     return isone(dims) ? val : permutedims(val)
 end

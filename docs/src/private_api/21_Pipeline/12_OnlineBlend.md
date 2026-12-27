@@ -23,7 +23,7 @@ copy_states(bl::Blend)
 online_wrapper_path(bl::Blend)
 blend_member_wrapper_path
 step_online_cap(bl::Blend)
-assert_stateless_schedule(bl::Blend)
+resolve_member_schedules
 assert_online_entry(bl::Blend)
 assert_online_blend_member
 is_time_dependent(o::Online{<:Blend})

@@ -51,6 +51,21 @@ function BDC.Statistics.cov(ce::BDCGap, X::BDC.MatNum; dims::Int = 1, kwargs...)
     return S
 end
 struct BDCKeepHistory <: BDC.AbstractCoverageAlgorithm end
+# An estimator of a user that records the keywords of its last fit, with each asset alone.
+struct BDCRecord <: BDC.AbstractCovarianceEstimator
+    kw::Base.RefValue{NamedTuple}
+end
+function BDC.Statistics.cov(ce::BDCRecord, X::BDC.MatNum,
+                            ::BDC.Option{<:AssetPanel} = nothing; dims::Int = 1, kwargs...)
+    ce.kw[] = values(kwargs)
+    return Matrix(Diagonal(vec(var(X; dims = dims))))
+end
+function BDC.Statistics.cor(ce::BDCRecord, X::BDC.MatNum,
+                            pnl::BDC.Option{<:AssetPanel} = nothing; dims::Int = 1,
+                            kwargs...)
+    ce.kw[] = values(kwargs)
+    return Matrix{Float64}(I, size(X, 3 - dims), size(X, 3 - dims))
+end
 
 @testset "1. The cutoffs and the constructors" begin
     t = AdaptiveLinkThreshold(; t = 0.4, c = 3)
@@ -1435,13 +1450,21 @@ end
     data(rows) = ReturnsResult(; nx = nx, X = X[rows, :], pnl = cut(rows))
     ce = BlockDiagonalCovariance(; group = "issuer", links = nothing, weak = nothing)
     fold(o, steps...) = foldl((o, rows) -> partial_fit!(o, data(rows)), steps; init = o)
-    for est in (ce, PortfolioOptimisersCovariance(; ce = ce)), cap in (nothing, 80)
+    lasso(s) = GraphicalLassoCovariance(; ce = ce, strength = s)
+    for est in
+        (ce, PortfolioOptimisersCovariance(; ce = ce), lasso(FixedStrength(; gamma = 0.1)),
+         lasso(CrossValidatedStrength())), cap in (nothing, 80)
+
         o = BDC.update_online_estimator(Online(est; max_history = cap))
         o = fold(o, 1:60, 61:100, 101:T)
         rows = isnothing(cap) ? (1:T) : ((T - cap + 1):T)
         @test cov(o) ≈ cov(est, X[rows, :], cut(rows))
         @test cor(o) ≈ cor(est, X[rows, :], cut(rows))
-        @test !iszero(cov(o)[1, 2])
+        @test vec(var(o)) ≈ vec(var(est, X[rows, :], cut(rows)))
+        # A cross-validated strength of a graphical lasso can remove the pair.
+        if !isa(est, GraphicalLassoCovariance)
+            @test !iszero(cov(o)[1, 2])
+        end
         # The keyword takes the place of the field.
         @test cov(o; groups = [0, 1, 1, 0]) ≈
               cov(est, X[rows, :], cut(rows); groups = [0, 1, 1, 0])
@@ -1472,4 +1495,206 @@ end
     @test_throws ArgumentError cov(o)
     @test BDC.reads_panel_fields(ce) && !BDC.reads_panel_fields(BlockDiagonalCovariance())
     @test BDC.reads_panel_fields(GeodesicShrinkageCovariance(; ce = ce))
+end
+
+@testset "20. A series and a fold with Known Groups and no Asset Panel" begin
+    rng = StableRNG(20)
+    T = 120
+    X = bdc_returns(rng, T, [1, 1, 2, 2])
+    gapped = copy(X)
+    gapped[1:5, 2] .= NaN
+    ce = BlockDiagonalCovariance(; ce = Covariance(), links = nothing, weak = nothing)
+    # A row of the series reduces to the Coverage Universe of its window, as `var` does.
+    lasso = GraphicalLassoCovariance(; ce = ce, penalty = FullMatrixPenalty())
+    H = repeat([1 1 2 2], T)
+    for est in (lasso, GeodesicShrinkageCovariance(; ce = ce)), groups in ([1, 1, 2, 2], H)
+        V = BDC.variance_series(est, gapped, nothing; groups = groups)
+        for t in (30, T)
+            g = isa(groups, AbstractMatrix) ? groups[1:t, :] : groups
+            @test isapprox(V[t, :], vec(var(est, gapped[1:t, :], nothing; groups = g));
+                           nans = true)
+        end
+        @test isnan(V[T, 2]) && all(isfinite, V[T, [1, 3, 4]])
+        W = isa(groups, AbstractMatrix) ? collect(groups') : groups
+        @test isapprox(BDC.variance_series(est, collect(gapped'), nothing; dims = 2,
+                                           groups = W), V'; nans = true)
+    end
+    # The test part of the first fold ends at a row at which no asset has a group.
+    H[40, :] .= 0
+    cv = GraphicalLassoCovariance(; ce = ce,
+                                  strength = CrossValidatedStrength(; cv = KFold(; n = 3)))
+    fit = BDC.graphical_lasso(cv, X; groups = H)
+    on = AssetPanel(; amsk = trues(T, 4), emsk = trues(T, 4))
+    @test fit.sigma ≈ BDC.graphical_lasso(cv, X, on; groups = H).sigma
+end
+
+@testset "21. A wrapper turns each matrix keyword of a call with `dims = 2`" begin
+    rng = StableRNG(21)
+    # A square sample, so a matrix that is not turned gives an answer of the wrong one.
+    T = 40
+    X = bdc_returns(rng, T, repeat([1, 2]; inner = 20))
+    X = X[:, 1:T]
+    H = [iseven(j) ? 1 : 2 for t in 1:T, j in 1:T]
+    H[1:20, 3] .= 3
+    A = trues(T, T)
+    A[1:10, 5] .= false
+    ce = BlockDiagonalCovariance(; ce = Covariance(; cvg = CoveragePolicy()),
+                                 links = nothing, weak = nothing)
+    on = AssetPanel(; amsk = trues(T, T), emsk = trues(T, T))
+    iv = 0.1 .+ rand(rng, T, T)
+    turn(k) = map(v -> isa(v, AbstractMatrix) ? permutedims(v) : v, k)
+    for (est, kw) in
+        ((PortfolioOptimisersCovariance(; ce = ce), (; groups = H, active_mask = A)),
+         (GeodesicShrinkageCovariance(; ce = ce), (; groups = H, active_mask = A)),
+         (GraphicalLassoCovariance(; ce = ce), (; groups = H, active_mask = A)),
+         (ImpliedVolatility(; ce = ce, alg = ImpliedVolatilityPremium(), ppy = 252),
+          (; groups = H, iv = iv, ivpa = 1.2)))
+        Z = haskey(kw, :iv) ? X : ifelse.(A, X, NaN)
+        for f in (cov, cor)
+            @test isapprox(f(est, permutedims(Z); dims = 2, turn(kw)...), f(est, Z; kw...);
+                           nans = true)
+            S = f(est, Z, on; kw...)
+            @test isapprox(f(est, permutedims(Z), on; dims = 2, turn(kw)...), S;
+                           nans = true)
+            # The codes separate the first two assets, and the turned codes join them.
+            @test abs(S[1, 2]) < 1e-12
+        end
+        V = BDC.variance_series(est, Z, on; kw...)
+        @test isapprox(BDC.variance_series(est, permutedims(Z), on; dims = 2, turn(kw)...),
+                       permutedims(V); nans = true)
+        @test isapprox(V[T, :], vec(var(est, Z, on; kw...)); nans = true)
+    end
+    # A centre that is not the mean of the sample, so the result reads it.
+    m = randn(rng, 1, T) ./ 50
+    ce = ImpliedVolatility(; ce = Covariance(), alg = ImpliedVolatilityPremium(), ppy = 252)
+    for f in (cov, cor), p in ((), (on,))
+        S = f(ce, X, p...; mean = m, iv = iv, ivpa = 1.2)
+        @test f(ce, permutedims(X), p...; dims = 2, mean = permutedims(m),
+                iv = permutedims(iv), ivpa = 1.2) ≈ S
+        @test !(f(ce, X, p...; iv = iv, ivpa = 1.2) ≈ S)
+    end
+    # Each row of a series reads the centre in the orientation of the returns.
+    Y, c = X[1:20, 1:4], m[:, 1:4]
+    ce = Covariance()
+    for est in (ce, PortfolioOptimisersCovariance(; ce = ce),
+                GeodesicShrinkageCovariance(; ce = ce),
+                GraphicalLassoCovariance(; ce = ce, penalty = FullMatrixPenalty(),
+                                         strength = FixedStrength(; gamma = 0.1)))
+        V = BDC.variance_series(est, Y, nothing; mean = c)
+        @test V[20, :] ≈ vec(var(est, Y, nothing; mean = c))
+        @test !(V[20, :] ≈ vec(var(est, Y, nothing)))
+        for centre in (permutedims(c), vec(c))
+            @test isapprox(BDC.variance_series(est, permutedims(Y), nothing; dims = 2,
+                                               mean = centre), permutedims(V); nans = true)
+        end
+    end
+end
+
+@testset "22. An implied volatility over Known Groups with an asset outside the fit" begin
+    rng = StableRNG(22)
+    T = 120
+    X = bdc_returns(rng, T, [1, 1, 2, 2])
+    iv = 0.1 .+ rand(rng, T, 4)
+    ivpa = [1.1, 1.2, 1.3, 1.4]
+    keep = [1, 3, 4]
+    Xg, ivg = copy(X), copy(iv)
+    Xg[5, 2] = NaN
+    ivg[7, 2] = NaN
+    ce = BlockDiagonalCovariance(; ce = Covariance(), links = nothing, weak = nothing)
+    ive = ImpliedVolatility(; ce = ce, alg = ImpliedVolatilityPremium(), ppy = 252)
+    H = repeat([1 1 2 2], T)
+    H[1:60, 4] .= 3
+    for est in (ive, PortfolioOptimisersCovariance(; ce = ive)),
+        groups in ([1, 1, 2, 2], H), (Z, S) in ((Xg, iv), (X, ivg))
+
+        cols(g, c) = isa(g, AbstractMatrix) ? g[:, c] : g[c]
+        turn(g) = isa(g, AbstractMatrix) ? permutedims(g) : g
+        for f in (cov, cor)
+            want = f(est, X[:, keep]; groups = cols(groups, keep), iv = iv[:, keep],
+                     ivpa = ivpa[keep])
+            @test !iszero(want[2, 3]) && iszero(want[1, 2])
+            got = f(est, Z, nothing; groups = groups, iv = S, ivpa = ivpa)
+            @test got[keep, keep] ≈ want && all(isnan, got[2, :])
+            @test isapprox(f(est, permutedims(Z), nothing; dims = 2, groups = turn(groups),
+                             iv = permutedims(S), ivpa = ivpa), got; nans = true)
+        end
+        # The first row of a composite has no finite correlation, and it raises (#3031).
+        if isa(est, PortfolioOptimisersCovariance)
+            continue
+        end
+        # Each row of the series cuts the codes and the implied volatilities to its window.
+        V = BDC.variance_series(est, Z, nothing; groups = groups, iv = S, ivpa = ivpa)
+        for t in (100, T)
+            g = isa(groups, AbstractMatrix) ? groups[1:t, :] : groups
+            @test isapprox(V[t, :],
+                           vec(var(est, Z[1:t, :], nothing; groups = g, iv = S[1:t, :],
+                                   ivpa = ivpa)); nans = true)
+        end
+        @test isnan(V[T, 2]) && all(isfinite, V[T, keep])
+    end
+    # The series reads the implied volatilities with no codes too.
+    est = ImpliedVolatility(; ce = Covariance(), alg = ImpliedVolatilityPremium(),
+                            ppy = 252)
+    V = BDC.variance_series(est, Xg, nothing; iv = iv, ivpa = ivpa)
+    @test V[T, keep] ≈ vec(var(est, X[:, keep]; iv = iv[:, keep], ivpa = ivpa[keep])) &&
+          isnan(V[T, 2])
+    # A regression needs 100 rows by default, so the first row of its series raises.
+    est = ImpliedVolatility(; ce = Covariance(), ppy = 252)
+    @test_throws DomainError BDC.variance_series(est, X, nothing; iv = iv)
+end
+
+@testset "23. A wrapper turns each keyword that has the axes of the returns" begin
+    rng = StableRNG(23)
+    # A square sample, so no check of a size can hide a keyword that is not turned.
+    T = 12
+    X = 0.01 * randn(rng, T, T)
+    A, B = trues(T, T), trues(T, T)
+    A[1:3, 5] .= false
+    B[1:4, 2] .= false
+    kw = (; active_mask = A, estimation_mask = B, iv = 0.1 .+ rand(rng, T, T),
+          groups = rand(rng, 1:3, T, T), E = randn(rng, T, T), mean = randn(rng, 1, T))
+    on = AssetPanel(; amsk = trues(T, T), emsk = trues(T, T))
+    rec = BDCRecord(Ref{NamedTuple}((;)))
+    for est in
+        (PortfolioOptimisersCovariance(; ce = rec), GeodesicShrinkageCovariance(; ce = rec),
+         GraphicalLassoCovariance(; ce = rec, strength = FixedStrength(; gamma = 0.1)),
+         ImpliedVolatility(; ce = rec, alg = ImpliedVolatilityPremium(), ppy = 252)),
+        f in (cov, cor), p in ((), (on,)), centre in (permutedims(kw.mean), vec(kw.mean))
+
+        # An `ImpliedVolatility` reads the mask itself beside a panel, and drops the asset.
+        own = isa(est, ImpliedVolatility) && !isempty(p)
+        want = own ? Base.structdiff(kw, NamedTuple{(:active_mask,)}) : kw
+        rec.kw[] = (;)
+        f(est, permutedims(X), p...; dims = 2, ivpa = 1.2, map(permutedims, want)...,
+          mean = centre)
+        for k in keys(want)
+            # The name is in the test, so a failure states the keyword.
+            @test (k, get(rec.kw[], k, nothing)) == (k, want[k])
+        end
+    end
+end
+
+@testset "24. Codes that no part of the estimator reads" begin
+    rng = StableRNG(24)
+    T = 40
+    X = bdc_returns(rng, T, [1, 1, 2, 2])
+    X[1:5, 2] .= NaN
+    on = AssetPanel(; amsk = isfinite.(X), emsk = isfinite.(X))
+    ce = Covariance()
+    # The first two composites fold, and the others refit each row.
+    for est in (PortfolioOptimisersCovariance(; ce = Covariance(; cvg = CoveragePolicy())),
+                PortfolioOptimisersCovariance(; ce = ExpWeightedCovariance(; min_obs = 5)),
+                PortfolioOptimisersCovariance(; ce = ce), GeodesicShrinkageCovariance(; ce = ce),
+                GraphicalLassoCovariance(; ce = ce, penalty = FullMatrixPenalty(),
+                                         strength = FixedStrength(; gamma = 0.1))),
+        groups in (nothing, [1, 1, 2, 2], repeat([1 1 2 2], T))
+
+        V = BDC.variance_series(est, X, on)
+        @test isapprox(BDC.variance_series(est, X, on; groups = groups), V; nans = true)
+        @test isapprox(V[T, :], vec(var(est, X, on; groups = groups)); nans = true)
+        if BDC.reads_active_mask(est)
+            @test isapprox(BDC.variance_series(est, X; groups = groups),
+                           BDC.variance_series(est, X); nans = true)
+        end
+    end
 end

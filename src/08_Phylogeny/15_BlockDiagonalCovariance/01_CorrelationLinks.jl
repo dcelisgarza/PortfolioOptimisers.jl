@@ -274,7 +274,7 @@ $(DocStringExtensions.TYPEDFIELDS)
 
     CorrelationLinks(;
         linkage::AbstractLinkage = CompleteLinkage(),
-        t::Union{<:Number, <:AbstractLinkThreshold} = AdaptiveLinkThreshold()
+        t::Union{Number, AbstractLinkThreshold} = AdaptiveLinkThreshold()
     ) -> CorrelationLinks
 
 ## Validation

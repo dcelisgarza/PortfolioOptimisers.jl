@@ -15,10 +15,12 @@ assert_covariance_estimator
 gap_fill_value(::StatsBase.CovarianceEstimator)
 buffer_refit
 moment_window_and_weights
+asset_axis_mean
 weighted_centre
 covariance_centre
 demean_returns
 cov2cor_nan!
+cor2cov_zero!
 undefined_correlation_diagonal!
 constant_column_correlation!
 mark_constant_correlation!

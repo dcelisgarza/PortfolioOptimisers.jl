@@ -1840,6 +1840,10 @@ end
         @test tv.default == [7.0, 9.0]
         f = c -> 1
         @test PO.nothing_scalar_array_view(TimeDependent(f), [1]).val === f
+        # A constant function reads no context, so its value is sliced as an entry is.
+        tc = TimeDependent(Returns([1.0, 2.0, 3.0]); default = [7.0, 8.0, 9.0])
+        tv = PO.nothing_scalar_array_view(tc, [1, 3])
+        @test tv.val(nothing) == [1.0, 3.0] && tv.default == [7.0, 9.0]
         # `factory` reaches the entries and the default.
         tf = factory(TimeDependent([nres, nres]; default = nres), [0.2, 0.3, 0.5])
         @test all(x -> x === nres, tf.val)

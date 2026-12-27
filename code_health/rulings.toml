@@ -106,15 +106,20 @@ against a file that is about to be deleted spends a permanent slot. A prototype 
 day it becomes source: moving a file into `src/` faces the entry test of ADR 0074, because an \
 Unmeasured Path holds no row for a rename to pair with."""
 
+[[unmeasured_path]]
+path = ".github/"
+reason = """
+The scripts that the workflows call. They are tooling and not library code, as `code_health/` is."""
+
 # --- rationales ------------------------------------------------------------
 #
 # One named paragraph, cited by many entries. A new block here needs the maintainer.
 
 [rationale.keyword-constructor-arity]
 text = """
-An estimator's constructor takes one argument per field. This library's house style is a keyword \
-constructor over a wide configuration object, so the argument count of such a constructor is a \
-count of the estimator's configuration and not a measure of the constructor's difficulty. A branch \
+The constructor of an estimator, a Result or a state takes one argument per field. This library's \
+house style is a keyword constructor over a wide object, so the argument count of such a constructor \
+is a count of the fields of the object and not a measure of the constructor's difficulty. A branch \
 is extractable where an argument per field is not, so the same definition stays a candidate under \
 cyclomatic and cognitive complexity. Issue #356 measured the alternatives and rejected both: \
 counting positional slots alone leaves 86 of the 196 files above the old threshold of 5, and \
@@ -367,7 +372,7 @@ metric = "arg"
 rationale = "keyword-constructor-arity"
 
 # `PerformanceSummaryResult` checks its values in its constructor by the same rule (#2104), so its
-# constructor takes one argument for each of its 29 fields.
+# constructor takes one argument for each of its 30 fields.
 [[exemption]]
 path = "src/18_ExpectedReturns/03_PerformanceSummary.jl"
 definition = "PerformanceSummaryResult"
@@ -418,6 +423,15 @@ rationale = "keyword-constructor-arity"
 [[exemption]]
 path = "src/17_Optimisation/10_OnlinePortfolioSelection/03_OnlinePortfolioSelection.jl"
 definition = "OnlinePortfolioSelection"
+metric = "arg"
+rationale = "keyword-constructor-arity"
+
+# The state of the online head takes one field for each record of the recursion, and the rows of a
+# scheduled fallback `fbr` joined them (#2991). So `OnlinePortfolioSelectionState` takes 11
+# arguments.
+[[exemption]]
+path = "src/17_Optimisation/10_OnlinePortfolioSelection/01_Base_OnlinePortfolioSelection_b.jl"
+definition = "OnlinePortfolioSelectionState"
 metric = "arg"
 rationale = "keyword-constructor-arity"
 
@@ -994,6 +1008,15 @@ definition = "weight_mass_grid"
 misses = 1
 rationale = "a-signature-line-counter-on-a-method-whose-body-is-reached"
 
+# Run 51923516980 (f4ef9928b7): the `function` line of `bop_window_asset_count` reads 0 while its body
+# runs 38 times, through the row limit of the `BodnarOkhrinParolya` form in
+# `test_08n_constant_column_mean.jl`. The method came with #3133.
+[[coverage_exemption]]
+path = "src/05_Moments/15_ShrunkExpectedReturns.jl"
+definition = "bop_window_asset_count"
+misses = 1
+rationale = "a-signature-line-counter-on-a-method-whose-body-is-reached"
+
 # Run 43573334652 (570ddf393f): the `function` line of `undefined_correlation_diagonal!` reads 0
 # while its body runs 22752 times on its `findall` line and 2709 times in its loop, through
 # `cov2cor_nan!` and the correlation of `Covariance`. The line has read 0 on every run since
@@ -1386,6 +1409,15 @@ message = "invalid builtin function call: getfield"
 count = 2
 rationale = "a-form-its-package-recommends"
 
+# The two families of cone rows of `set_level_barrier!`, `JuMP.@constraint(model, level_curve[i = 1:P], ...)`,
+# one row for each asset of the Tsallis and of the log-barrier divergence.
+[[dismissal]]
+file = "src/17_Optimisation/14_LevelledWeightProgramme.jl"
+kind = "BuiltinErrorReport"
+message = "invalid builtin function call: getfield"
+count = 4
+rationale = "a-form-its-package-recommends"
+
 # The inner constructor of `PanelFieldScorer` takes `bib::Option{<:Bool}` and builds
 # `new{…, typeof(bib), …}(…, bib, …)`, the form of every struct of the library. JET splits
 # `typeof(bib)` and `bib` apart, and reports the pair of the type `Bool` with the value `nothing`.
@@ -1433,18 +1465,6 @@ rationale = "an-allocation-the-loop-keeps"
 file = "src/17_Optimisation/02_CrossValidation/03_Combinatorial.jl"
 rule = "loop_allocation"
 definition = "split"
-rationale = "an-allocation-the-loop-keeps"
-
-[[perf_dismissal]]
-file = "src/17_Optimisation/04_Hierarchical/02_HierarchicalRiskParity.jl"
-rule = "loop_allocation"
-definition = "_optimise"
-rationale = "an-allocation-the-loop-keeps"
-
-[[perf_dismissal]]
-file = "src/17_Optimisation/04_Hierarchical/03_SchurComplementHierarchicalRiskParity.jl"
-rule = "loop_allocation"
-definition = "schur_complement_weights"
 rationale = "an-allocation-the-loop-keeps"
 
 [[perf_dismissal]]

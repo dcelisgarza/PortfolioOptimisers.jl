@@ -363,10 +363,12 @@ function PortfolioOptimisers.plot_factor_model_summary(csfm::PortfolioOptimisers
                                                        step::Integer = 21,
                                                        weighting = PortfolioOptimisers.BenchmarkWeightMetric(),
                                                        coverage_weighting = PortfolioOptimisers.RegressionWeightMetric(),
+                                                       constant::PortfolioOptimisers.AbstractConstantSeriesRule = PriceRatioRoundOff(),
                                                        kwargs...)
     fs = PortfolioOptimisers.factor_model_summary(csfm; ppy = ppy, threshold = threshold,
                                                   step = step, weighting = weighting,
-                                                  coverage_weighting = coverage_weighting)
+                                                  coverage_weighting = coverage_weighting,
+                                                  constant = constant)
     return PortfolioOptimisers.plot_factor_model_summary(fs; nf = nf, kwargs...)
 end
 function PortfolioOptimisers.plot_factor_model_summary(pr::PortfolioOptimisers.AbstractPriorResult;

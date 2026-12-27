@@ -115,11 +115,13 @@ optimise(est).w == weights(o)[2]
 
 #=
 The loop starts from an estimator with no state. An estimator that already holds a state throws
-an error at the first fit, and so does a [`TimeDependent`](@ref) schedule on the prior or on the
-optimiser itself, because such a schedule would replace the estimator that holds the state. A
-schedule on any other field works as it does in batch. A schedule that the update itself uses,
-such as the allocation set of an [`OnlinePortfolioSelection`](@ref), is swapped in before the
-rows of the fold are added.
+an error at the first fit. A [`TimeDependent`](@ref) schedule works as it does in batch. A
+schedule of the prior, or of the optimiser itself, changes the estimator that holds the state. At
+each fold where its entry changes, the loop fits the new entry again from every row that the fold
+trains on, and it updates the state at every other fold. An entry can be an [`Online`](@ref) too.
+A schedule that the update itself reads, such as the allocation set of an
+[`OnlinePortfolioSelection`](@ref), works in the same way. At a fold where its entry changes, the
+head starts again and runs over every row that the fold trains on under the new entry.
 
 The update takes the active mask of the panel with the rows, and no other part of the panel. A
 panel whose estimation mask differs from its active mask throws at the first fit, and so does one
