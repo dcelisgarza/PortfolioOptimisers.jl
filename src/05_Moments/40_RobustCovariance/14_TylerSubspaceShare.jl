@@ -203,7 +203,7 @@ The function divides each centred column by its robust scale, see [`robust_colum
 function assert_tyler_share(test::AbstractSubspaceShareTest, X::MatNum, wt::VecNum,
                             centre::VecNum, off_hull::Bool)
     D = X .- transpose(centre)
-    s = map(robust_column_scale, eachcol(D))
+    s = map(robust_column_scale, eachcol(D), centre)
     D ./= transpose(s)
     lo = subspace_intensity_bound(test, D, wt, off_hull, zero(eltype(D)))
     @argcheck(lo < zero(lo),

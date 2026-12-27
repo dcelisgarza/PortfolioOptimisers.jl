@@ -554,7 +554,7 @@ function mcd_sample(shr::MinimumCovarianceDeterminantShrinkage, X::MatNum,
                     centre::Option{<:VecNum})
     Z, s, c, U = mcd_standardise(X, centre)
     # A column with no robust scale has the scale one in `s`, so its variance in the pilot is zero.
-    ps = ifelse.(iszero.(quantile_scale.(eachcol(Z), nothing)), zero(eltype(s)), s)
+    ps = ifelse.(iszero.(quantile_scale.(eachcol(Z), nothing, c ./ s)), zero(eltype(s)), s)
     T = robust_target(shr.tgt, mcd_pilot(shr.tgt, X, ps))
     D = LinearAlgebra.Diagonal(inv.(s))
     R = symmetric_root(D * T * D)

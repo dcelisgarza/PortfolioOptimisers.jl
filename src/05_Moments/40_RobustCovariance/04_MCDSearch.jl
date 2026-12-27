@@ -582,7 +582,7 @@ function mcd_standardise(X::MatNum, centre::Option{<:VecNum})
               SingularFitError("column $flat of the data is constant, so its robust covariance is singular. A robust covariance needs data in general position"))
     m = Statistics.median(X; dims = 1)
     c = isnothing(centre) ? m : transpose(centre)
-    s = mapslices(robust_column_scale, X .- c; dims = 1)
+    s = transpose(map(robust_column_scale, eachcol(X .- c), vec(c)))
     b = s ./ sqrt(sqrt(eps(real(eltype(s)))))
     U = (X .- c) ./ s
     inside = all(i -> m[i[2]] - b[i[2]] <= X[i] <= m[i[2]] + b[i[2]], CartesianIndices(X))

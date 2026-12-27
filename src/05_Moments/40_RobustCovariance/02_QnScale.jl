@@ -327,16 +327,19 @@ function observation_quantile(x::VecNum, w::StatsBase.AbstractWeights, a::Number
     return Statistics.quantile(x, w, a)
 end
 """
-    quantile_scale(z::VecNum, w::Option{<:StatsBase.AbstractWeights}) -> Number
+    quantile_scale(z::VecNum, w::Option{<:StatsBase.AbstractWeights}, centre::Number) -> Number
 
 Returns the scale of a normal distribution that has the first positive quantile of the absolute values of `z`, or zero.
 
 The function follows the rule of the R package `robustbase`, version 0.99-7, for a column whose ``Q_n`` is zero. It reads the quantiles at the probabilities ``0.5, 0.55, \\ldots, 0.95`` and ``0.9875``. It takes the first quantile ``q_a`` that is not zero, and returns ``q_a / \\Phi^{-1}((a + 1)/2)``. The quantile at ``0.5`` is the median, so the scale is the median absolute deviation when at most half of the values are at the centre. When every quantile is zero, almost every value is at the centre, and the column has no robust scale. The function then returns zero.
 
+A value at the centre can differ from it by a rounding error. A weighted median interpolates between two values, and equal values from a computation can differ in the last digit. The function thus reads a quantile as zero when [`is_round_off_spread`](@ref) finds it to be rounding for a value of the size of `centre`. A centre of zero has no rounding, so its test is exact. The largest value of the column does not enter the test, because one outlier can have any size.
+
 # Arguments
 
   - `z`: The values, centred by their median or by a fixed centre.
   - `w`: The observation weights, or `nothing`.
+  - `centre`: The centre, in the units of `z`.
 
 # Returns
 
@@ -346,12 +349,14 @@ The function follows the rule of the R package `robustbase`, version 0.99-7, for
 
   - [`robust_column_scale`](@ref)
   - [`observation_quantile`](@ref)
+  - [`is_round_off_spread`](@ref)
 """
-function quantile_scale(z::VecNum, w::Option{<:StatsBase.AbstractWeights})
+function quantile_scale(z::VecNum, w::Option{<:StatsBase.AbstractWeights}, centre::Number)
     a = abs.(z)
     for alpha in ((10:19) ./ 20..., 0.9875)
         qa = observation_quantile(a, w, alpha)
-        if !iszero(qa)
+        # The quantile of `Float32` values is a `Float64`, and its rounding is that of the values.
+        if !is_round_off_spread(oftype(first(a), qa), abs(centre), length(a))
             return oftype(first(a),
                           qa /
                           Distributions.quantile(Distributions.Normal(), (alpha + 1) / 2))
@@ -360,15 +365,18 @@ function quantile_scale(z::VecNum, w::Option{<:StatsBase.AbstractWeights})
     return zero(eltype(a))
 end
 """
-    robust_column_scale(z::VecNum) -> Number
+    robust_column_scale(z::VecNum, centre::Number) -> Number
 
 Returns the robust scale of a column of the data, with a positive value for a column whose ``Q_n`` is zero.
 
 ``Q_n`` is zero when more than half of the values of a column are equal. A division by it then fails. The method takes the [`quantile_scale`](@ref) in that case, and one when that scale is zero too, as the R package `robustbase`, version 0.99-7, does.
 
+Such values can differ by a rounding error, and ``Q_n`` is then a rounding error too. The method reads it as zero when [`is_round_off_spread`](@ref) finds it to be rounding for a value of the size of the median of the column. That median is the shared value when more than half of the values are equal. It differs from `centre` when the centre is fixed, and an outlier does not move it.
+
 # Arguments
 
   - `z`: The column, centred by its median or by a fixed centre.
+  - `centre`: The centre, in the units of `z`.
 
 # Returns
 
@@ -378,12 +386,16 @@ Returns the robust scale of a column of the data, with a positive value for a co
 
   - [`qn_scale`](@ref)
   - [`mcd_standardise`](@ref)
+  - [`is_round_off_spread`](@ref)
 """
-function robust_column_scale(z::VecNum)
+function robust_column_scale(z::VecNum, centre::Number)
     s = qn_scale(z)
-    if !iszero(s)
+    n = length(z)
+    # The largest value bounds the median, and it costs no sort. Few columns pass it.
+    if !is_round_off_spread(s, abs(centre) + maximum(abs, z), n) ||
+       !is_round_off_spread(s, abs(centre) + abs(Statistics.median(z)), n)
         return s
     end
-    q = quantile_scale(z, nothing)
+    q = quantile_scale(z, nothing, centre)
     return iszero(q) ? one(s) : oftype(s, q)
 end

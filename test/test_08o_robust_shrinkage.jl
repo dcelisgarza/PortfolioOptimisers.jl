@@ -51,7 +51,7 @@ end
 function target_coordinates(X, w = nothing)
     m = [POR.observation_median(x, w) for x in eachcol(X)]
     D = X .- transpose(m)
-    s = [POR.quantile_scale(view(D, :, j), w) for j in axes(D, 2)]
+    s = [POR.quantile_scale(view(D, :, j), w, m[j]) for j in axes(D, 2)]
     R = POR.spatial_sign_scatter(D ./ transpose(s), POR.observation_weight_vector(X, w))
     S = StatsBase.cor2cov(StatsBase.cov2cor(R), s)
     return D / POR.symmetric_root(POR.robust_target(DiagonalTarget(), S))
@@ -141,7 +141,7 @@ end
     end
     @testset "The equations of the shrunk MCD" begin
         X, = shrinkage_test_sample(StableRNG(4), 80, 30, 8)
-        s = map(x -> POR.robust_column_scale(x .- median(x)), eachcol(X))
+        s = map(x -> POR.robust_column_scale(x .- median(x), median(x)), eachcol(X))
         for (tgt, T) in ((DiagonalTarget(), Matrix(Diagonal(s .^ 2))),
                          (IdentityTarget(), Matrix(1.0I, 30, 30)),
                          (ScaledIdentityTarget(), Matrix(mean(s .^ 2) * I, 30, 30)))
@@ -329,7 +329,7 @@ end
         r = StatsAPI.fit(MinimumCovarianceDeterminant(;
                                                       shr = MinimumCovarianceDeterminantShrinkage()),
                          X)
-        sd = map(x -> POR.robust_column_scale(x .- median(x)), eachcol(X))
+        sd = map(x -> POR.robust_column_scale(x .- median(x), median(x)), eachcol(X))
         @test cond(Diagonal(inv.(sd)) * r.sigma * Diagonal(inv.(sd))) <= 50 * (1 + 1e-8)
         # The sphericity at the normal model.
         idx = starts[1]
@@ -343,7 +343,7 @@ end
         X, = shrinkage_test_sample(StableRNG(5), 40, 60, 0)
         n, p = size(X)
         m0 = vec(median(X; dims = 1))
-        W = (X .- m0') ./ POR.quantile_scale.(eachcol(X .- m0'), nothing)'
+        W = (X .- m0') ./ POR.quantile_scale.(eachcol(X .- m0'), nothing, m0)'
         V = POR.tyler_shape(POR.ShapeShrinkage(TraceNormalisedShrinkage(), 0.3), W, nothing,
                             1000)
         d2 = sqdist(W, zeros(p), V)
@@ -363,7 +363,7 @@ end
             r = StatsAPI.fit(TylerCovariance(; me = MedianExpectedReturns(),
                                              shr = TylerShrinkage(; alg, intensity = 0.6)),
                              X)
-            v = POR.quantile_scale.(eachcol(X .- m0'), nothing) .^ 2
+            v = POR.quantile_scale.(eachcol(X .- m0'), nothing, m0) .^ 2
             V = Diagonal(sqrt.(v)) *
                 POR.tyler_shape(POR.ShapeShrinkage(alg, 0.6), W, nothing, 1000) *
                 Diagonal(sqrt.(v))
@@ -377,7 +377,7 @@ end
         d = sqrt.(sqdist(X, r.mu, r.sigma))
         @test norm(sum((X .- r.mu') ./ d; dims = 1)) < 1e-4
         # A target that is not diagonal, and a fixed target, whose scale has no effect.
-        v = POR.quantile_scale.(eachcol(X .- m0'), nothing) .^ 2
+        v = POR.quantile_scale.(eachcol(X .- m0'), nothing, m0) .^ 2
         R = cov2cor(signs(W)' * signs(W))
         cbar = (sum(R) - p) / (p * (p - 1))
         T = sqrt.(v) .* (cbar .+ (1 - cbar) * I(p)) .* sqrt.(v)'
@@ -399,7 +399,7 @@ end
             @test isapprox(cor(z, Y), cor(TylerCovariance(), Y); rtol = 1e-6)
         end
         # The scale of an asset that does not trade on most days.
-        @test POR.quantile_scale([0.0, 0.0, 0.0, 1.0, -2.0], nothing) > 0
+        @test POR.quantile_scale([0.0, 0.0, 0.0, 1.0, -2.0], nothing, 0.0) > 0
     end
     @testset "The rules of the Tyler intensity" begin
         X, = shrinkage_test_sample(StableRNG(8), 40, 60, 0)
@@ -2036,7 +2036,8 @@ end
 
             r = StatsAPI.fit(TylerCovariance(; shr = TylerShrinkage(; alg, intensity)), x)
             @test 0 <= r.intensity <= 1
-            @test only(r.sigma) ≈ POR.quantile_scale(vec(x) .- median(x), nothing)^2
+            @test only(r.sigma) ≈
+                  POR.quantile_scale(vec(x) .- median(x), nothing, median(x))^2
         end
         @test isone(POR.tyler_intensity(OracleIntensity(), PenalisedShrinkage(), x, nothing,
                                         nothing, TYC))
@@ -2050,14 +2051,14 @@ end
         a = cov(TylerCovariance(; shr = TylerShrinkage(), w = fweights(k)), X)
         b = cov(TylerCovariance(; shr = TylerShrinkage()), Xr)
         @test isapprox(a, b; rtol = 1e-6)
-        @test POR.quantile_scale(X[:, 3], fweights(k)) ≈
-              POR.quantile_scale(Xr[:, 3], nothing)
+        @test POR.quantile_scale(X[:, 3], fweights(k), 0) ≈
+              POR.quantile_scale(Xr[:, 3], nothing, 0)
         # An asset with no robust scale has no variance in the pilot, so a target that reads its
         # variance is refused. The estimate does not invent a variance for it.
         X *= 0.01
         X[:, 3] .= 0.001
-        @test iszero(POR.quantile_scale(zeros(10), nothing))
-        @test isone(POR.robust_column_scale(zeros(10)))
+        @test iszero(POR.quantile_scale(zeros(10), nothing, 0.001))
+        @test isone(POR.robust_column_scale(zeros(10), 0.001))
         for tgt in (DiagonalTarget(), ConstantCorrelationTarget())
             @test_throws "no robust variance" cov(TylerCovariance(;
                                                                   shr = TylerShrinkage(;
@@ -2901,6 +2902,58 @@ end
         d2, wt = collect(1.0:9), ones(9)
         POR.near_scale(d2, wt, 5.0)
         @test iszero(@allocated POR.near_scale(d2, wt, 5.0))
+    end
+    @testset "A rounding error is no scale of a column (#3098)" begin
+        exact = [zeros(12); 1.0:11.0]
+        s = POR.quantile_scale(exact, nothing, 0)
+        @test s > 1
+        w = aweights(ones(23))
+        # The run is off its centre, or its values differ, by one rounding error of the centre.
+        for run in (fill(2.0^-54, 12), repeat([0, 2.0^-54], 6))
+            z = [run; 1.0:11.0]
+            @test POR.robust_column_scale(z, 0.3) == s
+            @test POR.quantile_scale(z, nothing, 0.3) == s
+            @test POR.quantile_scale(z, w, 0.3) == POR.quantile_scale(exact, w, 0)
+            # Every value is the centre, so the column has no robust scale.
+            @test iszero(POR.quantile_scale(run, nothing, 0.3))
+            @test isone(POR.robust_column_scale(run, 0.3))
+            # About a centre of zero no value has a rounding error, so the values are data.
+            @test 0 < POR.quantile_scale(z, nothing, 0.0) < 1e-15
+        end
+        # The rounding is the one of the number type of the column, also with `Float64` weights.
+        z = Float32[fill(2.0f0^-25, 12); 1:11]
+        for v in (nothing, w)
+            @test POR.quantile_scale(z, v, 0.3f0) ===
+                  Float32(POR.quantile_scale(exact, v, 0))
+        end
+        @test POR.robust_column_scale(z, 0.3f0) === Float32(s)
+        # A fixed centre away from the run: the size is the one of the run.
+        x = [0.3 .+ repeat([0, 2.0^-54], 6); 1.0:11.0]
+        @test POR.robust_column_scale(x, 0.0) ≈
+              POR.robust_column_scale([fill(0.3, 12); 1.0:11.0], 0.0)
+        # One outlier of any size keeps the scale of the other values.
+        x = [randn(StableRNG(1), 23); 1e15] .- 0.3
+        @test POR.robust_column_scale(x, 0.3) == POR.qn_scale(x)
+        # An account that accrues one rate on most days, with the last digit of a computation. The
+        # start shape gave it a variance of about `1e-32`, and the shape moved by up to 28 %.
+        for seed in (4, 5, 7), centre in (nothing, zeros(4))
+            X0 = 0.01 .* randn(StableRNG(seed), 60, 4)
+            X0[1:36, 1] .= 0.0002
+            X = copy(X0)
+            X[1:36, 1] .*= 1 .- eps() .* repeat(0:1, 18)
+            @test !allequal(view(X, 1:36, 1))
+            me = isnothing(centre) ? nothing : CustomValueExpectedReturns(; val = centre)
+            for ce in (TylerCovariance(; me, ve = SimpleVariance()),
+                       TylerCovariance(; me, shr = TylerShrinkage(; intensity = 0.3)),
+                       MinimumCovarianceDeterminant(; me, alpha = 0.9),
+                       MinimumCovarianceDeterminant(; me, alpha = 0.9,
+                                                    shr = MinimumCovarianceDeterminantShrinkage()))
+                @test cov(ce, X) ≈ cov(ce, X0) rtol = 1e-6
+            end
+        end
+        # The flags of a shrunk fit: values that differ by a rounding error are no outliers.
+        d2 = [fill(8.0, 13); fill(nextfloat(8.0, 9), 5); fill(1000.0, 5)]
+        @test findall(POR.robust_outliers(0.1, d2, 2, 0.975)) == 19:23
     end
     @testset "Observations that a rounding error separates are one observation (#3135)" begin
         # More than half of the window. The median distance is then the rounding error, so the
