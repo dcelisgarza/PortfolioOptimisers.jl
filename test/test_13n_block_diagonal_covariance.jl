@@ -495,7 +495,8 @@ end
         @test all(isfinite, var(e, X[1:60, :]; groups = H[1:60, :], kw...))
     end
     # A `TylerCovariance` keeps the `mean` for its own centre, so its `ve` fits its own `me`.
-    ve = SimpleVariance(; me = eq)
+    # The `me` gives a row, because a `SimpleVariance` cannot fit at the vector of an `eq`.
+    ve = SimpleVariance(; me = StandardDeviationExpectedReturns(; ce = po))
     for (e, kw) in ((Covariance(; ce = TylerCovariance(; ve = ve)), (;)),
                     (TylerCovariance(; ve = ve), centre))
         @test !fits(e, 60; kw...) && fits(e, 61; kw...)
