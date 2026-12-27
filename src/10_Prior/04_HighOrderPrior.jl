@@ -616,6 +616,7 @@ Keywords correspond to the struct's fields.
 
 ## Validation
 
+  - No moment estimator that the prior holds has a [`FoldOnStep`](@ref) in its tree, see [`assert_fold_rule_place`](@ref). An `ArgumentError` is thrown otherwise.
   - `x_src` is `nothing`, `DataSource()` or `ExcessSource()`, see [`assert_returns_source`](@ref).
   - The `x_src` of `pe` is `nothing`, because the prior picks the returns that it reads, see [`assert_inner_reader`](@ref).
 
@@ -736,6 +737,8 @@ HighOrderPriorEstimator
                                      x_src::Option{<:AbstractReturnsSource})
         assert_returns_source(x_src, DATA_RETURNS_SOURCES, :HighOrderPriorEstimator)
         assert_inner_reader(pe, :pe, :HighOrderPriorEstimator)
+        assert_fold_rule_place(kte, :kte, "HighOrderPriorEstimator")
+        assert_fold_rule_place(ske, :ske, "HighOrderPriorEstimator")
         return new{typeof(pe), typeof(kte), typeof(ske), typeof(x_src)}(pe, kte, ske, x_src)
     end
 end
@@ -1076,7 +1079,7 @@ end
 
 Warn that a high order prior prices no asset of the window, and state the cause. Return the `NaN` estimate over the low order result `pr`, with no co-moment.
 
-The low order result keeps its returns `X` and the probabilities `w` of its scenarios, with their counts and divergences, through [`warned_no_asset_prior`](@ref). Its `mu` and `sigma` are `NaN` at every entry, so a solve over the result fails, and its fallback chain runs.
+The low order result keeps its returns `X` and the probabilities `w` of its scenarios, with their counts and divergences, through [`warned_no_asset_prior`](@ref). It also keeps the marks `ss_gaps` of its Shared Series cut. Its `mu` and `sigma` are `NaN` at every entry, so a solve over the result fails, and its fallback chain runs.
 
 # Arguments
 
@@ -1102,7 +1105,8 @@ function high_order_no_asset_prior(name::AbstractString, msg::AbstractString, id
                           pr = warned_no_asset_prior(name, msg, id, pr.X; w = pr.w,
                                                      ens = pr.ens, eoc = pr.eoc,
                                                      kld = pr.kld, ow = pr.ow,
-                                                     x_src = pr.x_src))
+                                                     x_src = pr.x_src,
+                                                     ss_gaps = pr.ss_gaps))
 end
 """
     comoment_no_asset_message(sk::Nothing, kt::Nothing, N::Integer) -> Nothing
@@ -1143,18 +1147,57 @@ function comoment_no_asset_message(sk::Option{<:MatNum}, kt::Option{<:MatNum}, N
     return "the co-moments give no finite co-moment at any asset or factor. The mean estimator `me` of a co-moment gives no finite value over the window, as a `ShrunkExpectedReturns` over a covariance that is not finite does, such as the covariance of one row or of a window in the warm-up of an exponentially weighted estimator."
 end
 """
-    read_comoment(f, est, w::Nothing, X::MatNum, pnl::Option{<:AssetPanel}; kwargs...)
-    read_comoment(f, est, w::ObsWeights, X::MatNum, pnl::Option{<:AssetPanel}; kwargs...)
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Refuses co-moments that a read out of the fold gives over rows that cover no asset, where the batch fit refuses those rows.
+
+The prior calls the function only for co-moments that price no asset, see [`comoment_no_asset_message`](@ref), so a read that prices an asset pays nothing. The batch fit of a plain co-moment fits the Coverage Universe of the rows and refuses rows that cover no asset. A state has no such reduction and gives `NaN`. The function then reads the Coverage Universe with [`coverage_mask`](@ref), which raises the refusal. A mask-aware co-moment refuses no rows, and a co-moment that the read fitted again refused them itself, see [`refuses_empty_coverage`](@ref).
+
+# Arguments
+
+  - `kte`: The cokurtosis estimator, or `nothing`.
+  - `ske`: The coskewness estimator, or `nothing`.
+  - `X`: The rows that the co-moments read, `observations × assets`.
+  - $(arg_dict[:pnl_prior])
+
+# Validation
+
+  - When `kte` or `ske` is a plain co-moment that folded, the rows cover an asset. An `IsEmptyError` is thrown otherwise.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`HighOrderPriorEstimator`](@ref)
+  - [`refuses_empty_coverage`](@ref)
+  - [`assert_carry_covers_an_asset`](@ref)
+  - [`coverage_mask`](@ref)
+"""
+function assert_comoments_cover_an_asset(kte, ske, X::MatNum,
+                                         pnl::Option{<:AssetPanel})::Nothing
+    if refuses_empty_coverage(kte) || refuses_empty_coverage(ske)
+        coverage_mask(X, pnl)
+    end
+    return nothing
+end
+"""
+    read_comoment(f, est, w::Nothing, X::MatNum, pnl::Option{<:AssetPanel},
+                  state::SampleBufferState; kwargs...)
+    read_comoment(f, est, w::ObsWeights, X::MatNum, pnl::Option{<:AssetPanel},
+                  state::SampleBufferState; kwargs...)
 
 Read a co-moment of a [`HighOrderPriorEstimator`](@ref) out of its fold, under the probabilities of the scenarios of the embedded prior result.
 
-When the prior result gives no `w`, it weighs every row the same. Then the function reads the member as [`read_member`](@ref) does: from its state when the member folded, or by a refit over the rows of the buffer. A prior result that gives a `w`, such as an entropy pooling prior or an opinion pooling prior, weighs its scenarios with it. A state folds the rows under equal weights, and it cannot read `w`. So the function refits the member under `w` in every case, as the batch fit does.
+When the prior result gives no `w`, it weighs every row the same. Then the function reads the member from its state when the step folded it, or refits it over the rows of the buffer. A prior result that gives a `w`, such as an entropy pooling prior or an opinion pooling prior, weighs its scenarios with it. A state folds the rows under equal weights, and it cannot read `w`. So the function refits the member under `w` in every case, as the batch fit does.
 
 # Algorithm
 
- 1. When `w` is `nothing`, read the member with [`read_member`](@ref).
- 2. Otherwise cut `X` and `pnl` to the rows that `w` weighs, with [`scenario_rows`](@ref).
- 3. Give `w` to the member with [`factory`](@ref), and call `f` on the result over the cut rows. The batch verb does not read the state of the member.
+ 1. When `w` is `nothing` and [`folds_comoment`](@ref) answers `true`, read the member from its state.
+ 2. When `w` is `nothing` and it answers `false`, call `f` on the member over `X` and `pnl`.
+ 3. Otherwise cut `X` and `pnl` to the rows that `w` weighs, with [`scenario_rows`](@ref).
+ 4. Give `w` to the member with [`factory`](@ref), and call `f` on the result over the cut rows. The batch verb does not read the state of the member.
 
 # Arguments
 
@@ -1163,6 +1206,7 @@ When the prior result gives no `w`, it weighs every row the same. Then the funct
   - `w`: The probabilities of the scenarios of the embedded prior result, or `nothing`.
   - `X`: The rows that the embedded prior folded.
   - `pnl`: The Asset Panel of the rows, or `nothing`.
+  - `state`: The buffer of the embedded prior.
   - `kwargs...`: Additional keyword arguments, forwarded to the verb.
 
 # Validation
@@ -1175,16 +1219,16 @@ When the prior result gives no `w`, it weighs every row the same. Then the funct
 
 # Related
 
-  - [`read_member`](@ref)
+  - [`folds_comoment`](@ref)
   - [`scenario_rows`](@ref)
   - [`HighOrderPriorEstimator`](@ref)
 """
-function read_comoment(f::F, est, ::Nothing, X::MatNum, pnl::Option{<:AssetPanel};
-                       kwargs...) where {F}
-    return read_member(f, est, X, pnl; kwargs...)
+function read_comoment(f::F, est, ::Nothing, X::MatNum, pnl::Option{<:AssetPanel},
+                       state::SampleBufferState; kwargs...) where {F}
+    return folds_comoment(est, state) ? f(est) : f(est, X, pnl; dims = 1, kwargs...)
 end
-function read_comoment(f::F, est, w::ObsWeights, X::MatNum, pnl::Option{<:AssetPanel};
-                       kwargs...) where {F}
+function read_comoment(f::F, est, w::ObsWeights, X::MatNum, pnl::Option{<:AssetPanel},
+                       ::SampleBufferState; kwargs...) where {F}
     X, pnl = scenario_rows(w, X, pnl)
     return f(factory(est, w), X, pnl; dims = 1, kwargs...)
 end
@@ -1310,13 +1354,13 @@ Fold observations into a [`HighOrderPriorEstimator`](@ref), and pass them to its
 
 The estimator keeps no buffer. It builds `HighOrderPrior(; pr = pr, ...)` around the result of its embedded prior. The rows that `prior(pe)` with no data needs are the rows that the embedded prior holds. A buffer in this estimator is a second copy of the sample.
 
-The estimator always passes the fold to `pe.pe`, because that member holds the rows. An embedded prior that cannot fold refuses here, and names the wrapper that gives it a buffer. This refusal is correct, because the estimator has no rows of its own to give it. The factor observations go with the rows, as the batch verb passes `F` to the embedded prior. The tree of the embedded prior decides what to do with them. `pe.kte` and `pe.ske` go through [`fold_member`](@ref). `prior(pe)` with no data has rows for them, and it refits a co-moment that cannot fold. So `HighOrderPriorEstimator(; ske = Coskewness(; alg = SemiMoment()))` needs no wrapper, and it keeps one copy of the sample.
+The estimator always passes the fold to `pe.pe`, because that member holds the rows. An embedded prior that cannot fold refuses here, and names the wrapper that gives it a buffer. This refusal is correct, because the estimator has no rows of its own to give it. The factor observations go with the rows, as the batch verb passes `F` to the embedded prior. The tree of the embedded prior decides what to do with them. `pe.kte` and `pe.ske` go through [`fold_comoment`](@ref). `prior(pe)` with no data has rows for them, and it refits a co-moment that did not fold. So `HighOrderPriorEstimator(; ske = Coskewness(; alg = SemiMoment()))` needs no wrapper, and it keeps one copy of the sample.
 
 # Algorithm
 
- 1. At the first step, when `pe.pe` holds no state, refuse a member that holds one, with [`assert_cold_carry_entry`](@ref).
+ 1. At the first step, when `pe.pe` holds no state, refuse a member that holds one, with [`assert_cold_carry_entry`](@ref). Refuse a co-moment whose rule the step cannot keep, with [`assert_carry_members`](@ref).
  2. Fold the observations and `F` into `pe.pe` with [`partial_fit!`](@ref).
- 3. Fold the observations into `pe.kte` and `pe.ske` with [`fold_member`](@ref).
+ 3. Fold the observations into `pe.kte` and `pe.ske` with [`fold_comoment`](@ref), which leaves both as they are when the buffer of `pe.pe` has a cap.
  4. Rebuild the estimator with the three folded members through [`rebuild_struct`](@ref), and return it.
 
 # Arguments
@@ -1330,6 +1374,7 @@ The estimator always passes the fold to `pe.pe`, because that member holds the r
 
   - `pe.pe` folds. Otherwise the embedded prior refuses the fold, with an error that names the wrapper that gives it a buffer.
   - At the first step, no member holds a partial-fit state. The embedded prior holds the rows, and it starts with no rows. So a co-moment that holds a state at this step reads rows that the embedded prior does not hold. An `ArgumentError` that names the path of the state is thrown otherwise, see [`assert_cold_carry_entry`](@ref).
+  - At the first step, the rules of [`assert_carry_members`](@ref).
 
 # Returns
 
@@ -1339,17 +1384,114 @@ The estimator always passes the fold to `pe.pe`, because that member holds the r
 
   - [`HighOrderPriorEstimator`](@ref)
   - [`prior`](@ref)
-  - [`fold_member`](@ref)
+  - [`fold_comoment`](@ref)
   - [`assert_cold_carry_entry`](@ref)
   - [`supports_partial_fit`](@ref)
 """
 function partial_fit!(pe::HighOrderPriorEstimator, X::VecNum_MatNum,
                       F::Option{<:VecNum_MatNum} = nothing; kwargs...)
-    assert_cold_carry_entry(pe, online_entry_state(pe.pe), "HighOrderPriorEstimator")
+    cache = online_entry_state(pe.pe)
+    assert_cold_carry_entry(pe, cache, "HighOrderPriorEstimator")
+    assert_carry_members(pe, cache)
+    Xm, kw = comoment_step(X; kwargs...)
+    inner = partial_fit!(pe.pe, X, F; kwargs...)
+    state = prior_returns_buffer(inner)
     return rebuild_struct(pe,
-                          (; pe = partial_fit!(pe.pe, X, F; kwargs...),
-                           kte = fold_member(pe.kte, X; kwargs...),
-                           ske = fold_member(pe.ske, X; kwargs...)))
+                          (; pe = inner, kte = fold_comoment(pe.kte, state, Xm; kw...),
+                           ske = fold_comoment(pe.ske, state, Xm; kw...)))
+end
+"""
+    folds_comoment(est, state::SampleBufferState) -> Bool
+
+Answer whether the online step of a [`HighOrderPriorEstimator`](@ref) folds a co-moment.
+
+The state of a co-moment holds every observation that it folded, and it cannot drop one. A buffer with a cap drops its first rows. A co-moment that folds then reads a different sample from the mean and the covariance. For such a buffer, the step leaves each co-moment as it is, and [`prior`](@ref) with no data fits it over the rows of the buffer. The step and that call ask this one question, so both take the same answer.
+
+# Arguments
+
+  - `est`: The co-moment estimator, or `nothing`.
+  - `state`: The buffer of the embedded prior.
+
+# Returns
+
+  - `folds::Bool`: `true` when `est` folds and `state` has no cap.
+
+# Related
+
+  - [`fold_comoment`](@ref)
+  - [`read_comoment`](@ref)
+  - [`supports_partial_fit`](@ref)
+  - [`Online`](@ref)
+"""
+function folds_comoment(est, state::SampleBufferState)::Bool
+    return !isnothing(est) && isnothing(state.max_history) && supports_partial_fit(est)
+end
+"""
+    fold_comoment(est, state::SampleBufferState, X; kwargs...) -> typeof(est)
+
+Fold the observations of a step into a co-moment of a [`HighOrderPriorEstimator`](@ref), where the step folds it.
+
+# Arguments
+
+  - `est`: The co-moment estimator, or `nothing`.
+  - `state`: The buffer of the embedded prior, after the step.
+  - `X`: The observations of the step that a co-moment reads.
+  - `kwargs...`: The keywords of the fold, see [`comoment_step`](@ref).
+
+# Returns
+
+  - `est`: The folded co-moment when [`folds_comoment`](@ref) answers `true`, and `est` with no change otherwise.
+
+# Related
+
+  - [`folds_comoment`](@ref)
+  - [`partial_fit!`](@ref)
+"""
+function fold_comoment(est, state::SampleBufferState, X; kwargs...)
+    return folds_comoment(est, state) ? partial_fit!(est, X; kwargs...) : est
+end
+"""
+    comoment_step(x::VecNum; active_mask = nothing, kwargs...) -> Tuple{VecNum, NamedTuple}
+    comoment_step(X::MatNum; dims::Int = 1, active_mask = nothing, gaps = nothing, kwargs...)
+        -> Tuple{MatNum, NamedTuple}
+
+Give the observations and the keywords that the co-moments of a [`HighOrderPriorEstimator`](@ref) fold at a matrix step.
+
+The embedded prior records the implied volatilities, the estimation mask and the marks of a step. A co-moment folds the returns and the active mask alone, so the function drops every other keyword. A co-moment does not see an observation that `gaps` marks, as in the step over a [`ReturnsResult`](@ref).
+
+# Algorithm
+
+ 1. One observation: return it with its active mask.
+ 2. A matrix: orient it and its active mask to `observations × assets` with [`dims_oriented`](@ref). Return the rows that `gaps` does not mark with [`shared_series_member_rows`](@ref).
+
+# Arguments
+
+  - `x`, `X`: The observations of the step.
+  - `dims`: The dimension of `X` that holds the observations.
+  - `active_mask`: The active mask of the observations, or `nothing`.
+  - `gaps`: One mark for each observation, `true` at an observation with a Shared Series gap, or `nothing`.
+  - `kwargs...`: The other keywords of the step, which only the embedded prior reads.
+
+# Returns
+
+  - `(X′, kwargs′)`: The observations that a co-moment folds, and the keywords of its fold.
+
+# Related
+
+  - [`HighOrderPriorEstimator`](@ref)
+  - [`fold_comoment`](@ref)
+  - [`shared_series_member_rows`](@ref)
+"""
+function comoment_step(x::VecNum; active_mask::Option{<:AbstractVector{<:Bool}} = nothing,
+                       kwargs...)
+    return x, isnothing(active_mask) ? (;) : (; active_mask = active_mask)
+end
+function comoment_step(X::MatNum; dims::Int = 1,
+                       active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
+                       gaps::Option{<:AbstractVector{Bool}} = nothing, kwargs...)
+    X, A = dims_oriented(dims, X, active_mask)
+    kw = isnothing(A) ? (;) : (; active_mask = A)
+    return shared_series_member_rows(X, gaps; dims = 1, kw...)
 end
 """
     fold_prior_step(pe::HighOrderPriorEstimator, rd::ReturnsResult,
@@ -1357,13 +1499,13 @@ end
 
 Fold the observations of a [`ReturnsResult`](@ref) into a [`HighOrderPriorEstimator`](@ref). The method passes `rd` and its marks to the embedded prior.
 
-This is the method of [`fold_prior_step`](@ref) for an estimator that passes the fold on. [`partial_fit!`](@ref) over a `ReturnsResult` calls `fold_prior_step` for each prior. The outer prior keeps no rows, and its embedded prior keeps them. The route of the embedded prior decides which inputs of the step it accepts. The estimation mask and the Panel Fields get to it with no change, and it refuses each input that its route cannot accept. The estimator also folds `pe.kte` and `pe.ske` with [`fold_member`](@ref). These folds are exact, and they read the active mask alone, which [`step_active_kwargs`](@ref) gives. They fold the observations that `gaps` does not mark, as the members of a carry do, see [`shared_series_member_rows`](@ref).
+This is the method of [`fold_prior_step`](@ref) for an estimator that passes the fold on. [`partial_fit!`](@ref) over a `ReturnsResult` calls `fold_prior_step` for each prior. The outer prior keeps no rows, and its embedded prior keeps them. The route of the embedded prior decides which inputs of the step it accepts. The estimation mask and the Panel Fields get to it with no change, and it refuses each input that its route cannot accept. The estimator also folds `pe.kte` and `pe.ske` with [`fold_comoment`](@ref), when the buffer of the embedded prior has no cap. These folds are exact, and they read the active mask alone, which [`step_active_kwargs`](@ref) gives. They fold the observations that `gaps` does not mark, as the members of a carry do, see [`shared_series_member_rows`](@ref).
 
 # Algorithm
 
- 1. At the first step, when `pe.pe` holds no state, refuse a member that holds one, with [`assert_cold_carry_entry`](@ref).
+ 1. At the first step, when `pe.pe` holds no state, refuse a member that holds one, with [`assert_cold_carry_entry`](@ref). Refuse a co-moment whose rule the step cannot keep, with [`assert_carry_members`](@ref).
  2. Fold `rd` and `gaps` into `pe.pe` with [`fold_prior_step`](@ref).
- 3. Take the rows of `rd.X` that `gaps` does not mark, and the same rows of the active mask of `rd.pnl`, with [`shared_series_member_rows`](@ref). Fold them into `pe.kte` and `pe.ske` with [`fold_member`](@ref).
+ 3. Take the rows of `rd.X` that `gaps` does not mark, and the same rows of the active mask of `rd.pnl`, with [`shared_series_member_rows`](@ref). Fold them into `pe.kte` and `pe.ske` with [`fold_comoment`](@ref).
  4. Rebuild the estimator with its folded members, with `rebuild_struct`, and return it.
 
 # Arguments
@@ -1375,7 +1517,7 @@ This is the method of [`fold_prior_step`](@ref) for an estimator that passes the
 # Validation
 
   - Every condition that the fold of `pe.pe` over `rd` checks.
-  - The rule of [`assert_cold_carry_entry`](@ref) at the first step.
+  - The rules of [`assert_cold_carry_entry`](@ref) and of [`assert_carry_members`](@ref) at the first step.
 
 # Returns
 
@@ -1384,18 +1526,21 @@ This is the method of [`fold_prior_step`](@ref) for an estimator that passes the
 # Related
 
   - [`HighOrderPriorEstimator`](@ref)
-  - [`fold_member`](@ref)
+  - [`fold_comoment`](@ref)
   - [`step_active_kwargs`](@ref)
   - [`shared_series_member_rows`](@ref)
 """
 function fold_prior_step(pe::HighOrderPriorEstimator, rd::ReturnsResult,
                          gaps::Option{<:AbstractVector{Bool}})
-    assert_cold_carry_entry(pe, online_entry_state(pe.pe), "HighOrderPriorEstimator")
+    cache = online_entry_state(pe.pe)
+    assert_cold_carry_entry(pe, cache, "HighOrderPriorEstimator")
+    assert_carry_members(pe, cache)
     X, kw = shared_series_member_rows(rd.X, gaps; step_active_kwargs(rd.pnl)...)
+    inner = fold_prior_step(pe.pe, rd, gaps)
+    state = prior_returns_buffer(inner)
     return rebuild_struct(pe,
-                          (; pe = fold_prior_step(pe.pe, rd, gaps),
-                           kte = fold_member(pe.kte, X; kw...),
-                           ske = fold_member(pe.ske, X; kw...)))
+                          (; pe = inner, kte = fold_comoment(pe.kte, state, X; kw...),
+                           ske = fold_comoment(pe.ske, state, X; kw...)))
 end
 """
     prior(pe::HighOrderPriorEstimator; kwargs...)
@@ -1404,7 +1549,7 @@ Read a [`HighOrderPriorEstimator`](@ref) out of its fold, with no data matrix.
 
 The method reads the embedded prior first. A co-moment that folded gives its value from its state. The method refits a co-moment that did not fold, over the rows that the embedded prior folded, which [`prior_returns_buffer`](@ref) reads. When the embedded result gives the probabilities `w` of its scenarios, the method refits both co-moments under `w`, folded or not, because a state cannot read `w`. [`assemble_high_order_prior`](@ref) then builds the result, as in the batch method.
 
-The refit reads the folded rows, and not `pr.X`. `pr.X` holds the scenarios of the result of the embedded prior, and these are not always the folded rows. A Scenario Cap on the embedded prior keeps only the last rows. The scenario fill writes zeros into the first rows of an asset that starts to list late. The batch method fits both co-moments over every row that the caller passes, with the `NaN` entries. When the embedded result gives `w`, it fits them over the last `length(pr.w)` rows, with [`scenario_rows`](@ref). So in both cases a refit over `pr.X` gives a different value. Under an [`Online`](@ref) window, the buffer holds the last `max_history` rows, and the equal batch fit of that route uses the same window. The estimator keeps no copy of the rows, because the embedded prior holds them.
+The refit reads the folded rows, and not `pr.X`. `pr.X` holds the scenarios of the result of the embedded prior, and these are not always the folded rows. A Scenario Cap on the embedded prior keeps only the last rows. The scenario fill writes zeros into the first rows of an asset that starts to list late. The batch method fits both co-moments over every row that the caller passes, with the `NaN` entries. When the embedded result gives `w`, it fits them over the last `length(pr.w)` rows, with [`scenario_rows`](@ref). So in both cases a refit over `pr.X` gives a different value. Under an [`Online`](@ref) window, the buffer holds the last `max_history` rows, and the equal batch fit of that route uses the same window. No co-moment folds then, so the method refits both over the window, and every moment of the result reads the same rows. The estimator keeps no copy of the rows, because the embedded prior holds them.
 
 # Mathematical definition
 
@@ -1427,10 +1572,13 @@ The equality holds for the embedded result and for every co-moment, both the co-
  1. Read the embedded result `pr` out of `pe.pe` with [`prior`](@ref).
  2. Read the rows that the embedded prior folded, with [`prior_returns_buffer`](@ref). Drop the rows of a Shared Series gap with [`shared_series_buffer`](@ref), as the embedded prior and the members that fold drop them. A member that refits drops the fixed observation weights of the same rows, through [`buffer_refit_member`](@ref). Read the rows that remain with [`sample_buffer`](@ref), and call them `X`.
  3. Rebuild the Asset Panel of the rows from the same buffer with [`buffer_asset_panel`](@ref), and call it `pnl`. The batch method gives `rd.pnl` to both co-moments in the same way.
- 4. Read `kt` out of `pe.kte` with [`read_comoment`](@ref) under `pr.w`. It refits the member over `X` and `pnl` when the member did not fold, and under `pr.w` when `pr.w` is not `nothing`.
- 5. Read `sk` and `V` out of `pe.ske` with [`read_comoment`](@ref), in the same way.
- 6. Build the result with [`assemble_high_order_prior`](@ref).
- 7. Record in the result the returns source that `pe` states, with [`stamp_returns_source`](@ref), and return it.
+ 4. Cut `X` and `pnl` to the rows that `pr.w` weighs, with [`scenario_rows`](@ref).
+ 5. When a co-moment needs more rows than `X` holds, by [`high_order_rows_message`](@ref), go to step 9 with that cause.
+ 6. Read `kt` out of `pe.kte` with [`read_comoment`](@ref) under `pr.w`. It refits the member over `X` and `pnl` when [`folds_comoment`](@ref) answers `false`, and under `pr.w` when `pr.w` is not `nothing`. Read `sk` and `V` out of `pe.ske` in the same way. When a refit raises a [`SingularFitError`](@ref), go to step 9 with its message.
+ 7. When the co-moments price no asset, by [`comoment_no_asset_message`](@ref), refuse rows that cover no asset with [`assert_comoments_cover_an_asset`](@ref). Go to step 9 with the cause when the rows cover an asset or no co-moment refuses them.
+ 8. Build the result with [`assemble_high_order_prior`](@ref), and go to step 10.
+ 9. Take the `NaN` estimate of [`high_order_no_asset_prior`](@ref), which warns with the cause, as the batch method does.
+10. Record in the result the returns source that `pe` states, with [`stamp_returns_source`](@ref), and return it.
 
 # Arguments
 
@@ -1442,6 +1590,7 @@ The equality holds for the embedded result and for every co-moment, both the co-
   - Each condition that `prior(pe.pe)` with no data checks.
   - Each condition that [`prior_returns_buffer`](@ref) refuses.
   - Each condition that [`scenario_rows`](@ref) refuses.
+  - The rules of [`assert_comoments_cover_an_asset`](@ref), when the co-moments price no asset.
 
 # Returns
 
@@ -1452,7 +1601,7 @@ The equality holds for the embedded result and for every co-moment, both the co-
   - [`HighOrderPriorEstimator`](@ref)
   - [`assemble_high_order_prior`](@ref)
   - [`read_comoment`](@ref)
-  - [`read_member`](@ref)
+  - [`folds_comoment`](@ref)
   - [`prior_returns_buffer`](@ref)
   - [`buffer_asset_panel`](@ref)
   - [`partial_fit!`](@ref)
@@ -1466,12 +1615,30 @@ function prior(pe::HighOrderPriorEstimator; kwargs...)
     # (#1960).
     kte = buffer_refit_member(pe.kte, state)
     ske = buffer_refit_member(pe.ske, state)
-    X = sample_buffer(buf)
-    pnl = buffer_asset_panel(buf)
-    kt = read_comoment(cokurtosis, kte, pr.w, X, pnl; kwargs...)
-    sk, V = read_comoment(coskewness, ske, pr.w, X, pnl; kwargs...)
-    eoc = high_order_moment_counts(ske, kte, pr.w, scenario_rows(pr.w, X, pnl)[1],
-                                   size(pr.X, 1); kwargs...)
+    X, pnl = scenario_rows(pr.w, sample_buffer(buf), buffer_asset_panel(buf))
+    # Each cause of the `NaN` estimate of the batch fit gives it here too (#2604, #2646, #2647).
+    msg = high_order_rows_message(kte, ske, X, pnl; kwargs...)
+    if !isnothing(msg)
+        return stamp_returns_source(high_order_no_asset_prior("HighOrderPriorEstimator",
+                                                              msg, @log_id(), pr), pe)
+    end
+    kt, (sk, V) = try
+        read_comoment(cokurtosis, kte, pr.w, X, pnl, state; kwargs...),
+        read_comoment(coskewness, ske, pr.w, X, pnl, state; kwargs...)
+    catch err
+        if !(isa(err, SingularFitError))
+            rethrow()
+        end
+        return stamp_returns_source(high_order_no_asset_prior("HighOrderPriorEstimator",
+                                                              err.msg, @log_id(), pr), pe)
+    end
+    msg = comoment_no_asset_message(sk, kt, size(X, 2))
+    if !isnothing(msg)
+        assert_comoments_cover_an_asset(kte, ske, X, pnl)
+        return stamp_returns_source(high_order_no_asset_prior("HighOrderPriorEstimator",
+                                                              msg, @log_id(), pr), pe)
+    end
+    eoc = high_order_moment_counts(ske, kte, pr.w, X, size(pr.X, 1); kwargs...)
     return stamp_returns_source(assemble_high_order_prior(pe, pr, kt, sk, V, eoc), pe)
 end
 

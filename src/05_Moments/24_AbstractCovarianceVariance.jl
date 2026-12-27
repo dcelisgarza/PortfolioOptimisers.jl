@@ -255,7 +255,7 @@ Where:
   - $(arg_dict[:ce])
   - $(arg_dict[:X])
   - $(arg_dict[:dims])
-  - `kwargs...`: More keyword arguments for the variance estimator. The method cuts `iv`, `active_mask` and `estimation_mask` to the rows of each fit. It passes every other keyword unchanged, so an estimator that takes another keyword with one entry for each observation must override this method.
+  - `kwargs...`: More keyword arguments for the variance estimator. The method cuts `iv`, `active_mask`, `estimation_mask` and a matrix `groups` to the rows of each fit. A call with `groups` gives a `NaN` row where the fit has no Known Group to read, with no message. It passes every other keyword unchanged, so an estimator that takes another keyword with one entry for each observation must override this method.
 
 # Validation
 
@@ -295,13 +295,22 @@ function variance_series(ce::StatsBase.CovarianceEstimator, X::MatNum; dims::Int
     return variance_series(library_covariance_estimator(ce), X; dims = dims, kwargs...)
 end
 """
-    reads_active_mask(ce::StatsBase.CovarianceEstimator) -> Bool
+    reads_active_mask(est::Union{StatsBase.CovarianceEstimator,
+                                 AbstractExpectedReturnsEstimator, CoskewnessEstimator,
+                                 CokurtosisEstimator}) -> Bool
+    reads_active_mask(est::Union{SimpleExpectedReturns{<:Any, <:CoveragePolicy},
+                                 Coskewness{<:Any, <:Any, <:Any, <:Any, <:CoveragePolicy},
+                                 Cokurtosis{<:Any, <:Any, <:Any, <:Any, <:CoveragePolicy}}) -> Bool
+    reads_active_mask(me::Union{ExpWeightedExpectedReturns, PriorExpectedReturns}) -> Bool
+    reads_active_mask(me::PriceLevelExpectedReturns) -> Bool
     reads_active_mask(ce::Union{Covariance{<:Any, <:Any, <:Any, <:Any, <:CoveragePolicy},
                                 SimpleVariance{<:Any, <:Any, <:Any, <:CoveragePolicy}}) -> Bool
     reads_active_mask(ce::Union{ExpWeightedVariance, ExpWeightedCovariance}) -> Bool
     reads_active_mask(ce::Union{RegimeAdjustedExpWeightedVariance,
                                 RegimeAdjustedExpWeightedCovariance}) -> Bool
-    reads_active_mask(ce::Union{WindowedVariance, WindowedCovariance}) -> Bool
+    reads_active_mask(est::Union{WindowedVariance, WindowedCovariance,
+                                 WindowedExpectedReturns, WindowedCoskewness,
+                                 WindowedCokurtosis}) -> Bool
     reads_active_mask(ce::PortfolioOptimisersCovariance) -> Bool
     reads_active_mask(ce::GeodesicShrinkageCovariance) -> Bool
     reads_active_mask(ce::GraphicalLassoCovariance) -> Bool
@@ -309,7 +318,9 @@ end
     reads_active_mask(re::Union{StepwiseRegression, DimensionReductionRegression,
                                 TargetRegression}) -> Bool
 
-Answer whether `ce` is a mask-aware estimator: whether the Asset Panel method of its variance reads the active mask itself, and not the Coverage Universe of the window.
+Answer whether `est` is a mask-aware estimator: whether the Asset Panel method of its verb reads the active mask itself, and not the Coverage Universe of the window. The verb of a covariance or a variance estimator is the variance. The verb of an expected returns estimator is the mean, and that of a co-moment estimator is the co-moment.
+
+An expected returns estimator or a co-moment estimator with a [`CoveragePolicy`](@ref) answers `true`. An [`ExpWeightedExpectedReturns`](@ref) answers `true`, and so does a [`PriceLevelExpectedReturns`](@ref) whose statistic folds. A [`PriorExpectedReturns`](@ref) gives the whole window to its prior, which reduces it where a member needs that, so it answers `true` too. The read of a folded prior asks them through [`refuses_empty_coverage`](@ref).
 
 A time-series regression estimator answers whether its method `regression(re, X, F)` takes the keyword `active_mask`. [`regression(re::AbstractTimeSeriesRegressionEstimator, rd::ReturnsResult)`](@ref) gives the active mask of the Asset Panel of `rd` only to such an estimator. The fallback answers `false`, so a regression of your own with no keyword fits a panel with a mask as before. [`StepwiseRegression`](@ref), [`DimensionReductionRegression`](@ref) and [`TargetRegression`](@ref) answer `true`. They fit each asset on the cells that [`asset_fit_rows`](@ref) gives.
 
@@ -319,7 +330,7 @@ A plain estimator takes the reduce-and-expand root of [`Statistics.cov(ce::Abstr
 
 # Arguments
 
-  - $(arg_dict[:ce])
+  - `est`, `ce`, `me`: The moment estimator.
   - `re`: The time-series regression estimator.
 
 # Returns
@@ -334,8 +345,15 @@ A plain estimator takes the reduce-and-expand root of [`Statistics.cov(ce::Abstr
   - [`CoveragePolicy`](@ref)
   - [`asset_fit_rows`](@ref)
 """
-function reads_active_mask(::StatsBase.CovarianceEstimator)
+function reads_active_mask(::Union{StatsBase.CovarianceEstimator,
+                                   AbstractExpectedReturnsEstimator, CoskewnessEstimator,
+                                   CokurtosisEstimator})
     return false
+end
+function reads_active_mask(::Union{SimpleExpectedReturns{<:Any, <:CoveragePolicy},
+                                   Coskewness{<:Any, <:Any, <:Any, <:Any, <:CoveragePolicy},
+                                   Cokurtosis{<:Any, <:Any, <:Any, <:Any, <:CoveragePolicy}})
+    return true
 end
 """
     fit_rows_message(est, X::MatNum, pnl::Option{<:AssetPanel} = nothing;
@@ -347,7 +365,7 @@ end
 
 Return the cause when a moment estimator cannot fit the observations of a window, and `nothing` when it can.
 
-Some estimators need more observations than the window holds. A robust scatter of `p` assets needs more than `p` observations, see [`robust_rows_message`](@ref), and the Bodnar-Okhrin-Parolya shrunk mean needs more observations than assets. A direct call of such an estimator raises a named error.
+Some estimators need more observations than the window holds. A robust scatter of `p` assets needs more than `p` observations, see [`robust_rows_message`](@ref). The Bodnar-Okhrin-Parolya shrunk mean needs more observations than assets, where all the constant assets count as one. A direct call of such an estimator raises a named error.
 
 A prior that holds the estimator reads this function before its fit. Over such a window, it returns the `NaN` estimate with a warning that states the cause, through [`warned_no_asset_prior`](@ref). A solve over the prior then fails, and its fallback chain runs. An [`EmpiricalPrior`](@ref) reads it over its members, in the batch fit and in the read of its fold, so the two agree. A [`HighOrderPriorEstimator`](@ref) and a [`HighOrderFactorPriorEstimator`](@ref) read it over their coskewness and cokurtosis estimators, see [`high_order_rows_message`](@ref).
 
@@ -636,6 +654,73 @@ function variance_count(ce::GeneralCovariance{<:StatsBase.SimpleCovariance}, X::
                                          corrected = ce.ce.corrected), X, amsk)
 end
 """
+    restarts_history(ce::StatsBase.CovarianceEstimator) -> Bool
+    restarts_history(ce::Union{Covariance, SimpleVariance}) -> Bool
+    restarts_history(ce::Union{GeneralCovariance, PortfolioOptimisersCovariance,
+                               CorrelationCovariance, ImpliedVolatility}) -> Bool
+    restarts_history(ce::Union{WindowedVariance, WindowedCovariance}) -> Bool
+    restarts_history(ce::Union{GeodesicShrinkageCovariance, GraphicalLassoCovariance}) -> Bool
+    restarts_history(ce::BlockDiagonalCovariance) -> Bool
+    restarts_history(cvg::Nothing) -> Bool
+    restarts_history(cvg::CoveragePolicy) -> Bool
+    restarts_history(alg::AbstractCoverageAlgorithm) -> Bool
+    restarts_history(alg::Union{DecayCoverage, ExpireCoverage}) -> Bool
+
+Answer whether `ce` reads the observations of an asset after its last inactive row alone.
+
+A caller that counts or refits the observations of an estimator must take the rows that the estimator itself reads. An estimator that restarts the history of an asset at an inactive row reads no return from before it. An estimator that keeps the history reads each finite return at an active row, on the two sides of an inactive stretch.
+
+# Interfaces
+
+The fallback answers `true`, the safe answer. The rows after the last inactive one are in the fit of each of the two kinds of estimator. A caller with a wrong `true` thus leaves out observations that the estimator reads. No number of the estimator changes.
+
+A wrong `false` is the worse error. It counts observations that the estimator dropped. A caller can then take a placeholder for an estimate, or fit a pair on the returns of an earlier listing.
+
+Add a method that returns `false` for an estimator of your own that keeps the history of an asset over an inactive stretch. Do the same for an [`AbstractCoverageAlgorithm`](@ref) of your own.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. Any other estimator: `true`. It is the answer of [`ExpWeightedCovariance`](@ref) and [`RegimeAdjustedExpWeightedCovariance`](@ref), whose recursion restarts at an inactive row. An estimator that reads no active mask can refuse a sample with an inactive cell, or reduce an Asset Panel to its Coverage Universe. Each of its assets is then active at each row, and the two answers name the same rows. It can also ignore the keyword `active_mask`, as [`DistanceCovariance`](@ref) does, and read every row. The answer `true` then leaves out rows that it reads.
+ 2. [`Covariance`](@ref) or [`SimpleVariance`](@ref): the answer of its field `cvg`. `nothing` is an estimator that reads no active mask, as in step 1. A [`CoveragePolicy`](@ref) gives the answer of its field `alg`. It is `false` for [`DecayCoverage`](@ref) and [`ExpireCoverage`](@ref), which keep the history. It is `true` for [`ResetCoverage`](@ref) and for an algorithm of the caller.
+ 3. A wrapper: the answer of its inner estimator, which reads the rows.
+
+# Arguments
+
+  - $(arg_dict[:ce])
+  - `cvg`: The coverage policy of the estimator, or `nothing`.
+  - `alg`: The coverage algorithm of the policy.
+
+# Returns
+
+  - `flag::Bool`: `true` when the estimator reads no row up to the last inactive one of an asset.
+
+# Related
+
+  - [`variance_count`](@ref)
+  - [`reads_active_mask`](@ref)
+  - [`shared_row_sample`](@ref)
+  - [`coverage_inactive_block!`](@ref)
+"""
+function restarts_history(::Union{StatsBase.CovarianceEstimator, AbstractCoverageAlgorithm,
+                                  Nothing})
+    return true
+end
+function restarts_history(::Union{DecayCoverage, ExpireCoverage})
+    return false
+end
+function restarts_history(cvg::CoveragePolicy)
+    return restarts_history(cvg.alg)
+end
+function restarts_history(ce::Union{Covariance, SimpleVariance})
+    return restarts_history(ce.cvg)
+end
+function restarts_history(ce::Union{GeneralCovariance, PortfolioOptimisersCovariance,
+                                    CorrelationCovariance, ImpliedVolatility})
+    return restarts_history(ce.ce)
+end
+"""
     effective_observation_count(ce::StatsBase.CovarianceEstimator, X::MatNum; kwargs...) -> Real
     effective_observation_count(me::AbstractExpectedReturnsEstimator, X::MatNum; kwargs...) -> Real
     effective_observation_count(ce, state::AbstractPartialFitState = partial_fit_cache(ce);
@@ -791,4 +876,4 @@ end
 function Statistics.std(ve::AbstractVarianceEstimator)
     return Statistics.std(ve, partial_fit_cache(ve))
 end
-public effective_observation_count, reads_active_mask, fit_rows_message
+public effective_observation_count, reads_active_mask, restarts_history, fit_rows_message

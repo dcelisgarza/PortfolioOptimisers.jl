@@ -12,7 +12,6 @@ assert_internal_optimiser(::NaiveOptimisationEstimator)
 assert_external_optimiser(::NaiveOptimisationEstimator)
 naive_optimiser_td_defaults
 assert_external_optimiser(opt::InverseVolatility)
-failed_hold_weights
 CoverFixedPointFit
 cover_fixed_point
 coverage_finaliser_reduction

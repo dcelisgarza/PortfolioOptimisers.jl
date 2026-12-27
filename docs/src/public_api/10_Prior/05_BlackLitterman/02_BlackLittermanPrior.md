@@ -11,6 +11,7 @@ VarianceRatioConstants
 constant_variance_ratios
 BlackLittermanPrior
 prior(pe::BlackLittermanPrior, X::MatNum, F::Option{<:MatNum} = nothing, pnl::Option{<:AssetPanel} = nothing; dims::Int = 1, strict::Bool = false, kwargs...)
+PortfolioOptimisers.fold_prior_step(pe::BlackLittermanPrior, rd::ReturnsResult, gaps::PortfolioOptimisers.Option{<:AbstractVector{Bool}})
 ```
 
 ## References
