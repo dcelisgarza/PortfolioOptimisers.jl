@@ -171,6 +171,15 @@
     `AbstractFixedFitRule` joined with its `# Interfaces` section on 2026-12-15 (issue #2750,
     the maintainer's ruling of 2026-12-14): `TakePilotIntensity` subtypes
     it, and the field `fixed_fit` of an `OracleIntensity` holds one of them or `nothing`.
+    `AbstractLinkThreshold` and `AbstractBlockCorrelation` joined with their `# Interfaces`
+    sections on 2026-12-23 (issue #3006): `AdaptiveLinkThreshold` subtypes the first, and the
+    field `t` of a `CorrelationLinks` holds it or a number. `PairwiseRows` and `JointRows`
+    subtype the second, and the field `bcor` of a `BlockDiagonalCovariance` holds one of them
+    or `nothing`. `AbstractUnfittedPairRule` joined with them: `KeepInnerEntry` and
+    `StatedCorrelation` subtype it, and the field `unfitted` of the two rules holds one.
+    `AbstractLinkCountRule` joined with them too: `SharedObservationCount` and
+    `OwnObservationCount` subtype it, and the field `count` of an `AdaptiveLinkThreshold`
+    holds one.
     `ScaleCeilingAction` joined with its `# Interfaces` section on 2026-12-16 (issue #2850,
     the maintainer's ruling on J2): `RefuseScaleCeiling` and `RaiseScaleCeiling` subtype it,
     and the field `kceil` of a `JuMPOptimiser` holds one of them or `nothing`.
@@ -184,6 +193,12 @@
     `AbstractConstantChoiceRule` joined with its `# Interfaces` section on 2026-12-23 (issue
     #2975, the maintainer's ruling): `PendingConstantChoice` and `EmptyConstantChoice` subtype
     it, and the field `constant` of a `PinnedChoice` holds one of them.
+    `AbstractConstantSeriesRule` joined with its `# Interfaces` section on 2026-12-25 (issue
+    #3071, the maintainer's ruling): `PriceRatioRoundOff` and `EntryCountRoundOff` subtype
+    it, and the field `constant` of a `DoubleBootstrap` holds one of them.
+    `CrossValidationEstimator` joined with its `# Interfaces` section on 2026-12-24 (issues #2984
+    and #3013): the section names the two optional answers that a scheme of a caller gives to the
+    calibration of a `TargetReturnForecast`.
     They are held to their own list for the same reason — public is API too.
     =#
     #! format: off
@@ -195,6 +210,7 @@
         :AbstractAssetScorer,
         :AbstractAssetSelector,
         :AbstractBins,
+        :AbstractBlockCorrelation,
         :AbstractBookRestart,
         :AbstractBootstrapDraws,
         :AbstractBranchOrder,
@@ -207,7 +223,9 @@
         :AbstractCompactRadiusAlgorithm,
         :AbstractConcentrationAlgorithm,
         :AbstractConfidenceUpdate,
+        :AbstractConstantAssetRule,
         :AbstractConstantChoiceRule,
+        :AbstractConstantSeriesRule,
         :AbstractConstantViewRule,
         :AbstractConstraintEstimator,
         :AbstractConstraintResult,
@@ -263,12 +281,14 @@
         :AbstractHighOrderPriorEstimator,
         :AbstractHighOrderPriorEstimator_Factor,
         :AbstractHolidayPairRule,
+        :AbstractHurdleTarget,
         :AbstractPairVarianceRule,
         :AbstractIndefiniteBlockRule,
         :AbstractJointFitRule,
         :AbstractLearningRateSchedule,
         :AbstractLevelRecursion,
         :AbstractLeverageOneMask,
+        :AbstractLinkThreshold,
         :AbstractLinkage,
         :AbstractLongRunForm,
         :AbstractLongRunKernel,
@@ -276,6 +296,7 @@
         :AbstractLowOrderPriorEstimator_AssetFactor,
         :AbstractLowOrderPriorEstimator_Factor,
         :AbstractMinimumCovarianceDeterminantAlgorithm,
+        :AbstractMatrixPenalty,
         :AbstractMatrixProcessingAlgorithm,
         :AbstractMatrixProcessingEstimator,
         :AbstractMatrixSquareRootAlgorithm,
@@ -307,6 +328,8 @@
         :AbstractPatternMatchSelector,
         :AbstractPeel,
         :AbstractPenalisedRegressionTarget,
+        :AbstractPenaltyPlacement,
+        :AbstractPenaltyScale,
         :AbstractPenaltyStrength,
         :AbstractPhylogenyFeatureAlgorithm,
         :AbstractPipelineEstimator,
@@ -321,6 +344,8 @@
         :AbstractPricesPreprocessingEstimator,
         :AbstractPricesPreprocessingResult,
         :AbstractPricesResult,
+        :AbstractMaskRecord,
+        :AbstractPriorStepRule,
         :AbstractPriorEstimator,
         :AbstractPriorResult,
         :AbstractPriorUncertaintySetEstimator,
@@ -361,6 +386,7 @@
         :AbstractSparsePortfolioAlgorithm,
         :AbstractStepWeighting,
         :AbstractStrengthDivergence,
+        :AbstractStrengthSelection,
         :AbstractSubsetShrinkageIntensity,
         :AbstractSubspaceShareTest,
         :AbstractSystematicRepair,
@@ -373,6 +399,8 @@
         :AbstractUncertaintySetClass,
         :AbstractUncertaintySetEstimator,
         :AbstractUncertaintySetResult,
+        :AbstractUnfittedPairRule,
+        :AbstractLinkCountRule,
         :AbstractUnfittedReturnMask,
         :AbstractUnknownEntryRule,
         :AbstractUnpenalisedRegressionTarget,
@@ -393,6 +421,7 @@
         :BootstrapUncertaintySetEstimator,
         :CokurtosisEstimator,
         :CoskewnessEstimator,
+        :CrossValidationEstimator,
         :CrossValidationSearchScorer,
         :CustomExpectedReturnsValueAlgorithm,
         :CustomJuMPConstraint,

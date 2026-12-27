@@ -672,10 +672,18 @@ function mcd_intensity(rule::ConditionNumberIntensity, W::MatNum,
 end
 function mcd_intensity(::SphericityIntensity, W::MatNum, idx::AbstractVector{<:Integer},
                        ::Number, fixed::Bool)
-    n, p = size(W)
+    p = size(W, 2)
     D = fixed ? W : W .- Statistics.median(W; dims = 1)
-    g = sphericity(spatial_sign_scatter(D, observation_weight_vector(W, nothing)), n)
-    b = (g + p) / (length(idx) - !fixed)
+    wt = observation_weight_vector(D, nothing)
+    # The scatter leaves out the observations at the centre, and so do its count and the count
+    # of the subset about a fixed centre (#3011). A subset mean moves, so it counts every one.
+    v = away_weights(D, wt)
+    g = sphericity(spatial_sign_scatter(D, wt), count(!iszero, v))
+    h = fixed ? count(i -> !iszero(v[i]), idx) : length(idx) - 1
+    if iszero(h)
+        return one(g)
+    end
+    b = (g + p) / h
     return b / (g - 1 + b)
 end
 """

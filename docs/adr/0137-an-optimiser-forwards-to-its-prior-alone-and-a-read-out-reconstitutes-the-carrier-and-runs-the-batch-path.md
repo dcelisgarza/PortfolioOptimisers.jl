@@ -360,3 +360,64 @@ refusal into an `OptimisationFailure` (ADR 0117, amendment of #2503).
   `read_folded_prior` puts a `LowOrderPrior` with `NaN` at every entry in `pe`. The solve meets
   the `NoInvestableAssetError` of `investable_mask` inside `optimise`, and the fallback chain
   runs, as in the batch solve over the same window.
+
+## Amendment (2026-12-22, #2861)
+
+[#2861](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/2861) lets the fold loop take a schedule
+on `pe` and a schedule of optimisers: it fits a new entry again from the rows of the fold. The refusal
+in *What the step refuses, and why* stays for a step taken by hand. The amendment of
+that date to
+[ADR 0140](0140-a-walk-forward-declares-its-fold-fit-and-the-online-arm-threads-the-estimator-from-a-cold-start.md)
+holds the rule.
+
+## Amendment (2026-12-24, #3070): the step takes an estimation mask that differs from the active mask
+
+The refusal of *An estimation mask narrower than the active mask* is withdrawn. Three facts changed
+after the decision. The fold of a regime-adjusted covariance takes both masks. The state of a refit
+records both. An `EmpiricalPrior` can hold, in `me`, a prior that reads the estimation mask.
+
+- **The carry of `EmpiricalPrior` records the mask that a member reads.** `reads_estimation_mask(est)`
+  answers from the tree, as the other questions of the step do. A Descriptor that reads the market
+  return is a reader, because the mean of that return runs over the estimation universe. The field `mask_record` of the prior
+  states the rule. `nothing`, the default, records the estimation mask only when a member that the call
+  with no data fits again reads it, so a plain prior stores one mask, as before. A covariance that folds
+  keeps what it read, and stores no mask either. `RecordEstimationMask()` records it at each step.
+- **A covariance folds the masks of its batch fit.** `fold_mask_keywords` gives them, for the carry
+  and for the step of `covariance_forecast_evaluation`.
+- **The step of an optimiser records the mask for the optimisers that the head holds.** `optimise(opt)`
+  gives the rebuilt panel to the fallback of a head and to the inner optimisers of a meta-optimiser.
+  Each fits a prior of its own, and that prior can read the estimation mask.
+  `members_read_estimation_mask` asks the head, because the bundle of a JuMP head or of a hierarchical
+  head does not see the fallback. When the answer is `true`, the step sets
+  `RecordEstimationMask()` on a prior that folds the raw returns. A context that keeps the raw rows
+  records the mask itself. That is the case under `ExcessSource()`, for a head with no prior and for a
+  `Blend`. A head with no such member pays one question.
+- **A schedule that is a function counts as a reader.** `TimeDependent(ctx -> opt)` gives its value at
+  the fold, after the step. No code can find out which estimator it gives. So the step records the mask,
+  and the cost is one stored mask. The other answer, `false`, gave the resolved member a copy of the active
+  mask, and thus a wrong universe with no message. A vector schedule answers for each entry.
+- **A `Pipeline` asks each step that does not own the rows.** `fit(pipe)` with no data runs them all over
+  the rebuilt returns data, before the owner and after it. A step answers at each depth: a nested
+  `Pipeline` for its own steps, a `Blend` for its members, and the scorer of a selector for its optimiser
+  and its grid. A callable step gets the whole context, so it counts as a reader too. An optimiser that owns the rows gets the answer beside that of its own
+  members.
+- **A carry read refuses only for a plain member.** The amendment of #2513 refused every mean and
+  covariance with no finite entry over rows that cover no asset. A mask-aware member takes the whole
+  window, and its batch fit refuses none (ADR 0117). On a day with no listed asset, an exponentially
+  weighted prior thus gave `NaN` in batch, and its read raised an `IsEmptyError`.
+  `refuses_empty_coverage` asks the member, through `reads_active_mask`, which now answers for the
+  expected returns and the co-moments too. The read of a `HighOrderPriorEstimator` refuses the same
+  rows for a plain co-moment, and gives the `NaN` estimate of its batch fit for each other cause.
+- **No other field reads the mask.** A clustering estimator and an uncertainty set get the returns with
+  no panel, in batch and online.
+- **The head of an online portfolio selection refuses the mask.** Its buffer records the active mask
+  alone, and its rule reads that buffer at each row. So it refuses a mask that a member of the rule
+  or the Allocation Set of the fold reads, with the batch fit as the cure. A fee reads no mask. Its fallback steps itself, and gets both masks.
+  A fallback that holds a Step Schedule (#2861) does not step. The head keeps its rows, with the
+  estimation mask when an entry can read it.
+
+The other form was a record of both masks at each step. A plain prior would then store a second mask
+of the whole stream that nothing reads. A refusal of a member that reads an unrecorded mask was the
+first form of the step of an optimiser. The head can answer before it folds, so the step records the
+mask, and no call fails. Option 5 above does not return: each member gets the masks that
+its own batch fit reads, so no plain member meets a keyword that it does not take.

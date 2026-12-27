@@ -251,8 +251,13 @@ end
 function n_splits(ccv::CombinatorialCrossValidation, ::Option{<:Prices_RR} = nothing)
     return n_splits(ccv.n_folds, ccv.n_test_folds)
 end
-function calibration_fold_count(ccv::CombinatorialCrossValidation, ::ReturnsResult)::Integer
-    return ccv.n_folds
+function calibrates_out_of_fold(ccv::CombinatorialCrossValidation, rd::ReturnsResult)::Bool
+    (; n_folds, n_test_folds, purged_size, embargo_size) = ccv
+    s = div(cv_nobs(rd), n_folds)
+    # A training fold between two test folds loses the purge on both sides. With more test folds
+    # than training folds, a split can have no other training fold.
+    sides = n_test_folds > n_folds - n_test_folds ? 2 : 1
+    return s >= 2 && s > sides * purged_size + embargo_size
 end
 """
     n_test_paths(n_folds, n_test_folds)

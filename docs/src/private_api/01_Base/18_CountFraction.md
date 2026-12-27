@@ -12,6 +12,7 @@ Real_CountFraction_VecReal_CountFraction
 fraction_floor
 fraction_ceil
 fraction_round
+round_count
 fraction_count
 show_fields(::FractionOf)
 cardinality_cap

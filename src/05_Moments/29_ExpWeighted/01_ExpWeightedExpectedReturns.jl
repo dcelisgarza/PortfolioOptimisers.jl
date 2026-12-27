@@ -219,7 +219,7 @@ julia> pe.me.window
                                         rounding::RoundingMode = RoundNearestTiesUp)
         assert_unit_interval(decay, :decay)
         if isnothing(min_obs)
-            min_obs = round(Int, max(1, decay_half_life(decay)), rounding)
+            min_obs = round_count(max(1, decay_half_life(decay)), rounding)
         end
         assert_nonempty_gt0_finite_val(min_obs, :min_obs)
         return new{typeof(decay), typeof(min_obs), typeof(debias), typeof(cache)}(decay,
@@ -824,6 +824,9 @@ end
 # An exponentially weighted recursion folds in every configuration (see
 # [`supports_partial_fit`](@ref)).
 function supports_partial_fit(::ExpWeightedExpectedReturns)
+    return true
+end
+function reads_active_mask(::ExpWeightedExpectedReturns)
     return true
 end
 public zero_start_mean

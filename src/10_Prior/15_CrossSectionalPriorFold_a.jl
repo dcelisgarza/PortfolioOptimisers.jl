@@ -375,38 +375,43 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Appends the observations of a step to the carried panel rows, and returns the rows that the exposures of the step read.
 
-The Descriptors of a batch fit read `iv` and `ivpa` off the returns data, so the rows carry them. A row of `iv` belongs to the observation of the same row, so it is appended with the returns. `ivpa` has no observation axis, so the first step pins it.
+The Descriptors of a batch fit read `iv` and `ivpa` off the returns data, so the rows carry them. A row of `iv` belongs to the observation of the same row, so it is appended with the returns. `ivpa` has no observation axis, so the first step pins it. A Return Forecast can read the timestamps, as [`forecast_timestamps`](@ref) answers, and the rows carry them for it alone.
 
 # Arguments
 
   - `win`: The carried rows, or `nothing` before the first step.
   - `rd`: The returns data of the step.
   - `xk`: The Exogenous Series of the step, `(; ne, E)` as [`exogenous_step_kwargs`](@ref) answers when the prior reads it, or an empty `NamedTuple`.
+  - `ts`: The timestamps of the step when the Return Forecast of the prior reads them, or `nothing`.
 
 # Validation
 
   - `win.iv` and `rd.iv` are both `nothing`, or neither is, as [`assert_buffer_presence_agreement`](@ref) checks. An `ArgumentError` is thrown otherwise.
+  - `win.ts` and `ts` are both `nothing`, or neither is, as [`assert_buffer_presence_agreement`](@ref) checks. An `ArgumentError` is thrown otherwise.
   - `rd.ivpa` equals `win.ivpa`, as [`assert_pinned_value`](@ref) checks. An `ArgumentError` is thrown otherwise.
 
 # Returns
 
-  - `rd::ReturnsResult`: The carried rows followed by the rows of the step, with the returns, the Asset Panel, `iv`, `ivpa` and the series of `xk` alone.
+  - `rd::ReturnsResult`: The carried rows followed by the rows of the step. They hold the returns, the Asset Panel, `iv`, `ivpa`, `ts` and the series of `xk` alone.
 
 # Related
 
   - [`cross_sectional_carry_fold`](@ref)
 """
-function cross_sectional_window_append(::Nothing, rd::ReturnsResult, xk::NamedTuple)
-    return ReturnsResult(; nx = rd.nx, X = rd.X, pnl = rd.pnl, iv = rd.iv, ivpa = rd.ivpa,
-                         xk...)
+function cross_sectional_window_append(::Nothing, rd::ReturnsResult, xk::NamedTuple,
+                                       ts::Option{<:AbstractVector})
+    return ReturnsResult(; nx = rd.nx, X = rd.X, pnl = rd.pnl, ts = ts, iv = rd.iv,
+                         ivpa = rd.ivpa, xk...)
 end
 function cross_sectional_window_append(win::ReturnsResult, rd::ReturnsResult,
-                                       xk::NamedTuple)
+                                       xk::NamedTuple, ts::Option{<:AbstractVector})
     assert_buffer_presence_agreement(win.iv, rd.iv, "implied volatilities")
+    assert_buffer_presence_agreement(win.ts, ts, "timestamps")
     assert_pinned_value(win.ivpa, rd.ivpa, :ivpa)
     return ReturnsResult(; nx = rd.nx, X = vcat(win.X, rd.X), pnl = vcat(win.pnl, rd.pnl),
                          ne = win.ne,
                          E = cross_sectional_fold_append(win.E, get(xk, :E, nothing)),
+                         ts = isnothing(ts) ? nothing : vcat(win.ts, ts),
                          iv = isnothing(win.iv) ? nothing : vcat(win.iv, rd.iv),
                          ivpa = win.ivpa)
 end
@@ -551,7 +556,7 @@ This is the verb of a factor prior that folds, and it is `public`. A prior that 
 
 The verb is not [`supports_partial_fit`](@ref). That verb answers `false` for an `EmpiricalPrior`, because the prior keeps its rows, and an outer estimator that holds the rows already refits it from them. The carry fold gives the factor prior its rows and reads its state, so it folds the prior.
 
-An `EmpiricalPrior` on its carry route answers `true` when `me` and `ce` both answer [`supports_partial_fit`](@ref). Its fold refits a member that does not fold over every carried row, as [`fold_member`](@ref) states. Every other prior answers `false`, an `EmpiricalPrior` that holds a [`SampleBufferState`](@ref) included.
+An `EmpiricalPrior` on its carry route answers `true` when [`mean_carry_folds`](@ref) answers `true` for `me`, and [`supports_partial_fit`](@ref) for `ce`. Its fold refits a member that does not fold over every carried row, as [`fold_member`](@ref) states. Every other prior answers `false`, an `EmpiricalPrior` that holds a [`SampleBufferState`](@ref) included.
 
 # Arguments
 
@@ -574,7 +579,7 @@ function carry_folds(::AbstractPriorEstimator)::Bool
 end
 function carry_folds(pe::EmpiricalPrior{<:Any, <:Any, <:Any, <:Any, <:Any,
                                         <:Option{<:PriorCarryState}})::Bool
-    return supports_partial_fit(pe.me) && supports_partial_fit(pe.ce)
+    return mean_carry_folds(pe.me) && supports_partial_fit(pe.ce)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -1299,7 +1304,7 @@ A batch fit drops an observation with a Shared Series gap at its entry, see [`sh
 # Algorithm
 
  1. Refuse returns data that no fold takes with [`assert_prior_fold_returns`](@ref). Give a step with no panel the mask-only panel of [`returns_with_universe`](@ref), as the ingestion layer emits no panel for a block with no gap and no Panel Field. Refuse a static panel. Take the Exogenous Series of the step with [`exogenous_step_kwargs`](@ref), which refuses a step with no series when the prior reads it.
- 2. Append the returns, both masks, the implied volatilities, the series and the marks `gaps` of every observation of the step to the buffer `buf`. Take the observations with no mark with [`shared_series_step`](@ref). When there is none, return the state with the new buffer.
+ 2. Append the returns, both masks, the implied volatilities, the series and the marks `gaps` of every observation of the step to the buffer `buf`. Append the timestamps too, when the Return Forecast reads them. The buffer checks the order of the timestamps of every observation, also of one with a mark. Take the observations with no mark with [`shared_series_step`](@ref). When there is none, return the state with the new buffer.
  3. Append the rows of those observations, their series and their implied volatilities to the carried panel rows with [`cross_sectional_window_append`](@ref).
  4. Compute the neutralised exposures, the observed factors and the derived series of the new observations with [`cross_sectional_fold_rows`](@ref), and append the rows after the warm-up to the histories with [`cross_sectional_fold_histories`](@ref), and their Descriptor scores with [`cross_sectional_carry_scores`](@ref). Keep the panel rows and their derived series that [`cross_sectional_carry_rows`](@ref) names.
  5. Before the first fit, fit every observation with [`cross_sectional_fold_refit`](@ref) once `lag + 2` observations follow the warm-up, as the batch fit needs.
@@ -1316,7 +1321,7 @@ A batch fit drops an observation with a Shared Series gap at its entry, see [`sh
 # Validation
 
   - The rules of [`assert_prior_fold_returns`](@ref).
-  - The rules of [`cross_sectional_window_append`](@ref): every step carries `iv` or none does, under the `ivpa` of the first step.
+  - The rules of [`cross_sectional_window_append`](@ref): every step carries `iv` or none does, under the `ivpa` of the first step. The same holds for the timestamps that the Return Forecast reads.
   - `rd.pnl` is `nothing` or a time-varying Asset Panel. An `ArgumentError` is thrown otherwise.
   - The rules of [`exogenous_step_kwargs`](@ref) and of the block method of [`partial_fit!`](@ref) for a [`SampleBufferState`](@ref): a prior that reads the Exogenous Series gets it at every step, under the names of the first step.
   - The rules of every verb the algorithm names.
@@ -1341,13 +1346,14 @@ function cross_sectional_carry_fold(pe::CrossSectionalFactorPrior,
               ArgumentError("a Cross-Sectional Factor Prior reads its Factor Exposures off a time-varying Asset Panel, and the step carries a static panel. Fold a ReturnsResult whose `pnl` is the one asset_panel returns."))
     buf = partial_fit!(st.buf, rd.X; active_mask = pnl.amsk, estimation_mask = pnl.emsk,
                        iv = rd.iv, ivpa = rd.ivpa, gaps = gaps,
+                       ts = forecast_timestamps(pe.rfe, rd.ts),
                        exogenous_step_kwargs(pe, rd)...)
     rd = shared_series_step(rd, gaps)
     if isnothing(rd)
         return cross_sectional_carry_with(st, (; buf = buf))
     end
     xk = exogenous_step_kwargs(pe, rd)
-    win = cross_sectional_window_append(st.win, rd, xk)
+    win = cross_sectional_window_append(st.win, rd, xk, forecast_timestamps(pe.rfe, rd.ts))
     rows = cross_sectional_fold_rows(pe, st, win, size(rd.X, 1),
                                      buffer_fit_count(st.buf) + size(rd.X, 1) -
                                      size(win.X, 1))
@@ -1393,7 +1399,7 @@ This is the method of [`fold_prior_step`](@ref) for a Cross-Sectional Factor Pri
 
 An unwrapped prior follows the rule of the carry fold: it folds what folds and refits the rest. Its first step seeds a [`CrossSectionalCarryState`](@ref), as the carry of [`EmpiricalPrior`](@ref) seeds its own state. Each step computes the Factor Exposures and the observed factors of the new observations from the carried panel rows, runs the regression on the new observations alone, and folds the idiosyncratic variance and the factor prior. A prior whose tree reads the Exogenous Series, as [`reads_exogenous_series`](@ref) answers, records it, so each step must bring it. [`cross_sectional_carry_fold`](@ref) states the step. The call with no data `prior(pe)` equals the batch fit over the folded observations up to rounding, until a [`SeedWindow`](@ref) or a [`PinnedChoice`](@ref) keeps a value of the first fit. A pinned choice is recorded in the state, and `families` stays as the caller wrote it.
 
-[`Online`](@ref) seeds the `cache` with a [`SampleBufferState`](@ref) instead, and the prior then refits: the fold of [`refit_prior_fold`](@ref), then its Choice Rule with [`cross_sectional_pin_choice`](@ref). The matrix form refuses through the generic method, because a matrix carries no Asset Panel, and the prior reads its Factor Exposures off one.
+[`Online`](@ref) seeds the `cache` with a [`SampleBufferState`](@ref) instead, and the prior then refits: the fold of [`refit_prior_fold`](@ref), then its Choice Rule with [`pin_buffer_choice`](@ref). The matrix form refuses through the generic method, because a matrix carries no Asset Panel, and the prior reads its Factor Exposures off one.
 
 # Algorithm
 
@@ -1448,7 +1454,7 @@ The method that Julia selects is the algorithm.
      2. Fold `rd` and `gaps` with [`cross_sectional_carry_fold`](@ref). The step succeeded, so record the state it returns as the newest one of its lineage in `tip`. A step that throws leaves the counter, and the next step of the same state writes the same spare rows.
      3. Rebuild the prior with the state.
 
- 2. The refit, any other state: fold `rd` and `gaps` with [`refit_prior_fold`](@ref), and pin the dropped members under a [`PinnedChoice`](@ref) with [`cross_sectional_pin_choice`](@ref).
+ 2. The refit, any other state: fold `rd` and `gaps` with [`refit_prior_fold`](@ref), and pin the dropped members under a [`PinnedChoice`](@ref) with [`pin_buffer_choice`](@ref).
 
 # Arguments
 
@@ -1459,8 +1465,8 @@ The method that Julia selects is the algorithm.
 
 # Validation
 
-  - With `cache` at `nothing`, no member of `pe` holds a partial-fit state. The carry reads every member as configuration, and keeps each state that it folds in its own state, so a state that the caller folded into a member would enter the first step, and the prior would no longer equal the batch fit. An `ArgumentError` is thrown otherwise, and it names the path of the state, see [`assert_cold_carry_entry`](@ref).
-  - For the carry fold, the rules of [`cross_sectional_carry_fold`](@ref). For the refit, the rules of [`refit_prior_fold`](@ref) and of [`cross_sectional_pinned_families`](@ref).
+  - With `cache` at `nothing`, no member of `pe` holds a partial-fit state. The carry reads every member as configuration, and keeps each state that it folds in its own state, so a state that the caller folded into a member would enter the first step, and the prior would no longer equal the batch fit. An `ArgumentError` is thrown otherwise, and it names the path of the state, see [`assert_cold_carry_entry`](@ref). The rules of [`assert_carry_members`](@ref) hold too.
+  - For the carry fold, the rules of [`cross_sectional_carry_fold`](@ref). For the refit, the rules of [`refit_prior_fold`](@ref) and of [`pin_buffer_choice`](@ref).
 
 # Returns
 
@@ -1472,12 +1478,13 @@ The method that Julia selects is the algorithm.
   - [`CrossSectionalCarryState`](@ref)
   - [`cross_sectional_carry_fold`](@ref)
   - [`refit_prior_fold`](@ref)
-  - [`cross_sectional_pin_choice`](@ref)
+  - [`pin_buffer_choice`](@ref)
 """
 function fold_prior_step(pe::CrossSectionalFactorPrior,
                          cache::Option{<:CrossSectionalCarryState}, rd::ReturnsResult,
                          gaps::Option{<:AbstractVector{Bool}})
     assert_cold_carry_entry(pe, cache, "CrossSectionalFactorPrior")
+    assert_carry_members(pe, cache)
     st = if isnothing(cache)
         CrossSectionalCarryState()
     else

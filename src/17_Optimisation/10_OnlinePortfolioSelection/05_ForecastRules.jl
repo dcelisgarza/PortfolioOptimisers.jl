@@ -38,13 +38,14 @@ end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Refuses an [`Online`](@ref) wrapper in the forecaster slot of a rule.
+Refuses an [`Online`](@ref) wrapper and a [`FoldOnStep`](@ref) in the forecaster slot of a rule.
 
-The rows buffer of the head already holds the rows that the forecaster reads. A second buffer would hold them twice.
+The rows buffer of the head already holds the rows that the forecaster reads. A second buffer would hold them twice. The head folds the returns alone, and a prior can read more of the returns data. The head thus fits a prior again over its rows.
 
 # Validation
 
   - `me` is not an [`Online`](@ref), and holds none at any depth. An `ArgumentError` is thrown otherwise, and it names the path to the wrapper.
+  - `me` holds no [`FoldOnStep`](@ref) at any depth, see [`fold_rule_path`](@ref). An `ArgumentError` is thrown otherwise, and it names the path to the rule.
 
 # Returns
 
@@ -60,6 +61,9 @@ function assert_forecaster(me::AbstractExpectedReturnsEstimator)::Nothing
     path = online_wrapper_path(me)
     @argcheck(isnothing(path),
               ArgumentError("`$(typeof(me).name.name)` holds an `Online` at `$(path)`, and the forecaster slot of an online selection rule refuses it: the head's rows buffer is the buffer, capped by what the rule tree reads, and a second one would hold the rows twice. Hand the slot the estimator the wrapper holds; one with an exact fold is folded on the Rule State, and one without is refit from the head's rows."))
+    rule = fold_rule_path(me)
+    @argcheck(isnothing(rule),
+              ArgumentError("the forecaster `$(nameof(typeof(me)))` holds a `FoldOnStep` at `$(rule)`, and an online selection head fits a prior again over the rows that it holds. Set the rule to `RefitOnRead()`."))
     return nothing
 end
 function assert_forecaster(::Online)::Nothing
@@ -308,13 +312,13 @@ Calls `f` with the forecaster of the refit arm, its returns, their Asset Panel, 
 
 When `rows` is a [`ReturnsResult`](@ref), the arm reads the rows as the batch [`prior`](@ref) reads its returns data, under the Shared Series rule. [`shared_series_rows`](@ref) at the source of the head finds the rows with no gap of a Shared Series, a vector benchmark under [`ExcessSource`](@ref). [`port_opt_view`](@ref) views every field of `rows` at them, as [`shared_series_cut`](@ref) does, and the rows take the estimation mask of [`benchmark_estimation_mask`](@ref). [`shared_series_estimator`](@ref) cuts each fixed observation weight of `me` at the same rows. A gap of the benchmark at a row leaves no asset an excess return there. The cut thus removes no value that an asset still had, and the forecast is the forecast of the rows with no gap.
 
-The returns are the returns of the kept rows in the head's frame, through [`benchmark_relative_returns`](@ref) at the source of the head, [`projection_step_source`](@ref). The frame is `X - B` when the `x_src` of the [`ProjectionStep`](@ref) `step` is [`ExcessSource`](@ref), and `X` otherwise. The panel and the keywords `iv` and `ivpa` are those of the kept rows. A gap of a matrix benchmark is a series of one asset. The cut keeps its row, and the gap is a gap of the asset in the frame.
+The returns are the returns of the kept rows in the head's frame, through [`benchmark_relative_returns`](@ref) at the source of the head, [`projection_step_source`](@ref). The frame is `X - B` when the `x_src` of the [`ProjectionStep`](@ref) `step` is [`ExcessSource`](@ref), and `X` otherwise. The panel and the keywords are those of the kept rows. They are `iv`, `ivpa` and, when [`reads_timestamps`](@ref) answers `true` for `me`, the timestamps `ts`. A gap of a matrix benchmark is a series of one asset. The cut keeps its row, and the gap is a gap of the asset in the frame.
 
 The method on `kept` takes the rows that [`shared_series_rows`](@ref) keeps, or `nothing` for every row. A window whose every row has a gap keeps no row. A Returns Result of no row does not exist, so `f` then gets a matrix of no row, no panel and no implied volatilities. The arm reads it as a window with too few rows, and [`scale_relative`](@ref) gives the identity on it.
 
 Without a Returns Result, they are `me`, the current row as a matrix of one row, no panel and no keywords. The current row is in the head's frame already, because the head forms `x` from it.
 
-The keywords go to every forecaster, as [`prior`](@ref) over a [`ReturnsResult`](@ref) gives them to every member. A [`PriorExpectedReturns`](@ref) gives them to its prior, so a member of the prior that reads them, such as an [`ImpliedVolatility`](@ref) covariance, reads the surface over the same rows. A [`WindowedExpectedReturns`](@ref) cuts `iv` to its window first. Every other forecaster ignores them.
+The keywords go to every forecaster, as [`prior`](@ref) over a [`ReturnsResult`](@ref) gives them to every member. A [`PriorExpectedReturns`](@ref) gives them to its prior, so a member of the prior that reads them, such as an [`ImpliedVolatility`](@ref) covariance, reads the surface over the same rows. A [`WindowedExpectedReturns`](@ref) cuts `iv` and `ts` to its window first. Every other forecaster ignores them.
 
 # Returns
 
@@ -337,7 +341,7 @@ function refit_rows(f::F, me, rows::ReturnsResult, x_src::Option{<:AbstractRetur
                     ::Nothing) where {F}
     rd = benchmark_estimation_mask(rows, x_src)
     return f(me, benchmark_relative_returns(rd, x_src)::MatNum, rd.pnl,
-             (; iv = rd.iv, ivpa = rd.ivpa))
+             (; iv = rd.iv, ivpa = rd.ivpa, ts_kwargs(me, rd)...))
 end
 function refit_rows(f::F, me, rows::ReturnsResult, x_src::Option{<:AbstractReturnsSource},
                     kept::VecInt) where {F}

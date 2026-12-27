@@ -275,7 +275,7 @@ function SampleShapeGerberIQDelay(;
 end
 function (e::SampleShapeGerberIQDelay)(X::MatNum)
     T, N = size(X)
-    return round(Int, T - T / N, e.rounding)
+    return round_count(T - T / N, e.rounding)
 end
 """
     gerber_iq_eps(e::Number, ::MatNum) -> Number
@@ -2116,6 +2116,8 @@ The lookback duration ``\\tau`` of the source has no field. The estimator always
 The field `oc` states the effective number of observations of the matrix. The library adds it, and the source has no such parameter. A denoiser in a [`PortfolioOptimisersCovariance`](@ref) reads the ratio `T / N`, and it gets `T` from [`effective_observation_count`](@ref). The decay gives the old rows less weight, so the matrix is worth fewer observations than `X` has rows. But the statistic is a ratio of weighted counts of co-movements over thresholds, and not a weighted moment, so no count follows from it. `oc = nothing` keeps the count of the observation weights of `ve`, which is `T = size(X, 1)` with no weights. [`KishObservationCount`](@ref) gives the Kish count of the temporal weights `decay(T, k)`, ``k = 1, \\ldots, T``, times the observation weights.
 
 The library takes [`Gerber0`](@ref) and [`Gerber2`](@ref) from the classic Gerber family. The Internet Appendix of the source states a third form, which the library does not ship. Equation 1 of the source drops a return with ``\\lvert r^{*} \\rvert \\leq c``, so a return exactly at the threshold is noise there. The library lets that return cross, which is the closed rule of the Gerber statistic. The source centres the returns on a location ``r_0`` that the user chooses. The library centres them on the mean that `me` computes.
+
+A constant asset, such as cash, has a variance of exactly zero when `ve` gives it that variance, as the default does. It never crosses its noise threshold, so its correlation is one with itself and zero with each other asset. [`Covariance`](@ref) gives `NaN` there. A distance reader with this estimator thus keeps the asset, see [`assert_distance_reader_rows`](@ref).
 
 # Fields
 

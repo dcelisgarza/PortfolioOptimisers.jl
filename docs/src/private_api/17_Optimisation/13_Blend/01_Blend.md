@@ -21,6 +21,8 @@ reset_time_dependent_estimator(bl::Blend)
 blend_member_view
 blend_member_result
 blend_member_output
+blend_member_levels
+placed_weight_levels
 blend_member_weights
 warn_blend_member_cash
 PortfolioOptimisers.group_frames(::Blend)

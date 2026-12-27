@@ -1071,20 +1071,22 @@ epview = LinearConstraintEstimator(; val = "a == 0.001")
     @test occursin("lost every member", led[end])
     # A pair sheds jointly: a position goes when either of its names did, which is what
     # keeps the two lists the same length.
-    m1, m2 = shed(["a", "b"], ["c", "d"], other, nothing, "grp", "e")
-    @test m1 == ["b"]
-    @test m2 == ["d"]
-    m1, m2 = shed(["a", "c"], ["d", "e"], other, nothing, "grp", "e")
-    @test m1 == ["a"]
-    @test m2 == ["d"]
+    function shed_pair(m1, m2, other, led)
+        s = UniverseSets(;
+                         dict = Dict("nx" => nx[keep], "ni" => ["c"], "p" => m1, "q" => m2))
+        v = PortfolioOptimisers.ParsingResult(["(p, q)"], [1.0], "==", 0.1, "e")
+        return shed(m1, m2,
+                    PortfolioOptimisers.surviving_pair_positions(v, s, other, led, true))
+    end
+    @test shed_pair(["a", "b"], ["c", "d"], other, nothing) == (["b"], ["d"])
+    @test shed_pair(["a", "c"], ["d", "e"], other, nothing) == (["a"], ["d"])
     # And an all-lost pair group keeps its first pair, on the same reasoning.
-    m1, m2 = shed(["c"], ["c"], other, nothing, "grp", "e")
-    @test m1 == ["c"]
-    @test m2 == ["c"]
+    @test shed_pair(["c"], ["c"], other, led) == (["c"], ["c"])
+    @test led[end] == "the row `e`, whose group `(p, q)` lost every member"
+    @test length(led) == 3
     # An empty counterpart axis is the identity for the pair form too, and records nothing.
-    m1, m2 = shed(["a", "c"], ["d", "e"], String[], led, "grp", "e")
-    @test m1 == ["a", "c"]
-    @test m2 == ["d", "e"]
+    @test shed_pair(["a", "c"], ["d", "e"], String[], led) == (["a", "c"], ["d", "e"])
+    @test length(led) == 3
     # The mean divides by the SURVIVING count, so the row still computes what its
     # right-hand side asserts. `bl_flag = true` is the mean expansion.
     sred = UniverseSets(;
@@ -1470,6 +1472,25 @@ end
     oracle = prior(EntropyPoolingPrior(; pe = EmpiricalPrior(), rho_views = rv,
                                        sets = setsgk), rddk)
     @test gapped.w == oracle.w
+    # The pairs of groups of one view match by position. `c` left, so `(p, q)` lost its second
+    # position and `(r, s)` its third. The first alone holds a pair and its own reference, so
+    # the view states `(a, b) == prior(a, d)` and nothing on `(d, e)` (#3061).
+    sp = UniverseSets(;
+                      dict = Dict("nx" => nx, "p" => ["a", "c", "d"],
+                                  "q" => ["b", "a", "e"], "r" => ["a", "b", "d"],
+                                  "s" => ["d", "e", "c"]))
+    spk = UniverseSets(; dict = Dict("nx" => nx[keep]))
+    for EP in (EntropyPoolingPrior, MeucciEntropyPoolingPrior),
+        fam in (:cov_views, :rho_views),
+        ref in ("prior(%)", "0.5*prior(%)", "abs(prior(%))")
+
+        fit(v, s, rd) = prior(EP(; sets = s, fam => LinearConstraintEstimator(; val = v)),
+                              rd)
+        group = fit("(p, q) == $(replace(ref, "%" => "r, s"))", sp, rdd)
+        named = fit("(a, b) == $(replace(ref, "%" => "a, d"))", spk, rddk)
+        @test named.kld > 1e-6
+        @test group.w ≈ named.w rtol = 1e-10
+    end
 end
 
 # ---------------------------------------------------------------------------------------
@@ -3254,6 +3275,34 @@ end
     @test isnothing(PO.fit_rows_message(wtc, X; active_mask = trues(size(X)))) ==
           isnothing(PO.fit_rows_message(TylerCovariance(), X[(end - 3):end, :]))
     @test isnothing(PO.high_order_rows_message(nothing, nothing, X[1:2, :], nothing))
+    # The limit counts the weights of the window alone, as the fit does, for the weights of the
+    # inner estimator and for those of the window (#2770).
+    T = size(X, 1)
+    w1 = PO.StatsBase.pweights(ones(T))
+    cause4 = PO.fit_rows_message(TylerCovariance(; w = PO.StatsBase.pweights(ones(4))),
+                                 X[(end - 3):end, :])
+    @test !isnothing(cause4)
+    for ce in (WindowedCovariance(; ce = TylerCovariance(; w = w1), window = 4),
+               WindowedCovariance(; ce = TylerCovariance(), w = w1, window = 4),
+               WindowedCovariance(; ce = TylerCovariance(; w = w1), window = collect((T - 3):T)))
+        @test PO.fit_rows_message(ce, X) == cause4
+        @test_throws DomainError cov(ce, X)
+        # A prior reads the limit before its fit, so it gives the `NaN` estimate and no raise.
+        prw = with_logger(NullLogger()) do
+            return prior(EmpiricalPrior(; ce = ce), rd)
+        end
+        @test PO.prices_no_asset(prw)
+    end
+    # A weight of zero in a window that is long enough takes its row out of the count.
+    w0 = PO.StatsBase.pweights([t > T - 3 ? 1.0 : 0.0 for t in 1:T])
+    wz = WindowedCovariance(; ce = TylerCovariance(), w = w0, window = 20)
+    @test !isnothing(PO.fit_rows_message(wz, X))
+    @test_throws DomainError cov(wz, X)
+    # A window that is long enough states no limit, with weights and without a window.
+    @test isnothing(PO.fit_rows_message(WindowedCovariance(; ce = TylerCovariance(; w = w1),
+                                                           window = 20), X))
+    @test isnothing(PO.fit_rows_message(WindowedCovariance(; ce = TylerCovariance(),
+                                                           w = w1), X))
     # A direct call keeps its named error.
     @test_throws DomainError cokurtosis(Cokurtosis(; me = bop), rd4.X)
     @test_throws DomainError cov(wtc, X)

@@ -1,5 +1,5 @@
 ```@meta
-Description = "Online Pipeline, private API of PortfolioOptimisers.jl: PipelineResume, PipelineBufferState, fold_pipeline_owner, fit_pipeline_from_state, …"
+Description = "Online Pipeline, private API of PortfolioOptimisers.jl: PipelineResume, PipelineBufferState, steps_read_estimation_mask, fold_pipeline_owner, …"
 ```
 
 # [Online Pipeline: private API](@id private-api-online-pipeline)
@@ -7,6 +7,7 @@ Description = "Online Pipeline, private API of PortfolioOptimisers.jl: PipelineR
 ```@docs
 PortfolioOptimisers.PipelineResume
 PortfolioOptimisers.PipelineBufferState
+PortfolioOptimisers.steps_read_estimation_mask
 PortfolioOptimisers.fold_pipeline_owner
 PortfolioOptimisers.fit_pipeline_from_state
 PortfolioOptimisers.pipeline_returns_result
@@ -24,6 +25,7 @@ PortfolioOptimisers.is_row_owner
 PortfolioOptimisers.pipeline_row_owner
 PortfolioOptimisers.online_entry_state(p::Pipeline)
 PortfolioOptimisers.pipeline_online_member
+PortfolioOptimisers.fold_step_declaration
 PortfolioOptimisers.step_online_member
 PortfolioOptimisers.step_online_cap
 PortfolioOptimisers.assert_online_entry(p::Pipeline)

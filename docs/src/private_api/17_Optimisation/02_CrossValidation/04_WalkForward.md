@@ -21,6 +21,7 @@ walk_forward_date_range
 assert_sorted_dates
 date_index_positions
 date_walk_forward_train_starts
+date_walk_forward_rows
 date_walk_forward_bounds
 resolve_previous_weights_source
 ```

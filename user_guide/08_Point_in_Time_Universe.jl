@@ -257,10 +257,9 @@ test window. Both cases follow from the listing span, which a fill does not chan
 
 An online rule reads one row at a time, so it meets the universe as it changes. The step of every
 rule leaves an asset out while the panel marks it inactive, and the head gives it a zero there. The
-online step takes an active mask and no estimation mask, so a panel whose estimation mask is narrower
-than its active mask, as the suspension of section 1 makes it, is refused. We gap the late listing
-and the delisting alone, and run the exponentiated gradient over those prices in an online
-walk-forward. The late lister holds nothing until its listing, and the delisted asset holds nothing
+suspended asset of section 1 stays active with no return, and the step reads the missing return as
+cash. This section shows the active mask, so we gap the late listing and the delisting alone, and run
+the exponentiated gradient over those prices in an online walk-forward. The late lister holds nothing until its listing, and the delisted asset holds nothing
 after its last return.
 =#
 

@@ -199,6 +199,66 @@ end
         @test isapprox(pn.mu, b.mu; rtol = 1e-12)
     end
 
+    @testset "A warm co-moment beside a seeded buffer is refused (#3134)" begin
+        seeded(n) = pe.update_online_estimator(pe.Online(EmpiricalPrior(); max_history = n))
+        rows = ReturnsResult(; nx = ["a$i" for i in 1:6], X = X)
+        kte = partial_fit!(Cokurtosis(), X[1:20, :])
+        ske = partial_fit!(Coskewness(), X[1:20, :])
+        for n in (nothing, 30), kw in ((; kte = kte), (; ske = ske))
+            host = HighOrderPriorEstimator(; pe = seeded(n), kw...)
+            @test_throws ArgumentError partial_fit!(host, X)
+            @test_throws ArgumentError partial_fit!(host, rows)
+        end
+        # A step of no rows leaves no state in a co-moment, so the next step takes it.
+        e = partial_fit!(HighOrderPriorEstimator(; pe = seeded(nothing)), X[1:0, :])
+        @test prior(partial_fit!(e, X)).kt ≈ prior(HighOrderPriorEstimator(), X).kt
+    end
+
+    @testset "The co-moments of a capped prior read its window (#3134)" begin
+        # The rows before the window have four times the volatility of the others, so a
+        # co-moment that reads them is far from the batch fit of the window.
+        w = 30
+        Xv = copy(X)
+        Xv[1:(end - w), :] .*= 4
+        window = (size(X, 1) - w + 1):size(X, 1)
+        capped(p, n = w) = pe.update_online_estimator(pe.Online(p; max_history = n))
+        nx = ["a$i" for i in 1:6]
+        rows(i) = ReturnsResult(; nx = nx, X = Xv[i, :], nf = ["f1", "f2", "f3"],
+                                F = F[i, :])
+        semi = Coskewness(; alg = SemiMoment())
+        # Two folds, one fold beside a refit, one fold with the other slot empty.
+        for kw in ((;), (; ske = semi), (; kte = Cokurtosis(; alg = SemiMoment())),
+                   (; ske = nothing), (; kte = nothing)),
+            low in (EmpiricalPrior(), FactorPrior())
+
+            host(p) = HighOrderPriorEstimator(; pe = p, kw...)
+            b = prior(host(low), rows(window))
+            for o in (fold_pair(host(capped(low)), Xv, F),
+                      partial_fit!(partial_fit!(host(capped(low)), Xv[1:45, :], F[1:45, :]),
+                                   Xv[46:80, :], F[46:80, :]),
+                      foldl((e, i) -> partial_fit!(e, rows(i)), (1:20, 21:75, 76:80);
+                            init = host(capped(low))))
+                p = prior(o)
+                @test size(p.X) == (w, 6) && p.eoc == b.eoc
+                @test isapprox(p.mu, b.mu; rtol = 1e-10)
+                @test isapprox(p.sigma, b.sigma; rtol = 1e-10)
+                for f in (:sk, :V, :kt)
+                    x, y = getproperty(p, f), getproperty(b, f)
+                    @test isnothing(y) ? isnothing(x) : isapprox(x, y; rtol = 1e-10)
+                end
+            end
+        end
+        # A buffer with no cap keeps the fold of each co-moment, and every bit of it.
+        o = fold(HighOrderPriorEstimator(; pe = capped(EmpiricalPrior(), nothing)), Xv)
+        @test !isnothing(o.kte.cache) && !isnothing(o.ske.cache)
+        p = prior(o)
+        @test p.kt == cokurtosis(fold(HighOrderPriorEstimator().kte, Xv))
+        @test (p.sk, p.V) == coskewness(fold(HighOrderPriorEstimator().ske, Xv))
+        # A cap that no step reaches gives the batch fit of every row.
+        p = prior(fold(HighOrderPriorEstimator(; pe = capped(EmpiricalPrior(), 500)), Xv))
+        @test isapprox(p.kt, prior(HighOrderPriorEstimator(), Xv).kt; rtol = 1e-10)
+    end
+
     @testset "A wrapped prior takes the refit route, an unwrapped one the carry route" begin
         carried = fold(EmpiricalPrior(), X)
         wrapped = fold(pe.update_online_estimator(pe.Online(EmpiricalPrior())), X)
@@ -875,10 +935,9 @@ end
     end
 end
 # Issue #1467 (ADR 0193): `partial_fit!(pe, rd)` is the fold of every prior, and it mirrors
-# `prior(pe, rd)`. The route of the prior decides what the step honours: a refit records the
-# estimation mask and the Panel Fields of a prior that reads them, the carry of
-# `EmpiricalPrior` refuses what its exact folds cannot take, and a host forwards `rd`. Each
-# refusal names its route.
+# `prior(pe, rd)`. The route of the prior decides what the step records: a refit records both
+# masks and the Panel Fields of a prior that reads them, the carry of `EmpiricalPrior` refuses a
+# Panel Field that no member reads, and a host forwards `rd`. Each refusal names its route.
 @testset "The fold of every prior over a ReturnsResult, by route" begin
     using Test, PortfolioOptimisers, Statistics, StableRNGs, LinearAlgebra
     po = PortfolioOptimisers
@@ -966,10 +1025,7 @@ end
                        prior(PanelFieldProbe(), rows(rd(full), (T - w + 1):T)).mu;
                        rtol = 1e-12, nans = true)
     end
-    @testset "The carry refuses what its exact folds cannot honour, by name" begin
-        m = message(() -> partial_fit!(EmpiricalPrior(), rd(masks)))
-        @test occursin("the carry of `EmpiricalPrior` folds its moments exactly", m)
-        @test occursin("$(count(Em .!= M)) cell(s)", m)
+    @testset "The carry refuses a Panel Field that no member reads, by name" begin
         m = message(() -> partial_fit!(EmpiricalPrior(), rd(full)))
         @test occursin("the carry of `EmpiricalPrior` reads no Panel Field", m)
         # With equal masks the carry folds the active mask, as its matrix form does.
@@ -1001,7 +1057,7 @@ end
                        prior(BlackLittermanPrior(; pe = PanelFieldProbe(), views = views),
                              rg).mu)
         # The host of a carry refuses what the carry refuses.
-        m = message(() -> partial_fit!(HighOrderPriorEstimator(), rd(masks)))
+        m = message(() -> partial_fit!(HighOrderPriorEstimator(), rd(full)))
         @test occursin("the carry of `EmpiricalPrior`", m)
     end
     @testset "The buffer records the implied volatilities beside the returns (#1632)" begin
@@ -1228,15 +1284,24 @@ end
         @test !po.reads_panel_fields(OpinionPoolingPrior(; pes = [EntropyPoolingPrior()]))
         @test po.reads_panel_fields(OpinionPoolingPrior(; pes = [EntropyPoolingPrior()],
                                                         pe1 = PanelFieldProbe()))
-        # Every host that passes the panel and the series to the prior it embeds answers for
-        # that prior: the augmented Black-Litterman prior through its asset prior, and the
-        # hosts of a factor-axis prior through an embedding prior.
+        # Every host that passes the panel, the series and the timestamps to the prior it
+        # embeds answers for that prior: the augmented Black-Litterman prior through its asset
+        # prior, and the hosts of a factor-axis prior through an embedding prior.
         blv = BlackLittermanViews(; P = [1.0 zeros(1, 5)], Q = [0.01])
         cs = CrossSectionalFactorPrior(; lambda = 1,
                                        factors = ["market" => ConstantExposure(),
                                                   "ccy" => CurrencyExposure()])
+        dated = CrossSectionalFactorPrior(; lambda = 1,
+                                          factors = ["market" => ConstantExposure()],
+                                          rfe = TargetReturnForecast(;
+                                                                     scores = DescriptorScores(;
+                                                                                               descriptors = [Passthrough(;
+                                                                                                                          field = "cap")]),
+                                                                     cv = DateWalkForward(1,
+                                                                                          1)))
         for (inner, reads) in
-            ((PanelFieldProbe(), po.reads_panel_fields), (cs, po.reads_exogenous_series))
+            ((PanelFieldProbe(), po.reads_panel_fields), (cs, po.reads_exogenous_series),
+             (dated, po.reads_timestamps))
             @test reads(AugmentedBlackLittermanPrior(; a_pe = inner, a_views = blv,
                                                      f_views = blv))
             @test !reads(AugmentedBlackLittermanPrior(; a_views = blv, f_views = blv))

@@ -315,7 +315,8 @@ function ep_view_prior(imsk, pr::AbstractPriorResult, w::VecNum)
         return vpr
     end
     X = copy(vpr.X)
-    X[.!sup, :] .= transpose(w[sup]) * X[sup, :] ./ sum(w[sup])
+    ws = observed_weights(w, sup)
+    X[.!sup, :] .= transpose(ws) * X[sup, :] ./ sum(ws)
     return forward_prior(vpr; X = X)
 end
 """

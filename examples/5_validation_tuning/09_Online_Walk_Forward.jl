@@ -82,9 +82,8 @@ The data is a small factor panel drawn from a seeded generator, with eight asset
 observations and two factors. Five assets list after the first row, and three delist before the
 last. The universe therefore moves inside the window, and an online update must follow it. We
 write the listing calendar out as a fact about the instruments, and the returns are `NaN`
-wherever an asset is not listed. The [`AssetPanel`](@ref) takes the calendar as its active mask.
-We set the estimation mask to the active one, because the online update takes the active mask
-alone. Section 2 shows the error that a narrower estimation mask throws.
+wherever an asset is not listed. The [`AssetPanel`](@ref) takes the calendar as its active mask,
+and as its estimation mask. Section 2 also runs a panel with a narrower estimation mask.
 
 The function `cut` keeps the rows `i` of the returns, of the timestamps and of the panel masks.
 Sections 3 and 7 use it to cut windows by hand. The last line prints the first and the last
@@ -139,8 +138,8 @@ The seventh asset lists at row 175, inside the third training window, and the fo
 row 252, inside the fifth. A prior with no `CoveragePolicy` never admits a late listing over an
 expanding window from row 1. It needs a finite return at every row of the window, and the window
 always starts at row 1. The prior below has a [`CoveragePolicy`](@ref) on both moments. Each
-asset's mean uses the rows where that asset has a return, each covariance entry uses the rows
-where both assets have one, and an asset enters the estimate when it lists. Under the policy the
+asset's mean and variance use the rows where that asset has a return, each correlation uses the
+rows where both assets have one, and an asset enters the estimate when it lists. Under the policy the
 online update gives the batch estimate exactly, because the batch fit under the policy runs the
 same update over the rows. Section 9 returns to that fact.
 
@@ -200,17 +199,30 @@ a fold where every asset was investable. Only the prior ran online. `Hierarchica
 clustered and `MeanRisk` solved as they do in batch, over a returns result rebuilt from the
 prior's rows.
 
-The online update takes the active mask of the panel with the rows, and no other part of the
-panel. A panel whose estimation mask differs from its active mask, or that has time-varying panel
-fields, throws an error at the warm-up, the first fit on the first training window. The message
-names the field. The batch walk-forward accepts either kind of panel, because each fold refits
-over its whole window.
+The estimation mask of a panel can be narrower than its active mask. The estimators of this page
+read the active mask alone, in batch and online, so the online update takes such a panel and the
+weights stay the same. The largest weight difference to the run above is zero. An estimator that
+reads the estimation mask, such as [`RegimeAdjustedExpWeightedCovariance`](@ref), gets it at each
+update.
 =#
 
 narrow = ReturnsResult(; nx = rd.nx, X = rd.X, ts = rd.ts,
                        pnl = AssetPanel(; amsk = amsk, emsk = amsk .& (rd.X .> -0.03)))
+maximum(gap(cross_val_predict(hrp, narrow, online), o_hrp))
+
+#=
+Time-varying panel fields are different. An [`EmpiricalPrior`](@ref) reads none here, and its
+update has no place to keep them. So a panel that holds one throws an error at the warm-up, the
+first fit on the first training window, and the message says what to do. The batch walk-forward
+accepts the panel, because each fold refits over its whole window. A
+[`CrossSectionalFactorPrior`](@ref) reads the panel fields, so its update takes them.
+=#
+
+size_field = NumericPanelField(; name = "size", vals = ones(T, N))
+with_field = ReturnsResult(; nx = rd.nx, X = rd.X, ts = rd.ts,
+                           pnl = AssetPanel(; pf = [size_field], amsk = amsk, emsk = amsk))
 try
-    cross_val_predict(mr, narrow, online)
+    cross_val_predict(mr, with_field, online)
 catch err
     showerror(stdout, err)
 end
@@ -239,9 +251,7 @@ maximum(maximum(abs, a - b) for (a, b) in zip(hand, weights(o_mr)))
 The loop keeps the state in the `cache` fields of the estimator, and it starts from an estimator
 with no state. An estimator that already has a state throws an error at the warm-up that names
 it, so the estimator you give the walk-forward is always a configuration and never a half-fitted
-run. A [`TimeDependent`](@ref) schedule on the prior, or on the optimiser itself, throws at the
-warm-up for the same reason, because the schedule would replace the estimator that holds the
-state. A schedule on any other field works as it does in batch, so the weight bounds below
+run. A [`TimeDependent`](@ref) schedule works as it does in batch, so the weight bounds below
 tighten as the folds advance, online as in batch.
 =#
 
@@ -249,6 +259,23 @@ n = length(train_idx)
 caps = TimeDependent([WeightBounds(; lb = 0.0, ub = ub) for ub in range(0.4, 0.25, n)])
 mr_caps = MeanRisk(; opt = JuMPOptimiser(; pe = pe, slv = slv, wb = caps))
 gap(cross_val_predict(mr_caps, rd, online), cross_val_predict(mr_caps, rd, batch))
+
+#=
+A schedule of the prior, or of the optimiser itself, replaces the estimator that holds the state.
+The new entry never saw the earlier rows, so at a fold where the entry changes the loop fits it
+again from every row that the fold trains on. At every other fold it updates the state. The
+schedule below holds the prior above for the first half of the folds, and for the rest a prior that
+admits an asset only when it has a return on half of the rows. So the run refits one time after its
+warm-up.
+=#
+
+half = CoveragePolicy(; min_coverage = 0.5)
+pe_half = EmpiricalPrior(; me = SimpleExpectedReturns(; cvg = half),
+                         ce = PortfolioOptimisersCovariance(;
+                                                            ce = Covariance(; cvg = half)))
+pes = TimeDependent([i <= n ÷ 2 ? pe : pe_half for i in 1:n])
+mr_pes = MeanRisk(; opt = JuMPOptimiser(; pe = pes, slv = slv))
+gap(cross_val_predict(mr_pes, rd, online), cross_val_predict(mr_pes, rd, batch))
 
 #=
 ## 4. A prior with no update formula refits from its buffer
