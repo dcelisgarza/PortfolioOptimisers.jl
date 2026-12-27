@@ -333,7 +333,7 @@ Returns the scale of a normal distribution that has the first positive quantile 
 
 The function follows the rule of the R package `robustbase`, version 0.99-7, for a column whose ``Q_n`` is zero. It reads the quantiles at the probabilities ``0.5, 0.55, \\ldots, 0.95`` and ``0.9875``. It takes the first quantile ``q_a`` that is not zero, and returns ``q_a / \\Phi^{-1}((a + 1)/2)``. The quantile at ``0.5`` is the median, so the scale is the median absolute deviation when at most half of the values are at the centre. When every quantile is zero, almost every value is at the centre, and the column has no robust scale. The function then returns zero.
 
-A value at the centre can differ from it by a rounding error. A weighted median interpolates between two values, and equal values from a computation can differ in the last digit. The function thus reads a quantile as zero when [`is_round_off_spread`](@ref) finds it to be rounding for a value of the size of `centre`. A centre of zero has no rounding, so its test is exact. The largest value of the column does not enter the test, because one outlier can have any size.
+Values that equal the centre can differ from it by a rounding error, for example when each comes from a computation. The function thus reads a quantile as zero when it is at most ``8 \\epsilon |c|``, for the centre ``c`` and the [`round_off_unit`](@ref) ``\\epsilon`` of the type of `z`. The centre and a value that differs from it in the last digit are each at most about one unit ``\\epsilon |c|`` from the exact number. Their difference is thus at most about two units. No sum enters it, so the limit does not grow with the number of values. The limit is zero at a centre of zero. The largest value of the column does not enter it, because one outlier can have any size.
 
 # Arguments
 
@@ -349,14 +349,14 @@ A value at the centre can differ from it by a rounding error. A weighted median 
 
   - [`robust_column_scale`](@ref)
   - [`observation_quantile`](@ref)
-  - [`is_round_off_spread`](@ref)
+  - [`round_off_unit`](@ref)
 """
 function quantile_scale(z::VecNum, w::Option{<:StatsBase.AbstractWeights}, centre::Number)
     a = abs.(z)
+    lim = 8 * round_off_unit(eltype(a)) * abs(centre)
     for alpha in ((10:19) ./ 20..., 0.9875)
         qa = observation_quantile(a, w, alpha)
-        # The quantile of `Float32` values is a `Float64`, and its rounding is that of the values.
-        if !is_round_off_spread(oftype(first(a), qa), abs(centre), length(a))
+        if qa > lim
             return oftype(first(a),
                           qa /
                           Distributions.quantile(Distributions.Normal(), (alpha + 1) / 2))
@@ -371,7 +371,7 @@ Returns the robust scale of a column of the data, with a positive value for a co
 
 ``Q_n`` is zero when more than half of the values of a column are equal. A division by it then fails. The method takes the [`quantile_scale`](@ref) in that case, and one when that scale is zero too, as the R package `robustbase`, version 0.99-7, does.
 
-Such values can differ by a rounding error, and ``Q_n`` is then a rounding error too. The method reads it as zero when [`is_round_off_spread`](@ref) finds it to be rounding for a value of the size of the median of the column. That median is the shared value when more than half of the values are equal. It differs from `centre` when the centre is fixed, and an outlier does not move it.
+Such values can differ by a rounding error, and ``Q_n`` is then a rounding error too. The method reads it as zero when it is at most ``8 \\epsilon m``, for the [`round_off_unit`](@ref) ``\\epsilon`` of its type. The size ``m`` is the sum of the absolute values of `centre` and of the median of `z`, which bounds the median of the column. When more than half of the values are equal, that median is their value. It differs from `centre` when the centre is fixed, and an outlier does not move it. Two values that differ from one number in the last digit are at most about two units ``\\epsilon m`` apart, and the constant of ``Q_n``, 2.22, multiplies that difference.
 
 # Arguments
 
@@ -386,14 +386,14 @@ Such values can differ by a rounding error, and ``Q_n`` is then a rounding error
 
   - [`qn_scale`](@ref)
   - [`mcd_standardise`](@ref)
-  - [`is_round_off_spread`](@ref)
+  - [`round_off_unit`](@ref)
 """
 function robust_column_scale(z::VecNum, centre::Number)
     s = qn_scale(z)
-    n = length(z)
+    u = 8 * round_off_unit(typeof(s))
     # The largest value bounds the median, and it costs no sort. Few columns pass it.
-    if !is_round_off_spread(s, abs(centre) + maximum(abs, z), n) ||
-       !is_round_off_spread(s, abs(centre) + abs(Statistics.median(z)), n)
+    if s > u * (abs(centre) + maximum(abs, z)) ||
+       s > u * (abs(centre) + abs(Statistics.median(z)))
         return s
     end
     q = quantile_scale(z, nothing, centre)

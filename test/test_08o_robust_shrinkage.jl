@@ -2927,6 +2927,15 @@ end
                   Float32(POR.quantile_scale(exact, v, 0))
         end
         @test POR.robust_column_scale(z, 0.3f0) === Float32(s)
+        # The limit does not grow with the window: a small spread about one is data in `Float32`.
+        x = Float32.(1 .+ 4e-5 .* randn(StableRNG(1), 1000))
+        m = median(x)
+        q = median(abs.(x .- m)) / 0.6744898f0
+        @test q > 3.5f-5
+        for v in (nothing, aweights(ones(1000)))
+            @test POR.quantile_scale(x .- m, v, m) ≈ q rtol = 1e-2
+        end
+        @test POR.robust_column_scale(x .- m, m) == POR.qn_scale(x .- m) > 3.5f-5
         # A fixed centre away from the run: the size is the one of the run.
         x = [0.3 .+ repeat([0, 2.0^-54], 6); 1.0:11.0]
         @test POR.robust_column_scale(x, 0.0) ≈
