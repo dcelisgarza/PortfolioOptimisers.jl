@@ -221,6 +221,8 @@ const CENSUS_EXEMPT = Dict{Symbol, String}(
                                            :scenario_count => "counts the rows the nested prior answers, through prior on the panel",
                                            :opinion_pooling_scenarios => "passes the panel to the prior of pe1",
                                            :pin_prior_choice => "passes the panel to the prior that the pin of the Choice Rule fits",
+                                           :pin_weighted_choice => "a step of the opinion pool: passes the panel to pin_prior_choice",
+                                           :cross_sectional_pinned_families => "the pin of the Choice Rule on a CrossSectionalFactorPrior: a step of its prior, which reads the panel through the exposure stage",
                                            :sample_buffer_fit_kwargs => "the panel picks the keywords of a buffer, and no cell is read",
                                            :cross_sectional_regression_stage => "a step of prior on a CrossSectionalFactorPrior",
                                            :cross_sectional_factor_scenarios => "the regression stage of prior on a CrossSectionalFactorPrior",
@@ -237,6 +239,7 @@ const CENSUS_EXEMPT = Dict{Symbol, String}(
                                            :leaf_rows_message => "a step of fit_rows_message: the count of covered_asset_count",
                                            :covered_asset_count => "counts the flags of coverage_flags: the active mask and the returns",
                                            :high_order_rows_message => "fit_rows_message over the co-moment estimators of a high order prior",
+                                           :assert_comoments_cover_an_asset => "the masks alone, through coverage_mask, whose case is below",
                                            # The row limit of BodnarOkhrinParolya counts all the constant assets as one (#3133).
                                            :bop_window_asset_count => "a step of fit_rows_message: it reads the returns of the assets of coverage_flags to count the constant ones",
                                            :bop_fitted_asset_count => "a step of bop_window_asset_count: it fits the assets that coverage_flags marks",

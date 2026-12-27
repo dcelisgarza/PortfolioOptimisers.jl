@@ -1475,6 +1475,11 @@ end
 function supports_partial_fit(me::PriceLevelExpectedReturns)
     return folds(me.alg)
 end
+# A folding statistic reads the active mask, and a windowed one reduces to the Coverage
+# Universe of its window (see [`reads_active_mask`](@ref)).
+function reads_active_mask(me::PriceLevelExpectedReturns)
+    return folds(me.alg)
+end
 export PriceLevelExpectedReturns, MovingAverage, ExponentialMovingAverage, SpatialMedian,
        WindowPeak, LaggedPrice, ReweightedPriceRelative
 public AbstractPriceLevelStatistic, PriceLevelForecastState, price_level_statistic,
