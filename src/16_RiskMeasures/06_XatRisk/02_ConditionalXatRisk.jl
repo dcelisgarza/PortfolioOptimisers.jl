@@ -785,7 +785,7 @@ Keywords correspond to the struct's fields.
 ## Validation
 
   - If `alpha` is a number: `0 <= alpha <= 1`.
-  - If `beta` is a number: `0 <= beta <= 1`. At `alpha = beta = 1` the range is zero.
+  - If `beta` is a number: `0 <= beta <= 1`. At `alpha = beta = 1` the range is `1 + l_a` times the worst mean loss of its ball plus `1 + l_b` times the largest mean gain of its ball. It is not zero in general.
   - Each of `l_a` and `l_b` that is a number: `> 0` and finite.
   - Each of `r_a` and `r_b` that is a number: `>= 0` and finite.
   - $(val_dict[:oow_rm])
