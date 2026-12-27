@@ -1004,43 +1004,47 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Rebuild the asset sets of the outer optimiser over the names of the synthetic assets.
 
-The outer optimiser of a [`NestedClustered`](@ref) sees one synthetic asset for each cluster, and the outer returns result `rdo` carries their names, `_1`, `_2`, …. The method writes these names into the `xkey` entry of the [`UniverseSets`](@ref) of the outer optimiser. A constraint or a bound of the outer optimiser then names a cluster by the name of its synthetic asset, for example `_1 >= 0.3`.
+The outer optimiser of a [`NestedClustered`](@ref) sees one synthetic asset for each cluster, and [`synthetic_asset_names`](@ref) gives their names, `_1`, `_2`, …. The method writes these names into the `xkey` entry of the [`UniverseSets`](@ref) of the outer optimiser. A constraint or a bound of the outer optimiser then names a cluster by the name of its synthetic asset, for example `_1 >= 0.3`.
 
 # Algorithm
 
- 1. When `nco.opto` has an `opt` field whose `sets` is present, and the `xkey` entry of those sets is not the vector `rdo.nx` itself, write `rdo.nx` under `xkey` with [`sets_with_entry`](@ref). Return `nco` with the new sets in `nco.opto.opt.sets`.
+ 1. When `nco.opto` has an `opt` field whose `sets` is present, and the `xkey` entry of those sets is not the vector `nx` itself, write `nx` under `xkey` with [`sets_with_entry`](@ref). Return `nco` with the new sets in `nco.opto.opt.sets`.
  2. Otherwise, when `nco.opto` has a `sets` field that meets the same condition, do step 1 on `nco.opto.sets`.
  3. Otherwise, return `nco` unchanged.
 
-The method copies the dictionary, so the [`UniverseSets`](@ref) of the caller does not change. The copy takes a value type that holds `rdo.nx`, because a viewed inner optimiser can hold a dictionary of views.
+The method copies the dictionary, so the [`UniverseSets`](@ref) of the caller does not change. The copy takes a value type that holds `nx`, because a viewed inner optimiser can hold a dictionary of views.
 
 # Arguments
 
   - `nco::NestedClustered`: The nested clustered optimiser.
-  - `rdo::ReturnsResult`: Outer returns result, whose `nx` holds the names of the synthetic assets.
+  - `nx::VecStr`: The names of the synthetic assets, one for each cluster.
+
+# Validation
+
+  - The [`UniverseSets`](@ref) of the outer optimiser are valid over `nx`. The constructor throws an `ArgumentError` when a group has the name of a synthetic asset, such as `_1`, or when `sets.uxkey` itself lists other names. It throws a `DimensionMismatch` when a partition of the assets has another length.
 
 # Returns
 
-  - `nco::NestedClustered`: The optimiser, with the asset sets of `nco.opto` rebuilt over `rdo.nx`, or `nco` unchanged by step 3.
+  - `nco::NestedClustered`: The optimiser, with the asset sets of `nco.opto` rebuilt over `nx`, or `nco` unchanged by step 3.
 
 # Related
 
   - [`NestedClustered`](@ref)
   - [`UniverseSets`](@ref)
-  - [`predict_outer_returns`](@ref)
+  - [`synthetic_asset_names`](@ref)
 """
-function _update_asset_sets(nco::NestedClustered, rdo::ReturnsResult)
+function _update_asset_sets(nco::NestedClustered, nx::VecStr)
     return if (hasproperty(nco.opto, :opt) &&
                hasproperty(nco.opto.opt, :sets) &&
                !isnothing(nco.opto.opt.sets) &&
-               get(nco.opto.opt.sets.dict, nco.opto.opt.sets.xkey, nothing) !== rdo.nx)
-        sets = sets_with_entry(nco.opto.opt.sets, nco.opto.opt.sets.xkey, rdo.nx)
+               get(nco.opto.opt.sets.dict, nco.opto.opt.sets.xkey, nothing) !== nx)
+        sets = sets_with_entry(nco.opto.opt.sets, nco.opto.opt.sets.xkey, nx)
         opt = rebuild_struct(nco.opto.opt, (; sets = sets))
         rebuild_struct(nco, (; opto = rebuild_struct(nco.opto, (; opt = opt))))
     elseif (hasproperty(nco.opto, :sets) &&
             !isnothing(nco.opto.sets) &&
-            get(nco.opto.sets.dict, nco.opto.sets.xkey, nothing) !== rdo.nx)
-        sets = sets_with_entry(nco.opto.sets, nco.opto.sets.xkey, rdo.nx)
+            get(nco.opto.sets.dict, nco.opto.sets.xkey, nothing) !== nx)
+        sets = sets_with_entry(nco.opto.sets, nco.opto.sets.xkey, nx)
         rebuild_struct(nco, (; opto = rebuild_struct(nco.opto, (; sets = sets))))
     else
         nco
@@ -1063,11 +1067,11 @@ Run the nested clustered optimisation.
  6. Remove the liquidation charges from `fees` with [`strip_liquidation_charges`](@ref), giving `cfees`. The result charges a forced exit one time, and no cluster holds an asset that exits.
  7. Reduce `pr`, `nco` and `rd` to the investable assets with [`investable_reduction`](@ref), giving `pr`, `nco` and `rdr`.
  8. Cluster the assets with [`clusterise`](@ref), giving `clr`, and check with [`assert_clustering_universe`](@ref) that `clr` covers every asset. Collect the assets of each cluster, giving `cls`.
- 9. For each cluster `k`, view `nco.opti` and `rdr` onto the assets `cls[k]` with [`port_opt_view`](@ref), and optimise, giving `resi[k]`. Write its weights into column `k` of `wi`, which is zero outside the cluster.
-10. Find the clusters to drop with [`dropped_sub_portfolios`](@ref), giving `dropped`, and name them in one warning. Set their columns of `wi` to zero.
-11. Predict the returns of the synthetic assets with [`predict_outer_returns`](@ref), `cfees` and a [`ClusterUniverse`](@ref), giving `rdo`. Without `nco.cv` these are the returns of the cluster portfolios over the observations of `pr`. With `nco.cv` they are the out-of-sample predictions of the folds. Set the columns of the dropped clusters to `NaN`.
-12. Rebuild the asset sets of `nco.opto` over the names of the synthetic assets with [`_update_asset_sets`](@ref).
-13. Optimise `nco.opto` over `rdo`, giving `reso`. When `rdo` holds no finite return, `reso` is the failure of [`failed_outer_result`](@ref).
+ 9. Rebuild the asset sets of `nco.opto` over the names of the synthetic assets with [`_update_asset_sets`](@ref), giving `opto`. The names depend on the number of clusters alone, so sets that the names make invalid raise before an inner solve.
+10. For each cluster `k`, view `nco.opti` and `rdr` onto the assets `cls[k]` with [`port_opt_view`](@ref), and optimise, giving `resi[k]`. Write its weights into column `k` of `wi`, which is zero outside the cluster.
+11. Find the clusters to drop with [`dropped_sub_portfolios`](@ref), giving `dropped`, and name them in one warning. Set their columns of `wi` to zero.
+12. Predict the returns of the synthetic assets with [`predict_outer_returns`](@ref), `cfees` and a [`ClusterUniverse`](@ref), giving `rdo`. Without `nco.cv` these are the returns of the cluster portfolios over the observations of `pr`. With `nco.cv` they are the out-of-sample predictions of the folds. Set the columns of the dropped clusters to `NaN`.
+13. Optimise `opto` over `rdo`, giving `reso`. When `rdo` holds no finite return, `reso` is the failure of [`failed_outer_result`](@ref).
 14. Resolve the weight bounds of `nco.wb` over the investable assets with [`weight_bounds_constraints`](@ref), giving `wb`.
 15. Combine `wi` and `reso.w` and finalise them with `nco.wf` under `wb`, through [`outer_optimisation_finaliser`](@ref), giving `retcode`, `w` and its levels `wl`.
 16. Build the [`NestedClusteredResult`](@ref). Its keyword constructor expands `w` to the full asset universe.
@@ -1148,6 +1152,8 @@ function _optimise(nco::NestedClustered, rd::Option{<:ReturnsResult};
     assert_clustering_universe(clr, size(X, 2))
     idx = assignments(clr)
     cls = [findall(x -> x == i, idx) for i in 1:(clr.k)]
+    # The outer sets take the names before the inner solves, so a clash raises at once.
+    opto = _update_asset_sets(nco, synthetic_asset_names(clr.k)).opto
     wi = zeros(Tf, size(X, 2), clr.k)
     opti = nco.opti
     resi = Vector{NonFiniteAllocationOptimisationResult}(undef, clr.k)
@@ -1167,9 +1173,8 @@ function _optimise(nco::NestedClustered, rd::Option{<:ReturnsResult};
     rdo = predict_outer_returns(nco.cv, nco, ClusterUniverse(cls), rdr, pr, cfees, wi, resi)
     # A dropped cluster can hold finite weights, or finite returns in the folds.
     rdo.X[:, dropped] .= NaN
-    nco = _update_asset_sets(nco, rdo)
     reso = if any(isfinite, rdo.X)
-        optimise(nco.opto, rdo; str_names = str_names, save = save, kwargs...)
+        optimise(opto, rdo; str_names = str_names, save = save, kwargs...)
     else
         failed_outer_result(rdo)
     end

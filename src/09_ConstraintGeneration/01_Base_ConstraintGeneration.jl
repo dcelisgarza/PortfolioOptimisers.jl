@@ -478,7 +478,7 @@ end
 
 Assert that no name of one axis is a key of `dict`.
 
-A group that holds only the entry of its own name, `"A" => ["A"]`, has one meaning in each order, so it is valid.
+A group that holds only the entry of its own name, `"A" => ["A"]`, has one meaning in each order, so it is valid. The group can be a vector or a tuple.
 
 The function looks each name up in `dict`, so its cost is one lookup for each name, whatever the number of groups. It is a function of its own because the values of `dict` can have an abstract type. The loop then runs on the concrete type of `names`.
 
@@ -490,7 +490,7 @@ The function looks each name up in `dict`, so its cost is one lookup for each na
 
 # Validation
 
-  - For each name `nm` of `names`, `dict` has no key `nm`, or `dict[nm] == [nm]`. An `ArgumentError` that gives the name and the axis is thrown otherwise.
+  - For each name `nm` of `names`, `dict` has no key `nm`, or `dict[nm]` holds `nm` and nothing else. An `ArgumentError` that gives the name and the axis is thrown otherwise.
 
 # Returns
 
@@ -520,7 +520,8 @@ ArgumentError
 """
 function assert_axis_names_free(dict::AbstractDict, names, key::AbstractString)::Nothing
     for nm in names
-        @argcheck(!haskey(dict, nm) || dict[nm] == [nm],
+        @argcheck(!haskey(dict, nm) ||
+                  (length(dict[nm]) == 1 && isequal(only(dict[nm]), nm)),
                   ArgumentError("`$nm` is a name on the axis `$key` of the UniverseSets, and it is also a key of `dict`. One name would then have two meanings: a weight bound would read the entry of the axis, and a linear constraint or a view would read the list under the key. Give the group another name, for example `$(nm)_group`. If `$nm` is the label of a Factor Family, rename the family."))
     end
     return nothing

@@ -2947,6 +2947,12 @@ using Accessors: Accessors
             @test red.dict["ni"] == ["A"] && red.dict["A"] == ["A"]
             @test PO.estimator_to_val("A" => 0.3, red) == [0.0, 0.0]
             @test PO.estimator_to_val("A" => 0.3, red, nothing, "ni") == [0.3]
+            # A group of one name can be a tuple, and a tuple with another name clashes.
+            tup(v) = UniverseSets(; dict = Dict{String, Any}("nx" => ["A", "B"], "A" => v))
+            @test PO.estimator_to_val("A" => 0.3, tup(("A",))) == [0.3, 0.0]
+            for v in (("B",), ("A", "B"), ("A", "A"), ())
+                @test_throws ArgumentError tup(v)
+            end
         end
         @testset "A pipeline step moves its keys away from the names" begin
             # A step of a pipeline builds its sets from the names of the returns, and it moves
