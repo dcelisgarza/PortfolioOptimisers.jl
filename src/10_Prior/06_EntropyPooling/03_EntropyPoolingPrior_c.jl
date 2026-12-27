@@ -763,7 +763,7 @@ Compute the entropy pooling prior moments of the asset returns, with the views a
 # Algorithm
 
  1. Fit the wrapped prior estimator with [`ep_wrapped_prior`](@ref). The result is `pr` and the prior probabilities `w0` on its rows. The fit sets the observation axis. `T` is `size(pr.X, 1)`, which is smaller than `size(X, 1)` when a nested prior drops rows. The probabilities are `pe.w` when the caller gives one, `pr.w` when the fit returns one, and the uniform `1/T` otherwise. [`prior_probability_factory`](@ref) puts the `pe.w` of the caller on the rows that each weighted field of the wrapped estimator reads, and the fit of `pr` uses it. Before that fit, [`scenario_count`](@ref) reads `T` with only the steps that drop rows, so most wrapped priors need no fit for it. When the fit under `pe.w` returns its own `pr.w`, a nested prior solved its views from `pe.w`. Then `w0` is `pr.w`, the posterior of the nested prior. When `pr` prices no asset, see [`prices_no_asset`](@ref), no view applies, so return [`ep_posterior_result`](@ref) of `pr` under `w0`, the `NaN` estimate of the wrapped prior.
- 2. Pin each choice of `pe.pe` under a [`PinnedChoice`](@ref) at this fit with [`pin_prior_choice`](@ref), so every refit reads the choice that the views read. Every refit goes through [`scenario_prior`](@ref), which holds the model of this fit, with its regression and its residual block. So the refit reads the scenarios that the views read.
+ 2. Pin each choice of `pe.pe` that reads the weights, under a [`PinnedChoice`](@ref), with [`pin_weighted_choice`](@ref). Every refit then reads the choice that the views read. Every refit goes through [`scenario_prior`](@ref), which holds the model of this fit, with its regression and its residual block. So the refit reads the scenarios that the views read.
  3. Get the Investable Mask of the fit and the universe of the views with [`investable_views`](@ref). Every view row uses only the investable columns, and the mask is the same at each stage. Make the prior that the views read with [`ep_view_prior`](@ref), at this fit and at each refit that a later stage reads.
  4. Make the empty constraint dictionary `epc`, the empty tail view vector `tvs`, the matrix `fixed` of the pinned moments, and the Departure Ledger.
  5. Stage one, the mean, the value at risk and the three tail measures. Write the `mu_views` and `var_views` rows into `epc`. Lower the `cvar_views`, `evar_views` and `rlvar_views` into `epc` and `tvs` with [`ep_tail_views!`](@ref). When `epc` or `tvs` is not empty, solve from `w0` with [`entropy_pooling`](@ref) into `w1`, and refit `pr` under `w1`.
@@ -820,7 +820,7 @@ function ep_prior(alg::StagedEP, pe::EntropyPoolingPrior, X::MatNum, F::Option{<
     w1 = w0
     # The views read the regressions of this fit. A choice under `PinnedChoice` is pinned
     # here, so every refit under the posterior weights reads the same choice (#1641).
-    pe = pin_prior_choice(pe, X, F, nothing, pnl; strict = strict, kwargs...)
+    pe = pin_weighted_choice(pe, X, F, pnl; strict = strict, kwargs...)
     # A view is a dense linear form over the asset axis, and `0 * NaN` is `NaN`, so every
     # row is built on the investable columns alone. The mask does not move between stages,
     # so it is derived once and each refit is viewed at it. Nothing is expanded: an `epc`
@@ -932,7 +932,7 @@ Compute the entropy pooling prior moments of the asset returns, with every view 
 # Algorithm
 
  1. Fit the wrapped prior estimator with [`ep_wrapped_prior`](@ref). The result is `pr` and the prior probabilities `w0` on its rows. The fit sets the observation axis. `T` is `size(pr.X, 1)`, which is smaller than `size(X, 1)` when a nested prior drops rows. The probabilities are `pe.w` when the caller gives one, `pr.w` when the fit returns one, and the uniform `1/T` otherwise. [`prior_probability_factory`](@ref) puts the `pe.w` of the caller on the rows that each weighted field of the wrapped estimator reads, and the fit of `pr` uses it. Before that fit, [`scenario_count`](@ref) reads `T` with only the steps that drop rows, so most wrapped priors need no fit for it. When the fit under `pe.w` returns its own `pr.w`, a nested prior solved its views from `pe.w`. Then `w0` is `pr.w`, the posterior of the nested prior. When `pr` prices no asset, see [`prices_no_asset`](@ref), no view applies, so return [`ep_posterior_result`](@ref) of `pr` under `w0`, the `NaN` estimate of the wrapped prior.
- 2. Pin each choice of `pe.pe` under a [`PinnedChoice`](@ref) at this fit with [`pin_prior_choice`](@ref), so every refit reads the choice that the views read. Every refit goes through [`scenario_prior`](@ref), which holds the model of this fit, with its regression and its residual block. So the refit reads the scenarios that the views read.
+ 2. Pin each choice of `pe.pe` that reads the weights, under a [`PinnedChoice`](@ref), with [`pin_weighted_choice`](@ref). Every refit then reads the choice that the views read. Every refit goes through [`scenario_prior`](@ref), which holds the model of this fit, with its regression and its residual block. So the refit reads the scenarios that the views read.
  3. Get the Investable Mask of the fit and the universe of the views with [`investable_views`](@ref). Every view row uses only the investable columns. Make the prior that the views read with [`ep_view_prior`](@ref).
  4. Make the empty constraint dictionary `epc`, the empty tail view vector `tvs` and the Departure Ledger.
  5. Write the `mu_views` and `var_views` rows into `epc`. Lower the `cvar_views`, `evar_views` and `rlvar_views` into `epc` and `tvs` with [`ep_tail_views!`](@ref).
@@ -975,7 +975,7 @@ function ep_prior(alg::H0_EntropyPooling, pe::EntropyPoolingPrior, X::MatNum,
     pr0 = pr
     # The views read the regressions of this fit. A choice under `PinnedChoice` is pinned
     # here, so every refit under the posterior weights reads the same choice (#1641).
-    pe = pin_prior_choice(pe, X, F, nothing, pnl; strict = strict, kwargs...)
+    pe = pin_weighted_choice(pe, X, F, pnl; strict = strict, kwargs...)
     # See the note at the same step in the staged method: every row is built on the
     # investable columns, because `0 * NaN` is `NaN`. ADR 0115 and ADR 0125.
     imsk, vsets, ni = investable_views(pr, pe.sets)

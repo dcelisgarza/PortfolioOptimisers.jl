@@ -1,10 +1,11 @@
 ```@meta
-Description = "Online optimisation (b), private API of PortfolioOptimisers.jl: batch_from_state, read_folded_prior, batch_without_state, no_returns_data_refusal, …"
+Description = "Online optimisation (b), private API of PortfolioOptimisers.jl: step_panel_kwargs, batch_from_state, read_folded_prior, batch_without_state, …"
 ```
 
 # Online optimisation (b): private API
 
 ```@docs
+PortfolioOptimisers.step_panel_kwargs
 PortfolioOptimisers.batch_from_state
 PortfolioOptimisers.read_folded_prior
 PortfolioOptimisers.batch_without_state

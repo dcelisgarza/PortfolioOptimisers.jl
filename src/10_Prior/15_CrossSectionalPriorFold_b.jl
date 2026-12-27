@@ -85,5 +85,30 @@ function prior(pe::CrossSectionalFactorPrior, st::CrossSectionalCarryState;
 end
 function fold_prior_step(pe::CrossSectionalFactorPrior, ::AbstractPartialFitState,
                          rd::ReturnsResult, gaps::Option{<:AbstractVector{Bool}})
-    return cross_sectional_pin_choice(pe.choice, refit_prior_fold(pe, rd, gaps))
+    return pin_buffer_choice(refit_prior_fold(pe, rd, gaps))
+end
+# The methods of `pending_choice`, `pin_prior_choice` and `adopt_pinned_choice`, which
+# `src/10_Prior/12_PriorPartialFit_b.jl` documents. They live here, beside the choice they pin.
+# The state of the carry fold keeps the choice itself, so no other step pins it.
+function pending_choice(pe::CrossSectionalFactorPrior)
+    return isa(pe.choice, PinnedChoice) &&
+           isa(pe.cache, Option{<:SampleBufferState}) &&
+           !isnothing(pe.families) &&
+           any(p -> isnothing(last(p)), pe.families)
+end
+function pin_prior_choice(pe::CrossSectionalFactorPrior, X::MatNum, ::Any, ::Any = nothing,
+                          pnl::Option{<:AssetPanel} = nothing; kwargs...)
+    if !pending_choice(pe)
+        return pe
+    end
+    families = cross_sectional_pinned_families(pe, X, pnl; kwargs...)
+    return isnothing(families) ? pe : rebuild_struct(pe, (; families = families))
+end
+function adopt_pinned_choice(pe::CrossSectionalFactorPrior,
+                             pinned::CrossSectionalFactorPrior)
+    return if pinned.families == pe.families
+        pe
+    else
+        rebuild_struct(pe, (; families = pinned.families))
+    end
 end
