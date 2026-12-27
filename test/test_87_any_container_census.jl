@@ -24,7 +24,9 @@ end
 
     - a container type with `Any` as a parameter, such as `Vector{Any}`, `Dict{Symbol, Any}` or
       `Tuple{String, Any}`, and `Vararg{Any}`, so `Tuple{Vararg{Any}}`. A bound `<:Any` is not
-      `Any`, so a method signature passes;
+      `Any`, so a method signature passes. The annotation of an argument, `x::Vararg{Any, N}`,
+      also passes: it makes Julia specialise a method on arguments that it only passes on, and
+      it holds no container (#3160);
     - a typed literal or comprehension, `Any[…]` and `Any[x for x in v]`;
     - an empty untyped literal `[]`, and a constructor with no type parameter and no argument,
       `Dict()`, `Set()`, `IdDict()` and `Vector()`;
@@ -77,6 +79,13 @@ end
         return nothing
     end
 
+    # `true` for `x::Vararg{…}`. Julia admits it on the last argument of a method alone.
+    function slurped_argument(ex::Expr)
+        ex.head === :(::) || return false
+        t = ex.args[end]
+        return t isa Expr && t.head === :curly && bare(t.args[1]) === :Vararg
+    end
+
     # Every site of one file, as `(definition, line, spelling)`.
     function sites(tree)
         out = Tuple{String, Int, String}[]
@@ -94,7 +103,9 @@ end
                 if !isnothing(s)
                     push!(out, (name, line, s))
                 end
-                foreach(visit, ex.args)
+                # The parameters of a slurped argument can still name a container.
+                parts = slurped_argument(ex) ? ex.args[end].args : ex.args
+                foreach(visit, parts)
             end
             return nothing
         end
@@ -193,6 +204,10 @@ end
     @test spell("Tuple{String, Any, Any}") == "Tuple{…Any…}"
     # `Tuple{Vararg{Any}}` is the plain `Tuple`, a tuple of any values.
     @test spell("Tuple{Vararg{Any}}") == "Vararg{…Any…}"
+    @test spell("f(x::Tuple{Vararg{Any}}) = x") == "Vararg{…Any…}"
+    # A slurped argument is no container, and a container inside its type is one.
+    @test isnothing(spell("f(x::Vararg{Any, N}) where {N} = g(x...)"))
+    @test spell("f(x::Vararg{Vector{Any}, N}) where {N} = g(x...)") == "Vector{…Any…}"
     @test spell("Any[1, 2]") == "Any[…]"
     @test spell("Any[x for x in v]") == "Any[…]"
     @test spell("[]") == "[]"

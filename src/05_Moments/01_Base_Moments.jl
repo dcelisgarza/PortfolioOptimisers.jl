@@ -312,6 +312,53 @@ function assert_covariance_estimator(ce::AbstractVarianceEstimator, name::Symbol
 end
 @define_pretty_show(AbstractCovarianceEstimator)
 """
+    buffer_refit(f, ce::AbstractCovarianceEstimator, state::SampleBufferState, pnl::Nothing;
+                 kwargs...)
+    buffer_refit(f, ce::AbstractCovarianceEstimator, state::SampleBufferState,
+                 pnl::AssetPanel; kwargs...)
+
+Run the batch verb of a covariance estimator over the rows of its buffer.
+
+When the buffer records Panel Fields, the verb reads the Asset Panel of these rows too.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. `pnl` is `nothing`: call `f` on the rows, with the masks of [`sample_buffer_kwargs`](@ref) as keywords.
+ 2. `pnl` is an Asset Panel: call `f` on the rows and `pnl`, which holds the masks.
+
+Both give the implied volatilities of [`implied_volatility_buffer_kwargs`](@ref).
+
+# Arguments
+
+  - `f`: The batch verb, `Statistics.cov`, `Statistics.cor` or [`graphical_lasso`](@ref).
+  - $(arg_dict[:ce])
+  - `state`: The buffer to read.
+  - `pnl`: The panel of [`sample_buffer_panel`](@ref), or `nothing`.
+  - `kwargs...`: More keyword arguments, passed to the batch verb.
+
+# Returns
+
+  - `val`: The answer of `f`.
+
+# Related
+
+  - [`SampleBufferState`](@ref)
+  - [`sample_buffer_panel`](@ref)
+  - [`reads_panel_fields`](@ref)
+"""
+function buffer_refit(f::F, ce::AbstractCovarianceEstimator, state::SampleBufferState,
+                      ::Nothing; kwargs...) where {F}
+    return f(ce, sample_buffer(state); sample_buffer_kwargs(state)...,
+             implied_volatility_buffer_kwargs(state)..., kwargs...)
+end
+function buffer_refit(f::F, ce::AbstractCovarianceEstimator, state::SampleBufferState,
+                      pnl::AssetPanel; kwargs...) where {F}
+    return f(ce, sample_buffer(state), pnl; implied_volatility_buffer_kwargs(state)...,
+             kwargs...)
+end
+"""
 $(DocStringExtensions.TYPEDSIGNATURES)
 
 Computes a covariance matrix from the observations of a [`SampleBufferState`](@ref) with the batch verb.
@@ -320,7 +367,7 @@ An estimator in an [`Online`](@ref) wrapper holds a refit Sample Buffer and not 
 
 The method does no [`assert_partial_fittable`](@ref) check of its own. The batch verb accepts configurations that an incremental fold refuses, and the wrapper gives a caller access to them.
 
-The buffer also keeps the masks of each observation that it folded. The method gives them to the batch verb, so a wrapped estimator under a [`CoveragePolicy`](@ref) returns the same value as an unwrapped one. The buffer keeps the implied volatilities and the `ivpa` of each fold too, so a wrapped [`ImpliedVolatility`](@ref) reads its surface over the same rows.
+The buffer also keeps the masks of each observation that it folded. The method gives them to the batch verb, so a wrapped estimator under a [`CoveragePolicy`](@ref) returns the same value as an unwrapped one. The buffer keeps the implied volatilities and the `ivpa` of each fold too, so a wrapped [`ImpliedVolatility`](@ref) reads its surface over the same rows. An estimator that reads Panel Fields, as [`reads_panel_fields`](@ref) answers, gets the panel of the rows, see [`buffer_refit`](@ref).
 
 # Arguments
 
@@ -341,8 +388,7 @@ The buffer also keeps the masks of each observation that it folded. The method g
 """
 function Statistics.cov(ce::AbstractCovarianceEstimator, state::SampleBufferState;
                         kwargs...)
-    return Statistics.cov(ce, sample_buffer(state); sample_buffer_kwargs(state)...,
-                          implied_volatility_buffer_kwargs(state)..., kwargs...)
+    return buffer_refit(Statistics.cov, ce, state, sample_buffer_panel(state); kwargs...)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -353,7 +399,7 @@ An estimator in an [`Online`](@ref) wrapper holds a refit Sample Buffer and not 
 
 The method does no [`assert_partial_fittable`](@ref) check of its own. The batch verb accepts configurations that an incremental fold refuses, and the wrapper gives a caller access to them.
 
-The buffer also keeps the masks of each observation that it folded. The method gives them to the batch verb, so a wrapped estimator under a [`CoveragePolicy`](@ref) returns the same value as an unwrapped one. The buffer keeps the implied volatilities and the `ivpa` of each fold too, so a wrapped [`ImpliedVolatility`](@ref) reads its surface over the same rows.
+The buffer also keeps the masks of each observation that it folded. The method gives them to the batch verb, so a wrapped estimator under a [`CoveragePolicy`](@ref) returns the same value as an unwrapped one. The buffer keeps the implied volatilities and the `ivpa` of each fold too, so a wrapped [`ImpliedVolatility`](@ref) reads its surface over the same rows. An estimator that reads Panel Fields, as [`reads_panel_fields`](@ref) answers, gets the panel of the rows, see [`buffer_refit`](@ref).
 
 # Arguments
 
@@ -374,8 +420,7 @@ The buffer also keeps the masks of each observation that it folded. The method g
 """
 function Statistics.cor(ce::AbstractCovarianceEstimator, state::SampleBufferState;
                         kwargs...)
-    return Statistics.cor(ce, sample_buffer(state); sample_buffer_kwargs(state)...,
-                          implied_volatility_buffer_kwargs(state)..., kwargs...)
+    return buffer_refit(Statistics.cor, ce, state, sample_buffer_panel(state); kwargs...)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)

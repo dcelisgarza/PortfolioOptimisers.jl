@@ -351,7 +351,7 @@ $(DocStringExtensions.FIELDS)
   - `est` is not a cross-validation scheme, because the function constructor of a scheme builds its Online Scheme. An `ArgumentError` naming the constructors is thrown otherwise.
   - `est` is not an [`OnlinePortfolioSelection`](@ref) head, because a refit of a head is a batch walk-forward, and the library runs both settings of the wrapper in other forms. An `ArgumentError` naming those forms is thrown otherwise.
   - `est` has a `cache` field. An `ArgumentError` is thrown otherwise. Every covariance estimator of the library has one. A covariance estimator with no such field, such as a `StatsBase.CovarianceEstimator` of another package, takes the buffer of a [`PortfolioOptimisersCovariance`](@ref) that holds it.
-  - No field of the tree of `est` holds a windowed estimator under [`SeedWindow`](@ref), because the wrapper refits the tree at each step, and a refit has no first fit to remember. [`seed_window_path`](@ref) finds the field, and an `ArgumentError` that names it is thrown otherwise.
+  - No field of the tree of `est` holds a windowed estimator under [`SeedWindow`](@ref), because the wrapper refits the tree at each step, and a refit has no first fit to remember. The forecaster of an [`OnlinePortfolioSelection`](@ref) can hold one when it folds. Each refit of that head starts again at the first row of the buffer. [`seed_window_path`](@ref) finds the field, and an `ArgumentError` that names it is thrown otherwise.
   - `max_history > 0` when it is not `nothing`. A `DomainError` is thrown otherwise.
 
 # Examples
@@ -505,12 +505,13 @@ A buffer carries the per-observation masks beside the observations. So a [`Cover
   - `estimation_mask`: The estimation mask, on the same terms as `active_mask`.
   - `iv`: The implied volatilities, on the same terms as `active_mask`.
   - `ivpa`: The implied volatility risk premium adjustment, or `nothing`.
+  - `panel_fields`: The Panel Fields of the block, in the layout of an [`AssetPanel`](@ref), or `nothing`. A buffer that records them records both masks. An estimator that [`reads_panel_fields`](@ref) needs them, and its call with no data fits the panel of the rows.
 
 # Validation
 
   - `est` carries a [`SampleBufferState`](@ref). An `ArgumentError` is thrown otherwise.
   - The masks and `iv`, when they are not `nothing`, have the shape of `X`. A `DimensionMismatch` is thrown otherwise.
-  - A buffer that holds observations receives the masks that it records, and it receives `iv` if and only if it records implied volatilities. An `ArgumentError` is thrown otherwise.
+  - A buffer that holds observations receives the masks that it records, and it receives `iv` and `panel_fields` if and only if it records them. An `ArgumentError` is thrown otherwise.
   - `ivpa` equals the adjustment that the first append pinned. An `ArgumentError` is thrown otherwise.
   - $(val_dict[:dims])
 
@@ -528,14 +529,16 @@ A buffer carries the per-observation masks beside the observations. So a [`Cover
 """
 function partial_fit!(est::Union{AbstractEstimator, StatsBase.CovarianceEstimator},
                       X::VecNum_MatNum; dims::Int = 1, active_mask = nothing,
-                      estimation_mask = nothing, iv = nothing, ivpa = nothing)
+                      estimation_mask = nothing, iv = nothing, ivpa = nothing,
+                      panel_fields = nothing)
     state = assert_sample_buffer(est)
     state = if isa(X, MatNum)
         partial_fit!(state, X; dims = dims, active_mask = active_mask,
-                     estimation_mask = estimation_mask, iv = iv, ivpa = ivpa)
+                     estimation_mask = estimation_mask, iv = iv, ivpa = ivpa,
+                     panel_fields = panel_fields)
     else
         partial_fit!(state, X; active_mask = active_mask, estimation_mask = estimation_mask,
-                     iv = iv, ivpa = ivpa)
+                     iv = iv, ivpa = ivpa, panel_fields = panel_fields)
     end
     return state === est.cache ? est : rebuild_struct(est, (; cache = state))
 end
@@ -900,7 +903,7 @@ Keeps the last observations of the window at the first fit alone. After the firs
 
 In a batch fit the rule keeps the same window as [`RollingWindow`](@ref). On the online step the estimator folds. Its first fold cuts the first block to the window, folds the rows that remain into the inner estimator, and returns the estimator with `window = nothing`, so each later fold passes every row. The call with no data after a stream of blocks then gives the fit over the window of the first block, continued by the fold of every later row, and it equals no batch fit.
 
-The rule needs an inner estimator that folds exactly, such as [`ExpWeightedCovariance`](@ref), and a prior that folds, such as the carry of [`EmpiricalPrior`](@ref). [`Online`](@ref) refuses it, because the wrapper refits its estimator at each step, and a refit has no first fit to remember.
+The rule needs an inner estimator that folds exactly, such as [`ExpWeightedCovariance`](@ref), and a prior that folds, such as the carry of [`EmpiricalPrior`](@ref). [`Online`](@ref) refuses it, because the wrapper refits its estimator at each step, and a refit has no first fit to remember. The first step of a prior also refuses the rule in a member that it does not fold. An [`OnlinePortfolioSelection`](@ref) folds its forecaster from its first row at each fit, so `Online` takes the rule there. A prior in the expected returns folds under [`FoldOnStep`](@ref).
 
 # Constructors
 
@@ -1093,6 +1096,8 @@ Keeps the choice of the first fit. After the first fit, every later fit reads th
 
 In a batch fit the rule makes the same choice as [`BatchChoice`](@ref). An [`EntropyPoolingPrior`](@ref) and a [`MeucciEntropyPoolingPrior`](@ref) build their views on the fit under the prior probabilities, and refit under the posterior weights through [`scenario_factory`](@ref), which holds the regression of that fit, so each refit reads the choice of the fit that the views read under either rule. On the online step the rule holds no state. After the first step whose rows the fit accepts, the step writes the choice into the configuration of the estimator that it returns, for example the name of the dropped member of each Factor Family into the `families` of a [`CrossSectionalFactorPrior`](@ref), the factor set of each asset into `included` of a [`StepwiseRegression`](@ref), or the components into `proj` of a [`DimensionReductionRegression`](@ref). Each later step then reads that choice. The call with no data after a stream of blocks equals the batch fit over the same rows under the choice of the first fit, which differs from a batch fit when the choice of the whole sample moves.
 
+The rule also holds for a prior inside another prior, at each depth where the step fits it again.
+
 The search for the factor set of an asset has nothing to rank while the returns of the asset are constant. The `constant` field says what the step pins for such an asset. Only a [`StepwiseRegression`](@ref) reads it, because the other choices are not made for one asset.
 
 # Fields
@@ -1140,26 +1145,33 @@ function PinnedChoice(;
 end
 """
     seed_window_path(est)
-    seed_window_path(v::AbstractVector)
+    seed_window_path(v::Union{AbstractVector, Tuple, NamedTuple, AbstractDict})
     seed_window_path(p::Pair)
+    seed_window_path(alg::Union{ForecastReadingRule, ForecastGradient})
     seed_window_path(::Any)
 
 Names the first field of an estimator tree that holds a windowed estimator under [`SeedWindow`](@ref), or answers `nothing`.
 
-The constructor of [`Online`](@ref) uses this walk to refuse a seed window, because the wrapper refits its estimator at each step. The answer is the path from the root to the `rule` field, such as `"ce.rule"` for the covariance member of a prior. A windowed estimator under a seed window answers `"rule"` through its own method. A value that is not an estimator answers `nothing`.
+The constructor of [`Online`](@ref) uses this walk to refuse a seed window, because the wrapper refits its estimator at each step. The answer is the path from the root to the `rule` field, such as `"ce.rule"` for the covariance member of a prior. A windowed estimator under a seed window answers `"rule"` through its own method. A value that is not an estimator, an algorithm or a container answers `nothing`.
 
-The walk reads every field, not only the fields of [`estimator_fields`](@ref). A refit reaches the estimators that a vector holds, such as the factor list of a [`CrossSectionalFactorPrior`](@ref), the Descriptors of a [`DescriptorScores`](@ref) and the priors of an [`OpinionPoolingPrior`](@ref), so the refusal must reach them too. A vector answers with the index of its element in brackets, and a Pair answers through its value, so a Descriptor in a factor list gives a path such as `"factors[2].descriptors[1].ce.rule"`. [`element_path`](@ref) walks the vector.
+The walk reads every field, not only the fields of [`estimator_fields`](@ref). A refit reaches the estimators that an algorithm holds, such as the variance estimator of an [`ImpliedVolatilityRegression`](@ref), and the estimators that a vector holds, such as the factor list of a [`CrossSectionalFactorPrior`](@ref), the Descriptors of a [`DescriptorScores`](@ref) and the priors of an [`OpinionPoolingPrior`](@ref), so the refusal must reach them too. A vector or a tuple answers with the index of its element in brackets, and a Pair answers through its value, so a Descriptor in a factor list gives a path such as `"factors[2].descriptors[1].ce.rule"`. [`element_path`](@ref) walks the container.
+
+The forecaster of an [`OnlinePortfolioSelection`](@ref) is an exception when it folds. Each fit of that head starts at the first row that it gets, and folds the forecaster one row at a time from there. A refit of the head thus gives the forecaster a first fit, and the window of that fit is kept. Under a `max_history`, the first row of the buffer is that first row, as it is for the allocation of the head. The head fits any other forecaster again at each row, so the walk enters it.
 
 # Algorithm
 
- 1. Walk every field of `est` in order, and find the path in each field with this function.
- 2. Answer the first path found, with the field name before it, as [`tree_path`](@ref) joins them.
- 3. Answer `nothing` when no field gives a path.
+The method that Julia selects is the algorithm.
+
+ 1. An estimator or an algorithm: walk every field in order, and find the path in each field with this function. Answer the first path found, with the field name before it, as [`tree_path`](@ref) joins them. Answer `nothing` when no field gives a path.
+ 2. A container: walk its elements with [`element_path`](@ref). A Pair: walk its value.
+ 3. A rule or a predictor that holds a forecaster in `me`: answer `nothing` when [`supports_partial_fit`](@ref) answers `true` for the forecaster, and walk the forecaster otherwise.
+ 4. Any other value: answer `nothing`.
 
 # Arguments
 
-  - `est`: The estimator, or any value a field holds.
-  - `v`: A vector that a field holds.
+  - `est`: The estimator or the algorithm, or any value a field holds.
+  - `alg`: The Online Selection Rule or the Gradient Predictor of an [`OnlinePortfolioSelection`](@ref) that holds a forecaster.
+  - `v`: A container that a field holds.
   - `p`: A Pair that a vector holds, such as a member of a factor list.
 
 # Returns
@@ -1174,7 +1186,8 @@ The walk reads every field, not only the fields of [`estimator_fields`](@ref). A
   - [`tree_path`](@ref)
   - [`estimator_fields`](@ref)
 """
-function seed_window_path(est::Union{AbstractEstimator, StatsBase.CovarianceEstimator})
+function seed_window_path(est::Union{AbstractEstimator, AbstractAlgorithm,
+                                     StatsBase.CovarianceEstimator})
     for f in fieldnames(typeof(est))
         path = seed_window_path(getfield(est, f))
         if !isnothing(path)
@@ -1323,16 +1336,21 @@ function tree_path(head::Union{Symbol, AbstractString}, path::AbstractString)
     end
 end
 """
-$(DocStringExtensions.TYPEDSIGNATURES)
+    element_path(walk, v::Union{AbstractVector, Tuple}) -> Option{String}
+    element_path(walk, d::NamedTuple) -> Option{String}
+    element_path(walk, d::AbstractDict) -> Option{String}
 
-Walks the elements of a vector in order with `walk`, and answers the path of the first element that gives one, or `nothing`.
+Walks the elements of a container in order with `walk`, and answers the path of the first element that gives one, or `nothing`.
 
-The walks of an estimator tree that must see the estimators a vector holds call this function: [`seed_window_path`](@ref), [`online_entry_state`](@ref) and [`returns_tracking_path`](@ref). The answer starts with the index of the element in brackets, as [`tree_path`](@ref) joins it.
+The walks of an estimator tree that must see the estimators a container holds call this function: [`seed_window_path`](@ref), [`fold_rule_path`](@ref), [`online_entry_state`](@ref) and [`returns_tracking_path`](@ref). The answer starts with the index of the element in brackets, as [`tree_path`](@ref) joins it. A named tuple answers with the name of the element, and a dictionary with its key in brackets.
+
+The type of a tuple or of a named tuple holds the type of each element. When no element can hold what `walk` finds, the types alone give the answer `nothing`, and the call costs nothing at run time. A vector or a dictionary whose elements have different types has one abstract element type, so the call reads each element.
 
 # Arguments
 
   - `walk`: The walk, a function that answers a path or `nothing` for one element.
-  - `v`: The vector.
+  - `v`: The vector or the tuple.
+  - `d`: The named tuple or the dictionary.
 
 # Returns
 
@@ -1344,11 +1362,22 @@ The walks of an estimator tree that must see the estimators a vector holds call 
   - [`online_entry_state`](@ref)
   - [`tree_path`](@ref)
 """
-function element_path(walk, v::AbstractVector)
+function element_path(walk, v::Union{AbstractVector, Tuple})
     i = findfirst(x -> !isnothing(walk(x)), v)
     return isnothing(i) ? nothing : tree_path(string("[", i, "]"), walk(v[i]))
 end
-function seed_window_path(v::AbstractVector)
+function element_path(walk, d::NamedTuple)
+    i = findfirst(x -> !isnothing(walk(x)), values(d))
+    return isnothing(i) ? nothing : tree_path(keys(d)[i], walk(d[i]))
+end
+function element_path(walk, d::AbstractDict)
+    for (k, v) in pairs(d)
+        path = walk(v)
+        isnothing(path) || return tree_path(string("[", repr(k), "]"), path)
+    end
+    return nothing
+end
+function seed_window_path(v::Union{AbstractVector, Tuple, NamedTuple, AbstractDict})
     return element_path(seed_window_path, v)
 end
 function seed_window_path(p::Pair)

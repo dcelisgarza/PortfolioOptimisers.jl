@@ -8,7 +8,7 @@ jet = "0.13.7"
 filter = "AnyFrameModule"
 attribution = "deepest_repository_frame"
 load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
-commit = "72139024d1"
+commit = "73c8d4a68b"
 
 [run.main]
 load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
@@ -237,6 +237,7 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/05_Moments/40_RobustCovariance/15_TylerJointLocation.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/41_FittedCentre.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/42_ObservationLaw.jl" = { raw = 0, reviewed = 0 }
+"src/05_Moments/43_WarmupVariance.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/45_GraphicalLasso/01_GraphicalLassoSolver.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/45_GraphicalLasso/02_GraphicalLassoCovariance.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/45_GraphicalLasso/03_GraphicalLassoCrossValidation.jl" = { raw = 0, reviewed = 0 }
@@ -278,6 +279,10 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/08_Phylogeny/12_AssetPhylogeny.jl" = { raw = 0, reviewed = 0 }
 "src/08_Phylogeny/13_Seriation.jl" = { raw = 0, reviewed = 0 }
 "src/08_Phylogeny/14_SpectralSeriation.jl" = { raw = 0, reviewed = 0 }
+"src/08_Phylogeny/15_BlockDiagonalCovariance/01_CorrelationLinks.jl" = { raw = 0, reviewed = 0 }
+"src/08_Phylogeny/15_BlockDiagonalCovariance/02_KnownGroups.jl" = { raw = 0, reviewed = 0 }
+"src/08_Phylogeny/15_BlockDiagonalCovariance/03_BlockCorrelation.jl" = { raw = 0, reviewed = 0 }
+"src/08_Phylogeny/15_BlockDiagonalCovariance/04_BlockDiagonalCovariance.jl" = { raw = 0, reviewed = 0 }
 "src/09_ConstraintGeneration/01_Base_ConstraintGeneration.jl" = { raw = 0, reviewed = 0 }
 "src/09_ConstraintGeneration/02_LinearConstraintGeneration_a.jl" = { raw = 0, reviewed = 0 }
 "src/09_ConstraintGeneration/02_LinearConstraintGeneration_b.jl" = { raw = 1, reviewed = 1 }
@@ -333,7 +338,8 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/11_UncertaintySets/03_NormalUncertaintySets.jl" = { raw = 0, reviewed = 0 }
 "src/11_UncertaintySets/04_BootstrapUncertaintySets.jl" = { raw = 0, reviewed = 0 }
 "src/11_UncertaintySets/05_L1UncertaintySets.jl" = { raw = 0, reviewed = 0 }
-"src/11_UncertaintySets/06_CalibrationRules.jl" = { raw = 1, reviewed = 1 }
+"src/11_UncertaintySets/06_CalibrationRules_a.jl" = { raw = 0, reviewed = 0 }
+"src/11_UncertaintySets/06_CalibrationRules_b.jl" = { raw = 0, reviewed = 0 }
 "src/11_UncertaintySets/07_CompactUncertaintySets.jl" = { raw = 0, reviewed = 0 }
 "src/11_UncertaintySets/08_NormBallUncertaintySets.jl" = { raw = 0, reviewed = 0 }
 "src/11_UncertaintySets/09_OrthogonalUncertaintySets.jl" = { raw = 0, reviewed = 0 }
@@ -458,7 +464,7 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/16_TrackingRiskMeasureConstraints.jl" = { raw = 2, reviewed = 0 }
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/17_VarianceSkewKurtosisConstraints.jl" = { raw = 0, reviewed = 0 }
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/18_GenericValueatRiskRangeConstraints.jl" = { raw = 0, reviewed = 0 }
-"src/17_Optimisation/06_Meta/01_Base_MetaOptimisation.jl" = { raw = 5, reviewed = 5 }
+"src/17_Optimisation/06_Meta/01_Base_MetaOptimisation.jl" = { raw = 4, reviewed = 4 }
 "src/17_Optimisation/06_Meta/02_NestedClustered.jl" = { raw = 2, reviewed = 0 }
 "src/17_Optimisation/06_Meta/03_Stacking.jl" = { raw = 0, reviewed = 0 }
 "src/17_Optimisation/06_Meta/04_SubsetResampling.jl" = { raw = 0, reviewed = 0 }
@@ -489,6 +495,7 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/17_Optimisation/13_Blend/01_Blend.jl" = { raw = 0, reviewed = 0 }
 "src/17_Optimisation/13_Blend/02_BlendCandidates.jl" = { raw = 0, reviewed = 0 }
 "src/17_Optimisation/13_Blend/03_BlendPredictions.jl" = { raw = 0, reviewed = 0 }
+"src/17_Optimisation/14_LevelledWeightProgramme.jl" = { raw = 4, reviewed = 0 }
 "src/18_ExpectedReturns/01_ExpectedReturns.jl" = { raw = 0, reviewed = 0 }
 "src/18_ExpectedReturns/02_BrinsonAttribution.jl" = { raw = 1, reviewed = 1 }
 "src/18_ExpectedReturns/03_PerformanceSummary.jl" = { raw = 0, reviewed = 0 }
@@ -752,6 +759,7 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/05_Moments/40_RobustCovariance/15_TylerJointLocation.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/41_FittedCentre.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/42_ObservationLaw.jl" = { raw = 0, reviewed = 0 }
+"src/05_Moments/43_WarmupVariance.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/45_GraphicalLasso/01_GraphicalLassoSolver.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/45_GraphicalLasso/02_GraphicalLassoCovariance.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/45_GraphicalLasso/03_GraphicalLassoCrossValidation.jl" = { raw = 0, reviewed = 0 }
@@ -793,6 +801,10 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/08_Phylogeny/12_AssetPhylogeny.jl" = { raw = 0, reviewed = 0 }
 "src/08_Phylogeny/13_Seriation.jl" = { raw = 0, reviewed = 0 }
 "src/08_Phylogeny/14_SpectralSeriation.jl" = { raw = 0, reviewed = 0 }
+"src/08_Phylogeny/15_BlockDiagonalCovariance/01_CorrelationLinks.jl" = { raw = 0, reviewed = 0 }
+"src/08_Phylogeny/15_BlockDiagonalCovariance/02_KnownGroups.jl" = { raw = 0, reviewed = 0 }
+"src/08_Phylogeny/15_BlockDiagonalCovariance/03_BlockCorrelation.jl" = { raw = 0, reviewed = 0 }
+"src/08_Phylogeny/15_BlockDiagonalCovariance/04_BlockDiagonalCovariance.jl" = { raw = 0, reviewed = 0 }
 "src/09_ConstraintGeneration/01_Base_ConstraintGeneration.jl" = { raw = 0, reviewed = 0 }
 "src/09_ConstraintGeneration/02_LinearConstraintGeneration_a.jl" = { raw = 0, reviewed = 0 }
 "src/09_ConstraintGeneration/02_LinearConstraintGeneration_b.jl" = { raw = 0, reviewed = 0 }
@@ -848,7 +860,8 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/11_UncertaintySets/03_NormalUncertaintySets.jl" = { raw = 0, reviewed = 0 }
 "src/11_UncertaintySets/04_BootstrapUncertaintySets.jl" = { raw = 0, reviewed = 0 }
 "src/11_UncertaintySets/05_L1UncertaintySets.jl" = { raw = 0, reviewed = 0 }
-"src/11_UncertaintySets/06_CalibrationRules.jl" = { raw = 0, reviewed = 0 }
+"src/11_UncertaintySets/06_CalibrationRules_a.jl" = { raw = 0, reviewed = 0 }
+"src/11_UncertaintySets/06_CalibrationRules_b.jl" = { raw = 0, reviewed = 0 }
 "src/11_UncertaintySets/07_CompactUncertaintySets.jl" = { raw = 0, reviewed = 0 }
 "src/11_UncertaintySets/08_NormBallUncertaintySets.jl" = { raw = 0, reviewed = 0 }
 "src/11_UncertaintySets/09_OrthogonalUncertaintySets.jl" = { raw = 0, reviewed = 0 }
@@ -1004,6 +1017,7 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/17_Optimisation/13_Blend/01_Blend.jl" = { raw = 0, reviewed = 0 }
 "src/17_Optimisation/13_Blend/02_BlendCandidates.jl" = { raw = 0, reviewed = 0 }
 "src/17_Optimisation/13_Blend/03_BlendPredictions.jl" = { raw = 0, reviewed = 0 }
+"src/17_Optimisation/14_LevelledWeightProgramme.jl" = { raw = 0, reviewed = 0 }
 "src/18_ExpectedReturns/01_ExpectedReturns.jl" = { raw = 0, reviewed = 0 }
 "src/18_ExpectedReturns/02_BrinsonAttribution.jl" = { raw = 0, reviewed = 0 }
 "src/18_ExpectedReturns/03_PerformanceSummary.jl" = { raw = 0, reviewed = 0 }
@@ -1267,6 +1281,7 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/05_Moments/40_RobustCovariance/15_TylerJointLocation.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/41_FittedCentre.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/42_ObservationLaw.jl" = { raw = 0, reviewed = 0 }
+"src/05_Moments/43_WarmupVariance.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/45_GraphicalLasso/01_GraphicalLassoSolver.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/45_GraphicalLasso/02_GraphicalLassoCovariance.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/45_GraphicalLasso/03_GraphicalLassoCrossValidation.jl" = { raw = 0, reviewed = 0 }
@@ -1308,6 +1323,10 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/08_Phylogeny/12_AssetPhylogeny.jl" = { raw = 0, reviewed = 0 }
 "src/08_Phylogeny/13_Seriation.jl" = { raw = 0, reviewed = 0 }
 "src/08_Phylogeny/14_SpectralSeriation.jl" = { raw = 0, reviewed = 0 }
+"src/08_Phylogeny/15_BlockDiagonalCovariance/01_CorrelationLinks.jl" = { raw = 0, reviewed = 0 }
+"src/08_Phylogeny/15_BlockDiagonalCovariance/02_KnownGroups.jl" = { raw = 0, reviewed = 0 }
+"src/08_Phylogeny/15_BlockDiagonalCovariance/03_BlockCorrelation.jl" = { raw = 0, reviewed = 0 }
+"src/08_Phylogeny/15_BlockDiagonalCovariance/04_BlockDiagonalCovariance.jl" = { raw = 0, reviewed = 0 }
 "src/09_ConstraintGeneration/01_Base_ConstraintGeneration.jl" = { raw = 0, reviewed = 0 }
 "src/09_ConstraintGeneration/02_LinearConstraintGeneration_a.jl" = { raw = 0, reviewed = 0 }
 "src/09_ConstraintGeneration/02_LinearConstraintGeneration_b.jl" = { raw = 0, reviewed = 0 }
@@ -1363,7 +1382,8 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/11_UncertaintySets/03_NormalUncertaintySets.jl" = { raw = 0, reviewed = 0 }
 "src/11_UncertaintySets/04_BootstrapUncertaintySets.jl" = { raw = 0, reviewed = 0 }
 "src/11_UncertaintySets/05_L1UncertaintySets.jl" = { raw = 0, reviewed = 0 }
-"src/11_UncertaintySets/06_CalibrationRules.jl" = { raw = 0, reviewed = 0 }
+"src/11_UncertaintySets/06_CalibrationRules_a.jl" = { raw = 0, reviewed = 0 }
+"src/11_UncertaintySets/06_CalibrationRules_b.jl" = { raw = 0, reviewed = 0 }
 "src/11_UncertaintySets/07_CompactUncertaintySets.jl" = { raw = 0, reviewed = 0 }
 "src/11_UncertaintySets/08_NormBallUncertaintySets.jl" = { raw = 0, reviewed = 0 }
 "src/11_UncertaintySets/09_OrthogonalUncertaintySets.jl" = { raw = 0, reviewed = 0 }
@@ -1519,6 +1539,7 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/17_Optimisation/13_Blend/01_Blend.jl" = { raw = 0, reviewed = 0 }
 "src/17_Optimisation/13_Blend/02_BlendCandidates.jl" = { raw = 0, reviewed = 0 }
 "src/17_Optimisation/13_Blend/03_BlendPredictions.jl" = { raw = 0, reviewed = 0 }
+"src/17_Optimisation/14_LevelledWeightProgramme.jl" = { raw = 0, reviewed = 0 }
 "src/18_ExpectedReturns/01_ExpectedReturns.jl" = { raw = 0, reviewed = 0 }
 "src/18_ExpectedReturns/02_BrinsonAttribution.jl" = { raw = 0, reviewed = 0 }
 "src/18_ExpectedReturns/03_PerformanceSummary.jl" = { raw = 0, reviewed = 0 }
@@ -1782,6 +1803,7 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/05_Moments/40_RobustCovariance/15_TylerJointLocation.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/41_FittedCentre.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/42_ObservationLaw.jl" = { raw = 0, reviewed = 0 }
+"src/05_Moments/43_WarmupVariance.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/45_GraphicalLasso/01_GraphicalLassoSolver.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/45_GraphicalLasso/02_GraphicalLassoCovariance.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/45_GraphicalLasso/03_GraphicalLassoCrossValidation.jl" = { raw = 0, reviewed = 0 }
@@ -1823,6 +1845,10 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/08_Phylogeny/12_AssetPhylogeny.jl" = { raw = 0, reviewed = 0 }
 "src/08_Phylogeny/13_Seriation.jl" = { raw = 0, reviewed = 0 }
 "src/08_Phylogeny/14_SpectralSeriation.jl" = { raw = 0, reviewed = 0 }
+"src/08_Phylogeny/15_BlockDiagonalCovariance/01_CorrelationLinks.jl" = { raw = 0, reviewed = 0 }
+"src/08_Phylogeny/15_BlockDiagonalCovariance/02_KnownGroups.jl" = { raw = 0, reviewed = 0 }
+"src/08_Phylogeny/15_BlockDiagonalCovariance/03_BlockCorrelation.jl" = { raw = 0, reviewed = 0 }
+"src/08_Phylogeny/15_BlockDiagonalCovariance/04_BlockDiagonalCovariance.jl" = { raw = 0, reviewed = 0 }
 "src/09_ConstraintGeneration/01_Base_ConstraintGeneration.jl" = { raw = 0, reviewed = 0 }
 "src/09_ConstraintGeneration/02_LinearConstraintGeneration_a.jl" = { raw = 0, reviewed = 0 }
 "src/09_ConstraintGeneration/02_LinearConstraintGeneration_b.jl" = { raw = 0, reviewed = 0 }
@@ -1878,7 +1904,8 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/11_UncertaintySets/03_NormalUncertaintySets.jl" = { raw = 0, reviewed = 0 }
 "src/11_UncertaintySets/04_BootstrapUncertaintySets.jl" = { raw = 0, reviewed = 0 }
 "src/11_UncertaintySets/05_L1UncertaintySets.jl" = { raw = 0, reviewed = 0 }
-"src/11_UncertaintySets/06_CalibrationRules.jl" = { raw = 0, reviewed = 0 }
+"src/11_UncertaintySets/06_CalibrationRules_a.jl" = { raw = 0, reviewed = 0 }
+"src/11_UncertaintySets/06_CalibrationRules_b.jl" = { raw = 0, reviewed = 0 }
 "src/11_UncertaintySets/07_CompactUncertaintySets.jl" = { raw = 0, reviewed = 0 }
 "src/11_UncertaintySets/08_NormBallUncertaintySets.jl" = { raw = 0, reviewed = 0 }
 "src/11_UncertaintySets/09_OrthogonalUncertaintySets.jl" = { raw = 0, reviewed = 0 }
@@ -2034,6 +2061,7 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/17_Optimisation/13_Blend/01_Blend.jl" = { raw = 0, reviewed = 0 }
 "src/17_Optimisation/13_Blend/02_BlendCandidates.jl" = { raw = 0, reviewed = 0 }
 "src/17_Optimisation/13_Blend/03_BlendPredictions.jl" = { raw = 0, reviewed = 0 }
+"src/17_Optimisation/14_LevelledWeightProgramme.jl" = { raw = 0, reviewed = 0 }
 "src/18_ExpectedReturns/01_ExpectedReturns.jl" = { raw = 0, reviewed = 0 }
 "src/18_ExpectedReturns/02_BrinsonAttribution.jl" = { raw = 0, reviewed = 0 }
 "src/18_ExpectedReturns/03_PerformanceSummary.jl" = { raw = 0, reviewed = 0 }

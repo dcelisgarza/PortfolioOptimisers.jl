@@ -6,6 +6,9 @@ end
 function blend_member_output(::RealisedWeights, res::RealisedWeightsResult)
     return res.retcode, res.w, nothing
 end
+function blend_member_levels(::TargetWeights, res::RealisedWeightsResult)
+    return blend_member_levels(TargetWeights(), res.opt)
+end
 """
     assert_blend_member(o::Online)
 
@@ -215,30 +218,35 @@ function partial_fit!(bl::Blend{<:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any,
                                 <:Any, <:Any, <:Any, <:Any,
                                 <:Option{<:Union{ReturnsBufferState, PipelineBufferState}}},
                       rd::ReturnsResult)
+    return fold_optimiser(bl, rd, nothing)
+end
+function fold_optimiser(bl::Blend, rd::ReturnsResult, ::Option{<:AbstractReturnsSource},
+                        emsk::Bool = false)
     @argcheck(!isnothing(rd.X), IsNothingError("rd.X cannot be nothing"))
-    return fold_blend(bl, bl.cache, rd)
+    return fold_blend(bl, bl.cache, rd, emsk || members_read_estimation_mask(bl))
 end
 """
-    fold_blend(bl::Blend, cache::Option{<:ReturnsBufferState}, rd::ReturnsResult)
-    fold_blend(bl::Blend, cache::PipelineBufferState, rd::ReturnsResult)
+    fold_blend(bl::Blend, cache::Option{<:ReturnsBufferState}, rd::ReturnsResult, emsk::Bool)
+    fold_blend(bl::Blend, cache::PipelineBufferState, rd::ReturnsResult, emsk::Bool)
 
-The two forms of [`partial_fit!(bl::Blend{<:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Option{<:Union{ReturnsBufferState, PipelineBufferState}}}, rd::ReturnsResult)`](@ref), selected by dispatch on the state that the [`Blend`](@ref) carries. The steps and the refusals are those of the verb.
+The two forms of [`partial_fit!(bl::Blend{<:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Option{<:Union{ReturnsBufferState, PipelineBufferState}}}, rd::ReturnsResult)`](@ref), selected by dispatch on the state that the [`Blend`](@ref) carries. The steps and the refusals are those of the verb. `emsk` states whether a reader of the rebuilt returns data reads the estimation mask, see [`fold_optimiser`](@ref). The Fold Context then records the mask. The buffer of the refit always records both masks.
 
 # Related
 
   - [`partial_fit!(bl::Blend{<:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Option{<:Union{ReturnsBufferState, PipelineBufferState}}}, rd::ReturnsResult)`](@ref)
 """
-function fold_blend(bl::Blend, cache::Option{<:ReturnsBufferState}, rd::ReturnsResult)
+function fold_blend(bl::Blend, cache::Option{<:ReturnsBufferState}, rd::ReturnsResult,
+                    emsk::Bool)
     members = bl.members
     @argcheck(isa(members, AbstractVector), member_schedule_error("members"))
     members = Union{AbstractEstimator, AbstractResult}[step_blend_member(m, rd, k)
                                                        for (k, m) in pairs(members)]
     bl = rebuild_struct(bl,
                         (; members = members,
-                         cache = fold_context(cache, rd, nothing, true, true, true)))
+                         cache = fold_context(cache, rd, nothing, true, true, true, emsk)))
     return step_head_finaliser(bl, rd)
 end
-function fold_blend(bl::Blend, cache::PipelineBufferState, rd::ReturnsResult)
+function fold_blend(bl::Blend, cache::PipelineBufferState, rd::ReturnsResult, ::Bool)
     return rebuild_struct(bl, (; cache = partial_fit!(cache, rd)))
 end
 """
