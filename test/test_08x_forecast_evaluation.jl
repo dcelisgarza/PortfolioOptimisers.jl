@@ -416,6 +416,14 @@ end
         @test isnothing(cut.vs)
         @test isnothing(cut.rw)
         @test isnothing(cut.bw)
+        @test isnothing(cut.amr)
+    end
+
+    @testset "The active mask is cut with the residuals that it states" begin
+        amr = trues(size(csfm.vs))
+        amr[7, 2] = false
+        cut = PO.forecast_history_block(PO.rebuild_struct(csfm, (; amr = amr)), 9)
+        @test cut.amr == amr[1:9, :]
     end
 
     @testset "The per-observation intercept of a fit is cut with its residuals" begin
