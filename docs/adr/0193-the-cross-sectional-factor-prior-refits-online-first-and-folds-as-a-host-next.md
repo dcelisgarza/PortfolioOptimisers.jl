@@ -499,5 +499,8 @@ but the carry of a prior did not ask that of a member that it refits. The pin of
   window there, with or without `Online` (#3164). It refuses one too in every other part that the head
   fits again over its rows at each step: the measures and the prior of a `RiskLoss`, the prior and the
   readers of a `ProgrammeAllocationSet`, and the leader of a `FollowTheLeader`. The regression target of
-  a `KernelTrendPattern` and the clusterer of a `ClusterMatch` pass, for the reason of `cre`: they read
-  the values of one step and no row of the head.
+  a `KernelTrendPattern` and the clusterer of a `ClusterMatch` pass, because their window belongs to one
+  row or to one step. The fallback of the head passes too, because the head fits it for a fold and not
+  at each step. In a `CrossSectionalFactorPrior` that the head fits again, the walk also refuses a window
+  in `cre` or in a Descriptor, as `Online` does. That window belongs to one observation, so the first
+  step of a prior still takes it, and `RollingWindow()` gives the same numbers.

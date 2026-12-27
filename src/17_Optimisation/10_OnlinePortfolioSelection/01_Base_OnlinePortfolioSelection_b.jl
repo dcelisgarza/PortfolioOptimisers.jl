@@ -925,9 +925,15 @@ end
 
 Refuses a [`SeedWindow`](@ref) in an estimator that an [`OnlinePortfolioSelection`](@ref) fits again over its rows at each step.
 
-A seed window keeps the window of the first fit alone. A new fit has no first fit to remember. With no check, the window rolls with each row, as a [`RollingWindow`](@ref) does, and no message says it. The constructor of each part of the head that holds such an estimator calls this function. A schedule that is a function has no value at construction. The fold that resolves it builds the part again, and the constructor then checks the value.
+A seed window keeps the window of the first fit in a stream. The head keeps no stream for such an estimator, because each step fits it again. With no check, the window acts as a [`RollingWindow`](@ref) does, and no message says it. The constructor of each part of the head that holds such an estimator calls this function. A schedule that is a function has no value at construction. The fold that resolves it builds the part again, and the constructor then checks the value.
 
-Two parts of a head take a seed window with no check, because that window reads no row of the head. The regression target of a [`KernelTrendPattern`](@ref) reads the assets of one row. The clusterer of a [`ClusterMatch`](@ref) reads the entries of the windows of one step. The window there belongs to that step, as the window of the cross-sectional regression of a [`CrossSectionalFactorPrior`](@ref) belongs to its observation.
+The check enters each field, as the one of [`Online`](@ref) does. It also refuses a seed window in a Descriptor or in the cross-sectional regression of a [`CrossSectionalFactorPrior`](@ref) that the head fits again. That window belongs to one observation, and `RollingWindow` gives the same numbers there too.
+
+Three parts of a head take a seed window with no check:
+
+  - The regression target of a [`KernelTrendPattern`](@ref) reads the assets of one row. The window belongs to that row.
+  - The clusterer of a [`ClusterMatch`](@ref) reads the entries of the windows of one step. The window belongs to that step.
+  - The fallback of the head is fitted for a fold and not at each step. The first online step of a prior in it makes its own check.
 
 # Algorithm
 
@@ -958,7 +964,7 @@ Two parts of a head take a seed window with no check, because that window reads 
 function assert_refit_windows(slots::NamedTuple, holder::AbstractString)::Nothing
     path = seed_window_path(slots)
     @argcheck(isnothing(path),
-              ArgumentError("$holder holds a `SeedWindow` at `$path`, and an online selection head fits that estimator again over its rows at each step. A new fit has no first fit to remember, so it cannot keep the window of the first fit. Set the rule to `RollingWindow()`, which gives the same numbers."))
+              ArgumentError("$holder holds a `SeedWindow` at `$path`, and an online selection head fits that part again at each step. No window is kept from one step to the next there, so the rule acts as `RollingWindow()` does. Set it to `RollingWindow()`, which gives the same numbers."))
     return nothing
 end
 public online_update!, rule_state_seed, projection_geometry, AbstractLearningRateSchedule,

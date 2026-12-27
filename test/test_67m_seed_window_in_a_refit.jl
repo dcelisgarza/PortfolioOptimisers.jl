@@ -79,6 +79,19 @@ forecaster that folds keeps it, which `test_42e_blend_online.jl` measures agains
         @test refused(w -> RiskLoss(; r = [Variance(), moment(w)]), "r[2].alg.ve.rule")
         ucs(w) = UncertaintySetVariance(; ucs = NormalUncertaintySet(; pe = prior_of(w)))
         @test refused(w -> RiskLoss(; r = ucs(w)), "r.ucs.pe.me.rule")
+        # The window of a Descriptor or of `cre` belongs to one observation. The walk enters each
+        # field, as the one of `Online` does, so it refuses the window there too.
+        cap = CompositeExposure(; descriptors = [LogMarketCap()], family = "style")
+        vol(w) = CompositeExposure(; family = "style",
+                                   descriptors = [ExpWeightedVolatility(; ce = ve_of(w))])
+        cre(w) = CrossSectionalTargetRegression(; alg = UncheckedSolve(),
+                                                tgt = ElasticNet(; ve = ve_of(w)))
+        csfp(factor; kw...) = CrossSectionalFactorPrior(; minra = 5,
+                                                        factors = ["style" => factor],
+                                                        kw...)
+        @test refused(w -> RiskLoss(; pe = csfp(vol(w))),
+                      "pe.factors[1].descriptors[1].ce.rule")
+        @test refused(w -> RiskLoss(; pe = csfp(cap; cre = cre(w))), "pe.cre.tgt.ve.rule")
         # A step builds the loss again, so a tree with no seed window costs nothing.
         for slots in ((; r = Variance(), pe = EmpiricalPrior()),
                       (; pe = EmpiricalPrior(), cbe = PO.ConstraintBlock(), r = nothing, ret = nothing))
