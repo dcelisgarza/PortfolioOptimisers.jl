@@ -229,6 +229,8 @@ julia> PortfolioOptimisers.get_observation_weights(MyWeights(), ones(3, 10); dim
  1.0
 ```
 
+Each weight must be finite and zero or more. A weighted [`VectorToScalarMeasure`](@ref), such as [`MeanValue`](@ref), raises a `DomainError` that names a negative weight.
+
 Both methods must dispatch on the concrete subtype, as above. A method on `DynamicAbstractWeights` itself catches every other subtype too.
 
 A method must return one concrete weight type. The example passes the count of observations, `eweights(n, lambda)`. The form `eweights(1:n, lambda)` returns integer weights for an empty range, so Julia infers a `Union` for every call, and a risk measure that resolves the weights then infers no concrete type.

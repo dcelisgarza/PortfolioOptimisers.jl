@@ -238,10 +238,12 @@ end
     forecast_location(ce::GeneralCovariance, X::MatNum; dims::Int = 1, kwargs...)
     forecast_location(ce::Union{ExpWeightedCovariance, RegimeAdjustedExpWeightedCovariance}, X::MatNum; dims::Int = 1, active_mask = nothing, kwargs...)
     forecast_location(ce::Union{PortfolioOptimisersCovariance, CorrelationCovariance}, X::MatNum; kwargs...)
+    forecast_location(ce::BlockDiagonalCovariance, X::MatNum; groups = nothing, kwargs...)
     forecast_location(ce::AbstractCovarianceEstimator, X::MatNum; dims::Int = 1, kwargs...)
     forecast_location(ce::AbstractCovarianceEstimator, X::MatNum, pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)
     forecast_location(ce::Union{ExpWeightedCovariance, RegimeAdjustedExpWeightedCovariance}, X::MatNum, pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)
     forecast_location(ce::PortfolioOptimisersCovariance, X::MatNum, pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)
+    forecast_location(ce::BlockDiagonalCovariance, X::MatNum, pnl::Option{<:AssetPanel}; dims::Int = 1, groups = nothing, kwargs...)
     forecast_location(ce::Covariance)
     forecast_location(ce::GeneralCovariance)
     forecast_location(ce::Union{ExpWeightedCovariance, RegimeAdjustedExpWeightedCovariance})
@@ -261,6 +263,7 @@ Each family has two arities. The data form answers for a batch fit over `X`. The
   - [`GeneralCovariance`](@ref) answers the sample mean, weighted by `ce.w` when it carries observation weights, or `state.mu`.
   - [`ExpWeightedCovariance`](@ref) and [`RegimeAdjustedExpWeightedCovariance`](@ref) answer `state.location` under [`EstimatedCentring`](@ref), or zero for every asset under [`PreCentred`](@ref), because the estimator then assumes a zero mean. The data form runs over the window the same pass that the batch fit runs, and reads the location at the end of the pass.
   - [`PortfolioOptimisersCovariance`](@ref) and [`CorrelationCovariance`](@ref) answer what the estimator that they hold answers, because a matrix transform moves no centre. A `StatsBase.CovarianceEstimator` that they hold is read as a [`GeneralCovariance`](@ref), as `cov` reads it.
+  - [`BlockDiagonalCovariance`](@ref) answers what its inner estimator answers, because the blocks move no variance and no centre. It drops the keyword `groups`.
   - Any other [`AbstractCovarianceEstimator`](@ref) answers the sample mean of the window, over the finite rows of each column. Its data-less form reads the state through the state methods of this function, which refuse a state of a shape that they do not know.
   - Under [`Online`](@ref), every family answers its data form over the rows and masks of the buffer, because a buffer means the batch verb over its rows each time the estimate is made from the state.
   - An [`AbstractPriorEstimator`](@ref) answers the centre of its `sigma` through [`prior_forecast_location`](@ref). That is the `mu` it publishes for a family that forms both moments about one mean. An [`EmpiricalPrior`](@ref) whose `me` shrinks the mean publishes the shrunk `mu`, but its `ce` centres the covariance on its own estimate of the mean, so it answers the location of its `ce`. A factor prior and a high-order prior answer the centre of the prior that they lift or wrap. The keyword `strict` reaches [`prior`](@ref) alone. The location reads the returns in the frame that the prior fits on, the source that `pe` states through [`returns_source`](@ref). Before the fit and before the location, [`shared_series_fit`](@ref) drops the observations of a gap in a vector benchmark under [`ExcessSource`](@ref), and the observations at which a factor return is not finite when the tree of the prior reads the factor returns. It drops the fixed observation weights of the same observations from the tree of the prior. So the fit and the location read the same observations.
@@ -333,6 +336,10 @@ function forecast_location(ce::Union{PortfolioOptimisersCovariance, CorrelationC
                            X::MatNum; kwargs...)
     return forecast_location(library_covariance_estimator(ce.ce), X; kwargs...)
 end
+function forecast_location(ce::BlockDiagonalCovariance, X::MatNum; groups = nothing,
+                           kwargs...)
+    return forecast_location(library_covariance_estimator(ce.ce), X; kwargs...)
+end
 function forecast_location(::AbstractCovarianceEstimator, X::MatNum; dims::Int = 1,
                            kwargs...)
     return finite_column_mean(dims_oriented(dims, X))
@@ -351,6 +358,12 @@ function forecast_location(ce::Union{ExpWeightedCovariance,
 end
 function forecast_location(ce::PortfolioOptimisersCovariance, X::MatNum,
                            pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)
+    return forecast_location(library_covariance_estimator(ce.ce), X, pnl; dims = dims,
+                             kwargs...)
+end
+function forecast_location(ce::BlockDiagonalCovariance, X::MatNum,
+                           pnl::Option{<:AssetPanel}; dims::Int = 1, groups = nothing,
+                           kwargs...)
     return forecast_location(library_covariance_estimator(ce.ce), X, pnl; dims = dims,
                              kwargs...)
 end
@@ -1019,16 +1032,16 @@ end
 
 Fold the observations of the returns data `rd` into a covariance estimator.
 
-This is the `ReturnsResult` arity that [`online_folds`](@ref), the online arm of the fold loop, calls for the two kinds of estimator that [`covariance_forecast_evaluation`](@ref) threads through it. A prior has a `ReturnsResult` arity of its own, [`partial_fit!`](@ref) over a `ReturnsResult`, which is the fold of every prior and the forward that the step of an optimiser makes. A covariance estimator folds `rd.X` in its own arity. When the Asset Panel varies in time, the method reads its active mask through [`step_active_mask`](@ref) and passes it as the `active_mask` keyword. That verb also refuses a mask that the step cannot carry.
+This is the `ReturnsResult` arity that [`online_folds`](@ref), the online arm of the fold loop, calls for the two kinds of estimator that [`covariance_forecast_evaluation`](@ref) threads through it. A prior has a `ReturnsResult` arity of its own, [`partial_fit!`](@ref) over a `ReturnsResult`, which is the fold of every prior and the forward that the step of an optimiser makes. A covariance estimator folds `rd.X` in its own arity. When the Asset Panel varies in time, the method reads what the fold carries of it through [`step_panel_kwargs`](@ref). That verb also refuses a part that the step cannot carry.
 
 An estimator that carries a [`SampleBufferState`](@ref) also takes `rd.iv` and `rd.ivpa`, and the buffer records them beside the rows. The call with no data gives them back to the batch verb, so a buffered [`ImpliedVolatility`](@ref) answers what a batch fit over the same rows answers. An exact fold keeps numbers alone, and no exact fold reads an implied volatility, so it does not take them. The batch fit of such an estimator ignores them too.
 
 # Algorithm
 
  1. Check that `rd.X` is not `nothing`.
- 2. Read the active mask of the step through [`step_active_mask`](@ref), giving `amsk`.
+ 2. Read the masks and the Panel Fields of the step through [`step_panel_kwargs`](@ref).
  3. Read the implied-volatility keywords of the state through [`step_implied_volatility_kwargs`](@ref).
- 4. Fold `rd.X` into `ce` through `partial_fit!(ce, rd.X)`, with `active_mask = amsk` when `amsk` is not `nothing`, and with the keywords of step 3.
+ 4. Fold `rd.X` into `ce` through `partial_fit!(ce, rd.X)`, with the keywords of steps 2 and 3.
 
 # Arguments
 
@@ -1038,7 +1051,7 @@ An estimator that carries a [`SampleBufferState`](@ref) also takes `rd.iv` and `
 # Validation
 
   - `rd.X` is not `nothing`. An `IsNothingError` is thrown otherwise.
-  - Everything [`step_active_mask`](@ref) refuses.
+  - Everything [`step_panel_kwargs`](@ref) refuses.
 
 # Returns
 
@@ -1046,23 +1059,18 @@ An estimator that carries a [`SampleBufferState`](@ref) also takes `rd.iv` and `
 
 # Related
 
-  - [`step_active_mask`](@ref)
+  - [`step_panel_kwargs`](@ref)
   - [`step_implied_volatility_kwargs`](@ref)
   - [`online_folds`](@ref)
   - [`covariance_forecast_evaluation`](@ref)
 """
 function partial_fit!(ce::AbstractCovarianceEstimator, rd::ReturnsResult)
     @argcheck(!isnothing(rd.X), IsNothingError("rd.X cannot be nothing"))
-    amsk = step_active_mask(rd)
     # The first fold meets `nothing`, so the state is read without the refusal of
     # `partial_fit_cache`.
     cache = hasfield(typeof(ce), :cache) ? getfield(ce, :cache) : nothing
-    vols = step_implied_volatility_kwargs(cache, rd)
-    return if isnothing(amsk)
-        partial_fit!(ce, rd.X; vols...)
-    else
-        partial_fit!(ce, rd.X; active_mask = amsk, vols...)
-    end
+    return partial_fit!(ce, rd.X; step_panel_kwargs(ce, cache, rd)...,
+                        step_implied_volatility_kwargs(cache, rd)...)
 end
 """
     step_implied_volatility_kwargs(state::SampleBufferState, rd::ReturnsResult)

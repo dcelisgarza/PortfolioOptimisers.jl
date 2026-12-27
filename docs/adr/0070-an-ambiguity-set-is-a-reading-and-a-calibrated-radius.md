@@ -258,7 +258,7 @@ that resolve an `l` slot resolve the level first and state it in the context.
 ## Amendment (2026-09-01) — the calibration family has its own file
 
 **`AbstractCalibrationAlgorithm` moved.** It lives in
-[`src/14_UncertaintySets/06_CalibrationRules.jl`](../../src/11_UncertaintySets/06_CalibrationRules.jl),
+[`src/14_UncertaintySets/06_CalibrationRules.jl`](../../src/11_UncertaintySets/06_CalibrationRules_a.jl),
 with the whole Calibration Rule and Role family beside it. The amendment of 2026-08-28 states
 that the root lives in `src/19_RiskMeasures/01_Base_RiskMeasures.jl` beside `resolve_slot`, and
 that statement is now out of date. The move is structural: no type, no bound and no verb

@@ -141,6 +141,7 @@ Where:
   - [`register_long_only_row!`](@ref)
   - [`process_model`](@ref)
   - [`solve_projection_programme!`](@ref)
+  - [`solve_finaliser_programme!`](@ref)
 """
 function solved_weights(model::JuMP.Model)
     w = JuMP.value.(get_w(model))

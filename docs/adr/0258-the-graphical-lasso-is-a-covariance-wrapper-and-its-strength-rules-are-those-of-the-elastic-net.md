@@ -98,3 +98,11 @@ cases, so it stays the default scale.
 - Nothing breaks. Each name is new.
 - `fit_rows_message` of a windowed estimator reads the inner estimator of the window, with its weights cut to
   the rows. Before, it counted the weights of the whole sample, so a fold with too few rows raised.
+
+## Amendment (2026-12-25): the reason for the bound of a zero variance (#3092)
+
+Decision 2 states the bound of `2 eps` with the three Gerber estimators as its reason. They now scale
+their covariance with the deviation of `ve`, so a constant asset has a variance of exactly zero there.
+The bound stays, because a cash account needs it under every inner estimator. Its returns come from
+rounded prices and differ in their last digits alone. Their standard deviation is then near `eps`, and
+`iszero` misses it.

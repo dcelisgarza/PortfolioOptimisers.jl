@@ -1,11 +1,12 @@
 ```@meta
-Description = "Online optimisation (a), private API of PortfolioOptimisers.jl: step_active_mask, prior_step_returns, fold_prior, fold_context, fold_returns, …"
+Description = "Online optimisation (a), private API of PortfolioOptimisers.jl: step_active_mask, step_panel_kwargs, prior_step_returns, fold_prior, fold_context, …"
 ```
 
 # Online optimisation (a): private API
 
 ```@docs
 PortfolioOptimisers.step_active_mask
+PortfolioOptimisers.step_panel_kwargs
 PortfolioOptimisers.prior_step_returns
 PortfolioOptimisers.fold_prior
 PortfolioOptimisers.fold_context
@@ -18,11 +19,11 @@ PortfolioOptimisers.universe_map
 PortfolioOptimisers.fold_context_names
 PortfolioOptimisers.update_online_estimator(opt::PortfolioOptimisers.JuMPOptimisationEstimator)
 PortfolioOptimisers.online_unreached_path
-PortfolioOptimisers.assert_stateless_schedule
 PortfolioOptimisers.assert_online_entry(::TimeDependent)
 PortfolioOptimisers.assert_online_fee_source(::Any, ::Any)
 PortfolioOptimisers.assert_step_tracks_no_series
 PortfolioOptimisers.step_fallback
+PortfolioOptimisers.fallback_result
 PortfolioOptimisers.read_out_fallback
 PortfolioOptimisers.returns_result(host::Union{JuMPOptimiser, PortfolioOptimisers.BaseClusteringOptimisationEstimator, InverseVolatility, NestedClustered, PortfolioOptimisers.BaseStackingOptimisationEstimator, PortfolioOptimisers.BaseSubsetResamplingOptimisationEstimator})
 PortfolioOptimisers.held_timestamps

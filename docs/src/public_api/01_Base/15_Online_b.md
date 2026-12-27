@@ -1,5 +1,5 @@
 ```@meta
-Description = "Online (b), public API of PortfolioOptimisers.jl: Online, partial_fit!, AbstractWindowRule, RollingWindow, SeedWindow, AbstractChoiceRule, BatchChoice, …"
+Description = "Online (b), public API of PortfolioOptimisers.jl: Online, partial_fit!, port_opt_view, AbstractWindowRule, RollingWindow, SeedWindow, AbstractChoiceRule, …"
 ```
 
 # Online (b)
@@ -9,6 +9,7 @@ Description = "Online (b), public API of PortfolioOptimisers.jl: Online, partial
 ```@docs
 Online
 PortfolioOptimisers.partial_fit!(est::Union{PortfolioOptimisers.AbstractEstimator, StatsBase.CovarianceEstimator}, X::PortfolioOptimisers.VecNum_MatNum; dims::Int = 1)
+PortfolioOptimisers.port_opt_view(o::Online, i, args...)
 ```
 
 A window rule says which observations the window of a windowed moment estimator keeps on the online step. A choice rule says how a choice that a fit makes over its whole sample behaves on the online step.
@@ -42,13 +43,4 @@ The page also has the supertypes of the allocation sets. An allocation set is th
 ```@docs
 PortfolioOptimisers.AbstractAllocationSet
 PortfolioOptimisers.AbstractProgrammeAllocationSet
-```
-
-A [`TimeDependent`](@ref) schedule gives a field of an optimiser, or of an estimator that an optimiser holds, one value for each fold of a backtest. The fold loops read it, and the estimators of the moments take it in their fields, so the page holds the type and the values that it takes.
-
-```@docs
-TimeDependent
-NoDefault
-PreviousWeightsFunction
-PortfolioOptimisers.TimeDependentCallable
 ```
