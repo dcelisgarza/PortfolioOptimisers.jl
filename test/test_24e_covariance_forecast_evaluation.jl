@@ -1010,11 +1010,23 @@ end
         none = fill(NaN, 2, 2)
         Z2 = [0.01 -0.02; -0.01 0.03]
         # Asset 2 is active, it is not active, and no asset is active.
-        for S in (S2, gone, none), wb in ([1.0, NaN], [1.0, Inf], [[0.5, 0.5], [1.0, NaN]])
+        # The message names the portfolio and its first bad asset.
+        for S in (S2, gone, none),
+            (wb, name) in
+            (([1.0, NaN], "`w`"), ([1.0, Inf], "`w`"), ([[0.5, 0.5], [1.0, NaN]], "`w[2]`"),
+             ([[1.0, NaN], [0.5, 0.5]], "`w[1]`"))
+
             e = @test_throws po.IsNonFiniteError covariance_forecast_step(S, Z2, zeros(2),
                                                                           wb,
                                                                           HorizonReturn())
-            @test occursin("first at 2", e.value.msg)
+            @test occursin("the test portfolio $name must be finite", e.value.msg)
+            @test occursin("the weight of asset 2 is not", e.value.msg)
+        end
+        # A portfolio of the wrong width is named the same way.
+        for (wb, name) in (([1.0], "`w`"), ([[0.5, 0.5], [1.0]], "`w[2]`"))
+            e = @test_throws DimensionMismatch covariance_forecast_step(S2, Z2, zeros(2),
+                                                                        wb, HorizonReturn())
+            @test occursin("the test portfolio $name has 1 weights", e.value.msg)
         end
         wn = [fill(1 / N, N - 1); NaN]
         @test_throws po.IsNonFiniteError cfe(Covariance(), rd, batch_cv; w = wn)

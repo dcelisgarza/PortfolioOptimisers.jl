@@ -679,7 +679,7 @@ end
 
 Select the entries of the test portfolios that have enough steps for a statistic.
 
-A median or a percentile over the portfolios reads the selected entries. The selection reads the number of steps and not the value, so a `NaN` that comes from an infinite diagnostic stays in the result. When no portfolio has enough steps, the function returns all the entries, which are then `NaN`. The median is then `NaN` only where no portfolio has a reading, or where a diagnostic is a defect.
+A median or a percentile over the portfolios reads the selected entries. The selection reads the number of steps and not the value, so a `NaN` that comes from an infinite diagnostic stays in the result. When no portfolio has enough steps, the function returns all the entries, which are then `NaN`. The median is then `NaN` only where no portfolio has enough steps, or where a diagnostic is a defect.
 
 # Arguments
 
