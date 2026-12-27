@@ -406,6 +406,21 @@ Statistics.cov(c::OwnCovariance; kwargs...) = c.cache.S ./ c.cache.n
         end
         @test PO.spare_states(1, nothing) == 1
         @test isnothing(PO.fold_comoment(nothing, PO.SampleBufferState(), mat(1:2)))
+        # The tables of bias factors of a regime covariance go into the spare ones too.
+        tables(store::AbstractVector) = (store,)
+        tables(store) = filter(v -> isa(v, AbstractVector),
+                               ntuple(i -> getfield(store, i), nfields(store)))
+        for target in (PortfolioTarget(), MahalanobisTarget(), DiagonalTarget())
+            ce = RegimeAdjustedExpWeightedCovariance(; decay = 0.9, cor_decay = 0.95,
+                                                     min_obs = 3, regime_target = target)
+            old = partial_fit!(ce, mat(1:48))
+            now = partial_fit!(PO.copy_states(old), mat(49:49))
+            before = deepcopy(tables(now.cache.bias))
+            next = PO.fold_spare(now, old, mat(50:50))
+            @test isequal(tables(now.cache.bias), before) && any(!isempty, before)
+            @test all(splat(===), zip(tables(next.cache.bias), tables(old.cache.bias)))
+            @test isequal(cov(next), cov(partial_fit!(ce, mat(1:50))))
+        end
         # A fold of no row returns the estimator, and a step after it changes no array of it.
         ce = partial_fit!(Covariance(), mat(1:20))
         @test PO.fold_spare(ce, nothing, X[1:0, :]) === ce
@@ -455,6 +470,7 @@ Statistics.cov(c::OwnCovariance; kwargs...) = c.cache.S ./ c.cache.n
         ew = (; decay = 0.9, min_obs = 3)
         hac = (; ew..., hac_lags = 3, regime_method = nothing)
         for ce in (Covariance(; cvg = cvg), ExpWeightedCovariance(; ew...),
+                   RegimeAdjustedExpWeightedCovariance(; ew...),
                    RegimeAdjustedExpWeightedCovariance(; hac...),
                    RegimeAdjustedExpWeightedCovariance(; hac..., cor_decay = 0.95,
                                                        holiday = ScaleHolidayPairs()))

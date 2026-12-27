@@ -553,8 +553,9 @@ function spare_state(state::Union{SimpleExpectedReturnsState, SimpleVarianceStat
                                   RegimeAdjustedCovarianceState}, spare)
     return spare_fields(state, spare)
 end
-# The two are components of a state, so they take the arrays of their counterpart.
-function spare_value(x::Union{CoverageCounts, HacState}, spare)
+# Each is a component of a state, so it takes the arrays of its counterpart.
+function spare_value(x::Union{CoverageCounts, HacState, PortfolioBiasStore,
+                              MahalanobisBiasStore}, spare)
     return spare_fields(x, spare)
 end
 # A fold pushes a record, and a reset writes its counts. No fold writes the overlap in it.

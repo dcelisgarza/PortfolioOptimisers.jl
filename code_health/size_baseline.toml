@@ -6,7 +6,7 @@
 [provenance]
 julia = "1.13.5"
 julia_syntax = "1.0.2"
-commit = "a129010488"
+commit = "1662571568"
 
 [file]
 "ext/PortfolioOptimisersCovarianceEstimationExt.jl" = { code = 144 }
@@ -52,7 +52,7 @@ commit = "a129010488"
 "src/01_Base/11_VecScalar.jl" = { code = 16 }
 "src/01_Base/12_NormError.jl" = { code = 107 }
 "src/01_Base/13_KappaLog.jl" = { code = 3 }
-"src/01_Base/14_PartialFit.jl" = { code = 161 }
+"src/01_Base/14_PartialFit.jl" = { code = 162 }
 "src/01_Base/15_Online_a.jl" = { code = 457 }
 "src/01_Base/15_Online_b.jl" = { code = 339 }
 "src/01_Base/15_Online_c.jl" = { code = 193 }
@@ -158,7 +158,7 @@ commit = "a129010488"
 "src/05_Moments/30_RegimeAdjusted/07_EstimatedMahalanobisBias.jl" = { code = 169 }
 "src/05_Moments/30_RegimeAdjusted/08_SeparatePortfolioBias.jl" = { code = 123 }
 "src/05_Moments/30_RegimeAdjusted/09_MahalanobisLevelClosure.jl" = { code = 301 }
-"src/05_Moments/31_HigherMomentPartialFit.jl" = { code = 224 }
+"src/05_Moments/31_HigherMomentPartialFit.jl" = { code = 225 }
 "src/05_Moments/32_CrossSectionalFactorModel/01_CrossSectionalRegression_a.jl" = { code = 493 }
 "src/05_Moments/32_CrossSectionalFactorModel/01_CrossSectionalRegression_b.jl" = { code = 24 }
 "src/05_Moments/32_CrossSectionalFactorModel/02_CrossSectionalWeights.jl" = { code = 167 }

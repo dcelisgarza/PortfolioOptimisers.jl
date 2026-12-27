@@ -24,7 +24,7 @@ The sign of such a fault is an estimate that a batch fit over the same observati
 
 A batch verb ignores the state. `var(ce, X)` fits `X` alone, so an estimator that holds a state still gives the estimate of any `X`.
 
-A state that is saved goes to the file with the spare arrays of its prior. They change no number, and the first step after the load uses them again. `PortfolioOptimisers.copy_states(est)` gives an equal estimator with no spare arrays, which is the smaller file.
+A prior keeps the arrays of its members twice. For a covariance that is a second accumulator, 2 MB of `Float64` at 500 assets. A state that is saved goes to the file with the spare arrays of its prior. They change no number, and the first step after the load uses them again. `PortfolioOptimisers.copy_states(est)` gives an equal estimator with no spare arrays, which is the smaller file.
 
 # Interfaces
 
@@ -644,7 +644,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Rebuilds a state from its fields, with each array written into the array that `spare` holds in the same field.
 
-`spare` gives its arrays only when it has the type of `x`. The fields go through [`spare_value`](@ref). A steady stream makes no new array.
+`spare` gives its arrays only when it has the type of `x`. The fields go through [`spare_value`](@ref). A steady stream makes no new accumulator. A field that `spare_value` copies with `deepcopy` or into a new buffer is new at each step. The rows of the lags in a [`HacState`](@ref) are such a field.
 
 # Arguments
 
@@ -685,7 +685,7 @@ function spare_array(x::AbstractArray, spare)
     end
 end
 """
-    spare_value(x::Union{Array{<:Number}, BitArray}, spare)
+    spare_value(x::Union{Array{<:Union{Number, Tuple{Vararg{Number}}}}, BitArray}, spare)
     spare_value(x::Base.RefValue{<:Option{<:MatNum}}, spare)
     spare_value(x::AbstractPartialFitState, spare)
     spare_value(x, spare)
@@ -696,9 +696,9 @@ Returns a value equal to `x`, which a fold can write. `x` is one field of a stat
 
 The method that Julia selects is the algorithm.
 
- 1. An array of numbers: copy `x` into the array that [`spare_array`](@ref) gives.
+ 1. An array of numbers, or of tuples of numbers: copy `x` into the array that [`spare_array`](@ref) gives.
  2. A `Ref` that holds a matrix or `nothing`, such as the squares of [`shared_row_squares`](@ref): a new `Ref`. Its matrix is a copy of the matrix of `x`, in the array that the `Ref` of `spare` holds.
- 3. A state: [`spare_state`](@ref). A component of a state, such as [`CoverageCounts`](@ref) or [`HacState`](@ref): [`spare_fields`](@ref).
+ 3. A state: [`spare_state`](@ref). A component of a state, such as [`CoverageCounts`](@ref), [`HacState`](@ref), [`PortfolioBiasStore`](@ref) or [`MahalanobisBiasStore`](@ref): [`spare_fields`](@ref).
  4. The buffer of the records of [`CentringLagRecord`](@ref): a new buffer, whose records copy the counts alone.
  5. Any other value: `deepcopy`, which returns a number and `nothing` as they are.
 
@@ -707,7 +707,8 @@ The method that Julia selects is the algorithm.
   - [`spare_fields`](@ref)
   - [`spare_array`](@ref)
 """
-function spare_value(x::Union{Array{<:Number}, BitArray}, spare)
+function spare_value(x::Union{Array{<:Union{Number, Tuple{Vararg{Number}}}}, BitArray},
+                     spare)
     return copyto!(spare_array(x, spare), x)
 end
 function spare_value(x::T, spare) where {T <: Base.RefValue{<:Option{<:MatNum}}}
@@ -724,7 +725,7 @@ end
 
 Returns a moment estimator equal to `est` whose states a fold can write, so that the fold changes no array of `est`.
 
-[`copy_states`](@ref) gives the same promise with new arrays. This walk writes over the arrays of the Spare State instead, and it does not copy a row buffer, because a fold appends to one. Its cost is the copy of the states whose fold writes in place, and a steady stream makes no new array.
+[`copy_states`](@ref) gives the same promise with new arrays. This walk writes over the arrays of the Spare State instead, and it does not copy a row buffer, because a fold appends to one. Its cost is the copy of the states whose fold writes in place, and a steady stream makes no new accumulator. [`spare_fields`](@ref) names what is new at each step.
 
 The walk returns a prior as it is. The step of a prior keeps the promise by itself, see [`partial_fit!`](@ref).
 

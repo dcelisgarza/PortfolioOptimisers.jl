@@ -60,7 +60,7 @@ Keywords correspond to the struct's fields. The default is the empty state that 
     """
     cmsk
     """
-    The Spare State of the two members: `me` and `ce` as they were before the last step, or `nothing`. The next step writes the new states of the members into their arrays. A steady stream makes no new array, and the members that the prior holds keep their values when a step throws. No call reads a number from it. [`Base.copy`](@ref), [`merge_states`](@ref) and [`port_opt_view`](@ref) give a state without it, and the display does not show it. The type of the field does not name the type of the members, so the first steps do not change the type of the prior.
+    The Spare State of the two members: `me` and `ce` as they were before the last step, or `nothing`. The next step writes the new states of the members into their arrays. A steady stream makes no new accumulator, and the members that the prior holds keep their values when a step throws. No call reads a number from it, and it doubles the arrays of the members. [`Base.copy`](@ref), [`merge_states`](@ref) and [`port_opt_view`](@ref) give a state without it, and the display does not show it. The type of the field does not name the type of the members, so the first steps do not change the type of the prior.
     """
     spare::Union{Nothing, Tuple}
     function PriorCarryState(buf::SampleBufferState, named::Set{Int}, cmsk::BitVector,

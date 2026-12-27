@@ -226,13 +226,19 @@ Three mechanisms keep the rule.
 
 - A member whose fold writes in place folds into its **Spare State**. `PriorCarryState` holds the
   two members from before the last step, and the next step writes over their arrays. So two sets of
-  arrays swap roles, and a steady stream makes no new array. The sample covariance folds from the
-  old arrays into the spare ones, which costs no more than a fold in place. The other states copy
-  into the spare arrays first.
+  arrays swap roles, and a steady stream of an `EmpiricalPrior` makes no new accumulator. The
+  sample covariance folds from the old arrays into the spare ones, which costs no more than a fold
+  in place. The other states copy into the spare arrays first. The rows of the HAC lags, the counts
+  of the lag records and the interpolation nodes of the Mahalanobis bias are new at each step.
 - A buffer appends after the rows that the old state reads, and a compaction writes a new matrix.
   A vector column of the Fold Context is a view of a longer vector.
 - A small state, such as the variance of the Cross-Sectional Factor Prior or the state of an online
-  selection rule, is copied at the start of the step.
+  selection rule, is copied at the start of the step. The correlation estimator of that prior folds
+  into new arrays, one matrix for each step, because its carry keeps no Spare State.
+
+The price is memory. Each `EmpiricalPrior` that steps keeps a second set of the arrays of its
+members. For the sample covariance that is a second accumulator, one number for each pair of
+assets: 2 MB of `Float64` at 500 assets.
 
 What stays outside the rule is in the docstring of `partial_fit!`: a step on a moment estimator
 itself, two folds that start from one estimator, and an estimator from two steps ago. `partial_fit`
