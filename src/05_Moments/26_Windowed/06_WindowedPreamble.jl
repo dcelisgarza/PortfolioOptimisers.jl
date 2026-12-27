@@ -515,7 +515,7 @@ The second method holds a wrapper, whose panel method of `var` cuts the window a
 
 # Algorithm
 
- 1. Cut `X`, the observation weights, `iv` and the two universe masks to `rows` with [`windowed_preamble`](@ref). The results are `inner`, `Xt`, `ivt` and `kw`. Cut the masks of `pnl` to `rows` with [`windowed_mask_panel`](@ref), which gives `pt`.
+ 1. Check the rows of `pnl` with [`assert_panel_rows`](@ref). Cut `X`, the observation weights, `iv` and the two universe masks to `rows` with [`windowed_preamble`](@ref). The results are `inner`, `Xt`, `ivt` and `kw`. Cut the masks of `pnl` to `rows` with [`windowed_mask_panel`](@ref), which gives `pt`.
  2. An inner estimator that reads a Panel Field, by [`reads_panel_fields`](@ref), takes the whole panel from [`windowed_panel`](@ref) as `pt`. For it, for one that reads the window itself, and for a call with `groups`, the codes of Known Groups: return the row of [`wrapper_series_row`](@ref). It is the `NaN` vector for a window that has no fit. A window in which no asset has a group is one.
  3. A plain leaf: flag the covered assets with [`coverage_keyword_flags`](@ref). Return a `NaN` vector with one entry for each asset when no flag is `true`. Otherwise slice `Xt` and its per-asset keywords with [`coverage_keyword_columns`](@ref), fit the matrix method of `var` on the slice, and expand it with [`expand_moment`](@ref).
  4. A wrapper that cuts the window or passes it on: return the `NaN` vector when [`fits_a_variance`](@ref) answers `false`. Return the panel method of `var` as a vector otherwise.
@@ -533,6 +533,7 @@ The second method holds a wrapper, whose panel method of `var` cuts the window a
 # Validation
 
   - $(val_dict[:nan_frame]) The check runs only on a window that covers no asset.
+  - Each condition that [`assert_keyword_rows`](@ref) and [`assert_panel_rows`](@ref) refuse.
 
 # Returns
 
@@ -546,10 +547,11 @@ The second method holds a wrapper, whose panel method of `var` cuts the window a
 """
 function panel_series_row(est, w::Option{<:ObsWeights}, rows::VecInt, X::MatNum,
                           pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)
+    assert_panel_rows(pnl, X, dims)
     inner, Xt, ivt, kw = windowed_preamble(est, w, rows, X; dims = dims, kwargs...)
     fields = reads_panel_fields(inner)
     pt = if fields
-        windowed_panel(pnl, rows, X, dims)
+        windowed_panel(pnl, rows)
     else
         windowed_mask_panel(pnl, rows)
     end
@@ -572,9 +574,10 @@ function panel_series_row(est::Union{WindowedVariance, WindowedCovariance,
                                      PortfolioOptimisersCovariance},
                           w::Option{<:ObsWeights}, rows::VecInt, X::MatNum,
                           pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)
+    assert_panel_rows(pnl, X, dims)
     inner, Xt, ivt, kw = windowed_preamble(est, w, rows, X; dims = dims, kwargs...)
     pt = if reads_panel_fields(inner)
-        windowed_panel(pnl, rows, X, dims)
+        windowed_panel(pnl, rows)
     else
         windowed_mask_panel(pnl, rows)
     end
@@ -1023,7 +1026,7 @@ Where:
 
   - $(val_dict[:dims])
   - $(val_dict[:nan_series_window])
-  - Each condition that [`assert_keyword_rows`](@ref) refuses.
+  - Each condition that [`assert_keyword_rows`](@ref) and [`assert_panel_rows`](@ref) refuse.
 
 # Returns
 
@@ -1081,6 +1084,12 @@ It is the series of an estimator, or of a call, that the reduce-and-expand serie
   - $(arg_dict[:pnl_moment])
   - $(arg_dict[:dims])
   - `kwargs...`: Keywords of the fit. A mask, `iv` and a matrix `groups` have the orientation of `X`.
+
+# Validation
+
+  - $(val_dict[:dims])
+  - The active mask that the series reads has the size of the oriented `X`.
+  - Each condition that [`assert_keyword_rows`](@ref) and [`assert_panel_rows`](@ref) refuse.
 
 # Returns
 

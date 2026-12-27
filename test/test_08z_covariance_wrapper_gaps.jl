@@ -16,7 +16,9 @@ forecast location was the column means whatever its inner estimator was. Issue #
 removed the asset, and the gap fill value of the window was the one of a plain estimator.
 Issue #3042: the reduce-and-expand route of a plain estimator cut the sample to the covered assets,
 and some of its keywords kept each asset and each observation. The co-moments of the factors of a
-prior read the keywords of the assets.
+prior read the keywords of the assets. Issue #3145: a prior with `dims = 2` turned the returns and not
+the masks or `iv`. Issue #3154: a window cut a mask, `iv` or a panel by position, with no check of its
+rows.
 =#
 using Test, PortfolioOptimisers, Statistics, LinearAlgebra, StableRNGs, StatsBase
 
@@ -70,6 +72,9 @@ function PO.effective_observation_count(::CountingMean, X::PO.MatNum; iv, kwargs
     @assert size(iv) == size(X)
     return count(>(0.2), view(iv, :, 1))
 end
+# A mean that waits for the choice of a pinned prior.
+struct PendingMean <: PO.AbstractExpectedReturnsEstimator end
+PO.pending_choice(::PendingMean) = true
 # Weights that resolve on the window, and refuse the centre of a fit.
 struct RampNoMean <: PO.DynamicAbstractWeights end
 function PO.get_observation_weights(::RampNoMean, X::AbstractMatrix; dims::Int = 1,
@@ -597,6 +602,28 @@ end
                                                           X, pnl)
         @test_throws "the Asset Panel holds one row" PO.fits_a_variance(windowed(EW), X,
                                                                         pnl)
+        # Each row of a series cuts the panel, and a keyword mask does not replace the
+        # estimation mask of the panel.
+        msg = "the Asset Panel holds one row"
+        for ce in (windowed(EW), windowed(PLAIN), WindowedVariance(; window = W),
+                   WindowedVariance(; ve = ExpWeightedVariance(; min_obs = 5), window = W),
+                   processed(windowed(EW)))
+            @test_throws msg PO.variance_series(ce, X, pnl; active_mask = AMSK)
+            @test_throws msg PO.variance_series(ce, turned(X), pnl; dims = 2,
+                                                active_mask = turned(AMSK))
+        end
+        for ce in (windowed(EW), windowed(PLAIN), WindowedVariance(; window = W))
+            @test_throws msg PO.variance_series(ce, X, pnl)
+        end
+        @test_throws msg PO.variance_series(geodesic(REGIME), X, pnl; active_mask = AMSK)
+        # The functions that cut the panel beside the fit.
+        me = WindowedExpectedReturns(; me = ExpWeightedExpectedReturns(), window = W)
+        @test_throws msg PO.mean_with_count(me, X, pnl)
+        @test_throws msg PO.pin_prior_choice(WindowedExpectedReturns(; me = PendingMean(),
+                                                                     window = W), X,
+                                             nothing, nothing, pnl)
+        smp = PO.GraphicalLassoSample(X, (pnl,), (;))
+        @test_throws msg PO.graphical_lasso_window(windowed(EW), smp)
     end
     # A static panel has no rows.
     static = AssetPanel(; pf = [NumericPanelField(; name = "size", vals = collect(1.0:N))])
@@ -736,7 +763,10 @@ end
     abl = AugmentedBlackLittermanPrior(; a_pe = ivp, f_pe = EmpiricalPrior(), sets = sets,
                                        a_views = a_views, f_views = f_views)
     bbl = BayesianBlackLittermanPrior(; pe = fp, sets = sets, views = f_views)
-    for (pe, kw) in ((masked, kw_am), (ivp, kw_iv),
+    masks = (; active_mask = AMSK, estimation_mask = EMSK)
+    regime = EmpiricalPrior(; me = me, ce = REGIME)
+    @test !same(prior(regime, X; masks...).sigma, prior(regime, X; kw_am...).sigma)
+    for (pe, kw) in ((masked, kw_am), (ivp, kw_iv), (regime, masks), (bl(regime), masks),
                      (EmpiricalPrior(; me = me, ce = EW, horizon = 5), kw_am),
                      (HighOrderPriorEstimator(; pe = ivp), kw_iv), (bl(ivp), kw_iv), (abl, kw_iv),
                      (bbl, kw_am), (MeucciEntropyPoolingPrior(; pe = ivp), kw_iv),
@@ -747,6 +777,29 @@ end
         b = prior(pe, turned(X), turned(F); dims = 2, kt(kw)...)
         @test same(b.mu, a.mu) && same(b.sigma, a.sigma)
         @test any(isfinite, a.mu) && any(isfinite, a.sigma)
+    end
+    # With as many observations as assets no size check tells the two axes apart, so a keyword
+    # that keeps its axes gives another number with no message.
+    Xs = 0.01 .* randn(StableRNG(3145), 12, 12)
+    As = trues(12, 12)
+    As[1:3, 2] .= false
+    Es = copy(As)
+    Es[8:10, 5] .= false
+    IVs = 0.2 .+ 0.01 .* abs.(randn(StableRNG(3146), 12, 12))
+    square = EmpiricalPrior(; me = me, ce = REGIME)
+    for (pe, kw, k) in
+        ((EmpiricalPrior(; me = me, ce = EW), (; active_mask = As), :active_mask),
+         (square, (; active_mask = As, estimation_mask = Es), :estimation_mask),
+         (EmpiricalPrior(; me = me, ce = EW, horizon = 5), (; active_mask = As),
+          :active_mask),
+         (EmpiricalPrior(; ce = implied(PLAIN)), (; iv = IVs, ivpa = 1.1), :iv))
+        a = prior(pe, Xs; kw...)
+        b = prior(pe, turned(Xs); dims = 2, kt(kw)...)
+        @test same(b.mu, a.mu) && same(b.sigma, a.sigma)
+        # The number that a keyword with the axes swapped gives.
+        swapped = k === :estimation_mask ? turned(kw[k]) .& As : turned(kw[k])
+        c = prior(pe, Xs; merge(kw, NamedTuple{(k,)}((swapped,)))...)
+        @test !same(c.sigma, a.sigma)
     end
     # The keywords describe the assets, so the co-moments of the factors read none of them. With
     # as many factors as assets no size check tells the two axes apart.

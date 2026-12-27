@@ -110,7 +110,7 @@ commit = "b0bd54d7d67"
 "src/05_Moments/25_StandardDeviationExpectedReturns.jl" = { long_sentence = 3, words = 620 }
 "src/05_Moments/26_Windowed/02_WindowedCovariance.jl" = { long_sentence = 1, words = 308 }
 "src/05_Moments/26_Windowed/03_WindowedVariance.jl" = { long_sentence = 1, words = 229 }
-"src/05_Moments/26_Windowed/06_WindowedPreamble.jl" = { long_sentence = 8, so_opener = 8, private_word = 2, words = 6110 }
+"src/05_Moments/26_Windowed/06_WindowedPreamble.jl" = { long_sentence = 8, so_opener = 8, private_word = 2, words = 6147 }
 "src/05_Moments/27_MedianExpectedReturns.jl" = { rationale = 1, words = 503 }
 "src/05_Moments/28_CustomValueExpectedReturns.jl" = { modal = 3, words = 1003 }
 "src/05_Moments/29_ExpWeighted/01_ExpWeightedExpectedReturns.jl" = { long_sentence = 15, modal = 1, so_opener = 1, summary_link = 1, summary_long = 3, words = 2565 }
@@ -235,7 +235,7 @@ commit = "b0bd54d7d67"
 "src/09_ConstraintGeneration/11_ConcentrationLimitGeneration.jl" = { long_sentence = 10, long_paragraph = 1, so_opener = 6, summary_link = 4, summary_long = 1, no_typedef = 8, words = 2875 }
 "src/09_ConstraintGeneration/12_PositionConstraintGeneration.jl" = { long_sentence = 5, long_paragraph = 1, unknown_section = 1, words = 1253 }
 "src/10_Prior/01_Base_Prior.jl" = { long_sentence = 18, long_paragraph = 11, modal = 8, so_opener = 8, rationale = 7, private_word = 4, words = 12116 }
-"src/10_Prior/02_EmpiricalPrior.jl" = { long_sentence = 6, long_paragraph = 2, modal = 2, so_opener = 1, private_word = 2, unknown_section = 6, words = 3939 }
+"src/10_Prior/02_EmpiricalPrior.jl" = { long_sentence = 6, long_paragraph = 2, modal = 2, so_opener = 1, private_word = 2, unknown_section = 6, words = 3975 }
 "src/10_Prior/03_FactorPrior.jl" = { long_sentence = 13, modal = 2, so_opener = 2, private_word = 1, words = 5579 }
 "src/10_Prior/04_HighOrderPrior.jl" = { long_sentence = 6, long_paragraph = 4, so_opener = 5, private_word = 4, words = 6467 }
 "src/10_Prior/05_BlackLitterman/01_BlackLittermanViewsGeneration.jl" = { long_sentence = 5, long_paragraph = 1, so_opener = 1, private_word = 2, notjust = 1, bold_label = 1, words = 1870 }

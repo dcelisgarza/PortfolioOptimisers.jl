@@ -402,7 +402,7 @@ The fill is silent while the filled share of the worst investable column stays a
   - $(arg_dict[:dims])
   - `strict`: Whether a zero-filled scenario raises an error instead of a warning. Under `strict`, any fill raises. Otherwise a column filled above the limit that [`resolve_fill_limit`](@ref) derives warns, and every fill warns while that limit is `nothing`. `strict` also reaches the covariance, where a peel of a [`CoveragePolicy`](@ref) raises under `strict` and warns otherwise.
   - `fill_labels`: The names of the factors of a [`CrossSectionalFactorPrior`](@ref) whose factor prior `pe` is, see [`FactorFillLabels`](@ref), or `nothing`. A notice of the fill names them in place of the assets. Only the fill reads it.
-  - `kwargs...`: Additional keyword arguments, passed to the mean estimator and the covariance estimator.
+  - `kwargs...`: Additional keyword arguments, passed to the mean estimator and the covariance estimator. A mask, `iv` and a matrix `groups` have the orientation of `X`, and [`dims_oriented_keywords`](@ref) turns them with it.
 
 # Validation
 
@@ -541,7 +541,7 @@ Step 8 applies the fill of the method with no horizon. It fills the arithmetic `
   - $(arg_dict[:dims])
   - `strict`: Whether a zero-filled scenario raises an error instead of a warning. Under `strict`, any fill raises. Otherwise a column filled above the limit that [`resolve_fill_limit`](@ref) derives warns, and every fill warns while that limit is `nothing`. `strict` also reaches the covariance, where a peel of a [`CoveragePolicy`](@ref) raises under `strict` and warns otherwise.
   - `fill_labels`: The names of the factors of a [`CrossSectionalFactorPrior`](@ref) whose factor prior `pe` is, see [`FactorFillLabels`](@ref), or `nothing`. A notice of the fill names them in place of the assets. Only the fill reads it.
-  - `kwargs...`: Additional keyword arguments, passed to the mean estimator and the covariance estimator.
+  - `kwargs...`: Additional keyword arguments, passed to the mean estimator and the covariance estimator. A mask, `iv` and a matrix `groups` have the orientation of `X`, and [`dims_oriented_keywords`](@ref) turns them with it.
 
 # Validation
 

@@ -6,7 +6,7 @@
 [provenance]
 julia = "1.13.5"
 julia_syntax = "1.0.2"
-commit = "082df35673"
+commit = "f9716497a7"
 
 [file]
 "ext/PortfolioOptimisersCovarianceEstimationExt.jl" = { code = 144 }
@@ -141,7 +141,7 @@ commit = "082df35673"
 "src/05_Moments/26_Windowed/03_WindowedVariance.jl" = { code = 32 }
 "src/05_Moments/26_Windowed/04_WindowedCoskewness.jl" = { code = 31 }
 "src/05_Moments/26_Windowed/05_WindowedCokurtosis.jl" = { code = 31 }
-"src/05_Moments/26_Windowed/06_WindowedPreamble.jl" = { code = 398 }
+"src/05_Moments/26_Windowed/06_WindowedPreamble.jl" = { code = 400 }
 "src/05_Moments/27_MedianExpectedReturns.jl" = { code = 31 }
 "src/05_Moments/28_CustomValueExpectedReturns.jl" = { code = 50 }
 "src/05_Moments/29_ExpWeighted/01_ExpWeightedExpectedReturns.jl" = { code = 163 }
@@ -235,7 +235,7 @@ commit = "082df35673"
 "src/05_Moments/43_WarmupVariance.jl" = { code = 49 }
 "src/05_Moments/45_GraphicalLasso/01_GraphicalLassoSolver.jl" = { code = 184 }
 "src/05_Moments/45_GraphicalLasso/02_GraphicalLassoCovariance.jl" = { code = 375 }
-"src/05_Moments/45_GraphicalLasso/03_GraphicalLassoCrossValidation.jl" = { code = 172 }
+"src/05_Moments/45_GraphicalLasso/03_GraphicalLassoCrossValidation.jl" = { code = 173 }
 "src/06_Distance/01_Base_Distance.jl" = { code = 31 }
 "src/06_Distance/02_Distance.jl" = { code = 168 }
 "src/06_Distance/03_DistanceDistance.jl" = { code = 42 }
@@ -317,7 +317,7 @@ commit = "082df35673"
 "src/10_Prior/11_CrossSectionalFactorPrior_a.jl" = { code = 491 }
 "src/10_Prior/11_CrossSectionalFactorPrior_b.jl" = { code = 158 }
 "src/10_Prior/12_PriorPartialFit_a.jl" = { code = 496 }
-"src/10_Prior/12_PriorPartialFit_b.jl" = { code = 264 }
+"src/10_Prior/12_PriorPartialFit_b.jl" = { code = 448 }
 "src/10_Prior/13_PriorExpectedReturns.jl" = { code = 56 }
 "src/10_Prior/14_LowDimensionEnsemblePrior.jl" = { code = 100 }
 "src/10_Prior/15_CrossSectionalPriorFold_a.jl" = { code = 497 }
