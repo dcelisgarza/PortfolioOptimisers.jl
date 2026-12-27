@@ -134,7 +134,7 @@ end
 function Base.:-(a::OrderedWeightsArrayDistortion, b::OrderedWeightsArrayDistortion)
     v = sort!(vcat(a.u, b.u))
     # Two ends that differ by rounding alone are one end. The last one is exactly one.
-    tol = 8 * eps(eltype(v))
+    tol = 8 * round_off_unit(eltype(v))
     u = [v[k] for k in eachindex(v) if k == lastindex(v) || v[k + 1] - v[k] > tol]
     s = map(eachindex(u)) do k
         mid = (u[k] + (k == 1 ? zero(eltype(u)) : u[k - 1])) / 2
