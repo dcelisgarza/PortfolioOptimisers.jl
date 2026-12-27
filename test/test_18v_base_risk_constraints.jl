@@ -943,52 +943,196 @@ end
     end
 end
 
-# #1810: a measure that the builder does not index takes effect once in a model. A second
-# measure of the same type logs a warning, and only the settings of the first take effect.
+# #1810, #3100: a measure with no parameter that sets two instances apart builds its risk
+# expression once in a model, and each instance adds its own bound and its own risk term.
 X_ui = randn(StableRNG(7), 30, 4) .* 0.01 .+ 0.001
-rd_ui = ReturnsResult(; nx = string.(1:4), X = X_ui)
+F_ui = X_ui * randn(StableRNG(8), 4, 2) .+ 0.002 .* randn(StableRNG(9), 30, 2)
+rd_ui = ReturnsResult(; nx = string.(1:4), X = X_ui, nf = ["F1", "F2"], F = F_ui)
 pr_ui = prior(EmpiricalPrior(), rd_ui)
 slv_ui = Solver(; name = :clarabel, solver = Clarabel.Optimizer,
                 settings = Dict("verbose" => false))
-function solve_ui(r)
-    return optimise(MeanRisk(; r = r, obj = MaximumReturn(),
-                             opt = JuMPOptimiser(; pe = pr_ui, slv = slv_ui)), rd_ui)
+opt_ui = JuMPOptimiser(; pe = pr_ui, slv = slv_ui)
+function solve_ui(r, obj = MaximumReturn())
+    return optimise(MeanRisk(; r = r, obj = obj, opt = opt_ui), rd_ui)
 end
+# The settings of a measure that is a bound alone, and of a measure with a weight.
+bound_ui(ub) = RiskMeasureSettings(; ub = ub, rke = false)
+scale_ui(scale) = RiskMeasureSettings(; scale = scale)
 # The risk at the minimum risk weights and at the maximum return weights.
 function risk_span_ui(T)
-    lo = optimise(MeanRisk(; r = T(), opt = JuMPOptimiser(; pe = pr_ui, slv = slv_ui)),
-                  rd_ui)
-    return T()(X_ui * lo.w), T()(X_ui * solve_ui(T()).w)
+    return T()(X_ui * solve_ui(T(), MinimumRisk()).w), T()(X_ui * solve_ui(T()).w)
 end
+const UNINDEXED_UI = ((MaximumDrawdown, :mdd_risk), (WorstRealisation, :wr_risk),
+                      (Range, :range_risk), (NoRisk, :nr_risk))
 
-@testset "A second unindexed measure logs a warning and changes nothing" begin
-    for T in (MaximumDrawdown, WorstRealisation, Range, NoRisk)
+@testset "#3100: each unindexed measure keeps its bound and its risk term" begin
+    for (T, name) in UNINDEXED_UI
         bounded = T(; settings = RiskMeasureSettings(; ub = 1.0))
-        msg = Regex("`$(nameof(T))` takes effect once in a model")
-        res = @test_logs((:warn, msg), match_mode = :any, solve_ui([T(), bounded]))
+        first_key, second_key = Symbol(name, :_1_ub), Symbol(name, :_2_ub)
+        # The key of a bound holds the position of its measure, also for one measure.
+        one_m = solve_ui(bounded).model
+        @test haskey(one_m, first_key) && !haskey(one_m, second_key)
+        @test !haskey(one_m, Symbol(name, :_ub))
+        res = @test_logs(min_level = Logging.Warn, solve_ui([bounded, bounded]))
         @test isa(res.retcode, OptimisationSuccess)
-        # The first measure alone adds a risk term.
-        @test length(res.model[:risk_vec]) == 1
-        # #2391: the second measure adds no variable and no row.
-        one_m = solve_ui(T()).model
+        @test length(res.model[:risk_vec]) == 2
+        @test haskey(res.model, first_key) && haskey(res.model, second_key)
+        # #2391: the second measure adds the row of its bound, and no variable.
         @test JuMP.num_variables(res.model) == JuMP.num_variables(one_m)
         @test JuMP.num_constraints(res.model; count_variable_in_set_constraints = true) ==
-              JuMP.num_constraints(one_m; count_variable_in_set_constraints = true)
-        # A second measure with the default settings loses its risk term, and warns too.
-        @test_logs((:warn, msg), match_mode = :any, solve_ui([T(), T()]))
-        # One measure, and a second one that changes nothing, log no warning.
+              JuMP.num_constraints(one_m; count_variable_in_set_constraints = true) + 1
+        # A measure that changes nothing adds nothing, and it keeps its position.
         quiet = T(; settings = RiskMeasureSettings(; rke = false))
-        @test_logs(min_level = Logging.Warn, solve_ui(T()))
-        @test_logs(min_level = Logging.Warn, solve_ui([T(), quiet]))
+        res = solve_ui([quiet, bounded, quiet])
+        @test length(res.model[:risk_vec]) == 1
+        @test haskey(res.model, second_key) && !haskey(res.model, first_key)
+        @test !haskey(res.model, Symbol(name, :_3_ub))
     end
-    # The bound of the second measure is not in the model, so the weights are those of one
-    # measure with no bound.
-    lo, hi = risk_span_ui(MaximumDrawdown)
-    ub = (lo + hi) / 2
-    res = solve_ui([MaximumDrawdown(),
-                    MaximumDrawdown(; settings = RiskMeasureSettings(; ub = ub))])
-    @test !haskey(res.model, :mdd_risk_ub)
-    @test isapprox(MaximumDrawdown()(X_ui * res.w), hi; rtol = 1e-5)
+end
+
+@testset "#3100: the risk of the model holds every measure with rke = true" begin
+    for (T, name) in UNINDEXED_UI[1:3]
+        ub = sum(risk_span_ui(T)) / 2
+        bound = T(; settings = bound_ui(ub))
+        # The bound and the objective can be two measures, in either order.
+        alone = solve_ui(T(; settings = RiskMeasureSettings(; ub = ub)), MinimumRisk())
+        for r in ([bound, T()], [T(), bound])
+            res = solve_ui(r, MinimumRisk())
+            @test isa(res.retcode, OptimisationSuccess)
+            @test isapprox(JuMP.value(res.model[:risk]), T()(X_ui * res.w); rtol = 1e-5)
+            @test isapprox(T()(X_ui * res.w), T()(X_ui * alone.w); rtol = 1e-5)
+        end
+        # One measure with a bound and the two measures of a split give the same weights.
+        one_w = solve_ui(T(; settings = RiskMeasureSettings(; ub = ub))).w
+        @test isapprox(solve_ui([bound, T()]).w, one_w; rtol = 1e-4)
+        res = solve_ui([bound, T(), StandardDeviation()], MinimumRisk())
+        @test isapprox(JuMP.value(res.model[:risk]),
+                       T()(X_ui * res.w) + sqrt(dot(res.w, pr_ui.sigma, res.w));
+                       rtol = 1e-5)
+        # Two equal measures count twice, and two weights add.
+        res = solve_ui([T(), T()], MinimumRisk())
+        @test isapprox(JuMP.value(res.model[:risk]), 2 * T()(X_ui * res.w); rtol = 1e-5)
+        sd = StandardDeviation()
+        ws = [solve_ui(r, MinimumRisk()).w
+              for r in ([sd, T(; settings = scale_ui(0.5)), T(; settings = scale_ui(1.5))],
+                        [sd, T(; settings = scale_ui(2.0))])]
+        @test isapprox(ws[1], ws[2]; rtol = 1e-4)
+    end
+end
+
+@testset "#3100: a maximum and a log-sum-exp read two equal measures" begin
+    gamma = 2.0
+    for (sca, risk_ui) in ((MaximumScalariser(), identity),
+                           (LogSumExpScalariser(; gamma = gamma), x -> x + log(2) / gamma))
+        opt = JuMPOptimiser(; pe = pr_ui, slv = slv_ui, sca = sca)
+        res = optimise(MeanRisk(; r = [MaximumDrawdown(), MaximumDrawdown()],
+                                obj = MinimumRisk(), opt = opt), rd_ui)
+        @test isa(res.retcode, OptimisationSuccess)
+        @test isapprox(JuMP.value(res.model[:risk]),
+                       risk_ui(MaximumDrawdown()(X_ui * res.w)); rtol = 1e-5)
+    end
+end
+
+@testset "#3100: the smaller of two bounds holds, and a sweep takes each bound" begin
+    for (T, name) in UNINDEXED_UI[1:3]
+        lo, hi = risk_span_ui(T)
+        a, b = lo + 0.3 * (hi - lo), lo + 0.6 * (hi - lo)
+        for r in
+            ([T(; settings = bound_ui(a)), T(; settings = RiskMeasureSettings(; ub = b))],
+             [T(; settings = bound_ui(b)), T(; settings = RiskMeasureSettings(; ub = a))])
+            res = solve_ui(r)
+            @test isa(res.retcode, OptimisationSuccess)
+            @test isapprox(T()(X_ui * res.w), a; rtol = 1e-5)
+        end
+        # A frontier on the measure that is a bound alone spans the risk of that measure.
+        front = Frontier(; N = 3)
+        res = solve_ui([T(; settings = bound_ui(front)), T()])
+        @test all(x -> isa(x, OptimisationSuccess), res.retcode)
+        @test isapprox([T()(X_ui * w) for w in res.w], range(lo, hi; length = 3);
+                       rtol = 1e-4)
+        # Two sweeps give a point for each pair of bounds.
+        c = lo + 0.8 * (hi - lo)
+        res = solve_ui([T(; settings = RiskMeasureSettings(; ub = [a, c])),
+                        T(; settings = bound_ui([b, hi]))])
+        @test all(x -> isa(x, OptimisationSuccess), res.retcode)
+        for key in (:_1_ub, :_1_ub_var, :_2_ub, :_2_ub_var)
+            @test haskey(res.model, Symbol(name, key))
+        end
+        @test isapprox(sort([T()(X_ui * w) for w in res.w]), [a, a, b, c]; rtol = 1e-5)
+    end
+end
+
+@testset "#3100: every head reads the same risk from a split measure" begin
+    ub = sum(risk_span_ui(MaximumDrawdown)) / 2
+    cvar = ConditionalValueatRisk()
+    whole = [MaximumDrawdown(; settings = RiskMeasureSettings(; ub = ub)), cvar]
+    split = [MaximumDrawdown(; settings = bound_ui(ub)), MaximumDrawdown(), cvar]
+    twice = [MaximumDrawdown(), MaximumDrawdown(), cvar]
+    double = [MaximumDrawdown(; settings = scale_ui(2.0)), cvar]
+    noc(alg) = r -> NearOptimalCentering(; r = r, opt = opt_ui, alg = alg)
+    heads = (r -> MeanRisk(; r = r, obj = MaximumRatio(), opt = opt_ui),
+             r -> RiskBudgeting(; r = r, opt = opt_ui),
+             r -> FactorRiskContribution(; r = r, opt = opt_ui),
+             noc(UnconstrainedNearOptimalCentering()),
+             noc(ConstrainedNearOptimalCentering()))
+    for head in heads, (r1, r2) in ((split, whole), (twice, double))
+        res1, res2 = optimise(head(r1), rd_ui), optimise(head(r2), rd_ui)
+        @test isa(res1.retcode, OptimisationSuccess)
+        @test isapprox(res1.w, res2.w; rtol = 1e-3)
+    end
+    # A head that solves its model once refuses a sweep on a later measure too.
+    swept = [MaximumDrawdown(), MaximumDrawdown(; settings = bound_ui(Frontier(; N = 3)))]
+    for head in heads[2:3]
+        @test_throws ArgumentError optimise(head(swept), rd_ui)
+    end
+    # The two variants of the centring sweep a later measure.
+    for head in heads[4:5]
+        res = optimise(head(swept), rd_ui)
+        @test all(x -> isa(x, OptimisationSuccess), res.retcode)
+        @test length(res.w) == 3
+    end
+    # The two sides of the barrier of the centring hold the same number of measures, so a
+    # second equal measure does not move the weights.
+    ws = [optimise(noc(UnconstrainedNearOptimalCentering())(r), rd_ui).w
+          for r in ([MaximumDrawdown(), MaximumDrawdown()], MaximumDrawdown())]
+    @test isapprox(ws[1], ws[2]; rtol = 1e-3)
+end
+
+@testset "#3100: a tail, a tracked measure and a ceiling keep their bounds" begin
+    lo, hi = risk_span_ui(WorstRealisation)
+    a, b = lo + 0.3 * (hi - lo), lo + 0.6 * (hi - lo)
+    wr(ub) = WorstRealisation(; settings = bound_ui(ub))
+    range_ui(ub) = GenericValueatRiskRange(; loss = wr(ub))
+    head, tail = (:wr_risk_loss_1_ub, :wr_risk_2_ub), (:wr_risk_1_ub, :wr_risk_loss_2_ub)
+    for (r, keys_ui) in (([range_ui(b), wr(a)], head), ([range_ui(a), wr(b)], head),
+                         ([wr(a), range_ui(b)], tail), ([wr(b), range_ui(a)], tail))
+        res = solve_ui(r)
+        @test isa(res.retcode, OptimisationSuccess)
+        @test all(key -> haskey(res.model, key), keys_ui)
+        @test isapprox(WorstRealisation()(X_ui * res.w), a; rtol = 1e-5)
+    end
+    # Each tracking measure builds the measure that it tracks under a prefix of its own.
+    track(ub) = RiskTrackingRiskMeasure(; settings = RiskMeasureSettings(; ub = ub),
+                                        r = WorstRealisation(),
+                                        tr = WeightsTracking(; w = fill(0.25, 4)),
+                                        alg = IndependentVariableTracking())
+    res = solve_ui([track(1.0), track(2.0)])
+    @test isa(res.retcode, OptimisationSuccess)
+    @test length(res.model[:risk_vec]) == 2
+    @test haskey(res.model, :tr_iv_1_wr_risk) && haskey(res.model, :tr_iv_2_wr_risk)
+    # A programme set clears the `rke` of its ceilings, and each ceiling holds.
+    target = solve_ui(WorstRealisation()).w
+    function project_ui(r)
+        set = PO.resolve_allocation_set(ProgrammeAllocationSet(; slv = slv_ui, r = r), 4,
+                                        false, Float64)
+        return PO.project(EuclideanProjection(), set, target, fill(0.25, 4), nothing,
+                          PO.ProjectionStep(; rows = rd_ui, ts = 1))
+    end
+    w = project_ui(wr(a))
+    @test isapprox(WorstRealisation()(X_ui * w), a; rtol = 1e-4)
+    for r in ([wr(a), wr(b)], [wr(b), wr(a)])
+        @test isapprox(project_ui(r), w; rtol = 1e-4)
+    end
 end
 
 @testset "WorstRealisation after Range keeps its bound" begin
@@ -998,7 +1142,7 @@ end
     wr = WorstRealisation(; settings = RiskMeasureSettings(; ub = ub))
     res = @test_logs(min_level = Logging.Warn, solve_ui([Range(), wr]))
     @test isa(res.retcode, OptimisationSuccess)
-    @test haskey(res.model, :wr_risk_ub)
+    @test haskey(res.model, :wr_risk_2_ub)
     @test WorstRealisation()(X_ui * res.w) <= ub * (1 + 1e-6)
     @test length(res.model[:risk_vec]) == 2
     # A tail of a range measure with no bound does not take the place of the measure.

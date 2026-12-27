@@ -397,6 +397,21 @@ end
 function expand_investable_weights(imsk::BitVector, A::VecMatNum)
     return [expand_investable_weights(imsk, Ai) for Ai in A]
 end
+# An asset outside the mask holds a coefficient of zero, a true zero.
+function expand_investable_weights(::Nothing, wl::WL_VecWL)
+    return wl
+end
+function expand_investable_weights(imsk::BitVector, wl::WeightLevels)
+    return WeightLevels(expand_investable_weights(imsk, wl.c),
+                        expand_investable_weights(imsk, wl.k))
+end
+function expand_investable_weights(imsk::BitVector,
+                                   wls::AbstractVector{<:Option{WeightLevels}})
+    return Option{WeightLevels}[expand_investable_weights(imsk, wl) for wl in wls]
+end
+function investable_weights_view(imsk::BitVector, wl::WeightLevels)
+    return WeightLevels(view(wl.c, imsk), view(wl.k, imsk))
+end
 """
     optimise(opt::OptimisationEstimator, args...; kwargs...) -> OptimisationResult
     optimise(opt::OptimisationResult, args...; kwargs...) -> OptimisationResult
@@ -570,6 +585,28 @@ function covered_solve(opt, rd::ReturnsResult, args...; kwargs...)
 end
 function covered_solve(opt, args...; kwargs...)
     return shared_series_solve(opt, args...; kwargs...)
+end
+"""
+    failed_hold_weights(X::Nothing)
+    failed_hold_weights(X::MatNum)
+
+Return the weights of a failed result that has no solve.
+
+Such a result is that of a [`PreviousWeights`](@ref) that has nothing to hold. The outer problem of a meta-optimiser that has no asset gives one too, see [`failed_outer_result`](@ref).
+
+The weights are `NaN` at every column of `X`, or `nothing` when `X` is `nothing`. They take the element type of `X`, which must hold `NaN`.
+
+# Related
+
+  - [`PreviousWeights`](@ref)
+  - [`_optimise(pw::PreviousWeights, rd::Option{<:ReturnsResult} = nothing; kwargs...)`](@ref)
+  - [`failed_outer_result`](@ref)
+"""
+function failed_hold_weights(::Nothing)
+    return nothing
+end
+function failed_hold_weights(X::MatNum)
+    return fill(convert(eltype(X), NaN), size(X, 2))
 end
 """
     uncovered_window_failure(rd::ReturnsResult,

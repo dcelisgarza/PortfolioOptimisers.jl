@@ -24,6 +24,7 @@ PortfolioOptimisers.is_row_owner
 PortfolioOptimisers.pipeline_row_owner
 PortfolioOptimisers.online_entry_state(p::Pipeline)
 PortfolioOptimisers.pipeline_online_member
+PortfolioOptimisers.fold_step_declaration
 PortfolioOptimisers.step_online_member
 PortfolioOptimisers.step_online_cap
 PortfolioOptimisers.assert_online_entry(p::Pipeline)
