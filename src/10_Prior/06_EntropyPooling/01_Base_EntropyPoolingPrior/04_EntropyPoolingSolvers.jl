@@ -41,18 +41,18 @@ A value at risk view is linear in the posterior probabilities, because it constr
 
 # Mathematical definition
 
-The value at risk at the level ``\\alpha`` is the smallest loss beyond which the posterior has at most ``\\alpha`` of its mass. So a view on it is a statement about the tail mass of the sample:
+The value at risk at the level ``\\alpha`` is the smallest loss beyond which the posterior has at most ``\\alpha`` of its mass. So a view on it is a statement about the tail mass of the sample, and each view takes one row:
 
 ```math
 \\begin{align}
-\\mathrm{VaR}_{\\alpha}(x_{i}) \\geq \\bar{v} \\quad &\\Longleftrightarrow \\quad \\sum_{t \\in \\mathcal{T}_{i}(\\bar{v})} p_{t} \\geq \\alpha\\,, \\\\
-\\mathrm{VaR}_{\\alpha}(x_{i}) = \\bar{v} \\quad &\\Longleftrightarrow \\quad \\sum_{t \\in \\mathcal{T}_{i}(\\bar{v})} p_{t} = \\alpha\\,, \\\\
-\\mathrm{VaR}_{\\alpha}(x_{i}) \\leq \\bar{v} \\quad &\\Longleftrightarrow \\quad \\sum_{t \\in \\mathcal{U}_{i}(\\bar{v})} p_{t} \\leq \\alpha\\,, \\\\
+\\mathrm{VaR}_{\\alpha}(x_{i}) \\geq \\bar{v} \\quad &\\longrightarrow \\quad \\sum_{t \\in \\mathcal{T}_{i}(\\bar{v})} p_{t} \\geq \\alpha\\,, \\\\
+\\mathrm{VaR}_{\\alpha}(x_{i}) = \\bar{v} \\quad &\\longrightarrow \\quad \\sum_{t \\in \\mathcal{T}_{i}(\\bar{v})} p_{t} = \\alpha\\,, \\\\
+\\mathrm{VaR}_{\\alpha}(x_{i}) \\leq \\bar{v} \\quad &\\longrightarrow \\quad \\sum_{t \\in \\mathcal{U}_{i}(\\bar{v})} p_{t} \\leq \\alpha\\,, \\\\
 \\mathcal{T}_{i}(\\bar{v}) &= \\left\\{ t : x_{t,\\,i} \\leq -\\bar{v} \\right\\}\\,, \\quad \\mathcal{U}_{i}(\\bar{v}) = \\left\\{ t : x_{t,\\,i} < -\\bar{v} \\right\\}\\,.
 \\end{align}
 ```
 
-The three are linear in ``\\boldsymbol{p}``, so both [`OptimEntropyPooling`](@ref) and [`JuMPEntropyPooling`](@ref) accept this view. An upper bound counts only the losses above the target, because a loss at the target meets the bound. So the view `prior(A) >= A` keeps the prior.
+The three are linear in ``\\boldsymbol{p}``, so both [`OptimEntropyPooling`](@ref) and [`JuMPEntropyPooling`](@ref) accept this view. The row of an upper bound is exact. The value at risk reaches ``\\bar{v}`` when the mass of ``\\mathcal{T}_{i}(\\bar{v})`` is larger than ``\\alpha``. A linear row cannot exclude its own limit, so the other two rows accept a mass of ``\\alpha`` too, and the note below gives the effect. An upper bound counts only the losses above the target, because a loss at the target meets the bound. So the view `prior(A) >= A` keeps the prior.
 
 A view of the form `a * A >= c` states the view of `A` against ``\\bar{v} = c / a``. The division by a negative coefficient reverses the inequality. The parser accepts `>=` and not `<=`, so `c >= A` and `-A >= -c` are the two forms of the upper bound. The division rounds, so a reference with a coefficient, such as `0.1*prior(A) >= 0.1*A`, can give a target one last bit below the prior value at risk. The loss at the target then counts, and the posterior moves. State such a view with a coefficient of one.
 
@@ -67,7 +67,9 @@ Where:
 
 !!! note "The view is met to one observation"
 
-    The constraint fixes the posterior mass of ``\\mathcal{T}_{i}(\\bar{v})``, and the posterior value at risk is a sample order statistic. [`ValueatRisk`](@ref) reads the first observation whose cumulative weight is larger than ``\\alpha``. A mass of exactly ``\\alpha`` is not larger, so [`ValueatRisk`](@ref) passes every observation of ``\\mathcal{T}_{i}(\\bar{v})`` and returns the largest loss below ``\\bar{v}``. A mass above ``\\alpha`` by more than the slack of [`ValueatRisk`](@ref) gives the smallest loss in ``\\mathcal{T}_{i}(\\bar{v})``, which is at or above ``\\bar{v}``. An entropy pooling solve meets its constraints to its own tolerance, about `1e-8`, so the sign of its residual selects one of the two results.
+    A lower bound and an equality constrain the posterior mass of ``\\mathcal{T}_{i}(\\bar{v})``, and the posterior value at risk is a sample order statistic. [`ValueatRisk`](@ref) reads the first observation whose cumulative weight is larger than ``\\alpha``. A mass of exactly ``\\alpha`` is not larger, so [`ValueatRisk`](@ref) passes every observation of ``\\mathcal{T}_{i}(\\bar{v})`` and returns the largest loss below ``\\bar{v}``. A mass above ``\\alpha`` by more than the slack of [`ValueatRisk`](@ref) gives the smallest loss in ``\\mathcal{T}_{i}(\\bar{v})``, which is at or above ``\\bar{v}``. An entropy pooling solve meets its constraints to its own tolerance, about `1e-8`, so its residual selects one of the two results.
+
+    An upper bound constrains the posterior mass of ``\\mathcal{U}_{i}(\\bar{v})``. At a mass of at most ``\\alpha``, [`ValueatRisk`](@ref) passes every observation of ``\\mathcal{U}_{i}(\\bar{v})`` and returns a loss at or below ``\\bar{v}``, which meets the view. A residual above the slack of [`ValueatRisk`](@ref) gives the smallest loss in ``\\mathcal{U}_{i}(\\bar{v})``, which is the next loss of the sample above ``\\bar{v}``.
 
     No tolerance on the solve removes this, because the posterior value at risk is a step function of the mass. The resolution of the view is the resolution of the sample, which is one observation. Compare a posterior value at risk with the two observations on each side of the target. Read the tail mass when an exact statement is necessary.
 
