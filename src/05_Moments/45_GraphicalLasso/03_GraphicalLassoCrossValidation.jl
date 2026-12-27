@@ -67,7 +67,7 @@ The function drops the keyword `strict`, which refuses an estimate with a peeled
 # Algorithm
 
  1. Return `nothing` when the part has no row.
- 2. Return `nothing` when the caller gave an Asset Panel and the rows cover no asset, as [`covers_an_asset`](@ref) states.
+ 2. Return `nothing` when the caller gave an Asset Panel or the keyword `groups`, and the rows cover no asset, as [`covers_an_asset`](@ref) states.
  3. Return `nothing` when the estimator needs more rows, as [`fit_rows_message`](@ref) states. A robust estimator needs more rows than assets.
  4. Fit the estimator. Return `nothing` when the fit raises a [`SingularFitError`](@ref), as a robust estimator does when its rows lie on a hyperplane.
 
@@ -94,7 +94,8 @@ function graphical_lasso_fold_matrix(ce::StatsBase.CovarianceEstimator,
     end
     ce = WindowedCovariance(; ce = library_covariance_estimator(ce), window = rows)
     kw = Base.structdiff(smp.kwargs, NamedTuple{(:strict,)})
-    if (!isempty(smp.pnl) && !covers_an_asset(ce, smp.X, smp.pnl...; kw...)) ||
+    if ((!isempty(smp.pnl) || !isnothing(get(kw, :groups, nothing))) &&
+        !covers_an_asset(ce, smp.X, get(smp.pnl, 1, nothing); kw...)) ||
        !isnothing(fit_rows_message(ce, smp.X, smp.pnl...;
                                    active_mask = get(kw, :active_mask, nothing)))
         return nothing
