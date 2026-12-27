@@ -123,11 +123,11 @@ A schedule that the update itself reads, such as the allocation set of an
 [`OnlinePortfolioSelection`](@ref), works in the same way. At a fold where its entry changes, the
 head starts again and runs over every row that the fold trains on under the new entry.
 
-The update takes the active mask of the panel with the rows, and no other part of the panel. A
-panel whose estimation mask differs from its active mask throws at the first fit, and so does one
-that has time-varying panel fields, except under a [`CrossSectionalFactorPrior`](@ref), which folds the
-rows of such a panel. The batch walk-forward accepts either kind of panel, because
-each fold refits over its whole window.
+The update takes the two masks of the panel with the rows. The estimation mask can differ from the
+active mask, and the optimiser stores it when one of its estimators reads it. A panel that has
+time-varying panel fields throws at the first fit, unless the prior reads them, as a
+[`CrossSectionalFactorPrior`](@ref) does. The batch walk-forward accepts the panel under every
+prior, because each fold refits over its whole window.
 
 ## 2. A prior with no update formula, and the rolling window
 

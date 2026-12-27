@@ -535,6 +535,15 @@ end
 function port_opt_view(pred::ForecastGradient, i, args...)
     return ForecastGradient(; me = port_opt_view(pred.me, i, args...))
 end
+# A fit of the head folds such a forecaster from its first row, so a refit keeps the window of a
+# `SeedWindow` there. `seed_window_path` in `src/01_Base/15_Online_b.jl` documents the method.
+function seed_window_path(alg::Union{ForecastReadingRule, ForecastGradient})
+    return if supports_partial_fit(alg.me)
+        nothing
+    else
+        element_path(seed_window_path, (; me = alg.me))
+    end
+end
 function rows_needed(::AbstractGradientPredictor)
     return 0
 end

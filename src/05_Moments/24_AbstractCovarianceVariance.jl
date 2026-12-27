@@ -295,13 +295,22 @@ function variance_series(ce::StatsBase.CovarianceEstimator, X::MatNum; dims::Int
     return variance_series(library_covariance_estimator(ce), X; dims = dims, kwargs...)
 end
 """
-    reads_active_mask(ce::StatsBase.CovarianceEstimator) -> Bool
+    reads_active_mask(est::Union{StatsBase.CovarianceEstimator,
+                                 AbstractExpectedReturnsEstimator, CoskewnessEstimator,
+                                 CokurtosisEstimator}) -> Bool
+    reads_active_mask(est::Union{SimpleExpectedReturns{<:Any, <:CoveragePolicy},
+                                 Coskewness{<:Any, <:Any, <:Any, <:Any, <:CoveragePolicy},
+                                 Cokurtosis{<:Any, <:Any, <:Any, <:Any, <:CoveragePolicy}}) -> Bool
+    reads_active_mask(me::Union{ExpWeightedExpectedReturns, PriorExpectedReturns}) -> Bool
+    reads_active_mask(me::PriceLevelExpectedReturns) -> Bool
     reads_active_mask(ce::Union{Covariance{<:Any, <:Any, <:Any, <:Any, <:CoveragePolicy},
                                 SimpleVariance{<:Any, <:Any, <:Any, <:CoveragePolicy}}) -> Bool
     reads_active_mask(ce::Union{ExpWeightedVariance, ExpWeightedCovariance}) -> Bool
     reads_active_mask(ce::Union{RegimeAdjustedExpWeightedVariance,
                                 RegimeAdjustedExpWeightedCovariance}) -> Bool
-    reads_active_mask(ce::Union{WindowedVariance, WindowedCovariance}) -> Bool
+    reads_active_mask(est::Union{WindowedVariance, WindowedCovariance,
+                                 WindowedExpectedReturns, WindowedCoskewness,
+                                 WindowedCokurtosis}) -> Bool
     reads_active_mask(ce::PortfolioOptimisersCovariance) -> Bool
     reads_active_mask(ce::GeodesicShrinkageCovariance) -> Bool
     reads_active_mask(ce::GraphicalLassoCovariance) -> Bool
@@ -309,7 +318,9 @@ end
     reads_active_mask(re::Union{StepwiseRegression, DimensionReductionRegression,
                                 TargetRegression}) -> Bool
 
-Answer whether `ce` is a mask-aware estimator: whether the Asset Panel method of its variance reads the active mask itself, and not the Coverage Universe of the window.
+Answer whether `est` is a mask-aware estimator: whether the Asset Panel method of its verb reads the active mask itself, and not the Coverage Universe of the window. The verb of a covariance or a variance estimator is the variance. The verb of an expected returns estimator is the mean, and that of a co-moment estimator is the co-moment.
+
+An expected returns estimator or a co-moment estimator with a [`CoveragePolicy`](@ref) answers `true`. An [`ExpWeightedExpectedReturns`](@ref) answers `true`, and so does a [`PriceLevelExpectedReturns`](@ref) whose statistic folds. A [`PriorExpectedReturns`](@ref) gives the whole window to its prior, which reduces it where a member needs that, so it answers `true` too. The read of a folded prior asks them through [`refuses_empty_coverage`](@ref).
 
 A time-series regression estimator answers whether its method `regression(re, X, F)` takes the keyword `active_mask`. [`regression(re::AbstractTimeSeriesRegressionEstimator, rd::ReturnsResult)`](@ref) gives the active mask of the Asset Panel of `rd` only to such an estimator. The fallback answers `false`, so a regression of your own with no keyword fits a panel with a mask as before. [`StepwiseRegression`](@ref), [`DimensionReductionRegression`](@ref) and [`TargetRegression`](@ref) answer `true`. They fit each asset on the cells that [`asset_fit_rows`](@ref) gives.
 
@@ -319,7 +330,7 @@ A plain estimator takes the reduce-and-expand root of [`Statistics.cov(ce::Abstr
 
 # Arguments
 
-  - $(arg_dict[:ce])
+  - `est`, `ce`, `me`: The moment estimator.
   - `re`: The time-series regression estimator.
 
 # Returns
@@ -334,8 +345,15 @@ A plain estimator takes the reduce-and-expand root of [`Statistics.cov(ce::Abstr
   - [`CoveragePolicy`](@ref)
   - [`asset_fit_rows`](@ref)
 """
-function reads_active_mask(::StatsBase.CovarianceEstimator)
+function reads_active_mask(::Union{StatsBase.CovarianceEstimator,
+                                   AbstractExpectedReturnsEstimator, CoskewnessEstimator,
+                                   CokurtosisEstimator})
     return false
+end
+function reads_active_mask(::Union{SimpleExpectedReturns{<:Any, <:CoveragePolicy},
+                                   Coskewness{<:Any, <:Any, <:Any, <:Any, <:CoveragePolicy},
+                                   Cokurtosis{<:Any, <:Any, <:Any, <:Any, <:CoveragePolicy}})
+    return true
 end
 """
     fit_rows_message(est, X::MatNum, pnl::Option{<:AssetPanel} = nothing;
