@@ -274,8 +274,10 @@ commit = "391be5e"
 "src/08_Phylogeny/14_SpectralSeriation.jl" = { lines = 116, misses = 0 }
 "src/08_Phylogeny/15_BlockDiagonalCovariance/01_CorrelationLinks.jl" = { lines = 37, misses = 0 }
 "src/08_Phylogeny/15_BlockDiagonalCovariance/02_KnownGroups.jl" = { lines = 109, misses = 0 }
-"src/08_Phylogeny/15_BlockDiagonalCovariance/03_BlockCorrelation.jl" = { lines = 209, misses = 0 }
-"src/08_Phylogeny/15_BlockDiagonalCovariance/04_BlockDiagonalCovariance.jl" = { lines = 158, misses = 0 }
+"src/08_Phylogeny/15_BlockDiagonalCovariance/03_BlockCorrelation.jl" = { lines = 211, misses = 0 }
+"src/08_Phylogeny/15_BlockDiagonalCovariance/04_BlockDiagonalCovariance.jl" = { lines = 160, misses = 0 }
+"src/08_Phylogeny/15_BlockDiagonalCovariance/05_CommonCorrelation.jl" = { lines = 63, misses = 0 }
+"src/08_Phylogeny/15_BlockDiagonalCovariance/06_BlockAverageCorrelation.jl" = { lines = 27, misses = 0 }
 "src/09_ConstraintGeneration/01_Base_ConstraintGeneration.jl" = { lines = 26, misses = 0 }
 "src/09_ConstraintGeneration/02_LinearConstraintGeneration_a.jl" = { lines = 269, misses = 0 }
 "src/09_ConstraintGeneration/02_LinearConstraintGeneration_b.jl" = { lines = 242, misses = 0 }

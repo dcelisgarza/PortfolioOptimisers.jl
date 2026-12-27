@@ -295,7 +295,7 @@ Reduce the correlations of the fitted pairs of a block to one number.
 """
 function common_correlation(measure::Union{VectorToScalarMeasure, Function}, P::MatNum)
     T = eltype(P)
-    v = T[P[p, q] for q in axes(P, 2) for p in 1:(q - 1)]
+    v = [P[p, q] for q in axes(P, 2) for p in 1:(q - 1)]
     if !any(isfinite, v)
         return T(NaN)
     end
