@@ -107,8 +107,8 @@ $(DocStringExtensions.FIELDS)
 
 # Constructors
 
-    AlignedAttributionBlock(B, f, eps, act, rw, vs, fcb, unseen, rows, no, h1, dc)
-    AlignedAttributionBlock(; B, f, eps, act, rw, vs, fcb, unseen, rows, no, h1, dc)
+    AlignedAttributionBlock(B, f, eps, act, rw, vs, fcb, unseen, rows, no, h1, dc, nx)
+    AlignedAttributionBlock(; B, f, eps, act, rw, vs, fcb, unseen, rows, no, h1, dc, nx)
 
 Arguments correspond to the struct's fields, in the order they are declared, and the keyword constructor takes each field by its name, with no default. [`attribution_key_align`](@ref) replaces `rows` through [`rebuild_struct`](@ref), which calls the keyword form.
 
@@ -167,10 +167,15 @@ Arguments correspond to the struct's fields, in the order they are declared, and
     `dc`: The lag-aligned dropped-column mask, or `nothing`.
     """
     dc
+    """
+    `nx`: The name that a message gives to each asset. It is the position of the asset when the block states no name.
+    """
+    nx
 end
-function AlignedAttributionBlock(; B, f, eps, act, rw, vs, fcb, unseen, rows, no, h1,
-                                 dc)::AlignedAttributionBlock
-    return AlignedAttributionBlock(B, f, eps, act, rw, vs, fcb, unseen, rows, no, h1, dc)
+function AlignedAttributionBlock(; B, f, eps, act, rw, vs, fcb, unseen, rows, no, h1, dc,
+                                 nx)::AlignedAttributionBlock
+    return AlignedAttributionBlock(B, f, eps, act, rw, vs, fcb, unseen, rows, no, h1, dc,
+                                   nx)
 end
 """
     attribution_align(blk::AttributionBlock, T::Integer)
@@ -236,7 +241,8 @@ function attribution_align(blk::AttributionBlock, T::Integer)
                                    attribution_trim_rows(blk.vs, brows),
                                    factor_basis_slice(blk.fcb, 1:(Tb - lag)), blk.unseen,
                                    rows, blk.no, attribution_trim_rows(blk.h1, brows),
-                                   attribution_trim_rows(blk.dc, brows))
+                                   attribution_trim_rows(blk.dc, brows),
+                                   something(blk.nx, axes(blk.eps, 2)))
 end
 """
     attribution_trim_exposures(B::MatNum, lag::Integer)
@@ -418,7 +424,7 @@ function attribution_window(al::AlignedAttributionBlock, rows)
                                    attribution_trim_rows(al.vs, rows),
                                    factor_basis_slice(al.fcb, rows), al.unseen,
                                    al.rows[rows], al.no, attribution_trim_rows(al.h1, rows),
-                                   attribution_trim_rows(al.dc, rows))
+                                   attribution_trim_rows(al.dc, rows), al.nx)
 end
 """
     attribution_window_exposures(B::MatNum, rows)
@@ -1085,7 +1091,7 @@ function attribution_standard_errors(g::MatNum, al::AlignedAttributionBlock,
     vs = attribution_standalone(kinds.unstated, assert_attribution_field(al.vs, :vs))
     red = attribution_reduce_for_errors(al.fcb, al.unseen, al.B, rw, g, al.no, T)
     reg = al.act .& .!iszero.(rw)
-    assert_attribution_variances(vs, reg, rw, al.rows)
+    assert_attribution_variances(vs, reg, rw, al.rows, al.nx)
     pass(s2) = attribution_error_pass(s2, g, al, red, fam, s1)
     # An active pair of the regression reads its variance after the rule of the `unstated` kind;
     # any other pair reads none, so its `NaN` must not reach the product `0 * NaN`.

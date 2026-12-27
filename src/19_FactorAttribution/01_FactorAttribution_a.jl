@@ -1568,6 +1568,10 @@ $(DocStringExtensions.FIELDS)
     `key`: The row key of the block, from [`attribution_row_key`](@ref).
     """
     key
+    """
+    `nx`: The name that a message gives to each asset, a string or a position, or `nothing` for its position in the block.
+    """
+    nx
 end
 """
     attribution_array_block(B::MatNum_Arr3Num, f::MatNum, eps::MatNum;
@@ -1623,7 +1627,7 @@ function attribution_array_block(B::MatNum_Arr3Num, f::MatNum, eps::MatNum;
                           "the exposure lag must be non-negative: a negative lag pairs each return with an exposure from after it"))
     return AttributionBlock(B, f, eps, ifelse((B isa Arr3Num) | trim, lag, zero(lag)), rw,
                             vs, fcb, unseen, observed, fam, h1, dc,
-                            AttributionRowKey(nothing, nothing))
+                            AttributionRowKey(nothing, nothing), nothing)
 end
 """
 $(DocStringExtensions.TYPEDEF)

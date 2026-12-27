@@ -100,27 +100,33 @@ end
 function factor_attribution(res::OptimisationResult, pr::Option{<:Pr_RR}, rd::ReturnsResult;
                             kwargs...)::FactorAttributionResult
     # The caller's `rd` is on the universe of `res.w`, as a caller's `pr` is, so it takes
-    # the same view the prior and the weights take, its Asset Panel with it.
+    # the same view the prior and the weights take, its Asset Panel with it. The view moved
+    # each asset, so a message takes the positions of the caller as the names.
     imsk, w, pr, fees = result_investable_view(res, pr)
-    return factor_attribution(w, pr, investable_returns_view(imsk, rd), fees; kwargs...)
+    return factor_attribution(w, pr, investable_returns_view(imsk, rd), fees;
+                              nx = isnothing(imsk) ? nothing : findall(imsk), kwargs...)
 end
 function factor_attribution(res::OptimisationResult, pr::Option{<:Pr_RR}, rd::ReturnsResult,
                             window::Integer; kwargs...)
     imsk, w, pr, fees = result_investable_view(res, pr)
     return factor_attribution(w, pr, investable_returns_view(imsk, rd), fees, window;
-                              kwargs...)
+                              nx = isnothing(imsk) ? nothing : findall(imsk), kwargs...)
 end
 function factor_attribution(W::VecNum_MatNum, pr::AbstractPriorResult, ret::VecNum;
-                            strict::Bool = false, kwargs...)::FactorAttributionResult
+                            strict::Bool = false,
+                            nx::Option{<:Union{VecStr, VecInt}} = nothing,
+                            kwargs...)::FactorAttributionResult
     rr, _ = attribution_prior_block(pr)
     attribution_investable_diagnostic(W, pr, strict)
-    return attribution_realised_entry(W, attribution_block_arrays(rr, pr), ret; kwargs...)
+    return attribution_realised_entry(W, attribution_block_arrays(rr, pr, nx), ret;
+                                      kwargs...)
 end
 function factor_attribution(W::VecNum_MatNum, pr::AbstractPriorResult, ret::VecNum,
-                            window::Integer; strict::Bool = false, kwargs...)
+                            window::Integer; strict::Bool = false,
+                            nx::Option{<:Union{VecStr, VecInt}} = nothing, kwargs...)
     rr, _ = attribution_prior_block(pr)
     attribution_investable_diagnostic(W, pr, strict)
-    return attribution_rolling_entry(W, attribution_block_arrays(rr, pr), ret, window;
+    return attribution_rolling_entry(W, attribution_block_arrays(rr, pr, nx), ret, window;
                                      kwargs...)
 end
 function factor_attribution(pred::MultiPeriodPredictionResult, pr::AbstractPriorResult;
@@ -309,8 +315,8 @@ function attribution_unknown_kinds(rule::KindwiseUnknown)
     return rule
 end
 """
-    attribution_block_arrays(rr::AbstractLoadingsRegressionResult, pr::AbstractPriorResult)
-        -> AttributionBlock
+    attribution_block_arrays(rr::AbstractLoadingsRegressionResult, pr::AbstractPriorResult,
+                             nx::Option{<:Union{VecStr, VecInt}} = nothing) -> AttributionBlock
 
 Return a factor model block as the bare arrays a realised attribution reads.
 
@@ -320,10 +326,11 @@ The block states its histories through the reads of [`factor_attribution`](@ref)
 
   - `rr`: The factor model block.
   - `pr`: The prior result the block travels on, which carries the two return series of a block that stores none.
+  - `nx`: The name of each asset in a message, a string or a position. `nothing` gives its position in the block.
 
 # Returns
 
-  - `blk::AttributionBlock`: The fields `B`, `f`, `eps`, `lag`, `rw`, `vs`, `fcb`, `unseen`, `no` and `fam`, from [`attribution_exposures`](@ref), [`attribution_factor_returns`](@ref), [`attribution_idiosyncratic_returns`](@ref), [`attribution_lag`](@ref), [`attribution_regression_weights`](@ref), [`attribution_idiosyncratic_variances`](@ref), [`attribution_family_basis`](@ref), [`attribution_unseen_rule`](@ref), [`attribution_observed_count`](@ref) and [`attribution_families`](@ref), the fields `h1` and `dc` from [`attribution_leverage_marks`](@ref) and [`attribution_dropped_columns`](@ref), and the row key `key` from [`attribution_row_key`](@ref).
+  - `blk::AttributionBlock`: The fields `B`, `f`, `eps`, `lag`, `rw`, `vs`, `fcb`, `unseen`, `no` and `fam`, from [`attribution_exposures`](@ref), [`attribution_factor_returns`](@ref), [`attribution_idiosyncratic_returns`](@ref), [`attribution_lag`](@ref), [`attribution_regression_weights`](@ref), [`attribution_idiosyncratic_variances`](@ref), [`attribution_family_basis`](@ref), [`attribution_unseen_rule`](@ref), [`attribution_observed_count`](@ref) and [`attribution_families`](@ref), the fields `h1` and `dc` from [`attribution_leverage_marks`](@ref) and [`attribution_dropped_columns`](@ref), and the row key `key` from [`attribution_row_key`](@ref). The field `nx` is the argument.
 
 # Related
 
@@ -331,7 +338,8 @@ The block states its histories through the reads of [`factor_attribution`](@ref)
   - [`attribution_array_block`](@ref)
 """
 function attribution_block_arrays(rr::AbstractLoadingsRegressionResult,
-                                  pr::AbstractPriorResult)
+                                  pr::AbstractPriorResult,
+                                  nx::Option{<:Union{VecStr, VecInt}} = nothing)
     return AttributionBlock(attribution_exposures(rr), attribution_factor_returns(rr, pr),
                             attribution_idiosyncratic_returns(rr, pr), attribution_lag(rr),
                             attribution_regression_weights(rr),
@@ -339,7 +347,7 @@ function attribution_block_arrays(rr::AbstractLoadingsRegressionResult,
                             attribution_family_basis(rr), attribution_unseen_rule(rr),
                             attribution_observed_count(rr), attribution_families(rr),
                             attribution_leverage_marks(rr), attribution_dropped_columns(rr),
-                            attribution_row_key(rr))
+                            attribution_row_key(rr), nx)
 end
 """
     attribution_leverage_marks(rr::AbstractLoadingsRegressionResult) -> Nothing
@@ -665,7 +673,8 @@ function attribution_mask_nan(A::AbstractArray, m::AbstractArray{Bool})
 end
 """
     assert_attribution_variances(vs::AbstractMatrix, reg::AbstractMatrix{Bool},
-                                 rw::AbstractMatrix, rows::AbstractVector{<:Integer}) -> nothing
+                                 rw::AbstractMatrix, rows::AbstractVector{<:Integer},
+                                 nx::Union{VecStr, VecInt}) -> nothing
 
 Refuse a negative idiosyncratic variance that a standard error of a realised attribution reads.
 
@@ -677,6 +686,7 @@ A variance is not negative, so such an entry is a defect of the model that state
   - `reg`: Whether each pair is in the regression: active, with a regression weight that is not zero.
   - `rw`: The aligned regression weights.
   - `rows`: The rows of the caller's return series that the aligned observations describe.
+  - `nx`: The name of each asset. A method on an optimisation result gives the positions that its Investable Mask keeps, so the message names the asset of the caller.
 
 # Validation
 
@@ -692,13 +702,13 @@ A variance is not negative, so such an entry is a defect of the model that state
   - [`attribution_error_pass`](@ref)
 """
 function assert_attribution_variances(vs::AbstractMatrix, reg::AbstractMatrix{Bool},
-                                      rw::AbstractMatrix,
-                                      rows::AbstractVector{<:Integer})::Nothing
+                                      rw::AbstractMatrix, rows::AbstractVector{<:Integer},
+                                      nx::Union{VecStr, VecInt})::Nothing
     for k in eachindex(IndexCartesian(), vs, reg, rw)
         v = vs[k]
         @argcheck(!(v < zero(v) && reg[k] && rw[k] > zero(rw[k])),
                   DomainError(v,
-                              "the idiosyncratic variance at observation $(rows[k[1]]) of the return series and asset $(k[2]) is negative, and a standard error reads it. A variance is not negative: correct the entry, or state `NaN` where the variance is unknown."))
+                              "the idiosyncratic variance at observation $(rows[k[1]]) of the return series and asset $(nx[k[2]]) is negative, and a standard error reads it. A variance is not negative: correct the entry, or state `NaN` where the variance is unknown."))
     end
     return nothing
 end

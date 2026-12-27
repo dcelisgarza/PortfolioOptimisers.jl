@@ -1796,6 +1796,53 @@ Base.isfinite(a::VarianceDual3141) = isfinite(a.v)
         vz[5, 3] = NaN
         @test isnan(run(vz).sys.mu_se)
     end
+    @testset "The refusal names the asset of the universe of the caller" begin
+        # The result leaves asset 1 out, so its view moves each later asset by one position.
+        pr, rd = fa_prior(; ve = FA_VE1)
+        w = fa_weights(pr)
+        w[1] = 0
+        w ./= sum(w)
+        keep = trues(length(w))
+        keep[1] = false
+        # The block holds the array of the prior, so the prior reads the negative entry.
+        blk = PO.attribution_block_arrays(pr.rr, pr)
+        t = size(blk.rw, 1) - 1
+        j = findfirst(i -> i > 2 && blk.rw[t, i] > 0 && blk.vs[t, i] >= 0, 1:length(w))
+        blk.vs[t, j] = -1e-8
+        # The block and the return series end at one observation.
+        o = size(rd.X, 1) - size(blk.rw, 1) + t
+        res = NaiveOptimisationResult(; pr = PO.port_opt_view(pr, findall(keep)),
+                                      wb = nothing, imsk = keep,
+                                      retcode = OptimisationSuccess(), w = w[keep],
+                                      fb = nothing)
+        @test res.w == w
+        rdr = ReturnsResult(; nx = rd.nx, X = rd.X)
+        at(name) = ["observation $(o) of the return series", "asset $(name) is negative"]
+        @test_throws at(j) factor_attribution(res, pr, rdr; se = true)
+        @test_throws at(j) factor_attribution(res, pr, rdr, 30; se = true)
+        # The prior of the result is on the kept assets already.
+        @test_throws at(j) factor_attribution(res, nothing, rdr; se = true)
+        # A method on weights names the position in the weights, or the entry of `nx`.
+        ret = fa_net_returns(w, pr, rd)
+        for args in ((), (30,))
+            @test_throws at(j) factor_attribution(w, pr, ret, args...; se = true)
+            @test_throws at(rd.nx[j]) factor_attribution(w, pr, ret, args...; se = true,
+                                                         nx = rd.nx)
+        end
+    end
+    @testset "An observation with no regression adds nothing to an error" begin
+        # No asset has a weight at the second observation, so the return map has no column. The
+        # other observations hold one design, so each adds the same variance.
+        T, N = 4, 8
+        w, B = [1:N;] ./ sum(1:N), hcat(ones(N), sin.(1:N))
+        rw, vs = ones(T, N), fill(4e-4, T, N)
+        full = errors(w, B, rw, vs; fam = ["m", "s"])
+        rw[2, :] .= 0
+        part = errors(w, B, rw, vs; fam = ["m", "s"])
+        @test part.sys.mu_se ≈ sqrt((T - 1) / T) * full.sys.mu_se
+        @test part.fbd.mu_se ≈ sqrt((T - 1) / T) .* full.fbd.mu_se
+        @test part.fmbd.mu_se ≈ sqrt((T - 1) / T) .* full.fmbd.mu_se
+    end
     @testset "An unknown variance reaches each error, and an unestimated factor has none" begin
         L = [1.0 2.0; 3.0 4.0]
         @test PO.attribution_raw_map(nothing, L, [1, 2], 2, 1) === L
