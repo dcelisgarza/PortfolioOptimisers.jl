@@ -565,6 +565,21 @@ end
         # An absent bound is no constraint on its side.
         @test ent([0.7, 0.3], WeightBounds(; lb = nothing, ub = 0.5)) ≈ [0.5, 0.5]
         @test ent([0.9, 0.1], WeightBounds(; lb = 0.2, ub = nothing)) ≈ [0.8, 0.2]
+        # A head resolves an absent lower bound to `-Inf`, and the answer keeps the ratio
+        # 9 : 1. The Euclidean projection gives `[0.5, 0.29, 0.21]` (#3101).
+        for lb in (nothing, -Inf, fill(-Inf, 3), [0.0, -Inf, 0.0]),
+            ub in (0.5, [0.5, Inf, Inf])
+
+            @test opt(EntropicWeightFinaliser(), WeightBounds(; lb = lb, ub = ub),
+                      [0.9, 0.09, 0.01]) ≈ [0.5, 0.45, 0.05]
+        end
+        # A negative upper bound shorts its asset, so the entropic projection is not defined.
+        for lb in (nothing, fill(-Inf, 3))
+            wbs = WeightBounds(; lb = lb, ub = [-0.1, Inf, Inf])
+            @test ent([0.6, 0.3, 0.1], wbs) ==
+                  euc([0.6, 0.3, 0.1], wbs) ≈
+                  [-0.1, 0.65, 0.45]
+        end
         # Outside its domain it is the Euclidean projection: a zero weight that must take
         # mass (the stall of the loop), a negative weight, a negative lower bound, a budget
         # that is not positive, and a budget equal to `Σ lb`.

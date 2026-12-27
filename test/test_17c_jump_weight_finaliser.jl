@@ -265,6 +265,38 @@ end
                                         WeightBounds(), w0); atol = 1e-5)
 end
 
+@testset "An absent lower bound is zero under a geometry with no negative weight (#3101)" begin
+    # Each head resolves an absent lower bound to `-Inf`, which the geometry refused.
+    lin = LinearConstraint(;
+                           ineq = PartialLinearConstraint(; A = [-ones(1, 3) zeros(1, 7)],
+                                                          B = [-0.45]))
+    iv = InverseVolatility()
+    heads = (kw -> InverseVolatility(; kw...), kw -> EqualWeighted(; kw...),
+             kw -> hrp(; kw...),
+             kw -> HierarchicalEqualRiskContribution(; opt = hopt(; kw...)),
+             kw -> NestedClustered(; opti = iv, opto = iv, kw...),
+             kw -> Stacking(; opti = [iv, EqualWeighted()], opto = iv, kw...),
+             kw -> Blend(; members = [iv, EqualWeighted()], kw...),
+             kw -> RandomWeighted(; seed = 3, rng = StableRNG(1), kw...))
+    for alg in (EntropicProjection(), TsallisProjection(), LogBarrierProjection())
+        wf = JuMPWeightFinaliser(; slv = cslv, lcse = lin, alg = alg)
+        for h in heads,
+            (free, zero) in ((nothing, WeightBounds(; lb = 0, ub = nothing)),
+                             (WeightBounds(; lb = nothing, ub = 0.2), WeightBounds(; lb = 0, ub = 0.2)))
+
+            res = optimise(h((; wb = free, wf)), rd)
+            @test success(res)
+            @test sum(res.w[1:3]) >= 0.45 - tol
+            @test isapprox(res.w, optimise(h((; wb = zero, wf)), rd).w; atol = 1e-6)
+        end
+        # A stated negative bound is still refused, and so is a bound that shorts an asset.
+        for wb in (WeightBounds(; lb = -1.0, ub = 0.2),
+                   WeightBounds(; lb = nothing, ub = [-0.1; fill(0.2, 9)]))
+            @test_throws DomainError optimise(InverseVolatility(; wb, wf), rd)
+        end
+    end
+end
+
 @testset "A penalty of the block weighs against the deviation" begin
     w0 = [0.4, 0.3, 0.2, 0.1]
     # Half the squared distance plus c / 2 of the squared norm has the closed form

@@ -788,7 +788,7 @@ Under [`EuclideanProjection`](@ref):
 Under [`EntropicProjection`](@ref):
 
  1. Refuse a non-finite `q`, a `q` with a negative entry, and a `q` that sums to zero.
- 2. When the bounds are the simplex bounds, return `q ./ sum(q)`.
+ 2. Read an absent lower bound as zero with [`geometry_weight_bounds`](@ref). When the bounds are the simplex bounds, return `q ./ sum(q)`.
  3. Refuse a negative lower bound, and bounds that no allocation on the budget satisfies, with [`assert_feasible_bounds`](@ref).
  4. Refuse a `q` that cannot reach the budget, because its zeros stay at their floors and its positive entries stop at their caps.
  5. Find the scale `t` at which `sum(clamp.(t .* q, lb, ub))` is one, with [`breakpoint_root`](@ref) over the kinks `lb ./ q` and `ub ./ q`. The search runs in `-t`, in which the budget does not increase.
@@ -805,7 +805,7 @@ Under [`EntropicProjection`](@ref):
 
   - `all(isfinite, q)`. A `DomainError` is thrown otherwise.
   - `sum(lb) <= 1 <= sum(ub)` over the resolved bounds, off the simplex bounds. An `ArgumentError` is thrown otherwise.
-  - Under [`EntropicProjection`](@ref): `all(>=(0), q)`, `sum(q) > 0`, `all(>=(0), lb)` and `sum(ifelse.(q .> 0, ub, lb)) >= 1`. A `DomainError` is thrown otherwise.
+  - Under [`EntropicProjection`](@ref): `all(>=(0), q)`, `sum(q) > 0`, `all(>=(0), lb)` and `sum(ifelse.(q .> 0, ub, lb)) >= 1`, with an absent lower bound at zero. A `DomainError` is thrown otherwise.
 
 # Returns
 
@@ -829,7 +829,7 @@ function project(::EuclideanProjection, set::BoundedAllocationSet, q::AbstractVe
     end
     return bounded_quadratic_projection(q, wb)
 end
-function project(::EntropicProjection, set::BoundedAllocationSet, q::AbstractVector,
+function project(proj::EntropicProjection, set::BoundedAllocationSet, q::AbstractVector,
                  ::AbstractVector)
     assert_finite_raw_step(q)
     @argcheck(all(x -> x >= zero(x), q),
@@ -839,7 +839,7 @@ function project(::EntropicProjection, set::BoundedAllocationSet, q::AbstractVec
     @argcheck(s > zero(s),
               DomainError(q,
                           "the entropic projection needs a positive entry to normalise: a raw step of zeros has no projection onto the simplex"))
-    wb = set.wb
+    wb = geometry_weight_bounds(proj, set.wb)
     if simplex_bounds(wb)
         return q ./ s
     end
