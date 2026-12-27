@@ -333,6 +333,7 @@
         :AbstractPatternMatchSelector,
         :AbstractPeel,
         :AbstractPenalisedRegressionTarget,
+        :AbstractPenaltyPlacement,
         :AbstractPenaltyScale,
         :AbstractPenaltyStrength,
         :AbstractPhylogenyFeatureAlgorithm,

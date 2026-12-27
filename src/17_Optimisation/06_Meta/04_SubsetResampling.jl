@@ -40,6 +40,7 @@ $(DocStringExtensions.FIELDS)
         idx::MatNum,
         retcode::OptRetCode_VecOptRetCode,
         w::VecNum_VecVecNum,
+        wl::Option{<:WL_VecWL} = nothing,
         imsk::Option{<:BitVector} = nothing,
         fb::Option{<:OptE_Opt_FbChain}
     ) -> SubsetResamplingResult
@@ -87,6 +88,10 @@ Keywords correspond to the struct's fields. The keyword constructor expands `w` 
     """
     w
     """
+    $(field_dict[:wl])
+    """
+    wl::Option{WL_VecWL}
+    """
     $(field_dict[:imsk])
     """
     imsk
@@ -98,22 +103,25 @@ Keywords correspond to the struct's fields. The keyword constructor expands `w` 
                                     wb::Option{<:WeightBounds}, fees::Option{<:Fees},
                                     ress::AbstractVector{<:NonFiniteAllocationOptimisationResult},
                                     idx::MatNum, retcode::OptRetCode_VecOptRetCode,
-                                    w::VecNum_VecVecNum, imsk::Option{<:BitVector},
+                                    w::VecNum_VecVecNum, wl::Option{<:WL_VecWL},
+                                    imsk::Option{<:BitVector},
                                     fb::Option{<:OptE_Opt_FbChain})
         return new{typeof(pr), typeof(wb), typeof(fees), typeof(ress), typeof(idx),
                    typeof(retcode), typeof(w), typeof(imsk), typeof(fb)}(pr, wb, fees, ress,
                                                                          idx, retcode, w,
-                                                                         imsk, fb)
+                                                                         wl, imsk, fb)
     end
 end
 function SubsetResamplingResult(; pr::Option{<:AbstractPriorResult},
                                 wb::Option{<:WeightBounds}, fees::Option{<:Fees},
                                 ress::AbstractVector{<:NonFiniteAllocationOptimisationResult},
                                 idx::MatNum, retcode::OptRetCode_VecOptRetCode,
-                                w::VecNum_VecVecNum, imsk::Option{<:BitVector} = nothing,
+                                w::VecNum_VecVecNum, wl::Option{<:WL_VecWL} = nothing,
+                                imsk::Option{<:BitVector} = nothing,
                                 fb::Option{<:OptE_Opt_FbChain})::SubsetResamplingResult
     return SubsetResamplingResult(pr, wb, fees, ress, idx, retcode,
-                                  expand_investable_weights(imsk, w), imsk, fb)
+                                  expand_investable_weights(imsk, w),
+                                  expand_investable_weights(imsk, wl), imsk, fb)
 end
 # The subset-resampling family carries the mask on the result itself, so the fold reads it
 # directly.
@@ -144,7 +152,7 @@ On an efficient frontier the result has one return code for each point, so a fai
 """
 function set_retcode(res::SubsetResamplingResult, retcode::OptRetCode_VecOptRetCode)
     return SubsetResamplingResult(res.pr, res.wb, res.fees, res.ress, res.idx, retcode,
-                                  res.w, res.imsk, res.fb)
+                                  res.w, res.wl, res.imsk, res.fb)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -162,7 +170,7 @@ function factory(sr::SubsetResamplingResult, fb::Option{<:OptE_Opt_FbChain})
     # The positional constructor, because `sr.w` is already on the full asset universe: the
     # keyword one expands, and a second pass over an expanded vector is a length error.
     return SubsetResamplingResult(sr.pr, sr.wb, sr.fees, sr.ress, sr.idx, sr.retcode, sr.w,
-                                  sr.imsk, fb)
+                                  sr.wl, sr.imsk, fb)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -728,7 +736,7 @@ The method for point `j` does these steps. One portfolio for each subset is the 
  2. Allocate `w`, a vector of ``N`` zeros with the element type of the weights of the first subset.
  3. For each subset `i` that is not in `dropped`, add the weights of point `j` of `ress[i]`, from [`member_vector`](@ref), into `w` at the asset indices `asset_idx[:, i]`.
  4. Divide `w` by the number of these subsets.
- 5. Finalise `w` with `wf` under `wb` through [`finalise_weight_bounds`](@ref), giving `retcode` and the finalised `w`.
+ 5. Finalise `w` with `wf` under `wb` through [`finalise_mixed_weights`](@ref), giving `retcode`, the finalised `w` and its levels `wl`.
  6. Combine `retcode` with the return codes of step 1 through [`subset_resampling_retcode`](@ref).
 
 The method for a vector of vectors runs the steps once for each point. Its point `j` reads the codes of the subsets at `j` alone, so one point can drop a subset that another point keeps.
@@ -755,6 +763,7 @@ The method for a vector of vectors runs the steps once for each point. Its point
   - `retcode`: The return code from [`subset_resampling_retcode`](@ref), or one for each point of an efficient frontier.
   - `w`: The averaged and finalised weights, or one vector for each point of an efficient frontier.
   - `dropped::BitVector`: The subsets that the average drops, at one or more points of an efficient frontier.
+  - `wl::Option{WL_VecWL}`: The [`WeightLevels`](@ref) of `w`, or one entry for each point of an efficient frontier, or `nothing`.
 
 # Related
 
@@ -780,9 +789,16 @@ function subset_resampling_finaliser(N::Integer, n_subsets::Integer, asset_idx::
             w[idx] .+= member_vector(ress[i].w, j)
         end
     end
-    w /= n_subsets - count(dropped)
-    retcode, w = finalise_weight_bounds(wf, wb, w, ctx...)
-    return subset_resampling_retcode(resi_retcodes, retcode, any(dropped)), w, dropped
+    n = n_subsets - count(dropped)
+    w /= n
+    # A mix with no zero has no levels, so it builds no book.
+    v = any(iszero, w) ? Iterators.repeated(inv(n), n) : nothing
+    books = if !isnothing(v)
+        ((view(asset_idx, :, i), member_vector(ress[i].w, j),
+          member_weight_levels(weight_levels(ress[i]), j)) for i in 1:n_subsets if !dropped[i])
+    end
+    retcode, w, wl = finalise_mixed_weights(wf, wb, w, v, nothing, books, ctx...)
+    return subset_resampling_retcode(resi_retcodes, retcode, any(dropped)), w, dropped, wl
 end
 function subset_resampling_finaliser(N::Integer, n_subsets::Integer, asset_idx::MatNum,
                                      wb::WeightBounds, wf::WeightFinaliser,
@@ -796,7 +812,8 @@ function subset_resampling_finaliser(N::Integer, n_subsets::Integer, asset_idx::
     points = [subset_resampling_finaliser(N, n_subsets, asset_idx, wb, wf, min_solved, ress,
                                           j, ctx) for j in 1:M]
     return map(x -> x[1], points), map(x -> x[2], points),
-           mapreduce(x -> x[3], (a, b) -> a .| b, points)
+           mapreduce(x -> x[3], (a, b) -> a .| b, points),
+           frontier_weight_levels(map(x -> x[4], points))
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -815,7 +832,7 @@ Run the subset resampling optimisation, and return the averaged portfolio.
  6. Draw the subsets with [`sample_unique_assets`](@ref), giving `asset_idx`. When `binomial(N, subset_size)` is at most `max_comb`, the subsets are distinct. Otherwise the function draws each subset alone, and two subsets can be equal.
  7. For each column of `asset_idx`, view `sr.opt` and `rdr` on the subset with [`port_opt_view`](@ref) and optimise the view, giving `ress`. The loop runs on the executor `sr.ex`.
  8. Build the weight bounds `wb` over the ``N`` assets with [`weight_bounds_constraints`](@ref).
- 9. Average and finalise the subset weights with [`subset_resampling_finaliser`](@ref), giving `retcode` and `w`. The first subset result that holds an efficient frontier selects its frontier method. Name the subsets that the average drops in one warning.
+ 9. Average and finalise the subset weights with [`subset_resampling_finaliser`](@ref), giving `retcode`, `w` and the levels `wl`. The first subset result that holds an efficient frontier selects its frontier method. Name the subsets that the average drops in one warning.
 10. Return a [`SubsetResamplingResult`](@ref). Its keyword constructor expands `w` onto the full asset universe.
 
 # Arguments
@@ -900,13 +917,14 @@ function _optimise(sr::SubsetResampling, rd::Option{<:ReturnsResult};
     # the first subset does not state whether the others hold a frontier.
     i = findfirst(res -> isa(res.w, VecVecNum), ress)
     points = isnothing(i) ? 1 : ress[i].w
-    retcode, w, dropped = subset_resampling_finaliser(N, n_subsets, asset_idx, wb, rwf,
-                                                      sr.min_solved, ress, points,
-                                                      (pr, rdr, sr.sets, fees, sr.strict))
+    retcode, w, dropped, wl = subset_resampling_finaliser(N, n_subsets, asset_idx, wb, rwf,
+                                                          sr.min_solved, ress, points,
+                                                          (pr, rdr, sr.sets, fees,
+                                                           sr.strict))
     warn_dropped_sub_portfolios(dropped)
     return SubsetResamplingResult(; pr = pr, wb = wb, fees = fees, ress = ress,
-                                  idx = asset_idx, retcode = retcode, w = w, imsk = imsk,
-                                  fb = nothing)
+                                  idx = asset_idx, retcode = retcode, w = w, wl = wl,
+                                  imsk = imsk, fb = nothing)
 end
 """
     group_frames(opt::NestedClustered) -> ReturnsFrames
