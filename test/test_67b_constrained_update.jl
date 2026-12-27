@@ -300,6 +300,8 @@ end
         @test po.budget_rounding(4, 1.0, [1.0f0, 2.0f0]) == 5 * eps(Float32)
         @test po.budget_rounding(4, 1 // 2, [1, 2]) === 0 // 1
         @test po.budget_rounding(4, 1.0, Real[1.0f0, 2.0]) == 5 * eps(Float64)
+        @test po.budget_rounding(4, 1.0f0, AbstractFloat[1.0f0]) == 5 * eps(Float32)
+        @test po.budget_rounding(4, 1 // 2, AbstractFloat[1.0f0]) == 5 * eps(Float64)
         @test po.project_simplex([1 // 2, 0 // 1, 1 // 2]) == [1 // 2, 0 // 1, 1 // 2]
         @test po.project_simplex([1 // 1, 1 // 1]) == [1 // 2, 1 // 2]
         @test po.project_simplex([1 // 2, 0 // 1, 1 // 4]) == [7 // 12, 1 // 12, 1 // 3]
@@ -3106,6 +3108,67 @@ end
                  rb)
     @test isa(r.retcode, OptimisationSuccess)
     @test r.w ≈ caps rtol = 1e-14
+end
+
+@testset "Bounds in a lower precision than the step trade their one allocation (#3140)" begin
+    po = PortfolioOptimisers
+    bset(lb, ub) = BoundedAllocationSet(; wb = WeightBounds(; lb = lb, ub = ub))
+    # The caps in `Float32` sum to a number below one, and the floors to a number above it. In
+    # `Float64` each misses one by more than the tolerance of `isapprox`.
+    caps = fill(Float32(1 / 41), 41)
+    n = findfirst(n -> n * Float64(Float32(1 / n)) - 1 > sqrt(eps()), 1:200)
+    floors = fill(Float32(1 / n), n)
+    @test 1 - sum(Float64, caps) > sqrt(eps())
+    @test sum(Float64, floors) - 1 > sqrt(eps())
+    sets = (bset(zeros(Float32, 41), caps), bset(floors, ones(Float32, n)))
+    projs = (EuclideanProjection(), EntropicProjection(), LogBarrierProjection(),
+             TsallisProjection(; alpha = 0.5))
+    for (set, x) in zip(sets, (caps, floors)), proj in projs
+        N = length(x)
+        q = collect(1.0:N) ./ sum(1:N)
+        step = po.ProjectionStep(; ts = 1)
+        @test po.project(proj, set, q, q, nothing, step) ≈ x rtol = 1e-12
+        @test isempty(step.held)
+    end
+    # A mask that leaves the 41 caps gives them too, and a zero outside it.
+    mset = bset(zeros(Float32, 42), fill(Float32(1 / 41), 42))
+    q = collect(1.0:42.0) ./ 903
+    step = po.ProjectionStep(; ts = 1)
+    wn = po.project(EuclideanProjection(), mset, q, q, BitVector([false; trues(41)]), step)
+    @test isempty(step.held)
+    @test wn ≈ [0; caps] rtol = 1e-12
+    # A zero entry stays at its floor, so the caps of the other entries are the allocation,
+    # also when the caps of all the assets can hold more.
+    q[1] = 0
+    step = po.ProjectionStep(; ts = 1)
+    wn = po.project(EntropicProjection(), mset, q, q, nothing, step)
+    @test isempty(step.held)
+    @test wn ≈ [0; caps] rtol = 1e-12
+    @test iszero(wn[1])
+    # An allocation with some caps reached has one element type, that of the step.
+    wide = bset(zeros(Float32, 3), fill(0.5f0, 3))
+    for proj in projs
+        wn = po.project(proj, wide, [0.8, 0.15, 0.05], fill(1 / 3, 3))
+        @test isa(wn, Vector{Float64})
+        @test wn[1] == 0.5 && sum(wn) ≈ 1
+    end
+    # The head trades at each row.
+    X = 0.01 .* randn(StableRNG(3140), 20, 41)
+    r = optimise(OnlinePortfolioSelection(; alg = ExponentiatedGradient(), set = sets[1]),
+                 ReturnsResult(; nx = ["A$i" for i in 1:41], X = X,
+                               ts = Date(2020, 1, 1) .+ Day.(0:19)))
+    @test isa(r.retcode, OptimisationSuccess) && !isa(r.retcode.res, po.HeldStep)
+    @test r.w ≈ caps rtol = 1e-12
+    # The same miss is an error of the projection when the bounds leave room for the budget.
+    wide = bset(zeros(Float32, 41), ones(Float32, 41))
+    @test !po.meets_budget(Float64.(caps), wide)
+    @test po.meets_budget(Float64.(caps), sets[1])
+    # A gap above rounding is not met, and a sum that the caps do not explain is not met.
+    @test !po.meets_budget(Float64.(caps) .- 1e-6, sets[1])
+    @test !po.meets_budget(fill(0.9 / 41, 41), bset(zeros(41), fill(0.9 / 41, 41)))
+    # Any other set reads the sum alone.
+    slv = Solver(; name = :clarabel, solver = Clarabel.Optimizer)
+    @test po.meets_budget([0.5, 0.5], ProgrammeAllocationSet(; slv = slv))
 end
 
 @testset "A barrier projection onto floors that sum to one always ends (#3140)" begin

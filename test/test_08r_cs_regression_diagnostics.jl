@@ -1606,6 +1606,14 @@ end
         # A small weight that is missing is not rounding.
         L = composite([1e-6, 1 - 1e-6], 1.0; gap = 1)
         @test isnan(L[1, 1]) && L[2, 1] ≈ 2 - 1e-6
+        # A threshold in `Float32` carries the rounding of one number. Ten such roundings are
+        # larger than the weight that is missing here.
+        w10 = [1e-6; fill((1 - 1e-6) / 9, 9)]
+        @test 1e-6 < 10 * eps(Float32)
+        L = composite(w10, 1.0f0; gap = 1)
+        @test isnan(L[1, 1]) && L[2, 1] ≈ 1e-6 + 54 * w10[2]
+        # `0.8f0` is above `0.8`, and it is the share of the weights that survive.
+        @test composite([0.1, 0.2, 0.7], 0.8f0; gap = 2)[1, 1] ≈ 2.75
     end
     @testset "A cell no Descriptor reaches is NaN, whatever the threshold" begin
         an = copy(a)

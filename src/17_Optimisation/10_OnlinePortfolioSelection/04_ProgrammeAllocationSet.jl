@@ -1042,7 +1042,8 @@ The root is the budget multiplier `mu` at which `Σ_i clip(phi(b_i + mu), lb_i, 
 function barrier_projection(b::AbstractVector, phi, wb::WeightBounds)
     assert_feasible_bounds(wb)
     lb, ub = wb.lb, wb.ub
-    clipped = (m, l, u) -> m > zero(m) ? clamp(phi(m), l, u) : u
+    # Both arms give the type of the step, also beside bounds of a lower precision.
+    clipped = (m, l, u) -> m > zero(m) ? clamp(phi(m), l, u) : zero(m) + u
     f = mu -> sum(i -> clipped(b[i] + mu, lb[i], ub[i]), eachindex(b, lb, ub))
     s = f(typemax(eltype(b)))
     # Two orders of summation differ by less than `tol`, so floors that pass this test sum to

@@ -291,7 +291,9 @@ end
 
 Divide the weighted score sum of a composite by its surviving weight, and apply the coverage threshold, in place.
 
-The threshold is on the share of the total weight. Both sums round, and weights such as `1 / 6` round before the sum. Six of them sum to a number just below one, so an exact comparison refuses a cell that carries every Descriptor. The comparison allows a relative error of [`budget_rounding`](@ref) for the number of weights. The error is that of the least precise type among the weights, the sums and the threshold. A type whose sums do not round allows no error.
+The threshold is on the share of the total weight. Both sums round, and weights such as `1 / 6` round before the sum. Six of them sum to a number just below one, so an exact comparison refuses a cell that carries every Descriptor.
+
+The comparison allows a relative error of [`budget_rounding`](@ref) for the number of weights. The bound is that of the less precise type of the weights and the sums. The threshold is one number and not a sum, so it adds the rounding of one number of its type alone. An exact type adds no error.
 
 # Mathematical definition
 
@@ -307,7 +309,7 @@ Where:
   - ``w_{k}``: Weight of Descriptor ``k``.
   - ``K``: Number of Descriptors.
   - ``m``: Smallest share of the total weight that a cell keeps, `mc`.
-  - ``b``: Relative error of the comparison, from [`budget_rounding`](@ref).
+  - ``b``: Relative error of the comparison. It is the larger of the [`budget_rounding`](@ref) of the ``K`` weights and the rounding of ``m``.
 
 # Algorithm
 
@@ -337,7 +339,8 @@ function composite_finalise!(num::AbstractMatrix{<:Real}, den::AbstractMatrix{<:
                              wv::VecNum, mc::Real)::Nothing
     Tf = eltype(num)
     W = sum(abs, wv)
-    b = budget_rounding(length(wv), den, W, mc)
+    # The threshold carries one rounding, and not that of a sum of `length(wv)` numbers.
+    b = max(budget_rounding(length(wv), den, W), budget_rounding(0, mc))
     lim = (one(b) - b) * mc * W
     for k in CartesianIndices(num)
         d = den[k]
