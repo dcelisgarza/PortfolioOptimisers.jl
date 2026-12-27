@@ -415,14 +415,14 @@ end
         # The identity holds under the time-varying panel too.
         og = po.partial_fit!(po.partial_fit!(opt, rows(rdg, 1:12)), rows(rdg, 13:28))
         @test optimise(og).w == optimise(opt, rows(rdg, 1:28)).w
-        # The fold loop's Held Gap idiom is reused: a panel with fields and
-        # `emsk != amsk` are refused by name. The head takes `iv` (ADR 0204).
+        # A head with no member that reads the estimation mask takes a panel whose two masks
+        # differ, and gives the weights of the active mask (#3070). The head takes `iv`
+        # (ADR 0204).
         emsk = copy(amsk)
         emsk[2, 1] = false
-        @test_throws ArgumentError optimise(opt,
-                                            ReturnsResult(; nx = nx, X = Rg,
-                                                          pnl = AssetPanel(; amsk = amsk,
-                                                                           emsk = emsk)))
+        held(e) = ReturnsResult(; nx = nx, X = Rg,
+                                pnl = AssetPanel(; amsk = amsk, emsk = e))
+        @test optimise(opt, held(emsk)).w == optimise(opt, held(amsk)).w
     end
 
     @testset "The state: view, copy, merge, pin and the row buffer" begin

@@ -60,6 +60,7 @@ This estimator **lifts** a prior on the factor axis onto the asset axis, and it 
   - If `constant` names its ratios, `!isnothing(sets)`.
   - If `tau` is not `nothing`, `tau > 0`.
   - Each entry of a schedule meets the rules, see [`assert_time_dependent_substitution`](@ref). The rebuild at each fold checks the rules again.
+  - No moment estimator or regression that the prior holds has a [`FoldOnStep`](@ref) in its tree, see [`assert_fold_rule_place`](@ref). An `ArgumentError` is thrown otherwise.
   - `x_src` is `nothing`, `DataSource()` or `ExcessSource()`, see [`assert_returns_source`](@ref).
   - The `x_src` of `pe`, `re` is `nothing`, because the prior picks the returns that it reads, see [`assert_inner_reader`](@ref).
   - When `rsd` is `true`, `mp` states the estimator of its repair, see [`assert_matrix_processing_posdef`](@ref).
@@ -280,6 +281,8 @@ This prior has no exact incremental recursion, and it takes the online step by a
         assert_returns_source(x_src, DATA_RETURNS_SOURCES, :FactorBlackLittermanPrior)
         assert_inner_reader(pe, :pe, :FactorBlackLittermanPrior)
         assert_inner_reader(re, :re, :FactorBlackLittermanPrior)
+        assert_fold_rule_place(re, :re, "FactorBlackLittermanPrior")
+        assert_fold_rule_place(ve, :ve, "FactorBlackLittermanPrior")
         assert_bl(views, sets, views_conf, constant, tau)
         if rsd
             assert_matrix_processing_posdef(mp)

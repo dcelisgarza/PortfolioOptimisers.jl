@@ -38,13 +38,14 @@ end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Refuses an [`Online`](@ref) wrapper in the forecaster slot of a rule.
+Refuses an [`Online`](@ref) wrapper and a [`FoldOnStep`](@ref) in the forecaster slot of a rule.
 
-The rows buffer of the head already holds the rows that the forecaster reads. A second buffer would hold them twice.
+The rows buffer of the head already holds the rows that the forecaster reads. A second buffer would hold them twice. The head folds the returns alone, and a prior can read more of the returns data. The head thus fits a prior again over its rows.
 
 # Validation
 
   - `me` is not an [`Online`](@ref), and holds none at any depth. An `ArgumentError` is thrown otherwise, and it names the path to the wrapper.
+  - `me` holds no [`FoldOnStep`](@ref) at any depth, see [`fold_rule_path`](@ref). An `ArgumentError` is thrown otherwise, and it names the path to the rule.
 
 # Returns
 
@@ -60,6 +61,9 @@ function assert_forecaster(me::AbstractExpectedReturnsEstimator)::Nothing
     path = online_wrapper_path(me)
     @argcheck(isnothing(path),
               ArgumentError("`$(typeof(me).name.name)` holds an `Online` at `$(path)`, and the forecaster slot of an online selection rule refuses it: the head's rows buffer is the buffer, capped by what the rule tree reads, and a second one would hold the rows twice. Hand the slot the estimator the wrapper holds; one with an exact fold is folded on the Rule State, and one without is refit from the head's rows."))
+    rule = fold_rule_path(me)
+    @argcheck(isnothing(rule),
+              ArgumentError("the forecaster `$(nameof(typeof(me)))` holds a `FoldOnStep` at `$(rule)`, and an online selection head fits a prior again over the rows that it holds. Set the rule to `RefitOnRead()`."))
     return nothing
 end
 function assert_forecaster(::Online)::Nothing

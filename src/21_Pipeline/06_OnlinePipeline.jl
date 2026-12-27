@@ -815,7 +815,8 @@ function partial_fit!(pipe::Pipeline{<:Any, <:Any,
               ArgumentError("the rows reach the `$(pipe.names[k])` step, the row owner, as a `$(typeof(block).name.name)`, and a prior or an optimiser folds a `ReturnsResult`: put a `PricesToReturns` step before it."))
     owner = step_estimator(steps[k])
     owner, cache = fold_pipeline_owner(owner, pipe.cache, block,
-                                       pipeline_gap_sources(pipe.steps)[k])
+                                       pipeline_gap_sources(pipe.steps)[k],
+                                       steps_read_estimation_mask(steps, k))
     steps = replace_step(steps, rewrap_step(steps[k], owner), k)
     return rebuild_struct(pipe, (; steps = steps, cache = cache))
 end
@@ -824,14 +825,49 @@ function partial_fit!(pipe::Pipeline{<:Any, <:Any, <:PipelineBufferState}, data:
     return rebuild_struct(pipe, (; cache = partial_fit!(pipe.cache, data)))
 end
 """
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Answer whether a step of a [`Pipeline`](@ref) other than the row owner reads the estimation mask of the returns data.
+
+`fit(pipe)` with no data rebuilds the returns data from the row owner, and runs each other step over it, before the owner and after it. The online step thus records the mask when one of these steps reads it, see [`fold_pipeline_owner`](@ref).
+
+Each step answers through its tree, with [`reads_estimation_mask`](@ref), so a nested [`Pipeline`](@ref) answers for each of its own steps. A callable step answers `true`, and the record then costs one stored mask.
+
+# Arguments
+
+  - `steps`: The steps of the Pipeline.
+  - `k`: The position of the row owner, see [`pipeline_row_owner`](@ref).
+
+# Returns
+
+  - `reads::Bool`: `true` when a step other than step `k` reads the mask, or can read it.
+
+# Related
+
+  - [`fold_pipeline_owner`](@ref)
+  - [`reads_estimation_mask`](@ref)
+  - [`members_read_estimation_mask`](@ref)
+"""
+function steps_read_estimation_mask(steps, k::Integer)::Bool
+    return any(i -> i != k && reads_estimation_mask(steps[i]), eachindex(steps))
+end
+# The methods of `reads_estimation_mask`, which `src/10_Prior/12_PriorPartialFit_b.jl`
+# documents, for the types that load after it.
+function reads_estimation_mask(ps::PipelineStep)::Bool
+    return isa(ps.est, Function) || reads_estimation_mask(ps.est)
+end
+function reads_estimation_mask(p::Pipeline)::Bool
+    return any(reads_estimation_mask, p.steps)
+end
+"""
     fold_pipeline_owner(pe::AbstractPriorEstimator, cache, rd::ReturnsResult,
-                        gsrc::Option{<:ExcessSource})
+                        gsrc::Option{<:ExcessSource}, emsk::Bool)
     fold_pipeline_owner(opt::OptimisationEstimator, cache, rd::ReturnsResult,
-                        gsrc::Option{<:ExcessSource})
+                        gsrc::Option{<:ExcessSource}, emsk::Bool)
     fold_pipeline_owner(opt::OnlinePortfolioSelection, cache, rd::ReturnsResult,
-                        gsrc::Option{<:ExcessSource})
+                        gsrc::Option{<:ExcessSource}, emsk::Bool)
     fold_pipeline_owner(td::TimeDependent, cache, rd::ReturnsResult,
-                        gsrc::Option{<:ExcessSource})
+                        gsrc::Option{<:ExcessSource}, emsk::Bool)
 
 Folds a block into the row owner of a [`Pipeline`](@ref), and records the own context of the Pipeline where the owner keeps none.
 
@@ -839,14 +875,16 @@ An optimisation owner takes the online step itself. It folds through [`fold_opti
 
 A prior owner folds from the source that its own `x_src` states, as the batch step fits from it ([`run_step`](@ref)). The marks of a gap of a vector benchmark follow the group of the optimiser that receives the prior, `gsrc`, as the batch step drops the gaps of that group ([`run_group_step`](@ref)). A prior that no optimiser receives marks by its own source alone. Under a source other than `nothing` and `DataSource()` the buffer of the prior holds another matrix than the raw returns, the excess returns `X - B` under `ExcessSource()`, so the context of the Pipeline keeps the raw rows, and `fit(pipe)` with no data rebuilds the raw `ReturnsResult`, as an optimiser does ([`fold_returns`](@ref)).
 
+`fit(pipe)` with no data runs the other steps over that `ReturnsResult`, and over the one that an optimisation owner rebuilds. A callable step can read the estimation mask of its panel, and so can an optimiser whose fallback fits a prior of its own. The step then records the mask, in the prior, in the context or in the optimisation owner.
+
 # Algorithm
 
 For a prior owner:
 
- 1. Fold `rd` into the prior through [`fold_prior`](@ref), which reads the source of the prior, giving `pe`. The marks of a gap of a vector benchmark read `gsrc` when it is `ExcessSource()`, and the source of the prior otherwise, see [`gap_source`](@ref). This goes first, because the context takes its cap from the buffer that the prior seeds, as the context of an optimiser does ([`fold_returns`](@ref)).
+ 1. When `emsk` is `true` and the prior folds the raw returns, make it record the estimation mask with [`pin_mask_record`](@ref). Fold `rd` into the prior through [`fold_prior`](@ref), which reads the source of the prior, giving `pe`. The marks of a gap of a vector benchmark read `gsrc` when it is `ExcessSource()`, and the source of the prior otherwise, see [`gap_source`](@ref). This goes first, because the context takes its cap from the buffer that the prior seeds, as the context of an optimiser does ([`fold_returns`](@ref)).
  2. Read the buffer of the prior through [`prior_returns_buffer`](@ref), giving `rows`.
  3. Set `own_factors` when [`needs_factor_returns`](@ref) answers `false` for `pe`. The context keeps the factor columns only then, so the rebuilt `ReturnsResult` holds each factor column once. Set `own_exogenous` when [`reads_exogenous_series`](@ref) answers `false` for `pe`, on the same terms for the Exogenous Series.
- 4. Fold `rd` into the context of the Pipeline through [`fold_context`](@ref) under the cap `rows.max_history`, giving `cache`. The context keeps the raw returns when [`folds_raw_returns`](@ref) answers `false` for the source of the prior.
+ 4. Fold `rd` into the context of the Pipeline through [`fold_context`](@ref) under the cap `rows.max_history`, giving `cache`. The context keeps the raw returns when [`folds_raw_returns`](@ref) answers `false` for the source of the prior, with the estimation mask when `emsk` is `true`.
  5. Return `pe` and `cache`.
 
 # Arguments
@@ -855,6 +893,7 @@ For a prior owner:
   - `cache`: The Fold Context of the Pipeline, or `nothing` before the first step.
   - `rd`: The block of returns that reaches the owner.
   - `gsrc`: The source of the gap drop of the owner, see [`pipeline_gap_sources`](@ref).
+  - `emsk`: Whether another step reads the estimation mask, see [`steps_read_estimation_mask`](@ref). An optimisation owner also answers for its own members, see [`fold_optimiser`](@ref).
 
 # Validation
 
@@ -870,28 +909,29 @@ For a prior owner:
 """
 function fold_pipeline_owner(pe::AbstractPriorEstimator,
                              cache::Option{<:ReturnsBufferState}, rd::ReturnsResult,
-                             gsrc::Option{<:ExcessSource})
+                             gsrc::Option{<:ExcessSource}, emsk::Bool)
     # The fold keeps the source, and the type of the folded prior is not inferred, so the
     # source is read once, from the prior before the fold.
     x_src = returns_source(pe)
-    pe = fold_prior(pe, rd, gap_source(gsrc, x_src))
+    own_returns = !folds_raw_returns(x_src)
+    pe = fold_prior(emsk && !own_returns ? pin_mask_record(pe) : pe, rd,
+                    gap_source(gsrc, x_src))
     rows = prior_returns_buffer(pe)
     own_factors = needs_factor_returns(pe) === false
-    own_returns = !folds_raw_returns(x_src)
     return pe,
            fold_context(cache, rd, rows.max_history, own_returns, own_factors,
-                        !reads_exogenous_series(pe))
+                        !reads_exogenous_series(pe), emsk)
 end
 function fold_pipeline_owner(opt::OptimisationEstimator, ::Nothing, rd::ReturnsResult,
-                             gsrc::Option{<:ExcessSource})
-    return fold_optimiser(opt, rd, gsrc), nothing
+                             gsrc::Option{<:ExcessSource}, emsk::Bool)
+    return fold_optimiser(opt, rd, gsrc, emsk), nothing
 end
 function fold_pipeline_owner(td::TimeDependent, ::Nothing, rd::ReturnsResult,
-                             ::Option{<:ExcessSource})
+                             ::Option{<:ExcessSource}, ::Bool)
     return partial_fit!(td, rd)
 end
 function fold_pipeline_owner(::OnlinePortfolioSelection, ::Nothing, ::ReturnsResult,
-                             ::Option{<:ExcessSource})
+                             ::Option{<:ExcessSource}, ::Bool)
     return throw(ArgumentError("an `OnlinePortfolioSelection` head owns the rows of this `Pipeline`, because no prior step precedes it, and a head cannot own them: its call with no data answers its own recursion, so `fit(pipe)` is left with no `ReturnsResult` to reconstitute the universe steps over, and a view of a recursion is not the recursion over the columns a universe step keeps. Put a prior step before the head, whose rows `fit(pipe)` reads, or declare a refit with `Online(pipe)`, which fits every step over the observations folded so far. The fold loop names the same two routes in its own entry check."))
 end
 """
