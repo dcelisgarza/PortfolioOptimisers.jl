@@ -136,18 +136,31 @@ q_i &= \\frac{p_i\\, e^{\\theta L_i}}{\\sum_{j} p_j\\, e^{\\theta L_j}}\\,.
 \\end{align}
 ```
 
+The entry of an observation below the largest loss, divided by the entry of an observation at it, is ``(p_i / p_\\ell)\\, e^{-\\theta (\\ell - L_i)}``. This ratio is at most the machine epsilon ``\\varepsilon`` for every such observation when
+
+```math
+\\begin{align}
+\\theta &\\geq \\frac{\\ln(p_m / p_\\ell) - \\ln \\varepsilon}{\\gamma}\\,.
+\\end{align}
+```
+
+The Worst-Case Distribution is then the one of the largest loss to the rounding, so the right side is a cap of the search. With equal probabilities the first logarithm is zero. A small ``p_\\ell`` moves the root to about ``\\ln(1 / p_\\ell)`` divided by the gap, and the cap moves with it.
+
 Where:
 
   - ``L_i``: Loss of observation ``i`` of positive weight.
   - ``p_i``: Probability of observation ``i``.
   - $(math_dict[:alpha_rm])
   - ``q_i``: Entry of observation ``i`` in the Worst-Case Distribution.
+  - ``p_m``: Largest probability of one observation.
+  - ``p_\\ell``: Probability of one observation at the largest loss.
+  - ``\\gamma``: Smallest positive gap ``\\ell - L_i``.
 
 # Algorithm
 
  1. At `alpha = 1` the ball holds the sample distribution alone, so return `pr` divided by its sum.
  2. Divide the losses by their range `D`, so the variable of the search is ``\\tau = \\theta D``. Take two forms of the scaled losses: `y`, centred on their mean, and `g`, the gaps below the largest loss. A gap keeps the digits of two close losses, which losses centred on their mean round away.
- 3. Bracket the root between ``\\tau = 0``, where the condition is negative, and the first power of two at which [`entropic_condition`](@ref) is positive. When ``\\tau`` passes a cap first, return the distribution of the largest loss. The cap is `-log(eps)` divided by the smallest gap, and at most the largest finite number. Every other probability is then below the epsilon of the largest one.
+ 3. Bracket the root between ``\\tau = 0``, where the condition is negative, and the first point at which [`entropic_condition`](@ref) is positive. The points are the powers of two below the cap of the search, and then the cap itself. The cap is at most the largest finite number. When the condition is not positive at the cap, return the distribution of the largest loss.
  4. Find the root with `Roots.A42`, a bracketing method that keeps the root in its bracket.
  5. Return the distribution at the root, with the exponent of the largest loss at zero.
 
@@ -183,11 +196,16 @@ function entropic_rows(L::VecNum, pr::VecNum, alpha::Number)
     ila = -log(alpha)
     hi = one(eltype(y))
     gmin = -maximum(v -> ifelse(iszero(v), -one(v), v), g)
-    cap = min(-log(eps(hi)) / gmin, floatmax(hi))
-    while hi <= cap && entropic_condition(y, g, pr, ila, hi) <= zero(hi)
-        hi += hi
+    # At the cap every other entry is at most the machine epsilon of the largest one. A small
+    # probability of the largest loss moves the root up by its logarithm, and the cap with it.
+    pl = pr[something(findfirst(iszero, g))]
+    cap = min((log(maximum(pr) / pl) - log(eps(hi))) / gmin, floatmax(hi))
+    v = entropic_condition(y, g, pr, ila, hi)
+    while !(v > zero(v)) && hi < cap
+        hi = min(2 * hi, cap)
+        v = entropic_condition(y, g, pr, ila, hi)
     end
-    if hi > cap
+    if !(v > zero(v))
         q = [ifelse(iszero(g[i]), pr[i], zero(pr[i])) for i in eachindex(g, pr)]
         return q / sum(q)
     end
@@ -309,7 +327,7 @@ Where:
   - ``u_i``: Variable of observation ``i`` in the exponential cone programme.
   - $(math_dict[:K_exp])
 
-With observation weights ``\\boldsymbol{w}``, the radius term reads ``\\alpha W_{T}`` in place of ``\\alpha T``, and the budget row reads ``\\boldsymbol{w}^\\intercal \\boldsymbol{u} \\leq z``. The natural logarithm takes the total weight out of the sum, so the measure is that of the probabilities ``w_t / W_{T}``.
+With observation weights ``\\boldsymbol{w}``, the radius term reads ``\\alpha W_{T}`` in place of ``\\alpha T``, and the budget row reads ``\\boldsymbol{w}^\\intercal \\boldsymbol{u} \\leq z``. The natural logarithm takes the total weight out of the sum, so the measure is that of the probabilities ``w_t / W_{T}``. A positive weight so small that its probability is zero in the data type gives `NaN`. Give the returns and the weights in a wider type, such as `BigFloat`, for such weights.
 
 Where:
 
