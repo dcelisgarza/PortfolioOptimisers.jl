@@ -152,7 +152,7 @@ function cross_sectional_carry_history(pe::CrossSectionalFactorPrior,
                                      csr = st.csr, Ms = ca.Ms, vs = st.vs, rw = st.W,
                                      bw = view(st.bw, r, :), nf = ca.nf, fam = ca.fam,
                                      fcb = fnow, unseen = pe.unseen, lag = pe.lag,
-                                     fx = ca.fx)
+                                     fx = ca.fx, amr = view(st.amsk, r, :))
     rows = return_forecast_rows(rd, csfm)
     # The rows are the history of the member that the batch fit reads under its Orthogonal
     # Forecast Fit, so the carried rows and the appended one come from the same member.
@@ -979,7 +979,7 @@ A Return Forecast that computes its history one observation at a time, as [`fold
 
  1. Return `st` unchanged when the forecast does not fold. The fold calls this function after a fit, so `st` always holds a regression.
  2. Keep the carried rows and the fold state when `stepped` is `true`, and none otherwise. Take the fitted observations after the kept rows, and the last `forecast_target_gap(pe.rfe)` kept rows before them, or every kept row when there are fewer.
- 3. Build the block of those observations from the state, with [`cross_sectional_carry_append`](@ref). Take the member of the Orthogonal Forecast Fit `pe.ofit` with [`orthogonal_forecast_member`](@ref).
+ 3. Build the block of those observations from the state, with [`cross_sectional_carry_append`](@ref). Its leverage-one mask is that of [`leverage_one_variance_mask`](@ref), which reads the whole history under the active mask of the state. A variance then keeps a mark whose residual is before those observations. The block holds the active mask too, so [`forecast_idiosyncratic_returns`](@ref) keeps the finite residual of an inactive asset, which the fit does not mark. Take the member of the Orthogonal Forecast Fit `pe.ofit` with [`orthogonal_forecast_member`](@ref).
  4. Compute the rows of those observations and the new fold state with [`return_forecast_step`](@ref), with the regression that [`orthogonal_forecast_regression`](@ref) gives, as the batch fit gives it to [`return_forecast`](@ref). Read them from a copy of the scores that the state carries at the rows of [`cross_sectional_forecast_rows`](@ref) and from the kept fold state. A member that trains on the rows before the block reads them too.
  5. Append the rows of the new observations to the kept rows, and keep the new fold state.
 
@@ -999,6 +999,7 @@ A Return Forecast that computes its history one observation at a time, as [`fold
 
 # Related
 
+  - [`leverage_one_variance_mask`](@ref)
   - [`cross_sectional_carry_scores`](@ref)
   - [`cross_sectional_carry_fold`](@ref)
   - [`return_forecast_result`](@ref)
@@ -1014,6 +1015,9 @@ function cross_sectional_carry_forecast(pe::CrossSectionalFactorPrior,
     j = (k + 1 - min(k, g)):size(st.vs, 1)
     r, ca = cross_sectional_carry_append(pe, st)
     csr = st.csr
+    # The mark of a variance can come from a row before `j`, so the mask reads the whole history.
+    amr = view(st.amsk, r, :)
+    h1 = leverage_one_variance_mask(csr.h1, csr.eps, st.vs, amr, j)
     fnow = factor_basis_slice(ca.fcb, r[j])
     csfm = CrossSectionalFactorModel(; M = view(ca.Ms, :, :, size(ca.Ms, 3)),
                                      L = cross_sectional_reduced_loadings(fnow, ca.L),
@@ -1023,9 +1027,7 @@ function cross_sectional_carry_forecast(pe::CrossSectionalFactorPrior,
                                                                     n = csr.n[j],
                                                                     edof = nothing_scalar_array_getindex(csr.edof,
                                                                                                          j),
-                                                                    h1 = nothing_scalar_array_getindex_odd_order(csr.h1,
-                                                                                                                 j,
-                                                                                                                 :),
+                                                                    h1 = h1,
                                                                     dc = nothing_scalar_array_getindex_odd_order(csr.dc,
                                                                                                                  j,
                                                                                                                  :),
@@ -1037,7 +1039,8 @@ function cross_sectional_carry_forecast(pe::CrossSectionalFactorPrior,
                                      bw = st.bw[r[j], :], nf = ca.nf, fam = ca.fam,
                                      fcb = fnow, unseen = pe.unseen, lag = pe.lag,
                                      fx = nothing_scalar_array_getindex_odd_order(ca.fx, j,
-                                                                                  :))
+                                                                                  :),
+                                     amr = view(amr, j, :))
     rfo = orthogonal_forecast_member(pe.ofit, pe.rfe, csfm)
     # The scores sit on the histories after the warm-up, and the fitted rows after the first
     # `lag` of them. The cut copies, so the step can neutralise the copy in place.
