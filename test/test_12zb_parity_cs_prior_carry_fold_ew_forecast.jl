@@ -474,6 +474,10 @@ end
         held = CoveragePolicy(; alg = ExpireCoverage(; after = 2))
         tgf = TargetReturnForecast(; scores = scores, half_life = 10.0, horizon = 1,
                                    lag = 1, calibrate = false)
+        # The part of the fit that each result keeps: the history of the forecast, or the
+        # coefficients of the target regression, which moves with each sample that it reads.
+        kept(rf::po.ExpWeightedReturnForecastResult) = rf.hist
+        kept(rf::po.TargetReturnForecastResult) = po.StatsAPI.coef(rf.model)
         for (rfe, row) in ((ewf(3), 76), (tgf, 78)),
             gone in ([0.013; fill(NaN, 9)], zeros(10))
 
@@ -485,7 +489,7 @@ end
                 b = batch(pa, k, lp, e)
                 @test near(x.pr, b; tol = 1e-11)
                 @test relerr(x.pr.mu, b.mu) < 1e-11
-                @test close_to(x.pr.rr.rf.hist, b.rr.rf.hist; tol = 1e-11)
+                @test close_to(kept(x.pr.rr.rf), kept(b.rr.rf); tol = 1e-11)
                 if e[k + 1] >= 80
                     rr = b.rr
                     @test rr.csr.h1[76:79, 1] == [false, true, true, false]
