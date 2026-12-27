@@ -477,9 +477,22 @@ but the carry of a prior did not ask that of a member that it refits. The pin of
   the posterior weights drops the same member with no pin.
 - **The first step of a prior refuses a seed window in a member that it refits**, by the path of the
   rule. This holds for the two members of an `EmpiricalPrior`, for the co-moments of a
-  `HighOrderPriorEstimator`, and for `ve`, `ce` and `pe` of a `CrossSectionalFactorPrior`. The state
+  `HighOrderPriorEstimator`, and for `ve`, `ce`, `pe` and `rfe` of a `CrossSectionalFactorPrior`. The
+  target of a `TargetReturnForecast` is in `rfe`. A target other than a plain `LinearModel()` is fitted
+  again over every matured sample, so a window in its `ve` rolled. The state
   records no start of the window, so the refit cannot find it. A state that records that start could
   keep the window, here and under `Online`. `FoldOnStep()` keeps the window of a prior in
   the expected returns, because that prior folds.
 - A seed window in a Descriptor is outside the rule. The carry reads the panel rows of each new
-  observation again, and the window of a Descriptor belongs to that observation.
+  observation again, and the window of a Descriptor belongs to that observation. The Descriptor scores
+  of `rfe` are outside it for the same reason, and so is `cre`, whose regression reads the assets of one
+  observation. `refit_window_path` states the parts of `rfe` that the rule covers.
+- **A block with no observation does not spend a seed window.** The first fit is the first block that
+  holds an observation. A block of rows that all have a Shared Series gap gives the members no row, and
+  the window then waits for the next block.
+- **`Online` takes a seed window in a forecaster that a selection head folds.** The batch verb of an
+  `OnlinePortfolioSelection` is a causal pass (ADR 0155). Each refit starts the pass at the first row of
+  the buffer, so the forecaster has a first fit in each refit, and the numbers are those of the online
+  arm. Under `max_history` the pass starts at the first row of the window, and the start allocation of
+  the head starts there too. That is the definition of a cap: the batch verb over the last rows. The
+  head fits a forecaster that does not fold again at each row, so `Online` still refuses a window there.

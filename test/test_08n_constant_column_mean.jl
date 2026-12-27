@@ -8,7 +8,7 @@ The constant of each test is one that rounds at the size of the sample, which `r
 finds at run time. So each test reaches the case on every machine.
 =#
 using Test, PortfolioOptimisers, Statistics, StatsBase, StableRNGs, LinearAlgebra, Clarabel
-using CovarianceEstimation: LinearShrinkage, DiagonalUnequalVariance
+using CovarianceEstimation: LinearShrinkage, DiagonalCommonVariance, DiagonalUnequalVariance
 
 const CCM = PortfolioOptimisers
 
@@ -18,6 +18,43 @@ struct ConstantColumnMatrix{T} <: PortfolioOptimisers.AbstractCovarianceEstimato
 end
 function Statistics.cov(ce::ConstantColumnMatrix, ::PortfolioOptimisers.MatNum; kwargs...)
     return ce.sigma
+end
+
+# A variance estimator that returns the array it holds, as an estimator of a user can.
+struct StoredDeviation{T} <: PortfolioOptimisers.AbstractVarianceEstimator
+    sd::T
+end
+function Statistics.std(ve::StoredDeviation, ::PortfolioOptimisers.MatNum; kwargs...)
+    return ve.sd
+end
+
+# A covariance estimator that cannot fit any values.
+struct SingularColumnCovariance <: PortfolioOptimisers.AbstractCovarianceEstimator end
+function Statistics.cov(::SingularColumnCovariance, ::PortfolioOptimisers.MatNum; kwargs...)
+    return throw(PortfolioOptimisers.SingularFitError("no covariance"))
+end
+
+# A covariance estimator that raises an error that is no cause of a fit.
+struct DomainColumnCovariance <: PortfolioOptimisers.AbstractCovarianceEstimator end
+function Statistics.cov(::DomainColumnCovariance, ::PortfolioOptimisers.MatNum; kwargs...)
+    return throw(DomainError(0, "no covariance"))
+end
+
+# A covariance estimator whose fit the user interrupts.
+struct InterruptedColumnCovariance <: PortfolioOptimisers.AbstractCovarianceEstimator end
+function Statistics.cov(::InterruptedColumnCovariance, ::PortfolioOptimisers.MatNum;
+                        kwargs...)
+    return throw(InterruptException())
+end
+
+# A covariance estimator that counts its fits.
+struct CountedColumnCovariance <: PortfolioOptimisers.AbstractCovarianceEstimator
+    fits::Base.RefValue{Int}
+end
+function Statistics.cov(ce::CountedColumnCovariance, X::PortfolioOptimisers.MatNum;
+                        kwargs...)
+    ce.fits[] += 1
+    return cov(Covariance(), X; kwargs...)
 end
 
 # A value whose plain and weighted means miss it, over every count and weight of `cases`.
@@ -178,6 +215,143 @@ end
     end
 end
 
+@testset "The Gerber covariances give a constant column a variance of zero (#3092)" begin
+    (; X, Xc, w, c, T, N, keep) = constant_fixture()
+    zero_row(S) = iszero(S[5, :]) && iszero(S[:, 5])
+    # The repair of a matrix that is not positive definite can leave round-off in the row.
+    unit_row(R) = isone(R[5, 5]) && all(abs.(R[5, keep]) .< 1e-12)
+    wv = SimpleVariance(; w = w, me = SimpleExpectedReturns(; w = w))
+    family(; kw...) = (GerberCovariance(; kw...), GerberIQCovariance(; kw...),
+                       SmythBrobyCovariance(; kw...))
+    @testset "$(nameof(typeof(ce))), $(nameof(typeof(ce.alg))), $name" for (name, ve) in
+                                                                           ("no weights" =>
+                                                                                SimpleVariance(),
+                                                                            "weights" => wv,
+                                                                            "a covariance" =>
+                                                                                Covariance()),
+                                                                           ce in (family(;
+                                                                                         ve = ve)...,
+                                                                                  GerberCovariance(;
+                                                                                                   ve = ve,
+                                                                                                   alg = Gerber0()),
+                                                                                  GerberCovariance(;
+                                                                                                   ve = ve,
+                                                                                                   alg = Gerber2()),
+                                                                                  GerberCovariance(;
+                                                                                                   ve = ve,
+                                                                                                   t = 0.0,
+                                                                                                   pdm = nothing),
+                                                                                  SmythBrobyCovariance(;
+                                                                                                       ve = ve,
+                                                                                                       alg = SmythBrobyCount2()))
+
+        R, sd = cor(ce, Xc), vec(std(ve, Xc))
+        @test iszero(sd[5]) && unit_row(R)
+        # The other rows are the correlation times the deviations of `ve`, bit for bit.
+        S = cov(ce, Xc)
+        @test zero_row(S) && S == cor2cov(R, sd)
+        St = cov(ce, permutedims(Xc); dims = 2)
+        @test zero_row(St) && isapprox(St, S; rtol = 1e-12)
+        @test iszero(var(ce, Xc)[5]) && iszero(std(ce, Xc)[5])
+    end
+    @testset "The other ways to call $(nameof(typeof(ce)))" for ce in family()
+        S = cov(ce, Xc)
+        st = CCM.update_online_estimator(Online(ce))
+        for rows in (1:100, 101:T)
+            st = partial_fit!(st, Xc[rows, :])
+        end
+        @test isapprox(cov(st), S; rtol = 1e-12) && zero_row(cov(st))
+        @test cov(ce, Xc,
+                  AssetPanel(; pf = [NumericPanelField(; name = "m", vals = ones(N + 1))])) ==
+              S
+        # An asset with a gap leaves the panel fit, and the constant keeps its zero.
+        Xg = copy(Xc)
+        Xg[15, 2] = NaN
+        on = trues(T, N + 1)
+        pnl = AssetPanel(; pf = [NumericPanelField(; name = "m", vals = ones(T, N + 1))],
+                         amsk = on, emsk = on)
+        Sg = cov(ce, Xg, pnl)
+        @test all(isnan, Sg[2, :]) && iszero(Sg[5, [1; 3:(N + 1)]])
+        @test zero_row(cov(WindowedCovariance(; ce = ce, window = 60), Xc))
+        @test iszero(CCM.variance_series(ce, Xc[1:12, :])[12, 5])
+        @test zero_row(cov(PortfolioOptimisersCovariance(; ce = ce), Xc))
+    end
+    @testset "Float32, $(nameof(typeof(ce)))" for ce in (family()...,
+                                                         GerberCovariance(; alg = Gerber0()))
+        X32, Xc32 = Float32.(X), Float32.(Xc)
+        @test zero_row(cov(ce, Xc32))
+        # The zero of a pair with no crossing has the type of the other entries.
+        @test eltype(cor(ce, Xc32)) == eltype(cor(ce, X32))
+        @test isconcretetype(eltype(cor(ce, Xc32)))
+    end
+    @testset "The floor of the thresholds" begin
+        sd = std(SimpleVariance(), X)
+        @test CCM.threshold_deviation(sd) === sd
+        sc = std(SimpleVariance(), Xc)
+        lo = CCM.threshold_deviation(sc)
+        @test lo[5] == eps() && lo[1, keep] == sc[1, keep] && iszero(sc[5])
+    end
+    @testset "A cash account whose returns differ by round-off" begin
+        p = 100 .* cumprod(fill(1.0001, T + 1))
+        Xr = copy(Xc)
+        Xr[:, 5] .= p[2:end] ./ p[1:T] .- 1
+        v = var(SimpleVariance(), Xr)[5]
+        # The variance is not zero, and it is below the bound of a graphical lasso.
+        @test v > 0 && CCM.is_zero_variance(v)
+        for ce in family()
+            @test cov(ce, Xr)[5, 5] ≈ v
+        end
+    end
+    stored = StoredDeviation(vec(std(SimpleVariance(), Xc)))
+    @testset "The estimator keeps its array, $(nameof(typeof(ce)))" for ce in family(;
+                                                                                     ve = stored)
+        sd, S = copy(ce.ve.sd), cov(ce, Xc)
+        @test zero_row(S)
+        # A second call reads the same deviations, so neither method can write into them.
+        R = cor(ce, Xc)
+        @test ce.ve.sd == sd && cov(ce, Xc) == S == cor2cov(R, sd)
+    end
+    # These steps read the whole matrix, so a constant with a small variance moved the other
+    # assets. The default decay of `GerberIQCovariance` reads the number of assets, so its other assets
+    # move with the constant in every case, and the test leaves it out.
+    @testset "Matrix processing leaves the asset out, $(nameof(typeof(ce)))" for ce in
+                                                                                 (GerberCovariance(),
+                                                                                  SmythBrobyCovariance())
+        for mp in (MatrixProcessing(; dn = Denoise(; alg = FixedDenoise())),
+                   MatrixProcessing(; dn = NonlinearShrinkage()),
+                   MatrixProcessing(; alg = LoGo()))
+            pc = PortfolioOptimisersCovariance(; ce = ce, mp = mp)
+            D = cov(pc, Xc)
+            @test zero_row(D)
+            @test isapprox(D[keep, keep], cov(pc, X); rtol = 1e-10)
+        end
+    end
+    @testset "The distance of $(nameof(typeof(ce)))" for ce in family()
+        # The estimator defines the correlation of a constant, so the distance reader keeps the
+        # asset. A covariance matrix alone does not, so its distances have no value there.
+        D = distance(Distance(), ce, Xc)
+        @test iszero(D[5, 5]) && all(≈(sqrt(0.5)), D[5, keep])
+        @test all(isnan, distance(Distance(), cov(ce, Xc))[5, :])
+    end
+    @testset "A correlation view on a constant is refused" begin
+        nx = ["A$i" for i in 1:(N + 1)]
+        rd = ReturnsResult(; nx = nx, X = Xc)
+        sets = UniverseSets(; dict = Dict("nx" => nx))
+        # The second view reads the prior correlation of the constant, which is `NaN`.
+        views = ("(A1, A5) == 0.3" => DomainError,
+                 "(A1, A2) == prior(A1, A5)" => ArgumentError)
+        for ce in family()
+            pe = EmpiricalPrior(; ce = PortfolioOptimisersCovariance(; ce = ce))
+            for (val, err) in views
+                epp = EntropyPoolingPrior(; pe = pe, sets = sets,
+                                          rho_views = LinearConstraintEstimator(;
+                                                                                val = val))
+                @test_throws err prior(epp, rd)
+            end
+        end
+    end
+end
+
 @testset "A reader of the covariance answers for a constant asset (#2869)" begin
     (; F, X, Xc, w, c, T, N, keep) = constant_fixture()
     pr = prior(EmpiricalPrior(), Xc)
@@ -218,6 +392,145 @@ end
         # Equal constants have equal means, which leave that algorithm no estimate.
         @test_throws DomainError mean(ShrunkExpectedReturns(; alg = BodnarOkhrinParolya()),
                                       fill(c, T, 3))
+    end
+    @testset "The constant assets count as one (#3133), $(nameof(typeof(alg)))" for alg in
+                                                                                    (BayesStein(;
+                                                                                                tgt = VolatilityWeighted()),
+                                                                                     BodnarOkhrinParolya())
+        est(k, rows = 1:T) = vec(mean(ShrunkExpectedReturns(; alg = alg),
+                                      hcat(X, fill(c, T, k))[rows, :]))
+        one_cash = est(1)
+        @test one_cash[1:N] != vec(mean(X; dims = 1))
+        for k in (2, 10)
+            @test isapprox(est(k)[1:N], one_cash[1:N]; rtol = 1e-12)
+            @test all(isapprox(one_cash[end]; rtol = 1e-12), est(k)[(N + 1):end])
+        end
+        # A window with fewer rows than assets, and with more rows than counted assets.
+        @test isapprox(est(10, 1:20)[1:N], est(1, 1:20)[1:N]; rtol = 1e-10)
+    end
+    @testset "The count of the constant assets" begin
+        @test CCM.shrinkage_asset_count(nothing, 4) == 4
+        @test CCM.shrinkage_asset_count(BitVector([1, 0, 1, 1]), 4) == 4
+        @test CCM.shrinkage_asset_count(BitVector([1, 0, 0, 0]), 4) == 2
+        me = ShrunkExpectedReturns(; alg = BodnarOkhrinParolya())
+        Xt = hcat(X, fill(c, T, 10))
+        # The row check of the prior counts as the mean does.
+        @test isnothing(CCM.fit_rows_message(me, Xt[1:20, :]))
+        cause = "got T = $(N + 1), N = $(N + 1)"
+        @test endswith(CCM.fit_rows_message(me, Xt[1:(N + 1), :]), cause)
+        @test_throws cause mean(me, Xt[1:(N + 1), :])
+        # An asset that the mask leaves out is no constant of the fit.
+        amsk = trues(20, N + 10)
+        amsk[:, (N + 2):end] .= false
+        @test isnothing(CCM.fit_rows_message(me, Xt[1:20, :]; active_mask = amsk))
+        amsk[:, 1:4] .= false
+        @test endswith(CCM.fit_rows_message(me, Xt[1:9, :]; active_mask = amsk[1:9, :]),
+                       "got T = 9, N = 9")
+    end
+    @testset "The row check reads the covariance of the mean (#3133)" begin
+        # The batch prior, and the prior that the online step carries.
+        both(pe, R) = (prior(pe, R),
+                       prior(partial_fit!(partial_fit!(pe, R[1:5, :]), R[6:end, :])))
+        Xt = hcat(X, fill(c, T, 10))
+        # A shrinkage covariance gives a constant asset a positive variance, so each one
+        # counts, and 20 rows are too few for the 22 assets.
+        ce = Covariance(;
+                        ce = GeneralCovariance(;
+                                               ce = LinearShrinkage(DiagonalCommonVariance(),
+                                                                    :lw)))
+        me = ShrunkExpectedReturns(; alg = BodnarOkhrinParolya(), ce = ce)
+        @test_throws "got T = 20, N = 22" mean(me, Xt[1:20, :])
+        # Halted assets alone with one return have no estimate, and no more rows than assets.
+        R = fill(c, 8, 12)
+        halted = ShrunkExpectedReturns(; alg = BodnarOkhrinParolya())
+        for (est, W, cause) in
+            ((me, Xt[1:20, :], "got T = 20, N = 22"), (halted, R, "got T = 8, N = 12"))
+            prs = @test_logs((:warn, Regex(cause)), match_mode = :any,
+                             both(EmpiricalPrior(; me = est), W))
+            @test all(CCM.prices_no_asset, prs)
+        end
+        # The check does not fit a covariance with a row limit of its own, and it does not
+        # raise the cause of a fit that cannot read the values. Each constant then counts.
+        # The row check of a window past the rows of the sample raises a `BoundsError`.
+        wce = WindowedCovariance(; window = 1:15)
+        @test endswith(CCM.fit_rows_message(ShrunkExpectedReturns(;
+                                                                  alg = BodnarOkhrinParolya(),
+                                                                  ce = wce), Xt[1:8, :]),
+                       "got T = 8, N = 22")
+        for ce in (MinimumCovarianceDeterminant(), SingularColumnCovariance(),
+                   DomainColumnCovariance())
+            est = ShrunkExpectedReturns(; alg = BodnarOkhrinParolya(), ce = ce)
+            @test endswith(CCM.fit_rows_message(est, Xt[1:20, :]), "got T = 20, N = 22")
+        end
+        # The check raises an interrupt again.
+        stop = ShrunkExpectedReturns(; alg = BodnarOkhrinParolya(),
+                                     ce = InterruptedColumnCovariance())
+        @test_throws InterruptException CCM.fit_rows_message(stop, Xt[1:20, :])
+        # The default covariance gives them a zero variance, so they count as one.
+        for pr1 in both(EmpiricalPrior(; me = halted), Xt[1:20, :])
+            @test all(isfinite, pr1.mu)
+            @test isapprox(pr1.mu, vec(mean(halted, Xt[1:20, :])); rtol = 1e-10)
+        end
+    end
+    @testset "The row check fits only for two constant assets (#3133)" begin
+        fits = Ref(0)
+        me = ShrunkExpectedReturns(; alg = BodnarOkhrinParolya(),
+                                   ce = CountedColumnCovariance(fits))
+        # No constant asset, and one, in a window with no more rows than assets.
+        for W in (X[1:8, :], hcat(X, fill(c, T))[1:8, :])
+            @test !isnothing(CCM.fit_rows_message(me, W))
+        end
+        # Two constant columns, of which the mask leaves one out.
+        Xt = hcat(X, fill(c, T, 2))[1:8, :]
+        amsk = trues(size(Xt))
+        amsk[:, end] .= false
+        @test !isnothing(CCM.fit_rows_message(me, Xt; active_mask = amsk))
+        @test fits[] == 0
+        @test isnothing(CCM.fit_rows_message(me, hcat(X, fill(c, T, 10))[1:20, :]))
+        @test fits[] == 1
+    end
+    @testset "The row check reads no implied volatility (#3133)" begin
+        iv = 0.2 .+ abs.(hcat(X, X[:, 1:10])[1:20, :])
+        ce = ImpliedVolatility(; alg = ImpliedVolatilityPremium(), ppy = 252)
+        me = ShrunkExpectedReturns(; alg = BodnarOkhrinParolya(), ce = ce)
+        pe = EmpiricalPrior(; me = me)
+        for W in (X[1:8, :], hcat(X, fill(c, T, 10))[1:20, :])
+            N1 = size(W, 2)
+            rd = ReturnsResult(; nx = string.(1:N1), X = W, iv = iv[axes(W, 1), 1:N1],
+                               ivpa = 1.2)
+            rows(r) = CCM.port_opt_view(rd, r, :)
+            online() = prior(partial_fit!(partial_fit!(pe, rows(1:5)), rows(6:size(W, 1))))
+            cause = "got T = $(size(W, 1)), N = $N1"
+            for fit in (() -> prior(pe, rd), online)
+                pr1 = @test_logs((:warn, Regex(cause)), match_mode = :any, fit())
+                @test CCM.prices_no_asset(pr1)
+            end
+        end
+    end
+    @testset "A graph reader counts in the frame that it reads (#3133)" begin
+        W = hcat(X, fill(c, T, 10))[1:20, :]
+        nx = string.(1:size(W, 2))
+        rd = ReturnsResult(; nx = nx, X = W, nb = ["b"],
+                           B = 0.01 .* randn(StableRNG(5), 20))
+        me = ShrunkExpectedReturns(; alg = BodnarOkhrinParolya())
+        cle = ClustersEstimator(;
+                                ce = PortfolioOptimisersCovariance(;
+                                                                   ce = Covariance(;
+                                                                                   me = me)),
+                                x_src = ExcessSource())
+        pr1 = prior(EmpiricalPrior(), rd)
+        ser = HierarchicalSeriation(; cle = cle)
+        @test occursin("got T = 20, N = 22",
+                       CCM.graph_reader_rows_message(ser, nothing, pr1, rd))
+        msk = trues(22)
+        msk[1] = false
+        @test occursin("got T = 20, N = 21",
+                       CCM.graph_reader_rows_message(ser, msk, pr1, rd))
+        opt = HierarchicalRiskParity(; ser = ser, fb = EqualWeighted())
+        res = optimise(opt, rd)
+        @test isa(res.fb[1][2].retcode, OptimisationFailure)
+        @test occursin("got T = 20, N = 22", res.fb[1][2].retcode.res)
+        @test res.w ≈ fill(1 / 22, 22)
     end
     @testset "LoGo builds its graph on the other assets" begin
         ce = PortfolioOptimisersCovariance(; mp = MatrixProcessing(; alg = LoGo()))

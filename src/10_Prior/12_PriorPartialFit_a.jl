@@ -701,6 +701,7 @@ end
     reads_panel_fields(w::VecNum) -> false
     reads_panel_fields(est::Union{AbstractExpectedReturnsEstimator,
                                   AbstractCovarianceEstimator}) -> Bool
+    reads_panel_fields(ce::BlockDiagonalCovariance) -> Bool
     reads_panel_fields(pe::EmpiricalPrior) -> Bool
     reads_panel_fields(pe::CrossSectionalFactorPrior) -> true
     reads_panel_fields(pe::Online)
@@ -710,7 +711,7 @@ end
     reads_panel_fields(pe::AugmentedBlackLittermanPrior)
     reads_panel_fields(pe::OpinionPoolingPrior)
 
-Answers whether the fit of a prior reads the Panel Fields of its Asset Panel, from its estimator tree.
+Answers whether the fit of a prior or of a moment estimator reads the Panel Fields of its Asset Panel, from its estimator tree.
 
 Every prior receives the Asset Panel, but most read its masks alone. A [`CrossSectionalFactorPrior`](@ref) computes its factors from the Panel Fields at each row, so for it a time-varying Panel Field is sample. The online step reads this predicate. It gives the Panel Fields to the buffer of a prior whose tree reads them, and it refuses them for any other prior. The buffer then records them, and the call with no data rebuilds the panel.
 
@@ -718,16 +719,19 @@ Each outer estimator of the library that embeds a prior passes the panel to it, 
 
 A moment estimator can hold a prior, as a [`PriorExpectedReturns`](@ref) does, so it answers for its fields with [`any_member`](@ref). A vector answers `true` when one of its members does. An [`EmpiricalPrior`](@ref) answers for `me` and `ce`. Any other value answers `false`.
 
+A [`BlockDiagonalCovariance`](@ref) that names a `group` reads the labels of its Known Groups from a Panel Field, so it answers `true`. Two more callers read the answer of a covariance estimator. The online step of a covariance, [`partial_fit!`](@ref) over a [`ReturnsResult`](@ref), gives the Panel Fields to the buffer of an estimator that answers `true`. A variance series cuts the masks of the panel alone at each row, because a cut of the fields costs more than the fit. For an estimator that answers `true`, [`panel_series_row`](@ref) cuts the whole panel.
+
 # Arguments
 
   - `est`: A moment estimator of the tree, or one field of an estimator.
   - `ests`: A vector of estimators.
   - `w`: A vector of numbers.
+  - `ce`: The block estimator.
   - `pe`: The prior estimator, or the wrapper around one.
 
 # Returns
 
-  - `reads::Bool`: `true` when the tree holds a prior that reads the Panel Fields.
+  - `reads::Bool`: `true` when the tree holds a member that reads the Panel Fields.
 
 # Related
 
@@ -1508,7 +1512,7 @@ The decision to fold or to refit reads `est`, and the refit calls the verb on `b
 # Arguments
 
   - `f`: The batch verb of the member.
-  - `est`: The member, or `nothing`.
+  - `est`: The member.
   - `X`: The rows that the outer estimator carries, which are the rows the member was folded on.
   - `pnl`: The Asset Panel of the rows, or `nothing`.
   - `batch`: The estimator that the refit gives to the verb. It is `est` by default.
@@ -1558,9 +1562,10 @@ The fold takes a factor observation and drops it, because `prior(EmpiricalPrior(
 
  1. Refuse a prior whose fit reads data that a matrix does not carry, with [`assert_matrix_step`](@ref). Orient a matrix `X`, a matrix `iv` and the two masks beside them to `observations × assets` with `dims_oriented`, transposing them when `dims == 2`. A matrix `X` then takes the steps below in [`fold_carry_block`](@ref), over its unmarked observations and their active mask, which [`shared_series_member_rows`](@ref) gives.
  2. Under the horizon method, take `log1p` of the observations of step 1.
- 3. Append every arithmetic observation, with `iv`, `ivpa` and the marks `gaps`, to the carry state through [`fold_carry`](@ref). The carry state records the Coverage Universe of the unmarked observations. No member that folds reads `iv`, and a member that does not fold reads it from the carried buffer at the call with no data.
- 4. Fold `pe.me` and `pe.ce` through [`fold_carry_members`](@ref), on the observations of step 2 under the horizon method and on the observations of step 1 otherwise. At the first step, when `pe.cache` is `nothing`, it first refuses a member that holds a state.
- 5. Under the horizon method, join the Coverage Universe of the log-returns of step 2 to that record with [`fold_coverage`](@ref). A return of -1 has no finite log, so the asset leaves the record, as it leaves the batch fit. Return the estimator with its members and its `cache` field rebound.
+ 3. Append every arithmetic observation, with `iv`, `ivpa` and the marks `gaps`, to the carry state through [`fold_carry`](@ref). The keywords go with them, less the estimation mask when [`carry_record_kwargs`](@ref) drops it. The carry state records the Coverage Universe of the unmarked observations. No member that folds reads `iv`, and a member that does not fold reads it from the carried buffer at the call with no data.
+ 4. Under the horizon method, join the Coverage Universe of the log-returns of step 2 to that record with [`fold_coverage`](@ref). A return of -1 has no finite log, so the asset leaves the record, as it leaves the batch fit.
+ 5. Record the members from before the step as the Spare State of the new carry state, with [`carry_spare`](@ref).
+ 6. Fold `pe.me` and `pe.ce` through [`fold_carry_members`](@ref), on the observations of step 2 under the horizon method and on the observations of step 1 otherwise. At the first step, when `pe.cache` is `nothing`, it first refuses a member that holds a state. The folds change no array that `pe` reads. Return the estimator with its members and its `cache` field rebound.
 
 # Arguments
 
@@ -1571,14 +1576,14 @@ The fold takes a factor observation and drops it, because `prior(EmpiricalPrior(
   - `iv`: The implied volatilities of the observations, oriented as `X` is, or `nothing`. The carry state records them.
   - `ivpa`: The implied volatility risk premium adjustment, or `nothing`. The carry state pins it.
   - $(arg_dict[:pf_active_mask])
-  - `estimation_mask`: The estimation mask of the block, of the shape of `X`, or `nothing`. The fold of a covariance that reads it takes it. Under a matrix `X`, the carry state records it when [`records_estimation_mask`](@ref) answers `true`.
+  - `estimation_mask`: The estimation mask of the block, of the shape of `X`, or `nothing`. The fold of a covariance that reads it takes it. The carry state records it when [`records_estimation_mask`](@ref) answers `true`.
   - `gaps`: Under a matrix `X`, one mark for each observation, `true` at an observation with a Shared Series gap, or `nothing`. The carry state records them.
   - `kwargs...`: Additional keyword arguments, forwarded to the two members and to the carry state.
 
 # Validation
 
   - $(val_dict[:dims])
-  - The rules of [`assert_matrix_step`](@ref). A prior whose `me` reads the Panel Fields folds a [`ReturnsResult`](@ref) instead.
+  - The rules of [`assert_matrix_step`](@ref). A prior whose `me` or `ce` reads the Panel Fields folds a [`ReturnsResult`](@ref) instead.
   - Every condition that the fold of `pe.me` or `pe.ce` checks. A member that holds observation weights refuses the fold with an `ArgumentError` that names the member, because a weight vector reweights every past observation when a new one arrives.
   - At the first step, the rules of [`assert_carry_members`](@ref), and no member holds a partial-fit state, see [`assert_cold_carry_entry`](@ref). The carried rows start empty, so a warm member would read rows that the carried rows, the refitted members and `X` do not read. An `ArgumentError` that names the path of the state is thrown otherwise.
 
@@ -1600,7 +1605,8 @@ function partial_fit!(pe::EmpiricalPrior{<:Any, <:Any, Nothing, <:Any, <:Any,
                       ::Option{<:VecNum_MatNum} = nothing; iv::Option{<:VecNum} = nothing,
                       ivpa::Option{<:Num_VecNum} = nothing, kwargs...)
     assert_matrix_step(pe)
-    cache = carry_spare(fold_carry(pe.cache, x; iv = iv, ivpa = ivpa, kwargs...), pe)
+    cache = carry_spare(fold_carry(pe.cache, x; iv = iv, ivpa = ivpa,
+                                   carry_record_kwargs(pe, values(kwargs))...), pe)
     pe = fold_carry_members(pe, x, nothing, nothing, (; iv = iv, ivpa = ivpa); kwargs...)
     return rebuild_struct(pe, (; cache = cache))
 end
@@ -1610,7 +1616,8 @@ function partial_fit!(pe::EmpiricalPrior{<:Any, <:Any, <:Number, <:Any, <:Any,
                       ivpa::Option{<:Num_VecNum} = nothing, kwargs...)
     assert_matrix_step(pe)
     xl = log1p.(x)
-    cache = fold_carry(pe.cache, x; iv = iv, ivpa = ivpa, kwargs...)
+    cache = fold_carry(pe.cache, x; iv = iv, ivpa = ivpa,
+                       carry_record_kwargs(pe, values(kwargs))...)
     # The members fold the log-returns, and a return of -1 has no finite log.
     cache = carry_spare(fold_coverage(cache, xl; kwargs...), pe)
     pe = fold_carry_members(pe, xl, nothing, nothing, (; iv = iv, ivpa = ivpa); kwargs...)
@@ -1713,7 +1720,7 @@ Folds the observations of a [`ReturnsResult`](@ref) into an [`EmpiricalPrior`](@
 
 This is the carry form of [`fold_prior_step`](@ref), the fold of every prior that [`partial_fit!`](@ref) over a `ReturnsResult` takes. The members fold the observations that `gaps` does not mark, and the carry state keeps every observation with its mark. The estimation mask of the step can differ from its active mask. The fold of a covariance that reads the estimation mask takes it. The carry state records it for a member that the call with no data fits. The field `mask_record` of the prior can record it at each step.
 
-The `me` of the prior can hold another prior, through a [`PriorExpectedReturns`](@ref). Its default rule, [`RefitOnRead`](@ref), does not fold that prior, and the call with no data fits it over the carried rows. Under [`FoldOnStep`](@ref) the step folds `rd` into it. The carry state records the Panel Fields, the Exogenous Series and the timestamps that the member reads. For any other `me`, the step refuses a Panel Field, as `Online` refuses it for such a prior.
+The `me` of the prior can hold another prior, through a [`PriorExpectedReturns`](@ref). Its default rule, [`RefitOnRead`](@ref), does not fold that prior, and the call with no data fits it over the carried rows. Under [`FoldOnStep`](@ref) the step folds `rd` into it. The carry state records the Panel Fields, the Exogenous Series and the timestamps that the member reads. The `ce` can read a Panel Field too, as a [`BlockDiagonalCovariance`](@ref) that names a `group` does, and the carry state then records the Panel Fields for it. When neither member reads them, the step refuses a Panel Field, as `Online` does.
 
 # Algorithm
 
@@ -1759,7 +1766,7 @@ end
 
 Reads the parts of an Asset Panel that the carry of an [`EmpiricalPrior`](@ref) records at a step, and refuses a Panel Field that it does not read.
 
-The carry state records the Panel Fields when the `me` of the prior reads them, as [`reads_panel_fields`](@ref) answers. [`step_panel_fields`](@ref) refuses a Panel Field for any other prior. The step reads the estimation mask when a member of the prior reads it, or when the carry state records it. The carry state records it when [`records_estimation_mask`](@ref) answers `true`, see [`carry_record_kwargs`](@ref). For a plain prior it records the active mask alone, and the step costs no byte more.
+The carry state records the Panel Fields when the `me` or the `ce` of the prior reads them, as [`reads_panel_fields`](@ref) answers. [`step_panel_fields`](@ref) refuses a Panel Field for any other prior. The step reads the estimation mask when a member of the prior reads it, or when the carry state records it. The carry state records it when [`records_estimation_mask`](@ref) answers `true`, see [`carry_record_kwargs`](@ref). For a plain prior it records the active mask alone, and the step costs no byte more.
 
 # Algorithm
 

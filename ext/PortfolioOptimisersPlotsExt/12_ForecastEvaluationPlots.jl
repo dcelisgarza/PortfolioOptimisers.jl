@@ -250,8 +250,11 @@ function PortfolioOptimisers.plot_forecast_ic_by_holding_period(fe::PortfolioOpt
                                                                 w::Option{<:MatNum} = nothing;
                                                                 n::Integer = 10,
                                                                 min_count::Integer = fe.min_count,
+                                                                mt::PortfolioOptimisers.AbstractMeanTestEstimator = WildBootstrapMeanTest(),
+                                                                constant::PortfolioOptimisers.AbstractConstantSeriesRule = PriceRatioRoundOff(),
                                                                 kwargs...)
-    t = PortfolioOptimisers.forecast_holding_period(fe, X, w; n = n, min_count = min_count)
+    t = PortfolioOptimisers.forecast_holding_period(fe, X, w; n = n, min_count = min_count,
+                                                    mt = mt, constant = constant)
     return forecast_window_ic_figure(t.period, t.spearman_mean_ic, t.pearson_mean_ic,
                                      "Forecast IC by Holding Period"; kwargs...)
 end
@@ -278,9 +281,11 @@ function PortfolioOptimisers.plot_forecast_portfolio_by_holding_period(fe::Portf
                                                                        n::Integer = 10,
                                                                        min_count::Integer = fe.min_count,
                                                                        ppy::Number = fe.ppy,
+                                                                       mt::PortfolioOptimisers.AbstractMeanTestEstimator = WildBootstrapMeanTest(),
+                                                                       constant::PortfolioOptimisers.AbstractConstantSeriesRule = PriceRatioRoundOff(),
                                                                        kwargs...)
     t = PortfolioOptimisers.forecast_holding_period(fe, X, w; n = n, min_count = min_count,
-                                                    ppy = ppy)
+                                                    ppy = ppy, mt = mt, constant = constant)
     return forecast_window_book_figure(t.period, t.rank_ann_return, t.rank_sharpe,
                                        t.zscore_ann_return, t.zscore_sharpe,
                                        "Forecast Books by Holding Period"; kwargs...)
@@ -309,8 +314,11 @@ function PortfolioOptimisers.plot_forecast_ic_decay(fe::PortfolioOptimisers.Fore
                                                     w::Option{<:MatNum} = nothing;
                                                     n::Integer = 10,
                                                     min_count::Integer = fe.min_count,
+                                                    mt::PortfolioOptimisers.AbstractMeanTestEstimator = WildBootstrapMeanTest(),
+                                                    constant::PortfolioOptimisers.AbstractConstantSeriesRule = PriceRatioRoundOff(),
                                                     kwargs...)
-    t = PortfolioOptimisers.forecast_decay(fe, X, w; n = n, min_count = min_count)
+    t = PortfolioOptimisers.forecast_decay(fe, X, w; n = n, min_count = min_count, mt = mt,
+                                           constant = constant)
     return forecast_window_ic_figure(t.period, t.spearman_mean_ic, t.pearson_mean_ic,
                                      "Forecast IC Decay"; kwargs...)
 end
@@ -334,9 +342,12 @@ function PortfolioOptimisers.plot_forecast_portfolio_decay(fe::PortfolioOptimise
                                                            w::Option{<:MatNum} = nothing;
                                                            n::Integer = 10,
                                                            min_count::Integer = fe.min_count,
-                                                           ppy::Number = fe.ppy, kwargs...)
+                                                           ppy::Number = fe.ppy,
+                                                           mt::PortfolioOptimisers.AbstractMeanTestEstimator = WildBootstrapMeanTest(),
+                                                           constant::PortfolioOptimisers.AbstractConstantSeriesRule = PriceRatioRoundOff(),
+                                                           kwargs...)
     t = PortfolioOptimisers.forecast_decay(fe, X, w; n = n, min_count = min_count,
-                                           ppy = ppy)
+                                           ppy = ppy, mt = mt, constant = constant)
     return forecast_window_book_figure(t.period, t.rank_ann_return, t.rank_sharpe,
                                        t.zscore_ann_return, t.zscore_sharpe,
                                        "Forecast Books by Decay Window"; kwargs...)
@@ -451,27 +462,31 @@ function PortfolioOptimisers.plot_forecast_evaluation_summary(fs::PortfolioOptim
                       label = reshape(string.(names), 1, K), xrotation = 30, title = title,
                       ylabel = "Value", legend = true, kwargs...)
 end
+# The keywords of `forecast_evaluation_summary` go to the summary and the rest to the bars.
 function PortfolioOptimisers.plot_forecast_evaluation_summary(fes::AbstractVector{<:PortfolioOptimisers.ForecastEvaluationResult},
                                                               w::Option{<:MatNum} = nothing;
+                                                              align::Bool = false,
+                                                              paired::Bool = true,
                                                               names = nothing,
                                                               bins::Integer = 10,
                                                               quantiles = nothing,
+                                                              mt::PortfolioOptimisers.AbstractMeanTestEstimator = WildBootstrapMeanTest(),
+                                                              constant::PortfolioOptimisers.AbstractConstantSeriesRule = PriceRatioRoundOff(),
                                                               kwargs...)
-    fs = PortfolioOptimisers.forecast_evaluation_summary(fes, w; names = names, bins = bins,
-                                                         quantiles = quantiles)
+    fs = PortfolioOptimisers.forecast_evaluation_summary(fes, w; align = align,
+                                                         paired = paired, names = names,
+                                                         bins = bins, quantiles = quantiles,
+                                                         mt = mt, constant = constant)
     return PortfolioOptimisers.plot_forecast_evaluation_summary(fs; kwargs...)
 end
 function PortfolioOptimisers.plot_forecast_evaluation_summary(fes::AbstractVector{<:PortfolioOptimisers.ForecastEvaluationResult},
                                                               csfm::PortfolioOptimisers.CrossSectionalFactorModel;
                                                               weighting = nothing,
-                                                              names = nothing,
-                                                              bins::Integer = 10,
-                                                              quantiles = nothing,
                                                               kwargs...)
-    fs = PortfolioOptimisers.forecast_evaluation_summary(fes, csfm; weighting = weighting,
-                                                         names = names, bins = bins,
-                                                         quantiles = quantiles)
-    return PortfolioOptimisers.plot_forecast_evaluation_summary(fs; kwargs...)
+    return PortfolioOptimisers.plot_forecast_evaluation_summary(fes,
+                                                                PortfolioOptimisers.cs_diagnostic_weights(weighting,
+                                                                                                          csfm);
+                                                                kwargs...)
 end
 function PortfolioOptimisers.plot_forecast_evaluation_summary(fe::PortfolioOptimisers.ForecastEvaluationResult,
                                                               w::Option{<:MatNum} = nothing;

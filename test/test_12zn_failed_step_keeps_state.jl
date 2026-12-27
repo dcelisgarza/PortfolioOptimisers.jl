@@ -89,6 +89,11 @@ Statistics.cov(c::OwnCovariance; kwargs...) = c.cache.S ./ c.cache.n
     end
     moments(pe) = (pr = prior(pe); (pr.mu, pr.sigma, pr.X))
     weights(opt) = optimise(opt).w
+    # The rows that a selection head keeps for a fallback with a schedule.
+    function fallback_rows(opt)
+        kept = PO.returns_result(opt.cache.fbr, opt.cache.fbr.X)
+        return copy(kept.X), copy(kept.ts)
+    end
     # `kept` took a warm block and four single rows, so its Spare State is filled.
     function holds(est, read, step, bad, err; warm = 46, more = 3,
                    fold = (e, r) -> partial_fit!(e, step(r)))
@@ -118,6 +123,36 @@ Statistics.cov(c::OwnCovariance; kwargs...) = c.cache.S ./ c.cache.n
         end
         # The mean and the covariance of the kept prior too, which the weights hide.
         holds(InverseVolatility(), o -> moments(o.pe), rows, permuted, ArgumentError)
+        # The estimator that a walk-forward with a scheduled prior gives back steps its entry.
+        opt = InverseVolatility()
+        holds(PO.ScheduledOnlineEstimator(; est = opt, entries = (), step = opt), weights,
+              rows, permuted, ArgumentError)
+        # Under a cap no co-moment folds, and each read fits both over the rows of the buffer.
+        pe = HighOrderPriorEstimator(; pe = Online(EmpiricalPrior(); max_history = 20))
+        holds(PO.update_online_estimator(InverseVolatility(; pe = pe)),
+              o -> (pr = prior(o.pe); (pr.mu, pr.sigma, pr.kt, pr.sk)), rows, permuted,
+              ArgumentError)
+    end
+
+    @testset "A covariance that reads a Panel Field" begin
+        # The carry keeps the labels of each row, and asset 1 moves to another group at row 48.
+        M = Matrix{Union{Missing, String}}(repeat(["x" "x" "y"], T))
+        M[48:T, 1] .= "y"
+        pnl = asset_panel([CategoricalPanelInput(; name = "issuer", vals = M,
+                                                 alg = ForwardPanelFill(; val = "none"))];
+                          amsk = trues(T, N), emsk = trues(T, N))
+        rdp = ReturnsResult(; nx = nx, X = X, ts = ts, pnl = pnl)
+        prows(r) = PO.port_opt_view(rdp, r, :)
+        function pbad(opt, t)
+            rd1 = prows(t:t)
+            return partial_fit!(opt,
+                                ReturnsResult(; nx = nx[[3, 1, 2]], X = rd1.X, ts = rd1.ts,
+                                              pnl = rd1.pnl))
+        end
+        ce = BlockDiagonalCovariance(; group = "issuer", links = nothing, weak = nothing)
+        kept = holds(InverseVolatility(; pe = EmpiricalPrior(; ce = ce)),
+                     o -> moments(o.pe), prows, pbad, ArgumentError)
+        @test size(PO.sample_buffer(kept.pe.cache)) == (49, N)
     end
 
     @testset "Pipeline" begin
@@ -128,7 +163,8 @@ Statistics.cov(c::OwnCovariance; kwargs...) = c.cache.S ./ c.cache.n
     @testset "EmpiricalPrior, every family that writes its state in place" begin
         ces = (PortfolioOptimisersCovariance(), Covariance(), GeneralCovariance(),
                Covariance(; cvg = CoveragePolicy()), ExpWeightedCovariance(),
-               RegimeAdjustedExpWeightedCovariance())
+               RegimeAdjustedExpWeightedCovariance(), GeodesicShrinkageCovariance(),
+               GraphicalLassoCovariance())
         mat(r) = X[r, :]
         bad = (pe, t) -> late(e -> partial_fit!(e, mat(t:t)))(pe)
         for ce in ces
@@ -224,6 +260,14 @@ Statistics.cov(c::OwnCovariance; kwargs...) = c.cache.S ./ c.cache.n
               InverseVolatility(; pe = EmpiricalPrior(; ce = LateCovariance()))]
         holds(Blend(; members = ms), weights, rows,
               (b, t) -> late(o -> partial_fit!(o, rows(t:t)))(b), InterruptException)
+        # The first member keeps every row for a fallback with a schedule, and it steps before
+        # the member that throws.
+        fb = TimeDependent([InverseVolatility()]; default = EqualWeighted())
+        ms = [OnlinePortfolioSelection(; alg = NewtonStep(), fb = fb), ms[2]]
+        kept = holds(Blend(; members = ms), b -> (weights(b), fallback_rows(b.members[1])),
+                     rows, (b, t) -> late(o -> partial_fit!(o, rows(t:t)))(b),
+                     InterruptException)
+        @test fallback_rows(kept.members[1]) == (X[1:49, :], ts[1:49])
     end
 
     @testset "A finaliser with a prior of its own" begin
@@ -255,6 +299,12 @@ Statistics.cov(c::OwnCovariance; kwargs...) = c.cache.S ./ c.cache.n
             kept = holds(opt, weights, rows, gap, ArgumentError; warm = 4)
             @test PO.held_timestamps(kept) == ts[1:kept.cache.n]
         end
+        # The head keeps every row for a fallback with a schedule.
+        fb = TimeDependent([InverseVolatility()]; default = EqualWeighted())
+        opt = OnlinePortfolioSelection(; alg = NewtonStep(), strict = true, fb = fb)
+        kept = holds(opt, o -> (weights(o), fallback_rows(o)), rows, gap, ArgumentError;
+                     warm = 4)
+        @test fallback_rows(kept) == (X[1:7, :], ts[1:7])
     end
 
     @testset "CrossSectionalFactorPrior, the last part throws" begin
@@ -355,7 +405,7 @@ Statistics.cov(c::OwnCovariance; kwargs...) = c.cache.S ./ c.cache.n
             @test PO.spare_states(e, nothing) === e
         end
         @test PO.spare_states(1, nothing) == 1
-        @test isnothing(PO.fold_member(nothing, nothing, mat(1:2)))
+        @test isnothing(PO.fold_comoment(nothing, PO.SampleBufferState(), mat(1:2)))
         # A fold of no row returns the estimator, and a step after it changes no array of it.
         ce = partial_fit!(Covariance(), mat(1:20))
         @test PO.fold_spare(ce, nothing, X[1:0, :]) === ce
@@ -386,8 +436,10 @@ Statistics.cov(c::OwnCovariance; kwargs...) = c.cache.S ./ c.cache.n
             end
         end
         cvg = CoveragePolicy()
-        for (ce, Y) in ((PortfolioOptimisersCovariance(), W), (Covariance(; cvg = cvg), W),
-                        (Covariance(; cvg = cvg), G))
+        for (ce, Y) in
+            ((PortfolioOptimisersCovariance(), W), (GeodesicShrinkageCovariance(), W),
+             (GraphicalLassoCovariance(), W), (Covariance(; cvg = cvg), W),
+             (Covariance(; cvg = cvg), G))
             step(pe, t) = partial_fit!(pe, view(Y, t:t, :))
             me = SimpleExpectedReturns(; cvg = cvg)
             pe = foldl(step, 61:65;

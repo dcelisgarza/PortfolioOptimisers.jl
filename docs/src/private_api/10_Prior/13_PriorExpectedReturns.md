@@ -12,7 +12,10 @@ PortfolioOptimisers.holds_prior
 PortfolioOptimisers.whole_step_rows
 PortfolioOptimisers.inner_prior_step
 PortfolioOptimisers.fold_rule_path
+PortfolioOptimisers.assert_fold_rule_place
 PortfolioOptimisers.assert_carry_members
+PortfolioOptimisers.awaits_first_step
+PortfolioOptimisers.refit_window_path
 PortfolioOptimisers.assert_member_rules
 PortfolioOptimisers.mean_carry_folds
 ```

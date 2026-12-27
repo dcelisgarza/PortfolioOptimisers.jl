@@ -1123,14 +1123,15 @@ scenario mean.
                                              mp = MatrixProcessing(; pdm = nothing))
         wc = WindowedCovariance(; ce = rc, rule = SeedWindow())
         wv = WindowedVariance(; ve = SimpleVariance(), rule = SeedWindow())
-        for ve in (wv, GeodesicShrinkageCovariance())
+        for ve in (wv, GeodesicShrinkageCovariance(), GraphicalLassoCovariance())
             @test same(csv(ve; wa = two), rd)
         end
         # A mask-aware `ve` reads the gaps of a panel, in the step as in the batch fit.
         rg = csfp_panel(; n_assets = 20, n_observations = 60, n_industries = 3,
                         seed = 782_001, late_listing_proba = 0.3, delisting_proba = 0.2).rd
         ge = GeodesicShrinkageCovariance(; ce = ExpWeightedCovariance(; min_obs = 5))
-        for ve in (rc, nopd, wc, ge, SimpleVariance(; cvg = cvg))
+        gl = GraphicalLassoCovariance(; ce = ExpWeightedCovariance(; min_obs = 5))
+        for ve in (rc, nopd, wc, ge, gl, SimpleVariance(; cvg = cvg))
             @test same(csv(ve), rg)
         end
         # A plain `ve` refuses a gap that arrives at a step, as its batch fit refuses it.
@@ -2192,8 +2193,9 @@ end
     rd60 = csfp_panel(; n_assets = 40, n_observations = 60, late_listing_proba = 0,
                       delisting_proba = 0, missing_ratio = 0).rd
     # Each scatter names its own count: the observations (MCD), the observations of positive
-    # weight (Tyler) or the size of a start subset (S, MM).
-    msg = r"returns the `NaN` estimate: a robust scatter of p assets needs the .+ to be larger than p, got .+ and p = 40"
+    # weight (Tyler) or the size of a start subset (S, MM). The joint location of Tyler needs
+    # one observation more (#2994).
+    msg = r"returns the `NaN` estimate: a robust scatter of p assets (with the joint location )?needs the .+ to be larger than p( \+ 1)?, got .+ and p = 40"
     for ce in ces
         pe = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(), t = 0.5,
                                        ce = ce, minra = 5)
@@ -2695,14 +2697,11 @@ end
         @test isnan(R[1, 3]) && isnan(R[2, 3]) && R[1, 2] == 0.5 / sqrt(2.0)
     end
     ce = CsfpLoggingScatter(Base.CoreLogging.Info, nothing)
-    r = @test_logs (:info, "the fit of the pair logs") PO.cross_sectional_pair_correlation(ce,
-                                                                                           S[1:6,
-                                                                                             [1,
-                                                                                              3]])
-    @test r ≈ cor(S[1:6, 1], S[1:6, 3])
-    @test_throws ArgumentError PO.cross_sectional_pair_correlation(CsfpLoggingScatter(Base.CoreLogging.Info,
-                                                                                      ArgumentError("no")),
-                                                                   S[1:6, [1, 3]])
+    X13 = S[1:6, [1, 3]]
+    r = @test_logs (:info, "the fit of the pair logs") PO.refit_correlation(ce, X13)
+    @test r[1, 2] ≈ cor(S[1:6, 1], S[1:6, 3])
+    ce = CsfpLoggingScatter(Base.CoreLogging.Info, ArgumentError("no"))
+    @test_throws ArgumentError PO.refit_correlation(ce, X13)
     # The prior catches a `SingularFitError` of its idiosyncratic scatter alone, and an error
     # of another kind passes through it too.
     rdp = csfp_panel(; n_assets = 40, n_observations = 150, seed = 1).rd
@@ -2723,7 +2722,8 @@ end
     # the fit does not reach the caller.
     rng = StableRNG(2661)
     X = [hcat(randn(rng, 40), vcat(zeros(z), randn(rng, 40 - z))) for z in (20, 25)][2]
-    @test (@test_logs PO.cross_sectional_pair_correlation(TylerCovariance(), X)) |> isnan
+    R = @test_logs PO.refit_correlation(TylerCovariance(), X)
+    @test all(isnan, R)
 end
 
 # A covariance estimator of a caller that folds through the `Covariance` that it holds, and

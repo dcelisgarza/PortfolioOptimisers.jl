@@ -14,9 +14,12 @@ dup_elim_sum_view(args...)
 dup_elim_sum_view(::MatNum, n)
 PortfolioOptimisers.assemble_high_order_prior
 PortfolioOptimisers.comoment_step
+PortfolioOptimisers.folds_comoment
+PortfolioOptimisers.fold_comoment
 PortfolioOptimisers.high_order_moment_counts
 PortfolioOptimisers.high_order_observation_count
 PortfolioOptimisers.scenario_rows
+PortfolioOptimisers.assert_comoments_cover_an_asset
 PortfolioOptimisers.read_comoment
 PortfolioOptimisers.high_order_rows_message
 PortfolioOptimisers.high_order_no_asset_prior

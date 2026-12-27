@@ -1608,19 +1608,23 @@ estimate, so the multiplier of one before `regime_min_obs` holds even where `lo 
 
   - `cache::RegimeAdjustedVarianceState`: Online variance computation cache.
   - `ce::RegimeAdjustedExpWeightedVariance`: Variance estimator configuration.
+  - `min_obs`: The fewest observations of a variance that is not `NaN`, `ce.min_obs` by default.
+    The value has no effect on the regime state, which the pass computed under `ce.min_obs`.
 
 # Returns
 
   - `variance::Vector{<:Number}`: Per-asset regime-adjusted variance vector of length `assets`.
-    An asset with fewer than `ce.min_obs` observations, or one that is not active, is `NaN`.
+    An asset with fewer than `min_obs` observations, or one that is not active, is `NaN`.
 
 # Related
 
   - [`RegimeAdjustedVarianceState`](@ref)
   - [`RegimeAdjustedExpWeightedVariance`](@ref)
+  - [`warmup_variance`](@ref)
 """
 function regime_adjusted_variance(cache::RegimeAdjustedVarianceState,
-                                  ce::RegimeAdjustedExpWeightedVariance)
+                                  ce::RegimeAdjustedExpWeightedVariance,
+                                  min_obs::Integer = ce.min_obs)
     correction = ones(eltype(cache.variance), length(cache.variance))
     K = centring_terms.(Ref(ce.centring), cache.obs_count)
     counted = K .> zero(eltype(K))
@@ -1628,7 +1632,7 @@ function regime_adjusted_variance(cache::RegimeAdjustedVarianceState,
                                      eps(eltype(correction))))
     variance = max.(reported_variance(cache.hac, cache.variance, correction),
                     zero(eltype(correction)))
-    not_ready = .!cache.active .| .!centring_ready.(Ref(ce.centring), cache.obs_count, ce.min_obs)
+    not_ready = .!cache.active .| .!centring_ready.(Ref(ce.centring), cache.obs_count, min_obs)
 
     if any(not_ready)
         variance[not_ready] .= NaN

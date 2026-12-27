@@ -184,6 +184,142 @@ end
                                                                                  rf = NaN)
 end
 
+@testset "#3071: a series that is constant to round-off has no Sharpe ratio" begin
+    PO = PortfolioOptimisers
+    # Two values one unit in the last place apart. The standard deviation is round-off, and
+    # the Sharpe ratio over it read 7.8e15, so the probability read 1.
+    a, b = 0.3 / 1000, (0.1 + 0.2) / 1000
+    @test b == nextfloat(a)
+    x = [isodd(t) ? a : b for t in 1:250]
+    @test std(x) > 0
+    a32 = 3.0f-4
+    x32 = [isodd(t) ? a32 : nextfloat(a32) for t in 1:250]
+    xb = [isodd(t) ? big(a) : nextfloat(big(a)) for t in 1:250]
+    for y in (x, -x, x32, xb, vcat(x, NaN))
+        T, sr, v = PO.sharpe_ratio_moments(y, 0)
+        @test T == 250
+        @test isnan(sr) && isnan(v)
+        @test isnan(probabilistic_sharpe_ratio(y))
+        @test isnan(minimum_track_record_length(y))
+        @test isnan(deflated_sharpe_ratio(y, [0.1, 0.2]))
+    end
+    @test probabilistic_sharpe_ratio(x32) isa Float32
+    # A risk-free rate gives a constant series no spread.
+    @test isnan(probabilistic_sharpe_ratio(x; rf = 1e-4))
+    # The two values have a real spread in a wider type.
+    @test isfinite(PO.sharpe_ratio_moments(big.(x), 0)[2])
+    # A small spread that the data hold keeps its number.
+    q = 1e-4 .+ 1e-9 .* randn(StableRNG(3071), 250)
+    @test PO.sharpe_ratio_moments(q, 0)[2] ≈ mean(q) / std(q) rtol = 1e-12
+    @test isfinite(minimum_track_record_length(q))
+    # The matrix method drops the number of that column alone.
+    p = probabilistic_sharpe_ratio([x q])
+    @test isnan(p[1]) && p[2] ≈ probabilistic_sharpe_ratio(q)
+end
+
+# A rule of the user: a spread below a distance that the user states is constant.
+struct ConstantBelowDistance{T} <: PortfolioOptimisers.AbstractConstantSeriesRule
+    tol::T
+end
+function PortfolioOptimisers.is_round_off_spread(rule::ConstantBelowDistance, d::Number,
+                                                 ::Number, ::Number, ::Integer)
+    return d <= rule.tol
+end
+
+@testset "#3071: the rule of a constant series decides which series has a Sharpe ratio" begin
+    PO = PortfolioOptimisers
+    count = EntryCountRoundOff()
+    rng = StableRNG(30_710)
+    # Ordinary series. In `Float32` the bound that grows with the count of the entries reaches
+    # them, and the default keeps the number of each.
+    for (mu, sd, n) in ((0.0, 3e-4, 98_000),        # an index, 1-minute bars of one year
+                        (1e-4, 5e-5, 2500),         # a treasury bill fund, daily, ten years
+                        (0.0, 6.3e-6, 2500),        # the excess of an index fund, ten years
+                        (0.0, 6.3e-6, 252)),        # the same, one year
+        T in (Float64, Float32)
+
+        x = T.(mu .+ sd .* randn(rng, n))
+        m, s = PO.sample_mean_std(x, one(T))
+        @test (m, s) == (mean(x), std(x; mean = mean(x)))
+        @test isfinite(probabilistic_sharpe_ratio(x))
+        reaches = T === Float32
+        @test iszero(PO.sample_mean_std(x, one(T); constant = count)[2]) == reaches
+        @test isnan(probabilistic_sharpe_ratio(x; constant = count)) == reaches
+    end
+    cash(T, g, n) = (p = T.(100 .* (1 + big(g)) .^ (0:n)); p[2:end] ./ p[1:(end - 1)] .- 1)
+    for T in (Float64, Float32)
+        # Cash whose returns come from its prices is constant under both rules, at any count.
+        for n in (3, 12, 252, 2500), r in (PriceRatioRoundOff(), count)
+            x = cash(T, 1e-4, n)
+            @test isnan(probabilistic_sharpe_ratio(x; constant = r))
+        end
+        # A book that multiplies two cash accounts is constant under the second rule alone.
+        h = T(11) .* cash(T, 1e-4, 252) .- T(10) .* cash(T, 2e-4, 252)
+        srs = [0.1, 0.2]
+        for f in (x -> probabilistic_sharpe_ratio(x; bsr = 0.1),
+                  x -> minimum_track_record_length(x), x -> deflated_sharpe_ratio(x, srs))
+            @test !isnan(f(h))
+        end
+        @test isnan(probabilistic_sharpe_ratio(h; constant = count))
+        @test isnan(minimum_track_record_length(h; constant = count))
+        @test isnan(deflated_sharpe_ratio(h, srs; constant = count))
+        # The matrix methods give the rule to each column.
+        H = [h T.(1e-2 .* randn(rng, 252))]
+        for f in (probabilistic_sharpe_ratio, minimum_track_record_length,
+                  (X; kw...) -> deflated_sharpe_ratio(X, srs; kw...))
+            @test !any(isnan, f(H))
+            @test isnan.(f(H; constant = count)) == [true, false]
+        end
+        # A rule of the user reads the largest deviation, and it can be wider than each preset.
+        x = T[0.001, 0.00101, 0.001, 0.00101]
+        rule = ConstantBelowDistance(T(1e-5))
+        for r in (PriceRatioRoundOff(), count)
+            @test isfinite(probabilistic_sharpe_ratio(x; constant = r))
+        end
+        @test isnan(probabilistic_sharpe_ratio(x; constant = rule))
+        @test isfinite(probabilistic_sharpe_ratio(T(100) .* x; constant = rule))
+    end
+    # The two bounds, on each side.
+    for T in (Float64, Float32)
+        a, c, n = T(2)^-10, one(T), 1024
+        b1 = eps(T) * (n * a + 3c)
+        b2 = n * eps(T) * (a + c)
+        @test b1 == 4 * eps(T)
+        for (r, b) in ((PriceRatioRoundOff(), b1), (count, b2))
+            @test PO.is_round_off_spread(r, b, a, c, n)
+            @test !PO.is_round_off_spread(r, nextfloat(b), a, c, n)
+            @test !PO.is_round_off_spread(r, T(NaN), a, c, n)
+            # With no term of a difference, each rule is the bound of a series of data.
+            b0 = n * eps(T) * a
+            @test PO.is_round_off_spread(r, b0, a, zero(T), n)
+            @test !PO.is_round_off_spread(r, nextfloat(b0), a, zero(T), n)
+        end
+        @test PO.is_round_off_spread(n * eps(T) * a, a, n)
+        # The share of the largest entry stops at one half, from `1 / (2 eps)` entries on.
+        k = Int(inv(2 * eps(T)))
+        @test k * eps(T) == 1 // 2
+        for m in (k, k + 1, 2k, 100k)
+            for (r, b) in
+                ((PriceRatioRoundOff(), a / 2 + 3 * eps(T)), (count, (a + c) / 2))
+                @test PO.is_round_off_spread(r, b, a, c, m)
+                @test !PO.is_round_off_spread(r, nextfloat(b), a, c, m)
+            end
+            @test PO.is_round_off_spread(a / 2, a, m)
+            @test !PO.is_round_off_spread(nextfloat(a / 2), a, m)
+        end
+    end
+    # A long series in a short type keeps its volatility. At 2000 entries the share of `Float16`
+    # would be 1.95, and no entry is so far from the mean.
+    x = Float16.(1e-2 .* randn(rng, 2000))
+    m, s = PO.sample_mean_std(x, one(Float16))
+    @test s == std(x; mean = m) > 0
+    @test any(!iszero, PO.zero_round_off_spread!(x .- m, trues(2000), m, 2000))
+    # An exact number type has no round-off, so only an exactly constant series is constant.
+    @test !PO.is_round_off_spread(PriceRatioRoundOff(), 1 // 1000, 1 // 1, 1 // 1, 10)
+    @test !PO.is_round_off_spread(count, 1 // 1000, 1 // 1, 1 // 1, 10)
+    @test_throws TypeError probabilistic_sharpe_ratio([0.01, 0.02, 0.03]; constant = 1e-6)
+end
+
 @testset "probabilistic_sharpe_ratio: the type follows the data" begin
     _, y, _, _ = sr_panel()
     @test probabilistic_sharpe_ratio(y) isa Float64

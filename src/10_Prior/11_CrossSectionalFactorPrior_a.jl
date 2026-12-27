@@ -386,6 +386,7 @@ Keywords correspond to the struct's fields. `factors`, `neutralise` and `familie
   - Under [`FoldOnly`](@ref) in `carry`, no part makes the cost of a step of the carry fold grow with the stream, as [`assert_carry_rule`](@ref) states.
   - Under `srep = nothing`, `mp` is a [`MatrixProcessing`](@ref), as [`assert_systematic_repair`](@ref) states.
   - `mp` states the estimator with which the lift repairs the asset covariance, see [`assert_matrix_processing_posdef`](@ref).
+  - No moment estimator, regression or Descriptor that the prior holds has a [`FoldOnStep`](@ref) in its tree, see [`assert_fold_rule_place`](@ref). An `ArgumentError` is thrown otherwise.
   - `x_src` is `nothing`, `DataSource()` or `ExcessSource()`, see [`assert_returns_source`](@ref).
   - The `x_src` of `pe` is `nothing`, because the prior picks the returns that it reads, see [`assert_inner_reader`](@ref).
 
@@ -619,6 +620,13 @@ julia> CrossSectionalFactorPrior(; factors = ["mkt" => ConstantExposure()], lag 
         assert_returns_source(x_src, DATA_RETURNS_SOURCES, :CrossSectionalFactorPrior)
         assert_inner_reader(pe, :pe, :CrossSectionalFactorPrior)
         assert_covariance_estimator(ce, :ce)
+        assert_fold_rule_place(ve, :ve, "CrossSectionalFactorPrior")
+        assert_fold_rule_place(ce, :ce, "CrossSectionalFactorPrior")
+        assert_fold_rule_place(factors, :factors, "CrossSectionalFactorPrior")
+        assert_fold_rule_place(neutralise, :neutralise, "CrossSectionalFactorPrior")
+        assert_fold_rule_place(cre, :cre, "CrossSectionalFactorPrior")
+        assert_fold_rule_place(wa, :wa, "CrossSectionalFactorPrior")
+        assert_fold_rule_place(rfe, :rfe, "CrossSectionalFactorPrior")
         assert_closed_unit_interval(t, :t)
         assert_finite(bp, :bp)
         assert_nonneg(bp, :bp)
@@ -1740,7 +1748,7 @@ Returns the Factor Families of a Cross-Sectional Factor Prior with the dropped m
 
 # Algorithm
 
- 1. Answer `nothing` when `pnl` is `nothing`. The fit refuses such rows, so there is no first fit.
+ 1. With no `pnl`, the other method answers `nothing`. The fit refuses such rows, so there is no first fit.
  2. Run [`cross_sectional_exposure_stage`](@ref) over `X`, with the Exogenous Series and the implied volatilities. Answer `nothing` when fewer than `pe.lag + 2` rows remain after the Descriptor warm-up. The fit gives the `NaN` estimate over them, so no first fit is made yet.
  3. Neutralise the exposures after the warm-up with [`neutralise_exposures!`](@ref), and build the Factor Family Basis with [`factor_family_basis`](@ref).
  4. Name the dropped member of each family in the order of `pe.families`.
@@ -1766,15 +1774,15 @@ Returns the Factor Families of a Cross-Sectional Factor Prior with the dropped m
   - [`PinnedChoice`](@ref)
   - [`factor_family_basis`](@ref)
 """
+function cross_sectional_pinned_families(::CrossSectionalFactorPrior, ::MatNum, ::Nothing;
+                                         kwargs...)
+    return nothing
+end
 function cross_sectional_pinned_families(pe::CrossSectionalFactorPrior, X::MatNum,
-                                         pnl::Option{<:AssetPanel};
-                                         ne::Option{<:VecStr} = nothing,
+                                         pnl::AssetPanel; ne::Option{<:VecStr} = nothing,
                                          E::Option{<:MatNum} = nothing,
                                          iv::Option{<:MatNum} = nothing,
                                          ivpa::Option{<:Num_VecNum} = nothing, kwargs...)
-    if isnothing(pnl)
-        return nothing
-    end
     (; BW, Ms, nf, fam, rw) = cross_sectional_exposure_stage(pe, X, nothing, pnl; ne = ne,
                                                              E = E, iv = iv, ivpa = ivpa)
     if length(rw) - pe.lag < 2

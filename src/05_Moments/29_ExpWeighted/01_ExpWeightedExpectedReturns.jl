@@ -826,5 +826,8 @@ end
 function supports_partial_fit(::ExpWeightedExpectedReturns)
     return true
 end
+function reads_active_mask(::ExpWeightedExpectedReturns)
+    return true
+end
 public zero_start_mean
 export ExpWeightedExpectedReturns, ZeroStartDebias

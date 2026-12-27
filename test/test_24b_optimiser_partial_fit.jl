@@ -422,7 +422,7 @@ end
         # A finite allocation has no step and no read-out.
         @test_throws ArgumentError partial_fit!(DiscreteAllocation(; slv = slv), r1)
         @test_throws ArgumentError optimise(DiscreteAllocation(; slv = slv))
-        # A schedule on the prior, and a schedule of optimisers.
+        # A schedule on the prior, and a schedule of optimisers: a step by hand has no fold.
         @test_throws ArgumentError partial_fit!(MeanRisk(;
                                                          opt = JuMPOptimiser(;
                                                                              pe = TimeDependent([EmpiricalPrior()];

@@ -1,10 +1,11 @@
 ```@meta
-Description = "Prior partial fit (b), private API of PortfolioOptimisers.jl: assert_carry_covers_an_asset, fold_coverage, refit_reads_estimation_mask, pin_mask_record, …"
+Description = "Prior partial fit (b), private API of PortfolioOptimisers.jl: refuses_empty_coverage, assert_carry_covers_an_asset, fold_coverage, …"
 ```
 
 # Prior partial fit (b): private API
 
 ```@docs
+PortfolioOptimisers.refuses_empty_coverage
 PortfolioOptimisers.assert_carry_covers_an_asset
 PortfolioOptimisers.fold_coverage
 PortfolioOptimisers.refit_reads_estimation_mask
