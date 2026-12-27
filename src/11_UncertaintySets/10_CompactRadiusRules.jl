@@ -50,14 +50,14 @@ Under ``\\mathbf{W} = \\mathbf{D}^{-1}`` the norm is ``\\lVert \\mathbf{R}^{1/2}
 The branch of [`k_compact`](@ref) that this rule selects runs these steps.
 
  1. Read `N`, the number of assets, as the row count of `Q`.
- 2. Read `d`, the idiosyncratic variances of the block, with [`idiosyncratic_variances`](@ref).
+ 2. Read `d`, the idiosyncratic variances of the block, with [`idiosyncratic_variances`](@ref). An [`OrthogonalUncertaintySet`](@ref) gives the rule the block of [`leverage_one_variance_block`](@ref).
  3. Settle `nu`, the degrees of freedom, as `alg.dof` for every asset when the rule states it, and as the `edof` of the block otherwise. Refuse a block that records none when the rule states none.
  4. Settle `m`, the divisors, as the `ediv` of the block, or as `nu` when the block records none.
  5. Refuse an entry of `nu` that is not finite and positive, with a `DomainError` that names the asset.
  6. Settle `qe` as `alg.q`, or as the owner's `q` when the rule states none.
  7. Form `rho`, the relative inflation of each asset at `qe`, floored at zero.
  8. Form `P`, the projector ``\\mathbf{P}``.
- 9. Scale row `i` of `P` by `sqrt(rho[i] * d[i]) / C[i]`, the diagonal entry of ``\\mathbf{R}^{1/2}\\mathbf{D}^{1/2}\\mathbf{W}^{1/2}``.
+ 9. Scale row `i` of `P` by `sqrt(rho[i] * d[i]) / C[i]`, the diagonal entry of ``\\mathbf{R}^{1/2}\\mathbf{D}^{1/2}\\mathbf{W}^{1/2}``. Where `C[i]` is zero, the weight is the infinite inverse of the variance, and the entry is `sqrt(rho[i])`.
 10. Return the squared operator norm of the scaled matrix.
 
 # Fields
@@ -362,8 +362,11 @@ function k_compact(alg::ResidualInflation, q::Number,
     # operator norm of that matrix against the orthogonal projector is the tightest radius
     # satisfying the set's own bound. Under the inverse idiosyncratic variance metric it is
     # the norm of `R^{1/2}P`, which is `rho` itself when every asset shares one inflation.
+    # An infinite weight gives `C[i] = 0`. It is the inverse of the variance, so the product of
+    # the two stays one in the limit.
     P = LinearAlgebra.I - Q * transpose(Q)
-    return LinearAlgebra.opnorm((sqrt.(rho .* d) ./ C) .* P)^2
+    s = ifelse.(iszero.(C), sqrt.(rho), sqrt.(rho .* d) ./ C)
+    return LinearAlgebra.opnorm(s .* P)^2
 end
 function k_compact(alg::VarianceFraction, ::Number, ::Option{<:AbstractOrthogonalityMetric},
                    pr::AbstractPriorResult, ::AbstractLoadingsRegressionResult, C::VecNum,
