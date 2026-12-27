@@ -333,7 +333,9 @@ Returns the scale of a normal distribution that has the first positive quantile 
 
 The function follows the rule of the R package `robustbase`, version 0.99-7, for a column whose ``Q_n`` is zero. It reads the quantiles at the probabilities ``0.5, 0.55, \\ldots, 0.95`` and ``0.9875``. It takes the first quantile ``q_a`` that is not zero, and returns ``q_a / \\Phi^{-1}((a + 1)/2)``. The quantile at ``0.5`` is the median, so the scale is the median absolute deviation when at most half of the values are at the centre. When every quantile is zero, almost every value is at the centre, and the column has no robust scale. The function then returns zero.
 
-Values that equal the centre can differ from it by a rounding error, for example when each comes from a computation. The function thus reads a quantile as zero when it is at most ``8 \\epsilon |c|``, for the centre ``c`` and the [`round_off_unit`](@ref) ``\\epsilon`` of the type of `z`. The centre and a value that differs from it in the last digit are each at most about one unit ``\\epsilon |c|`` from the exact number. Their difference is thus at most about two units. No sum enters it, so the limit does not grow with the number of values. The limit is zero at a centre of zero. The largest value of the column does not enter it, because one outlier can have any size.
+Values that equal the centre can differ from it by a rounding error, for example when each comes from a computation. The function thus reads a quantile as zero when it is at most ``8 \\epsilon |c|``. Here ``c`` is the centre and ``\\epsilon`` is the [`round_off_unit`](@ref) of the type of `z`.
+
+The centre and such a value are each at most about one unit ``\\epsilon |c|`` from the exact number. Their difference is thus at most about two units. It contains no sum, so the limit does not grow with the number of values. The largest value of the column does not enter the limit, because one outlier can have any size.
 
 # Arguments
 
@@ -371,7 +373,9 @@ Returns the robust scale of a column of the data, with a positive value for a co
 
 ``Q_n`` is zero when more than half of the values of a column are equal. A division by it then fails. The method takes the [`quantile_scale`](@ref) in that case, and one when that scale is zero too, as the R package `robustbase`, version 0.99-7, does.
 
-Such values can differ by a rounding error, and ``Q_n`` is then a rounding error too. The method reads it as zero when it is at most ``8 \\epsilon m``, for the [`round_off_unit`](@ref) ``\\epsilon`` of its type. The size ``m`` is the sum of the absolute values of `centre` and of the median of `z`, which bounds the median of the column. When more than half of the values are equal, that median is their value. It differs from `centre` when the centre is fixed, and an outlier does not move it. Two values that differ from one number in the last digit are at most about two units ``\\epsilon m`` apart, and the constant of ``Q_n``, 2.22, multiplies that difference.
+Such values can differ by a rounding error, and ``Q_n`` is then a rounding error too. The method reads it as zero when it is at most ``8 \\epsilon m``, for the [`round_off_unit`](@ref) ``\\epsilon`` of its type. The size ``m`` is the absolute value of `centre` plus the one of the median of `z`. It bounds the median of the column. That median is the shared value when more than half of the values are equal, and an outlier does not move it.
+
+Two such values are at most about two units ``\\epsilon m`` apart. The constant of ``Q_n``, 2.22, multiplies that difference.
 
 # Arguments
 
