@@ -561,7 +561,7 @@ This is the verb of a factor prior that folds, and it is `public`. A prior that 
 
 The verb is not [`supports_partial_fit`](@ref). That verb answers `false` for an `EmpiricalPrior`, because the prior keeps its rows, and an outer estimator that holds the rows already refits it from them. The carry fold gives the factor prior its rows and reads its state, so it folds the prior.
 
-An `EmpiricalPrior` on its carry route answers `true` when `me` and `ce` both answer [`supports_partial_fit`](@ref). Its fold refits a member that does not fold over every carried row, as [`fold_member`](@ref) states. Every other prior answers `false`, an `EmpiricalPrior` that holds a [`SampleBufferState`](@ref) included.
+An `EmpiricalPrior` on its carry route answers `true` when [`mean_carry_folds`](@ref) answers `true` for `me`, and [`supports_partial_fit`](@ref) for `ce`. Its fold refits a member that does not fold over every carried row, as [`fold_member`](@ref) states. Every other prior answers `false`, an `EmpiricalPrior` that holds a [`SampleBufferState`](@ref) included.
 
 # Arguments
 
@@ -584,7 +584,7 @@ function carry_folds(::AbstractPriorEstimator)::Bool
 end
 function carry_folds(pe::EmpiricalPrior{<:Any, <:Any, <:Any, <:Any, <:Any,
                                         <:Option{<:PriorCarryState}})::Bool
-    return supports_partial_fit(pe.me) && supports_partial_fit(pe.ce)
+    return mean_carry_folds(pe.me) && supports_partial_fit(pe.ce)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -1406,7 +1406,7 @@ This is the method of [`fold_prior_step`](@ref) for a Cross-Sectional Factor Pri
 
 An unwrapped prior follows the rule of the carry fold: it folds what folds and refits the rest. Its first step seeds a [`CrossSectionalCarryState`](@ref), as the carry of [`EmpiricalPrior`](@ref) seeds its own state. Each step computes the Factor Exposures and the observed factors of the new observations from the carried panel rows, runs the regression on the new observations alone, and folds the idiosyncratic variance and the factor prior. A prior whose tree reads the Exogenous Series, as [`reads_exogenous_series`](@ref) answers, records it, so each step must bring it. [`cross_sectional_carry_fold`](@ref) states the step. The call with no data `prior(pe)` equals the batch fit over the folded observations up to rounding, until a [`SeedWindow`](@ref) or a [`PinnedChoice`](@ref) keeps a value of the first fit. A pinned choice is recorded in the state, and `families` stays as the caller wrote it.
 
-[`Online`](@ref) seeds the `cache` with a [`SampleBufferState`](@ref) instead, and the prior then refits: the fold of [`refit_prior_fold`](@ref), then its Choice Rule with [`cross_sectional_pin_choice`](@ref). The matrix form refuses through the generic method, because a matrix carries no Asset Panel, and the prior reads its Factor Exposures off one.
+[`Online`](@ref) seeds the `cache` with a [`SampleBufferState`](@ref) instead, and the prior then refits: the fold of [`refit_prior_fold`](@ref), then its Choice Rule with [`pin_buffer_choice`](@ref). The matrix form refuses through the generic method, because a matrix carries no Asset Panel, and the prior reads its Factor Exposures off one.
 
 # Algorithm
 
@@ -1461,7 +1461,7 @@ The method that Julia selects is the algorithm.
      2. Fold `rd` and `gaps` with [`cross_sectional_carry_fold`](@ref). The step succeeded, so record the state it returns as the newest one of its lineage in `tip`. A step that throws leaves the counter, and the next step of the same state writes the same spare rows.
      3. Rebuild the prior with the state.
 
- 2. The refit, any other state: fold `rd` and `gaps` with [`refit_prior_fold`](@ref), and pin the dropped members under a [`PinnedChoice`](@ref) with [`cross_sectional_pin_choice`](@ref).
+ 2. The refit, any other state: fold `rd` and `gaps` with [`refit_prior_fold`](@ref), and pin the dropped members under a [`PinnedChoice`](@ref) with [`pin_buffer_choice`](@ref).
 
 # Arguments
 
@@ -1472,8 +1472,8 @@ The method that Julia selects is the algorithm.
 
 # Validation
 
-  - With `cache` at `nothing`, no member of `pe` holds a partial-fit state. The carry reads every member as configuration, and keeps each state that it folds in its own state, so a state that the caller folded into a member would enter the first step, and the prior would no longer equal the batch fit. An `ArgumentError` is thrown otherwise, and it names the path of the state, see [`assert_cold_carry_entry`](@ref).
-  - For the carry fold, the rules of [`cross_sectional_carry_fold`](@ref). For the refit, the rules of [`refit_prior_fold`](@ref) and of [`cross_sectional_pinned_families`](@ref).
+  - With `cache` at `nothing`, no member of `pe` holds a partial-fit state. The carry reads every member as configuration, and keeps each state that it folds in its own state, so a state that the caller folded into a member would enter the first step, and the prior would no longer equal the batch fit. An `ArgumentError` is thrown otherwise, and it names the path of the state, see [`assert_cold_carry_entry`](@ref). The rules of [`assert_carry_members`](@ref) hold too.
+  - For the carry fold, the rules of [`cross_sectional_carry_fold`](@ref). For the refit, the rules of [`refit_prior_fold`](@ref) and of [`pin_buffer_choice`](@ref).
 
 # Returns
 
@@ -1485,12 +1485,13 @@ The method that Julia selects is the algorithm.
   - [`CrossSectionalCarryState`](@ref)
   - [`cross_sectional_carry_fold`](@ref)
   - [`refit_prior_fold`](@ref)
-  - [`cross_sectional_pin_choice`](@ref)
+  - [`pin_buffer_choice`](@ref)
 """
 function fold_prior_step(pe::CrossSectionalFactorPrior,
                          cache::Option{<:CrossSectionalCarryState}, rd::ReturnsResult,
                          gaps::Option{<:AbstractVector{Bool}})
     assert_cold_carry_entry(pe, cache, "CrossSectionalFactorPrior")
+    assert_carry_members(pe, cache)
     st = if isnothing(cache)
         CrossSectionalCarryState()
     else

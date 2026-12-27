@@ -1,16 +1,17 @@
 ```@meta
-Description = "Online optimisation (a), private API of PortfolioOptimisers.jl: step_active_mask, step_panel_kwargs, prior_step_returns, fold_prior, fold_context, …"
+Description = "Online optimisation (a), private API of PortfolioOptimisers.jl: step_active_mask, step_reads_estimation_mask, prior_step_returns, fold_prior, fold_context, …"
 ```
 
 # Online optimisation (a): private API
 
 ```@docs
 PortfolioOptimisers.step_active_mask
-PortfolioOptimisers.step_panel_kwargs
+PortfolioOptimisers.step_reads_estimation_mask
 PortfolioOptimisers.prior_step_returns
 PortfolioOptimisers.fold_prior
 PortfolioOptimisers.fold_context
 PortfolioOptimisers.fold_returns
+PortfolioOptimisers.members_read_estimation_mask
 PortfolioOptimisers.fold_optimiser
 PortfolioOptimisers.online_state_seed(::Union{EqualWeighted, RandomWeighted, BestConstantRebalancedPortfolio}, max_history::PortfolioOptimisers.Option{<:Integer})
 PortfolioOptimisers.carry_fold_state(est::Union{PortfolioOptimisers.HierarchicalRiskParity{<:Any, <:PortfolioOptimisers.SpectralSeriation}, PortfolioOptimisers.SchurComplementHierarchicalRiskParity{<:Any, <:PortfolioOptimisers.SpectralSeriation}}, res::Union{PortfolioOptimisers.HierarchicalRiskParityResult{<:Any, <:PortfolioOptimisers.SpectralSeriationResult}, PortfolioOptimisers.SchurComplementHierarchicalRiskParityResult{<:Any, <:Any, <:PortfolioOptimisers.SpectralSeriationResult}}, umap::PortfolioOptimisers.Option{<:Tuple{AbstractVector{<:Integer}, Integer}} = nothing)

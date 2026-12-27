@@ -1,4 +1,65 @@
 """
+    step_panel_kwargs(ce::AbstractCovarianceEstimator, state::SampleBufferState,
+                      rd::ReturnsResult) -> NamedTuple
+    step_panel_kwargs(ce::AbstractCovarianceEstimator, state, rd::ReturnsResult) -> NamedTuple
+
+Read the parts of the Asset Panel of a step that the fold of a covariance estimator takes, as keywords of [`partial_fit!`](@ref).
+
+A [`SampleBufferState`](@ref) records the masks and the Panel Fields beside its rows, and the call with no data fits the panel of these rows. [`reads_panel_fields`](@ref) and [`reads_estimation_mask`](@ref) answer what the estimator reads. The buffer thus gives the same estimate as a batch fit. A [`BlockDiagonalCovariance`](@ref) that names a `group` reads a Panel Field. An exact fold reads no Panel Field, and it takes the masks that its batch fit reads.
+
+The step skips a static panel, so it records none of its Panel Fields. A call with no data of a [`BlockDiagonalCovariance`](@ref) that names a `group` then holds no Asset Panel. The keyword `groups` of that call gives the Known Groups.
+
+# Algorithm
+
+ 1. `state` is a buffer, `ce` reads Panel Fields, and `rd.pnl` holds time-varying Panel Fields: return both masks and the fields.
+ 2. Otherwise, read the active mask with [`step_active_mask`](@ref). Return no keyword when there is none.
+ 3. `state` is a buffer: return the active mask, and the estimation mask too when `ce` reads it.
+ 4. Any other state: return the masks that [`fold_mask_keywords`](@ref) gives.
+
+# Arguments
+
+  - $(arg_dict[:ce])
+  - `state`: The state that the estimator carries, or `nothing` before the first fold.
+  - `rd`: The returns data of the step.
+
+# Validation
+
+  - Everything [`step_active_mask`](@ref) refuses, in step 2, but an estimation mask that differs from the active mask.
+
+# Returns
+
+  - `kwargs::NamedTuple`: The keywords of the fold.
+
+# Related
+
+  - [`partial_fit!`](@ref)
+  - [`step_active_mask`](@ref)
+  - [`fold_mask_keywords`](@ref)
+  - [`step_implied_volatility_kwargs`](@ref)
+"""
+function step_panel_kwargs(ce::AbstractCovarianceEstimator, ::SampleBufferState,
+                           rd::ReturnsResult)
+    pnl = rd.pnl
+    if reads_panel_fields(ce) &&
+       !isnothing(pnl) &&
+       !panel_is_static(pnl) &&
+       !isnothing(pnl.pf)
+        return (; active_mask = pnl.amsk, estimation_mask = pnl.emsk, panel_fields = pnl.pf)
+    end
+    amsk = step_active_mask(nothing, rd)
+    return if isnothing(amsk)
+        (;)
+    elseif reads_estimation_mask(ce)
+        (; active_mask = amsk, estimation_mask = pnl.emsk)
+    else
+        (; active_mask = amsk)
+    end
+end
+function step_panel_kwargs(ce::AbstractCovarianceEstimator, ::Any, rd::ReturnsResult)
+    amsk = step_active_mask(nothing, rd)
+    return isnothing(amsk) ? (;) : fold_mask_keywords(ce, amsk, rd.pnl.emsk)
+end
+"""
     batch_from_state(opt::Union{JuMPOptimiser, BaseClusteringOptimisationEstimator, InverseVolatility, NestedClustered, BaseStackingOptimisationEstimator, BaseSubsetResamplingOptimisationEstimator})
     batch_from_state(opt::Union{EqualWeighted, RandomWeighted, BestConstantRebalancedPortfolio})
     batch_from_state(opt::JuMPOptimisationEstimator)
