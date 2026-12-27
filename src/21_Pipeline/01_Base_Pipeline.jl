@@ -311,7 +311,7 @@ function pipe_route(td::TimeDependent, t::Val{:pe}, v)
     if !isa(d, NoDefault)
         d = pipe_route(d, t, v)
     end
-    return TimeDependent(val, td.bind; default = d)
+    return rebuild_struct(td, (; val = val, default = d))
 end
 function pipe_accepts(td::TimeDependent, t::Val{:pe})::Bool
     return any(x -> pipe_accepts(x, t), time_dependent_entries(td))

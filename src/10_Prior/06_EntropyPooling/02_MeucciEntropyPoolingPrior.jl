@@ -17,7 +17,7 @@ The comparison operators that a view accepts depend on the moment that it constr
 
 A skewness, kurtosis or correlation view divides by the variance of an asset. A staged algorithm holds that variance at its value from the stage before. Both read the variance from the diagonal of the `sigma` that `pe` fits, but the rows state the uncorrected moment of the scenarios. The default covariance estimator is corrected. So under [`H1_EntropyPooling`](@ref) or [`H2_EntropyPooling`](@ref), a skewness or kurtosis view moves the variance of the scenarios up by the correction factor of the stage before. To hold the uncorrected variance and divide by it, give `pe` an uncorrected covariance estimator, as [`EntropyPoolingPrior`](@ref) shows.
 
-A `prior(...)` reference in a skewness or kurtosis view reads the sample statistic under the observation weights of the prior of the stage.
+A `prior(...)` reference in a skewness or kurtosis view reads the sample statistic under the observation weights of the prior of the stage. A view can apply a function to prior values, such as `A == sqrt(prior(A))`, as [`EntropyPoolingPrior`](@ref) states.
 
 !!! warning
 
@@ -41,6 +41,8 @@ A `prior(...)` reference in a skewness or kurtosis view reads the sample statist
 
     A view whose target is within `sqrt(eps)` relative below the worst loss of its asset on the support is not searched. [`ep_cvar_views_setup`](@ref) writes it as a row that holds the CVaR at that worst loss. The miss is then at most `sqrt(eps)` times that worst loss, about `1.5e-8` relative for `Float64`. This holds with one view and with more.
 
+A field typed [`TD`](@ref) or [`TD_Option`](@ref) can hold a [`TimeDependent`](@ref) per-fold schedule in place of a static value. The fold loop of an optimiser that holds the estimator resolves each schedule at each fold. A fit with no fold sets each one to its static default, or to the `default` of its schedule, see [`reset_time_dependent_fields`](@ref). A schedule of `sets` has no static default, so it needs a `default` to reach a fit with no fold.
+
 # Algorithm
 
 The constructor derives the prior probabilities and validates every other field.
@@ -57,15 +59,15 @@ $(DocStringExtensions.FIELDS)
 
     MeucciEntropyPoolingPrior(;
         pe::AbstractLowOrderPriorEstimator_Asset_Factor_AssetFactor = EmpiricalPrior(),
-        mu_views::Option{<:LinearConstraintEstimator} = nothing,
-        var_views::Option{<:VV_VecVV} = nothing,
-        cvar_views::Option{<:CVV_VecCVV} = nothing,
-        sigma_views::Option{<:LinearConstraintEstimator} = nothing,
-        sk_views::Option{<:LinearConstraintEstimator} = nothing,
-        kt_views::Option{<:LinearConstraintEstimator} = nothing,
-        cov_views::Option{<:LinearConstraintEstimator} = nothing,
-        rho_views::Option{<:LinearConstraintEstimator} = nothing,
-        sets::Option{<:UniverseSets} = nothing,
+        mu_views::TD_Option{<:LinearConstraintEstimator} = nothing,
+        var_views::TD_Option{<:VV_VecVV} = nothing,
+        cvar_views::TD_Option{<:CVV_VecCVV} = nothing,
+        sigma_views::TD_Option{<:LinearConstraintEstimator} = nothing,
+        sk_views::TD_Option{<:LinearConstraintEstimator} = nothing,
+        kt_views::TD_Option{<:LinearConstraintEstimator} = nothing,
+        cov_views::TD_Option{<:LinearConstraintEstimator} = nothing,
+        rho_views::TD_Option{<:LinearConstraintEstimator} = nothing,
+        sets::TD_Option{<:UniverseSets} = nothing,
         ds_opt::Option{<:ConditionalValueatRiskEntropyPooling} = nothing,
         dm_opt::Option{<:OptimEntropyPooling} = nothing,
         opt::NonCVaREP = OptimEntropyPooling(),
@@ -80,7 +82,8 @@ Keywords correspond to the struct's fields.
 
 ## Validation
 
-  - If a view field is not `nothing`, `sets` must not be `nothing`.
+  - If a view field is not `nothing`, `sets` must not be `nothing`. A schedule in a view field counts as a view.
+  - Each entry of a schedule meets the rules, see [`assert_time_dependent_substitution`](@ref). The rebuild at each fold checks the rules again.
   - If `var_views` is a vector, it must not be empty.
   - If `diagnose` is a vector, it must not be empty.
   - If `w` is not `nothing`, it must not be empty. At solve time, its length must equal the number of observations of the wrapped result.
@@ -282,15 +285,15 @@ This prior has no exact incremental recursion, and it takes the online step by a
     """
     x_src
     function MeucciEntropyPoolingPrior(pe::AbstractLowOrderPriorEstimator_Asset_Factor_AssetFactor,
-                                       mu_views::Option{<:LinearConstraintEstimator},
-                                       var_views::Option{<:VV_VecVV},
-                                       cvar_views::Option{<:CVV_VecCVV},
-                                       sigma_views::Option{<:LinearConstraintEstimator},
-                                       sk_views::Option{<:LinearConstraintEstimator},
-                                       kt_views::Option{<:LinearConstraintEstimator},
-                                       cov_views::Option{<:LinearConstraintEstimator},
-                                       rho_views::Option{<:LinearConstraintEstimator},
-                                       sets::Option{<:UniverseSets},
+                                       mu_views::TD_Option{<:LinearConstraintEstimator},
+                                       var_views::TD_Option{<:VV_VecVV},
+                                       cvar_views::TD_Option{<:CVV_VecCVV},
+                                       sigma_views::TD_Option{<:LinearConstraintEstimator},
+                                       sk_views::TD_Option{<:LinearConstraintEstimator},
+                                       kt_views::TD_Option{<:LinearConstraintEstimator},
+                                       cov_views::TD_Option{<:LinearConstraintEstimator},
+                                       rho_views::TD_Option{<:LinearConstraintEstimator},
+                                       sets::TD_Option{<:UniverseSets},
                                        ds_opt::Option{<:ConditionalValueatRiskEntropyPooling},
                                        dm_opt::Option{<:OptimEntropyPooling},
                                        opt::NonCVaREP, diagnose::Option{<:Slv_VecSlv},
@@ -325,6 +328,12 @@ This prior has no exact incremental recursion, and it takes the online step by a
         if isa(diagnose, VecSlv)
             @argcheck(!isempty(diagnose), IsEmptyError("diagnose cannot be empty"))
         end
+        assert_time_dependent_substitution(MeucciEntropyPoolingPrior,
+                                           (; pe, mu_views, var_views, cvar_views,
+                                            sigma_views, sk_views, kt_views, cov_views,
+                                            rho_views, sets, ds_opt, dm_opt, opt, diagnose,
+                                            w, alg, cache, x_src),
+                                           time_dependent_field_defaults(MeucciEntropyPoolingPrior))
         return new{typeof(pe), typeof(mu_views), typeof(var_views), typeof(cvar_views),
                    typeof(sigma_views), typeof(sk_views), typeof(kt_views),
                    typeof(cov_views), typeof(rho_views), typeof(sets), typeof(ds_opt),
@@ -337,15 +346,15 @@ This prior has no exact incremental recursion, and it takes the online step by a
 end
 function MeucciEntropyPoolingPrior(;
                                    pe::AbstractLowOrderPriorEstimator_Asset_Factor_AssetFactor = EmpiricalPrior(),
-                                   mu_views::Option{<:LinearConstraintEstimator} = nothing,
-                                   var_views::Option{<:VV_VecVV} = nothing,
-                                   cvar_views::Option{<:CVV_VecCVV} = nothing,
-                                   sigma_views::Option{<:LinearConstraintEstimator} = nothing,
-                                   sk_views::Option{<:LinearConstraintEstimator} = nothing,
-                                   kt_views::Option{<:LinearConstraintEstimator} = nothing,
-                                   cov_views::Option{<:LinearConstraintEstimator} = nothing,
-                                   rho_views::Option{<:LinearConstraintEstimator} = nothing,
-                                   sets::Option{<:UniverseSets} = nothing,
+                                   mu_views::TD_Option{<:LinearConstraintEstimator} = nothing,
+                                   var_views::TD_Option{<:VV_VecVV} = nothing,
+                                   cvar_views::TD_Option{<:CVV_VecCVV} = nothing,
+                                   sigma_views::TD_Option{<:LinearConstraintEstimator} = nothing,
+                                   sk_views::TD_Option{<:LinearConstraintEstimator} = nothing,
+                                   kt_views::TD_Option{<:LinearConstraintEstimator} = nothing,
+                                   cov_views::TD_Option{<:LinearConstraintEstimator} = nothing,
+                                   rho_views::TD_Option{<:LinearConstraintEstimator} = nothing,
+                                   sets::TD_Option{<:UniverseSets} = nothing,
                                    ds_opt::Option{<:ConditionalValueatRiskEntropyPooling} = nothing,
                                    dm_opt::Option{<:OptimEntropyPooling} = nothing,
                                    opt::NonCVaREP = OptimEntropyPooling(),
@@ -357,6 +366,9 @@ function MeucciEntropyPoolingPrior(;
     return MeucciEntropyPoolingPrior(pe, mu_views, var_views, cvar_views, sigma_views,
                                      sk_views, kt_views, cov_views, rho_views, sets, ds_opt,
                                      dm_opt, opt, diagnose, w, alg, cache, x_src)
+end
+function time_dependent_field_defaults(::Type{<:MeucciEntropyPoolingPrior})::NamedTuple
+    return (; sets = NoDefault())
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -581,7 +593,7 @@ Where:
  3. Replace every group name by the assets of the group. Replace every `prior(...)` reference by the prior conditional value at risk at `alpha` under `w`, through [`replace_prior_views`](@ref).
  4. Turn the parsed views into the equality block `lcs`. Under `strict = false`, every row of the group can drop, and `lcs` is then `nothing`. The group then states no view, and the loop goes to the next group.
  5. Check that each row of `lcs` names one asset, and that each target is not negative.
- 6. For each row of the block, add the asset that it names to `cols`, its target to `B`, its level to `alphas` and its text to `eqns`. All the groups go into one search, because each level is only the divisor of the positive part of its own view.
+ 6. For each row of the block, add the asset that it names to `cols`, its target to `B` and its level to `alphas`. All the groups go into one search, because each level is only the divisor of the positive part of its own view.
  7. Read the worst realisation of every named asset on the support of `w` into `min_X`. Raise an error when a target is larger than it.
  8. Write each view whose target is at least `min_X * (1 - sqrt(eps))` as one row of the block `edge`. The row is `-sum(p[W]) <= -alpha`, where `W` holds the scenarios of the support at that loss. Keep the other views for the search.
  9. Select the search `d_opt` from the number of kept views. No kept view takes `nothing`. One kept view takes `ds_opt`, or a default [`ConditionalValueatRiskEntropyPooling`](@ref). More than one kept view takes `dm_opt`, or a default [`OptimEntropyPooling`](@ref) over `Optim.Fminbox`.
@@ -637,7 +649,6 @@ function ep_cvar_views_setup(cvar_views::CVV_VecCVV, pr::AbstractPriorResult,
     cols = Vector{Int}(undef, 0)
     B = Vector{eltype(X0)}(undef, 0)
     alphas = Vector{eltype(X0)}(undef, 0)
-    eqns = Vector{String}(undef, 0)
     for cvar_view in cvar_views
         @argcheck(isnothing(cvar_view.alg),
                   ArgumentError("The recursive CVaR route of `MeucciEntropyPoolingPrior` writes no constraint formulation, so a view group carrying `alg` has nothing to apply it to. Leave `alg` as `nothing`, or use `EntropyPoolingPrior`."))
@@ -649,7 +660,7 @@ function ep_cvar_views_setup(cvar_views::CVV_VecCVV, pr::AbstractPriorResult,
         views = parse_equation(cvar_view.views.val; ops1 = ("==",), ops2 = (:call, :(==)),
                                datatype = eltype(X0))
         views = replace_group_by_assets(views, sets, false, true, false; ledger = ledger)
-        views = replace_prior_views(views, pr, sets, :cvar, alpha, w; strict = strict)
+        views = replace_prior_views(views, pr, sets, :cvar, alpha, w)
         lcs = get_linear_constraints(views, sets; datatype = eltype(X0), strict = strict,
                                      ledger = ledger)
         #! Under `strict = false` a view that names no asset is warned about and dropped,
@@ -663,15 +674,11 @@ function ep_cvar_views_setup(cvar_views::CVV_VecCVV, pr::AbstractPriorResult,
         @argcheck(!any(x -> x < zero(eltype(x)), lcs.A_eq .* lcs.B_eq),
                   DomainError(views,
                               "A `cvar_view` states a loss magnitude, so its target is non-negative, and one of these is negative:\n$(views)"))
-        if !isa(views, AbstractVector)
-            views = [views]
-        end
         for i in axes(lcs.A_eq, 1)
             j = findfirst(!iszero, view(lcs.A_eq, i, :))
             push!(cols, j)
             push!(B, lcs.B_eq[i] / lcs.A_eq[i, j])
             push!(alphas, alpha)
-            push!(eqns, views[i].eqn)
         end
     end
     #! Every group dropped every row, so there is no value at risk to search over. `nothing`
@@ -688,8 +695,8 @@ function ep_cvar_views_setup(cvar_views::CVV_VecCVV, pr::AbstractPriorResult,
     invalid = B .> min_X
     if any(invalid)
         msg = "The following views are too extreme, the maximum viable view for a given asset is its worst realisation:"
-        for (v, m) in zip(eqns[invalid], min_X[invalid])
-            msg *= "\n$v\t(> $m)."
+        for (j, b, m) in zip(cols[invalid], B[invalid], min_X[invalid])
+            msg *= "\n$(sets.dict[sets.xkey][j]) == $b\t(> $m)."
         end
         msg *= "\nPlease lower the views or use a different prior with fatter tails."
         throw(DomainError(B[invalid], msg))
@@ -973,7 +980,7 @@ Compute the entropy pooling prior moments of the asset returns.
 
 # Algorithm
 
- 1. Orient `X` and `F` to observations by assets with [`dims_oriented`](@ref), so every step below reads one observation in each row. Orient the keywords with [`dims_oriented_keywords`](@ref).
+ 1. Set each [`TimeDependent`](@ref) schedule that a fold loop did not resolve to its value outside every fold loop, with [`reset_time_dependent_fit`](@ref). Inside a fold, that function refuses such a schedule. Then orient `X` and `F` to observations by assets with [`dims_oriented`](@ref), so every step below reads one observation in each row. Orient the keywords with [`dims_oriented_keywords`](@ref).
  2. When `pe.sets` is set, check that the length of its asset universe is equal to the number of columns of `X`, with [`assert_ep_views_axis`](@ref).
  3. When `pe.w` has no entry above zero, see [`has_positive_weight`](@ref), no scenario carries a prior probability, so the fit has no value. Return the `NaN` estimate with [`warned_no_asset_prior`](@ref), which names the cause, as a weighted moment fit does, see [`fit_observation_weights`](@ref). A solve over the result falls back.
  4. Dispatch on `pe.alg` through [`ep_prior`](@ref), and return the [`LowOrderPrior`](@ref) that it makes.
@@ -1007,6 +1014,7 @@ Compute the entropy pooling prior moments of the asset returns.
 function prior(pe::MeucciEntropyPoolingPrior, X::MatNum, F::Option{<:MatNum} = nothing,
                pnl::Option{<:AssetPanel} = nothing; dims::Int = 1, strict::Bool = false,
                kwargs...)
+    pe = reset_time_dependent_fit(pe)
     X, F = dims_oriented(dims, X, F)
     kwargs = dims_oriented_keywords(dims; kwargs...)
     assert_ep_views_axis(pe.sets, X)

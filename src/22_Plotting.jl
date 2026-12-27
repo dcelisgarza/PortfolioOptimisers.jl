@@ -1895,8 +1895,8 @@ function plot_efficient_frontier end
     plot_performance_summary(ps::PerformanceSummaryResult; kwargs...) -> Plot
     plot_performance_summary(x::Union{AbstractArray, OptimisationResult,
                                       AbstractPredictionResult}, args...;
-                             ppy, alpha, compound, rf, measures, benchmark, names,
-                             strict, kwargs...) -> Plot
+                             ppy, alpha, compound, rf, measures, benchmark, constant,
+                             names, strict, kwargs...) -> Plot
 
 Plot the performance statistics of one or more portfolios as bars, blue at a value of zero or more and red below it.
 
@@ -1928,7 +1928,7 @@ Where:
 
   - `ps`: The summary to draw.
   - `x`, `args...`: The arguments of [`performance_summary`](@ref): a series, weights and returns, an optimisation result and its returns, a prediction, a population, or a vector of candidates.
-  - `ppy`, `alpha`, `compound`, `rf`, `measures`, `benchmark`, `names`, `strict`: The keywords of [`performance_summary`](@ref).
+  - `ppy`, `alpha`, `compound`, `rf`, `measures`, `benchmark`, `constant`, `names`, `strict`: The keywords of [`performance_summary`](@ref).
 
 # Validation
 
@@ -3350,6 +3350,7 @@ end
         step::Integer = 21,
         weighting = BenchmarkWeightMetric(),
         coverage_weighting = RegressionWeightMetric(),
+        constant::AbstractConstantSeriesRule = PriceRatioRoundOff(),
         kwargs...
     ) -> Plot
     plot_factor_model_summary(pr::AbstractPriorResult; kwargs...) -> Plot
@@ -3371,6 +3372,7 @@ The columns are not on one scale, and the figure rescales none of them. Read a c
   - `step`: Number of observations between the two cross-sections the stability reads.
   - `weighting`: The [`AbstractOrthogonalityMetric`](@ref) the stability reads.
   - `coverage_weighting`: The [`AbstractOrthogonalityMetric`](@ref) whose positive weights are the universe of the coverage.
+  - $(arg_dict[:constant_series])
   - `kwargs...`: Additional keyword arguments passed to the plotting backend.
 
 # Validation
@@ -3833,6 +3835,8 @@ function plot_forecast_calibration end
         w::Option{<:MatNum} = nothing;
         n::Integer = 10,
         min_count::Integer = fe.min_count,
+        mt::AbstractMeanTestEstimator = WildBootstrapMeanTest(),
+        constant::AbstractConstantSeriesRule = PriceRatioRoundOff(),
         kwargs...
     ) -> Plot
     plot_forecast_ic_by_holding_period(
@@ -3842,6 +3846,8 @@ function plot_forecast_calibration end
         weighting = nothing,
         n::Integer = 10,
         min_count::Integer = fe.min_count,
+        mt::AbstractMeanTestEstimator = WildBootstrapMeanTest(),
+        constant::AbstractConstantSeriesRule = PriceRatioRoundOff(),
         kwargs...
     ) -> Plot
 
@@ -3863,6 +3869,8 @@ The figure takes the evaluation and not the block, for the reason [`plot_forecas
   - `weighting`: A member of [`AbstractOrthogonalityMetric`](@ref), or `nothing` for equal weights. It names the weight history the block is read with.
   - `n`: Number of holding periods the table reaches.
   - `min_count`: Least number of assets a cross-section needs before a statistic of it is reported. It also chooses the dates that every row of the table is read on.
+  - `mt`: The Mean Test of the table. The figure draws no figure of the test, so a cheaper test draws the same lines.
+  - $(arg_dict[:constant_series]) No column that the figure draws reads it.
   - `kwargs...`: Additional keyword arguments passed to the plotting backend.
 
 # Validation
@@ -3889,6 +3897,8 @@ function plot_forecast_ic_by_holding_period end
         n::Integer = 10,
         min_count::Integer = fe.min_count,
         ppy::Number = fe.ppy,
+        mt::AbstractMeanTestEstimator = WildBootstrapMeanTest(),
+        constant::AbstractConstantSeriesRule = PriceRatioRoundOff(),
         kwargs...
     ) -> Plot
     plot_forecast_portfolio_by_holding_period(
@@ -3899,6 +3909,8 @@ function plot_forecast_ic_by_holding_period end
         n::Integer = 10,
         min_count::Integer = fe.min_count,
         ppy::Number = fe.ppy,
+        mt::AbstractMeanTestEstimator = WildBootstrapMeanTest(),
+        constant::AbstractConstantSeriesRule = PriceRatioRoundOff(),
         kwargs...
     ) -> Plot
 
@@ -3923,6 +3935,8 @@ The figure takes the evaluation and not the block, for the reason [`plot_forecas
   - `n`: Number of holding periods the table reaches.
   - `min_count`: Least number of assets a cross-section needs before a statistic of it is reported. It also chooses the dates that every row of the table is read on.
   - $(arg_dict[:fe_table_ppy])
+  - `mt`: The Mean Test of the table. The figure draws no figure of the test, so a cheaper test draws the same lines.
+  - $(arg_dict[:constant_series])
   - `kwargs...`: Additional keyword arguments passed to the plotting backend.
 
 # Validation
@@ -3948,6 +3962,8 @@ function plot_forecast_portfolio_by_holding_period end
         w::Option{<:MatNum} = nothing;
         n::Integer = 10,
         min_count::Integer = fe.min_count,
+        mt::AbstractMeanTestEstimator = WildBootstrapMeanTest(),
+        constant::AbstractConstantSeriesRule = PriceRatioRoundOff(),
         kwargs...
     ) -> Plot
     plot_forecast_ic_decay(
@@ -3957,6 +3973,8 @@ function plot_forecast_portfolio_by_holding_period end
         weighting = nothing,
         n::Integer = 10,
         min_count::Integer = fe.min_count,
+        mt::AbstractMeanTestEstimator = WildBootstrapMeanTest(),
+        constant::AbstractConstantSeriesRule = PriceRatioRoundOff(),
         kwargs...
     ) -> Plot
 
@@ -3978,6 +3996,8 @@ The figure takes the evaluation and not the block, for the reason [`plot_forecas
   - `weighting`: A member of [`AbstractOrthogonalityMetric`](@ref), or `nothing` for equal weights. It names the weight history the block is read with.
   - `n`: Number of forward windows the table reaches.
   - `min_count`: Least number of assets a cross-section needs before a statistic of it is reported. It also chooses the dates that every row of the table is read on.
+  - `mt`: The Mean Test of the table. The figure draws no figure of the test, so a cheaper test draws the same lines.
+  - $(arg_dict[:constant_series]) No column that the figure draws reads it.
   - `kwargs...`: Additional keyword arguments passed to the plotting backend.
 
 # Validation
@@ -4004,6 +4024,8 @@ function plot_forecast_ic_decay end
         n::Integer = 10,
         min_count::Integer = fe.min_count,
         ppy::Number = fe.ppy,
+        mt::AbstractMeanTestEstimator = WildBootstrapMeanTest(),
+        constant::AbstractConstantSeriesRule = PriceRatioRoundOff(),
         kwargs...
     ) -> Plot
     plot_forecast_portfolio_decay(
@@ -4014,6 +4036,8 @@ function plot_forecast_ic_decay end
         n::Integer = 10,
         min_count::Integer = fe.min_count,
         ppy::Number = fe.ppy,
+        mt::AbstractMeanTestEstimator = WildBootstrapMeanTest(),
+        constant::AbstractConstantSeriesRule = PriceRatioRoundOff(),
         kwargs...
     ) -> Plot
 
@@ -4038,6 +4062,8 @@ The figure takes the evaluation and not the block, for the reason [`plot_forecas
   - `n`: Number of forward windows the table reaches.
   - `min_count`: Least number of assets a cross-section needs before a statistic of it is reported. It also chooses the dates that every row of the table is read on.
   - $(arg_dict[:fe_table_ppy])
+  - `mt`: The Mean Test of the table. The figure draws no figure of the test, so a cheaper test draws the same lines.
+  - $(arg_dict[:constant_series])
   - `kwargs...`: Additional keyword arguments passed to the plotting backend.
 
 # Validation
@@ -4124,18 +4150,26 @@ function plot_forecast_factor_correlation end
     plot_forecast_evaluation_summary(
         fes::AbstractVector{<:ForecastEvaluationResult},
         w::Option{<:MatNum} = nothing;
+        align::Bool = false,
+        paired::Bool = true,
         names = nothing,
         bins::Integer = 10,
         quantiles = nothing,
+        mt::AbstractMeanTestEstimator = WildBootstrapMeanTest(),
+        constant::AbstractConstantSeriesRule = PriceRatioRoundOff(),
         kwargs...
     ) -> Plot
     plot_forecast_evaluation_summary(
         fes::AbstractVector{<:ForecastEvaluationResult},
         csfm::CrossSectionalFactorModel;
         weighting = nothing,
+        align::Bool = false,
+        paired::Bool = true,
         names = nothing,
         bins::Integer = 10,
         quantiles = nothing,
+        mt::AbstractMeanTestEstimator = WildBootstrapMeanTest(),
+        constant::AbstractConstantSeriesRule = PriceRatioRoundOff(),
         kwargs...
     ) -> Plot
     plot_forecast_evaluation_summary(
@@ -4155,7 +4189,7 @@ The figure draws the ten headline columns of the summary, with the statistic on 
 
 The quantile spread block is drawn when the summary carries one, as one bar group per quantile, and each group is the Sharpe ratio of that spread; the other columns of the block are not drawn. A summary built with no quantile carries the block as `nothing`, and then the block is **not drawn** and the title says so.
 
-The methods that summarise do not align the evaluations, so a set of evaluations on different dates raises. Align them first with [`forecast_evaluation_align`](@ref), or summarise them with [`forecast_evaluation_summary`](@ref) under `align = true` and draw the summary.
+The methods that summarise take the keywords of [`forecast_evaluation_summary`](@ref) and pass them on, and every other keyword goes to the chart. A set of evaluations on different dates raises, unless `align = true` puts them on the dates that they share. Under `paired = false` the figure is a listing: a difference between two bars of one group is not a difference in skill.
 
 The columns carry several units, so the axis is labelled `Value` and read group by group. The columns the summary carries that this figure does not draw are read off the Result, which prints all of them.
 
@@ -4167,9 +4201,13 @@ The columns carry several units, so the axis is labelled `Value` and read group 
   - `w`: Cross-sectional weight history `observations × assets`, on the axis of the forecasts, or `nothing` for equal weights.
   - `csfm`: A cross-sectional factor model block, whose weight history `weighting` names.
   - `weighting`: A member of [`AbstractOrthogonalityMetric`](@ref), or `nothing` for equal weights. It names the weight history the block is read with.
+  - `align`: Whether to put the evaluations on the grid they share before the summary reads them.
+  - `paired`: Whether the summary is a comparison, which refuses evaluations that are not comparable. Under `false` it is a listing, with no check.
   - `names`: One name per evaluation, or `nothing` to number them.
   - `bins`: Number of quantile bins the calibration curve cuts.
   - `quantiles`: Tail fractions the quantile spreads are cut at, each in `(0, 0.5]`, or `nothing` for none.
+  - `mt`: The Mean Test of the summary. The figure draws no figure of the test, so a cheaper test draws the same bars.
+  - $(arg_dict[:constant_series])
   - `kwargs...`: Additional keyword arguments passed to the plotting backend.
 
 # Validation

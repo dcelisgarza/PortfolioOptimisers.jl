@@ -851,7 +851,7 @@ function merge_states(a::SimpleVarianceState, b::SimpleVarianceState)
     end
     return SimpleVarianceState(a.n + b.n, mu, M,
                                CoverageCounts(nu, nothing, copy(cb.active),
-                                              coverage_merge_stale(ca, cb, b.n)))
+                                              coverage_merge_stale(ca, cb, b.n), nothing))
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -1344,15 +1344,15 @@ function simple_variance_count(::Nothing, corrected::Bool, f::AbstractVector{Boo
 end
 function simple_variance_count(w::StatsBase.FrequencyWeights, corrected::Bool,
                                f::AbstractVector{Bool})
-    wf = all(f) ? w : w[f]
-    n = sum(wf)
+    wf = observed_weights(w, f)
+    n = observation_weight_count(wf, length(wf))
     return VarianceCount(n, inv(weighted_moment_correction(wf, corrected)))
 end
 function simple_variance_count(w::StatsBase.AbstractWeights, corrected::Bool,
                                f::AbstractVector{Bool})
-    wf = all(f) ? w : w[f]
+    wf = observed_weights(w, f)
     s = sum(wf)
-    n = s^2 / sum(abs2, wf)
+    n = weight_observation_count(KishObservationCount(), wf)
     return VarianceCount(n, n / (s * weighted_moment_correction(wf, corrected)))
 end
 # Each column reads its finite rows with their weights, through `observed_sample`, so a dynamic

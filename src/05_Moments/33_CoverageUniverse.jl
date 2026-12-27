@@ -1150,9 +1150,12 @@ function panel_moment_masks(pnl::AssetPanel)
     return pnl.amsk, pnl.emsk
 end
 """
-    coverage_series_frame(X::MatNum, pnl::Option{<:AssetPanel}) -> Tuple
+    coverage_series_frame(X::MatNum, pnl::Option{<:AssetPanel},
+                          active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing) -> Tuple
 
 Allocate the `NaN` frame of a point-in-time variance series, and read the active mask that the series pairs with `X` row by row.
+
+A caller can give the active mask as a keyword beside the panel. The series then reads the keyword in the place of the active mask of the panel, as the panel method of `var` does.
 
 Row `t` of the series is a fit on rows `1` to `t` of `X` and of the active mask, so the series pairs the two by position, and the mask must have the size of `X`. [`coverage_mask`](@ref) pairs no rows, and it lets the two observation axes differ.
 
@@ -1160,18 +1163,19 @@ A variance divides, so the frame takes the element type of `X`. A `Float32` samp
 
 # Algorithm
 
- 1. Read `amsk`, the active mask of `pnl`, with [`panel_moment_masks`](@ref).
- 2. Check that `amsk` has the size of `X` when the panel carries one.
+ 1. Take `active_mask` as `amsk`. When it is `nothing`, read the active mask of `pnl` with [`panel_moment_masks`](@ref).
+ 2. Check that `amsk` has the size of `X` when it is not `nothing`.
  3. Allocate an array of the size of `X` with the element type `eltype(X)`, and give it to [`coverage_nan_frame`](@ref), which refuses a type with no `NaN` and returns `val`, the array filled with `NaN`.
 
 # Arguments
 
   - `X`: Returns matrix, already oriented to `observations × assets`.
   - $(arg_dict[:pnl_moment])
+  - `active_mask`: The active mask that the caller gives as a keyword, already oriented to `observations × assets`, or `nothing`.
 
 # Validation
 
-  - The active mask of `pnl` must have the size of `X`.
+  - The active mask that the series reads must have the size of `X`.
   - $(val_dict[:nan_frame])
 
 # Returns
@@ -1183,10 +1187,11 @@ A variance divides, so the frame takes the element type of `X`. A `Float32` samp
   - [`variance_series`](@ref)
   - [`panel_moment_masks`](@ref)
 """
-function coverage_series_frame(X::MatNum, pnl::Option{<:AssetPanel})
-    amsk, _ = panel_moment_masks(pnl)
+function coverage_series_frame(X::MatNum, pnl::Option{<:AssetPanel},
+                               active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing)
+    amsk = isnothing(active_mask) ? first(panel_moment_masks(pnl)) : active_mask
     @argcheck(isnothing(amsk) || size(amsk) == size(X),
-              DimensionMismatch("a variance series pairs row t of the active mask of the Asset Panel with row t of the returns matrix, so the two must be the same size, got $(size(X)) for X, oriented to observations × assets, against $(isnothing(amsk) ? nothing : size(amsk)) for pnl.amsk"))
+              DimensionMismatch("a variance series pairs row t of the active mask with row t of the returns matrix, so the two must be the same size, got $(size(X)) for X, oriented to observations × assets, against $(isnothing(amsk) ? nothing : size(amsk)) for the active mask, which is the keyword `active_mask` or `pnl.amsk`"))
     val = coverage_nan_frame(similar(X, eltype(X), size(X)))
     return val, amsk
 end
@@ -1207,7 +1212,7 @@ A matrix call of a prior gives the active mask as the `active_mask` keyword, wit
 
 # Algorithm
 
- 1. Reduce `X` to its Coverage Universe with [`coverage_keyword_reduction`](@ref), which reads `active_mask` in the place of the active mask of `pnl` when the caller gives one. The per-asset keywords `iv` and `ivpa` take the same slice, and a gap in `iv` narrows the Coverage Universe when the estimator tree reads the surface, see [`reads_implied_volatility`](@ref).
+ 1. Reduce `X` to its Coverage Universe with [`coverage_keyword_reduction`](@ref), which reads `active_mask` in the place of the active mask of `pnl` when the caller gives one. The per-asset keywords `iv`, `ivpa` and `groups` take the same slice, and a gap in `iv` narrows the Coverage Universe when the estimator tree reads the surface, see [`reads_implied_volatility`](@ref).
  2. Call the plain estimator on the clean block, with the caller's `dims` and the reduced keywords. Every column of the block is active at every row, so the method does not pass `active_mask` on.
  3. Expand the result with [`expand_moment`](@ref).
 
@@ -1365,11 +1370,11 @@ A [`PortfolioOptimisersCovariance`](@ref), a [`CorrelationCovariance`](@ref) and
 
  1. An estimator that reads a Panel Field, by [`reads_panel_fields`](@ref), needs the panel at each row. Return the refit of [`expanding_panel_series`](@ref).
  2. Orient `X` to `observations × assets` with [`dims_oriented`](@ref), and the keywords with [`dims_oriented_keywords`](@ref).
- 3. Allocate `val`, the `NaN` frame, and read `amsk`, the active mask, with [`coverage_series_frame`](@ref). The keyword `active_mask`, when the caller gives one, takes the place of `amsk`, as in one fit.
- 4. For each observation `t`, take `Xt`, rows `1` to `t` of `X`, and cut the keywords to the same rows with [`windowed_keywords`](@ref).
- 5. Set `cmsk` to the assets whose returns are finite at every row of `Xt` and, when `amsk` is not `nothing`, whose entries of `amsk` are `true` at every one of those rows. When the estimator reads the implied volatilities `iv`, they must be finite at those rows too. [`coverage_keyword_flags`](@ref) states the rule.
- 6. Skip row `t` when `cmsk` holds no asset, so the whole row keeps its `NaN`. In a call with `groups`, skip it also when a part of the estimator has no fit there, see [`parts_fit`](@ref).
- 7. Otherwise slice `Xt` and the keywords to `cmsk` with [`coverage_keyword_columns`](@ref). Fit the variance of the estimator on them, and write it into the entries `cmsk` of row `t` of `val`. The fit reads the observation weights of the estimator at rows `1` to `t`, cut with [`obs_weights_view`](@ref).
+ 3. Allocate `val`, the `NaN` frame, and read `amsk`, the active mask, with [`coverage_series_frame`](@ref). A given keyword `active_mask` takes the place of the active mask of `pnl`.
+ 4. For each observation `t`, take `Xt`, rows `1` to `t` of `X`.
+ 5. Set `cmsk` to the assets that `Xt` covers, with [`coverage_flags`](@ref). The returns of such an asset are finite at every row of `Xt`. When `amsk` is not `nothing`, its entries of `amsk` are `true` at every one of those rows.
+ 6. Skip row `t` when `cmsk` holds no asset, so the whole row keeps its `NaN`.
+ 7. Otherwise fit the variance of the estimator on the columns `cmsk` of `Xt`, and write it into the entries `cmsk` of row `t` of `val`. The fit reads the observation weights of the estimator at rows `1` to `t`, cut with [`obs_weights_view`](@ref). [`windowed_keywords`](@ref) cuts the keywords of the call to the same rows. [`coverage_keyword_columns`](@ref) cuts them to the columns `cmsk`.
  8. Return `val`, transposed when `dims == 2`.
 
 # Mathematical definition
@@ -1399,7 +1404,7 @@ Where:
 
   - $(val_dict[:dims])
   - $(val_dict[:nan_frame]) The series writes its frame before its first row, so it needs this type for every sample, with or without a gap.
-  - The active mask of `pnl` must have the size of the oriented `X`.
+  - The active mask that the series reads must have the size of the oriented `X`.
   - Each condition that [`assert_keyword_rows`](@ref) refuses.
 
 # Returns
@@ -1425,67 +1430,6 @@ end
 function variance_series(ce::StatsBase.CovarianceEstimator, X::MatNum,
                          pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)
     return variance_series(library_covariance_estimator(ce), X, pnl; dims = dims, kwargs...)
-end
-"""
-    covers_an_asset(est::StatsBase.CovarianceEstimator, X::MatNum, pnl::Option{<:AssetPanel};
-                    dims::Int = 1, active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
-                    kwargs...) -> Bool
-    covers_an_asset(est::Union{WindowedVariance, WindowedCovariance}, X::MatNum,
-                    pnl::Option{<:AssetPanel}; dims::Int = 1, iv::Option{<:MatNum} = nothing,
-                    kwargs...) -> Bool
-    covers_an_asset(est::PortfolioOptimisersCovariance, X::MatNum, pnl::Option{<:AssetPanel};
-                    kwargs...) -> Bool
-    covers_an_asset(est::CorrelationCovariance, X::MatNum, pnl::Option{<:AssetPanel};
-                    kwargs...) -> Bool
-    covers_an_asset(est::GeodesicShrinkageCovariance, X::MatNum, pnl::Option{<:AssetPanel};
-                    kwargs...) -> Bool
-    covers_an_asset(est::ImpliedVolatility, X::MatNum, pnl::Option{<:AssetPanel};
-                    dims::Int = 1, active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
-                    kwargs...) -> Bool
-    covers_an_asset(est::BlockDiagonalCovariance, X::MatNum, pnl::Option{<:AssetPanel};
-                    dims::Int = 1, groups::Option{<:AbstractVecOrMat{<:Integer}} = nothing,
-                    kwargs...) -> Bool
-
-Answer whether the panel method of `Statistics.cov` of `est` can fit the window `X`, where a plain estimator refuses a window that covers no asset.
-
-[`fits_a_variance`](@ref) reads the answer for a variance series, so the series writes a `NaN` row for such a window and does not raise. The answer follows the panel method of `cov`, so it is the rule of [`coverage_mask`](@ref) on the window that the innermost plain estimator fits:
-
-  - A mask-aware estimator, by [`reads_active_mask`](@ref), reads the window itself, so the answer is `true`.
-  - A plain estimator reads the window as [`coverage_keyword_reduction`](@ref) does. The answer is `true` when [`coverage_keyword_flags`](@ref) flags an asset. In a call with `groups`, each covariance or expected returns estimator that it holds, and that the fit reads, must also have a fit on those assets. [`parts_fit`](@ref) states the rule and its exceptions. A [`Covariance`](@ref), a [`GeneralCovariance`](@ref) and an [`ImpliedVolatility`](@ref) over a [`BlockDiagonalCovariance`](@ref) are examples.
-  - A [`WindowedVariance`](@ref) or a [`WindowedCovariance`](@ref) cuts `X`, `pnl`, `iv` and the masks to its window, as its panel method of `cov` does, and asks its inner estimator.
-  - A [`PortfolioOptimisersCovariance`](@ref), a [`CorrelationCovariance`](@ref) and a [`GeodesicShrinkageCovariance`](@ref) give the window to their inner estimator without change, so they ask it.
-  - An [`ImpliedVolatility`](@ref) is a plain estimator. When its inner estimator reads a Panel Field, by [`reads_panel_fields`](@ref), it asks that estimator on the covered assets, with their part of the panel.
-  - A [`BlockDiagonalCovariance`](@ref) asks its inner estimator too. With `links = nothing`, the answer is `false` when no asset has a Known Group at the last observation, because the fit throws there.
-
-# Arguments
-
-  - `est`: The variance estimator.
-  - $(arg_dict[:X])
-  - $(arg_dict[:pnl_moment])
-  - $(arg_dict[:dims])
-  - $(arg_dict[:cvg_active_mask])
-  - `iv`: Implied volatility surface of the window, or `nothing`.
-  - $(arg_dict[:known_group_codes])
-  - `kwargs...`: The other keywords of the fit.
-
-# Returns
-
-  - `flag::Bool`: `true` when the fit has an asset to fit.
-
-# Related
-
-  - [`fits_a_variance`](@ref)
-  - [`parts_fit`](@ref)
-  - [`panel_series_row`](@ref)
-  - [`coverage_flags`](@ref)
-  - [`reads_active_mask`](@ref)
-"""
-function covers_an_asset(est::StatsBase.CovarianceEstimator, X::MatNum,
-                         pnl::Option{<:AssetPanel}; dims::Int = 1,
-                         active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
-    return reads_active_mask(est) ||
-           parts_fit(est, coverage_keyword_flags(est, X, pnl, dims, active_mask; kwargs...),
-                     X, dims; kwargs...)
 end
 """
     coverage_panel_moment(f, est, cvg, X, pnl, expand; dims::Int = 1, kwargs...)
@@ -1714,7 +1658,7 @@ It fits each window over the whole universe, and does not reduce it to its own C
 # Algorithm
 
  1. Orient `X` to `observations × assets` with [`dims_oriented`](@ref), and the keywords with [`dims_oriented_keywords`](@ref).
- 2. Allocate `val`, the `NaN` frame, and read `amsk`, the active mask, with [`coverage_series_frame`](@ref). The active mask of an Asset Panel is `observations × assets` already.
+ 2. Allocate `val`, the `NaN` frame, and read `amsk`, the active mask, with [`coverage_series_frame`](@ref). A given keyword `active_mask` takes the place of the active mask of `pnl`, as in the panel method of `var`. The active mask of an Asset Panel is `observations × assets` already.
  3. For each observation `t`, fit the variance of the estimator on rows `1` to `t` of `X`, with rows `1` to `t` of `amsk` as its active mask, and write it into row `t` of `val`. Cut the keywords to the same rows with [`windowed_keywords`](@ref). The fit reads the observation weights of the estimator at the same rows, cut with [`obs_weights_view`](@ref).
  4. Return `val`, transposed when `dims == 2`.
 
@@ -1724,12 +1668,12 @@ It fits each window over the whole universe, and does not reduce it to its own C
   - $(arg_dict[:X])
   - $(arg_dict[:pnl_moment])
   - $(arg_dict[:dims])
-  - `kwargs...`: Additional keyword arguments passed to the estimator.
+  - `kwargs...`: Additional keyword arguments passed to the estimator. `active_mask` is one of them, in the orientation of `X`.
 
 # Validation
 
   - $(val_dict[:dims])
-  - The active mask of `pnl` must have the size of the oriented `X`.
+  - The active mask that the series reads must have the size of the oriented `X`.
   - Each condition that [`assert_keyword_rows`](@ref) refuses.
 
 # Returns
@@ -1739,6 +1683,7 @@ It fits each window over the whole universe, and does not reduce it to its own C
 # Related
 
   - [`coverage_series_frame`](@ref)
+  - [`dims_oriented_keywords`](@ref)
   - [`CoveragePolicy`](@ref)
   - [`Covariance`](@ref)
   - [`SimpleVariance`](@ref)
@@ -1749,7 +1694,10 @@ function variance_series(ce::Union{Covariance{<:Any, <:Any, <:Any, <:Any, <:Cove
     X = dims_oriented(dims, X)
     kw = dims_oriented_keywords(dims; kwargs...)
     assert_keyword_rows(X, 1; kw...)
-    val, amsk = coverage_series_frame(X, pnl)
+    val, amsk = coverage_series_frame(X, pnl, get(kw, :active_mask, nothing))
+    # A stated `nothing` turns the mask of the panel off, as it does in the panel method of `var`.
+    amsk = get(kw, :active_mask, amsk)
+    kw = Base.structdiff(kw, NamedTuple{(:active_mask,)})
     for t in axes(X, 1)
         val[t, :] = vec(Statistics.var(obs_weights_view(ce, 1:t), view(X, 1:t, :); dims = 1,
                                        active_mask = windowed_rows(amsk, 1:t, 1),
@@ -1767,6 +1715,7 @@ end
     coverage_floor(ce::Covariance)
     coverage_floor(ce::Union{PortfolioOptimisersCovariance, CorrelationCovariance})
     coverage_floor(ce::GeodesicShrinkageCovariance)
+    coverage_floor(ce::GraphicalLassoCovariance)
     coverage_floor(ce::BlockDiagonalCovariance)
     coverage_floor(a::Nothing, b::Nothing)
     coverage_floor(a::Nothing, b::Real)

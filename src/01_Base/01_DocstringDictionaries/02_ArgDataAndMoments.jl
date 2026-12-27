@@ -38,6 +38,7 @@ unique_key_dict!(arg_dict, :arg_dict,
                  :cvg => "`cvg`: Optional [`CoveragePolicy`](@ref). `nothing` selects the reduce-and-expand path of the Coverage Universe. On that path, an asset that is not finite or not active at an observation of the window is `NaN` in all of the result. A policy replaces that path with available-case estimation. The fit of each cell reads the observations at which all the assets of that cell are finite and active, and each cell has its own denominator. An asset is in the result where [`admits`](@ref) admits it.",
                  :ddof_centre => "`ddof`: Degrees of freedom that a fitted centre takes from the sample of the inner estimator. A given centre takes none, and an inner estimator that does not read the count of an estimated mean does not read it.",#
                  :pf_cvg => "`cvg`: Optional [`CoverageCounts`](@ref), the per-cell denominators and the per-asset records of an available-case fold. It is `nothing` when the estimator holds no [`CoveragePolicy`](@ref), so the plain state costs nothing.",
+                 :cvg_shared => "`shared`: Running sum of the squared deviations of each asset over the observations that it shares with each other asset. A `Ref` holds the matrix, and the fold writes it in place. The entry `[i, j]` holds the sum of asset `i` over the observations of the pair, about its mean over them. The `Ref` holds `nothing` while every asset has the same observations, because each entry is then the diagonal of the co-moment accumulator. The field is `nothing` under [`OwnRowVariance`](@ref), and in the state of a mean or a variance, which has no pairs.",
                  :corrected => "`corrected`: If `true`, the estimator applies the Bessel correction. `Statistics` or `StatsBase` applies it, with the divisor that each weight type defines.",#
                  :mutgt => "`tgt`: Shrinkage target.",#
                  :mu_intensity => "`intensity`: The rule that sets the interval of the shrinkage intensity. It is a member of [`AbstractShrunkExpectedReturnsIntensity`](@ref), or `nothing` for no clamp. `nothing` keeps the shrinkage and uses the raw intensity of the formula.",#
@@ -243,6 +244,7 @@ unique_key_dict!(arg_dict, :arg_dict,
                  :wfalg => "`alg`: Weight finaliser error formulation algorithm.",#
                  :wfnorm => "`alg`: Norm of the deviation from the target weights. The programme bounds the norm itself and does not divide it, so the `ddof` of the norm has no effect.",#
                  :wfdev => "`dev`: Whether the deviation is relative to the target weights or absolute.",#
+                 :wfpen => "`pen`: Place of the Objective Penalty in the limit at a risk of exactly zero. The default gives the exact limit.",#
                  :res_retcode => "`res`: Optional result or message from the solver.",#
                  :N_msc => "`N`: Number of evenly spaced values of `gamma` the monotonic Schur complement scans for its turning point, both ends included.",#
                  :alpha_dirichlet => "`alpha`: Dirichlet concentration parameter.",#
@@ -271,6 +273,8 @@ unique_key_dict!(arg_dict, :arg_dict,
                  # The factor attribution.
                  :unknown_att => "`unknown`: Rule for an entry the factor model does not state, and for the variance split of a Leverage-One Pair, a subtype of [`AbstractUnknownEntryRule`](@ref). [`EntrywiseUnknown`](@ref) gives `NaN` for every number that reads one, [`ZeroUnknown`](@ref) reads it as zero, and [`KindwiseUnknown`](@ref) applies one rule to each kind.",#
                  :trim_att => "`trim`: Whether a static loadings matrix drops the first `lag` observations, as an exposure history with the same lag does. A static matrix reads every observation otherwise.",#
+                 # The spread of a return series.
+                 :constant_series => "`constant`: Rule that decides when a return series is constant to round-off, a subtype of [`AbstractConstantSeriesRule`](@ref). A constant series has a volatility of zero, so it has no Sharpe ratio. [`PriceRatioRoundOff`](@ref), the default, allows each return the round-off of one price ratio. [`EntryCountRoundOff`](@ref) allows that round-off times the number of entries.",#
                  # The robust covariance estimators.
                  :rob_me => "`me`: Optional expected returns estimator that fixes the centre of the robust fit. If `nothing`, the fit estimates its own robust location.",#
                  :rob_q => "`q`: Probability of the cut-off of the squared distance above which an observation is an outlier, `0 < q < 1`. See [`robust_outliers`](@ref).",#
@@ -310,7 +314,7 @@ unique_key_dict!(arg_dict, :arg_dict,
                  :mcd_shr => "`shr`: Optional shrinkage of the scatter of each subset, a [`MinimumCovarianceDeterminantShrinkage`](@ref). If `nothing`, the scatter is not shrunk.",#
                  :tyler_shr => "`shr`: Optional shrinkage of the shape, a [`TylerShrinkage`](@ref). If `nothing`, the shape is not shrunk.",#
                  :tyler_share_test => "`share_test`: Test that reads whether a subspace through a fixed centre holds too much weight for the shape, a subtype of [`AbstractSubspaceShareTest`](@ref). [`LineShareTest`](@ref) reads the lines, and [`SubspaceShareTest`](@ref) reads every subspace. If `nothing`, the default, the fit reads the bound of [`tyler_intensity_bound`](@ref) alone. The joint location does not read it.",#
-                 :tyler_iters => "`iters`: Largest number of iterations of the fixed point of the shape, positive. A fit that does not converge in them returns its last iterate with a warning. A step of a search of the shrinkage intensity whose fit does not converge can fail, which raises the intensity.",#
+                 :tyler_iters => "`iters`: Largest number of iterations of the fixed point of the shape, positive. A fit that does not converge in them returns its last iterate with a warning. With a joint location, a small number can also raise a [`SingularFitError`](@ref) where a larger one finds a fit. A step of a search of the shrinkage intensity whose fit does not converge can fail, which raises the intensity.",#
                  :tyler_n_steps => "`n_steps`: Number of bisection steps of a search of the shrinkage intensity, positive.",#
                  :bisect_n_steps => "`n_steps`: Number of bisection steps of the search, positive.",#
                  :rob_rho_fit => "`rho`: Shrinkage intensity of the fit, the weight of the target.",#

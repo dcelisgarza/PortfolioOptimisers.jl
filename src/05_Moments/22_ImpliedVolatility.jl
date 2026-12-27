@@ -780,7 +780,7 @@ So each diagonal entry of ``\\hat{\\mathbf{\\Sigma}}`` is the square of the pred
  3. Call `Statistics.cor(library_covariance_estimator(ce.ce), X; dims = 1, mean = mean, iv = iv, kwargs...)`. The result is `sigma`, the base correlation matrix. The call forwards the oriented `iv`, so a base estimator that reads its own implied volatility series receives it. A nested [`ImpliedVolatility`](@ref) is such an estimator. Each other estimator of the library takes `iv` into its own `kwargs...` and does not read it.
  4. Divide `iv` by `sqrt(ce.ppy)`. This converts the annual implied volatility to the frequency of `X`.
  5. Call [`predict_realised_vols`](@ref) with `ce.alg`. The result replaces `iv`, and holds one predicted realised volatility for each asset. The implied volatilities are the second argument, and the returns are the third.
- 6. Scale `sigma` in place with [`implied_covariance!`](@ref), which applies the closed form above. An asset with no defined correlation gets `NaN` on the diagonal too.
+ 6. Scale `sigma` in place with [`implied_covariance!`](@ref), which applies the closed form above. An asset with a predicted volatility of zero has a zero row and column, also when its base correlation is `NaN`. Every other asset with no defined correlation gets `NaN` on the diagonal too.
 
 # Arguments
 
@@ -790,7 +790,7 @@ So each diagonal entry of ``\\hat{\\mathbf{\\Sigma}}`` is the square of the pred
   - `mean`: Optional precomputed mean. The method gives it to the base estimator.
   - `iv`: Annual implied volatility matrix, with the orientation and the size of `X`.
   - `ivpa`: Optional implied volatility premium adjustment factor. [`ImpliedVolatilityPremium`](@ref) needs it.
-  - `kwargs...`: More keyword arguments for the base estimator.
+  - `kwargs...`: More keyword arguments for the base estimator, such as the masks and the codes `groups`. A mask and a matrix of codes have the orientation of `X`.
 
 # Validation
 
@@ -809,6 +809,7 @@ So each diagonal entry of ``\\hat{\\mathbf{\\Sigma}}`` is the square of the pred
 
   - [`ImpliedVolatility`](@ref)
   - [`predict_realised_vols`](@ref)
+  - [`cor2cov_zero!`](@ref)
   - [`cor(ce::ImpliedVolatility, X::MatNum; dims::Int = 1, mean = nothing, iv::Option{<:MatNum} = nothing, ivpa::Option{<:Num_VecNum} = nothing, kwargs...)`](@ref)
 """
 function Statistics.cov(ce::ImpliedVolatility, X::MatNum; dims::Int = 1, mean = nothing,
@@ -848,7 +849,7 @@ That round trip is the identity only in exact arithmetic. In floating point, the
   - `mean`: Optional precomputed mean. The method gives it to the base estimator.
   - `iv`: Annual implied volatility matrix, with the orientation and the size of `X`.
   - `ivpa`: Optional implied volatility premium adjustment factor. [`ImpliedVolatilityPremium`](@ref) needs it.
-  - `kwargs...`: More keyword arguments for the base estimator.
+  - `kwargs...`: More keyword arguments for the base estimator, such as the masks and the codes `groups`. A mask and a matrix of codes have the orientation of `X`.
 
 # Validation
 
@@ -937,14 +938,12 @@ An entry of the result is ``\\hat{\\rho}_{ij}\\,\\hat{\\sigma}_i\\,\\hat{\\sigma
 
 `StatsBase.cor2cov!` writes ``\\hat{\\sigma}_i^2`` on the diagonal and does not read ``\\hat{\\rho}_{ii}``. The volatility comes from the implied volatilities, so it is finite where the covariances are `NaN`. The asset then has a variance and no covariance. [`investable_mask`](@ref) and [`matrix_processing_block!`](@ref) read the diagonal, and they take it as an asset that the fit priced. This function keeps the `NaN` on the diagonal, so the fit does not price the asset.
 
-A predicted volatility of zero keeps its variance of zero. Every covariance with such an asset is zero whatever the correlation is, and [`zero_variance_rows!`](@ref) writes that row in the matrix processing.
+A predicted volatility of zero keeps its variance of zero, with a zero row and column, as [`cor2cov_zero!`](@ref) writes them. The covariance of a constant asset with every asset that the fit priced is zero, whatever the correlation is.
 
 # Algorithm
 
- 1. Find the assets whose diagonal entry of `rho` is `NaN` and whose volatility is not zero.
- 2. Scale `rho` in place with `StatsBase.cor2cov!`.
- 3. Write `NaN` on the diagonal entry of each asset of step 1.
- 4. Return `rho`.
+ 1. Put `NaN` in the place of the volatility of each asset whose diagonal entry of `rho` is `NaN` and whose volatility is not zero.
+ 2. Scale `rho` in place with those volatilities and [`cor2cov_zero!`](@ref). A `NaN` volatility gives `NaN` on the row, on the column and on the diagonal.
 
 # Arguments
 
@@ -958,15 +957,12 @@ A predicted volatility of zero keeps its variance of zero. Every covariance with
 # Related
 
   - [`implied_volatility_moment`](@ref)
+  - [`cor2cov_zero!`](@ref)
   - [`cov2cor_nan!`](@ref)
 """
 function implied_covariance!(rho::MatNum, s::VecNum)
-    undefined = findall(i -> isnan(rho[i, i]) && !iszero(s[i]), eachindex(s))
-    StatsBase.cor2cov!(rho, s)
-    for i in undefined
-        rho[i, i] = convert(eltype(rho), NaN)
-    end
-    return rho
+    unpriced = isnan.(LinearAlgebra.diag(rho)) .& .!iszero.(s)
+    return cor2cov_zero!(rho, ifelse.(unpriced, oftype(zero(eltype(s)), NaN), s))
 end
 """
     coverage_reduced_ivpa(ivpa::Option{<:Number}, cmsk) -> Option{<:Number}
@@ -1065,7 +1061,7 @@ end
 
 Fits an implied volatility estimate on the Coverage Universe, and expands it to the full asset universe.
 
-[`ImpliedVolatility`](@ref) has its own method of the reduce-and-expand root of its verb. The reason is that it reads two per-asset inputs that the root does not know. One is the implied volatility surface `iv`, `observations × assets`. The other is the premium `ivpa`, which has one number for each asset when it is a vector. Both take the slice that `X` takes, so the three inputs describe the same universe. The other per-asset keywords, such as the centre `mean`, take it too.
+[`ImpliedVolatility`](@ref) has its own method of the reduce-and-expand root of its verb. The reason is that it reads two per-asset inputs that the root does not know. One is the implied volatility surface `iv`, `observations × assets`. The other is the premium `ivpa`, which has one number for each asset when it is a vector. Both take the slice that `X` takes, so the three inputs describe the same universe. The other per-asset keywords take it too, such as the centre `mean` and the codes `groups` of a [`BlockDiagonalCovariance`](@ref) inside the estimator.
 
 The surface can also make that universe smaller. An implied volatility holds `NaN` where it has no value, as a return does. So the Coverage Universe of this fit is the one that [`coverage_mask`](@ref) finds from `X` and `iv`. The fit excludes an asset whose returns are complete but whose implied volatilities are not. [`expand_moment`](@ref) then writes `NaN` into the row and the column of that asset.
 
@@ -1086,10 +1082,10 @@ The inner estimator can be a [`BlockDiagonalCovariance`](@ref) that names a `gro
   - $(arg_dict[:X])
   - $(arg_dict[:pnl_moment])
   - $(arg_dict[:dims])
-  - `iv`: Implied volatility surface `observations × assets`.
+  - `iv`: Implied volatility surface, with the orientation and the size of `X`.
   - `ivpa`: Implied volatility premium adjustment factor, or `nothing`.
   - $(arg_dict[:cvg_active_mask])
-  - `kwargs...`: More keyword arguments for the base estimator, such as `mean`.
+  - `kwargs...`: More keyword arguments for the base estimator, such as `mean` and the codes `groups`. A mask and a matrix of codes have the orientation of `X`.
 
 # Validation
 

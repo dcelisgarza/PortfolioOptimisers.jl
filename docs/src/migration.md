@@ -2766,7 +2766,7 @@ The weights of these two optimisers move in three cases: a lower bound above zer
 
 The case occurs for a constant asset in `InverseVolatility`, and for an asset that never falls below the target of a `LowOrderMoment`. The default clustering of the hierarchical optimisers drops a constant asset. A `FixedSeriationResult` or a clustering over a `GerberCovariance` keeps it, and the case then occurs there too.
 
-**A whole portfolio can go to one constant asset.** To hold less of it, set the upper bounds `wb`, or remove the asset from the returns data. `HierarchicalRiskParity` and `SchurComplementHierarchicalRiskParity` apply the bounds at each split, so the rest stays in the smallest part of the seriation order that holds the asset, up to the bounds of that part. `InverseVolatility` and `HierarchicalEqualRiskContribution` apply the bounds after the split, when the weight of every other asset can be exactly zero. The default weight finaliser then shares the rest equally between these assets, whatever their risks. Remove the constant asset from the returns data to share the rest by the risks. A window that used the fallback before can now give the weights of the optimiser itself.
+**A whole portfolio can go to one constant asset.** To hold less of it, set the upper bounds `wb`, or remove the asset from the returns data. `HierarchicalRiskParity` and `SchurComplementHierarchicalRiskParity` apply the bounds at each split, so the rest stays in the smallest part of the seriation order that holds the asset, up to the bounds of that part. `InverseVolatility` and `HierarchicalEqualRiskContribution` apply the bounds after the split, when the weight of every other asset can be exactly zero. In this version the default weight finaliser then shares the rest equally between these assets, whatever their risks. A later version corrects it: the finaliser shares the rest by the inverse risks. A window that used the fallback before can now give the weights of the optimiser itself.
 
 ## From v0.67.4 to v0.67.5
 
@@ -3076,6 +3076,8 @@ EntropyPoolingPrior(; sets, sigma_views = LinearConstraintEstimator(; val = "A =
 
 A linear use needs no change. `0.5*prior(A)`, `prior(A)/2`, `-prior(A)` and `prior(A) + prior(B)` give the same numbers as before.
 
+A later version evaluates a function of prior values, such as `A == prior(A)^2`, so you do not calculate it first. A function that holds a pair or an asset beside a reference still raises.
+
 ## From v0.70.2 to v0.70.3
 
 ### [The test paths of a `TargetReturnForecast`](@id migration-next-target-forecast-paths)
@@ -3143,3 +3145,615 @@ The type of a fraction has two parameters, so `FractionOf{Float64}` is no longer
 #### The odd count of long and short pairs
 
 An odd `CountOf` in `active` of [`ActiveAssetsUncertaintyAlgorithm`](@ref) states a half number of pairs in a long and short set. Before, it always rounded down, and the equal fraction rounded by the `rounding` field. Now both read the field, whose default rounds a half up. With 10 assets, `CountOf(7)` gives 4 pairs and not 3, as `FractionOf(0.7)` does. To keep the old number, state the even count below it, or `rounding = RoundDown`.
+
+## From v0.71.1 to v0.71.2
+
+### [An unknown asset in a prior reference or a pair of a view](@id migration-next-view-unknown-reference)
+
+Under `strict = false`, an entropy pooling view with a `prior(...)` reference, or a pair `(A, B)`, that names an asset outside the universe is now dropped, with a warning. Before, [`EntropyPoolingPrior`](@ref) and [`MeucciEntropyPoolingPrior`](@ref) dropped the one term and fitted the rest, which is a view that you did not write. A view with an unknown name in plain text was dropped before, and still is.
+
+**These numbers move**, for a universe that holds `A` and `B` and not `X`:
+
+| View | Before | Now |
+| --- | --- | --- |
+| `A == prior(X)` | the posterior of `A == 0` | no view |
+| `A == prior(B) + prior(X)` | the posterior of `A == prior(B)` | no view |
+| `(A, B) == prior(A, X)` | the posterior of `(A, B) == 0` | no view |
+| `(A, X) + (A, B) == 0.1` | the posterior of `(A, B) == 0.1` | no view |
+
+When no view of the fit is left, the result is the prior. Read the warning, which names the asset, and correct the name. With `strict = true`, the fit raises an `ArgumentError`, as before.
+
+**These errors go.**
+
+- A pair of groups with an unknown member, such as `(g, h) == 0.1`, raised a `MethodError`. The view is now dropped with a warning, and `strict = true` raises an `ArgumentError` that names the asset.
+- A pair of a group and an unknown name, such as `(g, X) == 0.1`, raised an `IsNothingError` with no name in it. The view is now dropped in the same way. A pair of a group and an asset still raises that error.
+- A pair of groups that hold no asset raised a `MethodError`. The view is now dropped with a warning, and `strict = true` raises an `IsEmptyError`.
+- A view of `prior(...)` references alone, such as `prior(A) == 0.01` or `prior(A, B) == 0.1`, raised an `ArgumentError` under both settings of `strict`. It states constants alone, so it is now dropped with a warning, and `strict = true` raises an `IsZeroError`. A view of this kind that names an unknown asset, or an asset that left the market, follows the rule of every other view.
+- A pair with an asset that has no estimate in the prior, such as an asset that left the market, raised an `ArgumentError` with `strict = true`. The view is now dropped, and the fit reports the asset once, as it does for every other view.
+
+**The report changes.** A constraint or a view that holds no name, such as `1 == 0.004`, is reported as a row that holds constants alone. A covariance or correlation view of that kind was dropped with no report. It now gives the warning, or the `IsZeroError` under `strict = true`. A row names each unknown asset once, in a constraint, in a Black-Litterman view and in an entropy pooling view. Before, `X == 1.05*prior(X)` gave two equal warnings. A row that holds both an unknown name and an asset that left the market is now always in the report of the departures.
+
+**These internal functions change.** `PortfolioOptimisers.replace_prior_views` takes no `strict` keyword, and gives a view of references alone back with no term. [`get_linear_constraints`](@ref) reports the unknown name of its result.
+
+## From v0.71.2 to v0.72.0
+
+### [Observation weights in `BrownianDistanceVariance`](@id migration-next-brownian-distance-weights)
+
+This change is for you when you use [`BrownianDistanceVariance`](@ref) with a prior that holds observation weights, put two of these measures in one model, or read its entries of the model.
+
+**The measure reads the observation weights.** It has the new field `w`, and a prior with weights fills it, as on the other risk measures. Before, the measure ignored them. The risk and the optimal weights thus move under a prior whose weights are not all equal, such as an [`EntropyPoolingPrior`](@ref). With no weights, or with weights that are all equal, no number moves.
+
+**The default formulation raises an `ArgumentError` under weights that differ.** A sorting network has no exact form of the weighted risk. Name another formulation in `alg2`:
+
+```julia
+BrownianDistanceVariance(; alg2 = ExactOrderedWeightsArray())
+```
+
+[`InequalityBrownianDistanceVariance`](@ref), [`NormOneConeBrownianDistanceVariance`](@ref) and [`ExactOrderedWeightsArray`](@ref) are all exact, and the last one solves fastest on many assets. Each one holds a variable for each pair of observations of positive weight, so the model of a long sample is larger: 499 500 variables at 1000 observations. [`expected_risk`](@ref) and the hierarchical optimisers need no change. To keep the unweighted risk of the last release, give the measure equal weights, `w = uweights(T)`.
+
+**Two measures in one model both count.** Before, the second one logged a warning, and its bound and its scale had no effect. Each measure now builds rows of its own, also with no weights, so a second one adds its variables to the model. With the default formulation that is about 54 000 variables at 1000 observations, so state the same measure one time in a model.
+
+**These names change.**
+
+| Before | Now |
+| --- | --- |
+| `BrownianDistanceVariance(settings, alg1, alg2)` | `BrownianDistanceVariance(settings, w, alg1, alg2)`. The keyword constructor needs no change. |
+| `model[:bdvariance_risk]`, `model[:Dt]` and each other entry of the measure | `model[:bdvariance_risk_1]`, `model[:Dt_1]`, with the index of the measure in the vector of risk measures |
+| `model[:bdvariance_risk_ub]` | `model[:bdvariance_risk_1_ub]` |
+
+**These internal functions change.** Each `PortfolioOptimisers.set_brownian_distance_*!` function takes the index of the measure after the model. `set_brownian_distance_mean!` and `set_brownian_distance_pairs!` take the observation weights in place of the number of observations. `set_brownian_distance_bounds_expr!` is gone. `set_unindexed_risk_bounds_and_expression!` takes no `bound_expr` and no `ub`, and `set_tracked_risk_bound!` takes no `bound_expr`.
+
+## From v0.72.0 to v0.73.0
+
+### [The correlation of a pair of assets with different histories](@id migration-next-shared-row-correlation)
+
+`ExpWeightedCovariance` and `RegimeAdjustedExpWeightedCovariance` divided the cross product of a pair by the variances of all the observations of each asset. The product itself holds the shared observations alone. After a late listing or a holiday, a change of volatility outside the shared observations moved the correlation, although the true one was the same. The correlation of a pair now reads the variances of the shared observations. The variances of the report do not change.
+
+**These numbers move.** Each covariance and correlation of two assets with different histories moves, and so does a regime multiplier that reads them. A sample in which every asset has the same observations keeps every bit. Write `pair_variance = OwnRowVariance()` for the numbers of the release before:
+
+```julia
+ExpWeightedCovariance(; decay = 0.98, pair_variance = OwnRowVariance())
+```
+
+**These calls change.**
+
+- **The positional constructors** of the two estimators take `pair_variance` after `holiday`. `ExpWeightedCovariance(decay, min_obs, centring, holiday, cache)` becomes `ExpWeightedCovariance(decay, min_obs, centring, holiday, pair_variance, cache)`. The keyword constructors keep every call.
+- **The type parameters** of the two estimators gain one, before the parameter of `cache`. A method that names the parameter of `cache` by its position needs one more `<:Any`.
+- **`PortfolioOptimisers.holiday_step!`** takes the squares of the shared observations after the state. A holiday rule of your own must change its method. `V` is `nothing` or a `Ref`. A rule that scales a pair of `S` scales the same pair of `V`, or the correlation of the pair moves. The method of the release before has this signature:
+
+  ```julia
+  PortfolioOptimisers.holiday_step!(rule::MyRule, S, stepped, decay)
+  ```
+
+  It becomes:
+
+  ```julia
+  PortfolioOptimisers.holiday_step!(rule::MyRule, S, V, stepped, decay)
+  ```
+
+- **A state and an estimator with different rules.** `cov(ce, state)` reads a state by the rule of `ce`. An estimator with `SharedRowVariance()` refuses a state that one with `OwnRowVariance()` made.
+- **A state that you saved** with an earlier release does not load, because the state has one more field.
+
+**These names are new.** `SharedRowVariance`, the default, and `OwnRowVariance` are the two rules of the field `pair_variance`. `AbstractPairVarianceRule` is their root. A rule of your own adds a method to `PortfolioOptimisers.shared_row_squares`, which makes the state of the rule, and one to `PortfolioOptimisers.shared_row_variance`, which reads it.
+
+## From v0.73.1 to v0.73.2
+
+### [A fitted forecast calibrates under every walk-forward](@id migration-next-forecast-short-folds)
+
+This change corrects the calibration of a `TargetReturnForecast` whose `cv` is a cross-validation estimator. The default, `PrequentialCalibration()`, and `cv = nothing` do not change.
+
+**A walk-forward with a small test window.** Before, the calibration needed two valid samples for each fold. An `IndexWalkForward` with a test window of one sample makes one more fold for each sample. The coefficient was thus finite on a short history, up to two times `train_size` samples, and `NaN` on every longer one, and so was the forecast. Now the calibration starts when the samples hold one training window and one test window, and it stays. The same holds for a `HindsightSplit` and a `MultipleRandomised` scheme. The expected returns of a `CrossSectionalFactorPrior` with such a forecast move from `NaN` to finite.
+
+**A scheme that raised on a short sample.** Before, these configurations raised an error while the samples were few. Now the calibration is in its warm-up, and `warmup` states its value, `NaN` by default:
+
+- A `KFold` or a `CombinatorialCrossValidation` whose purge and embargo take a whole fold.
+- An `IndexWalkForward` whose training window is longer than the samples, or whose training window and test window together are.
+- A `HindsightSplit` whose `start` is after the last sample.
+- A `MultipleRandomised` scheme whose window is longer than the samples.
+
+**A purged combinatorial scheme on a short sample.** A `CombinatorialCrossValidation` with more test folds than training folds can purge a training fold from both sides. Before, some training sets were then empty, and the coefficient was finite on predictions of zero. Now the coefficient is `NaN` until each training set holds a sample. For example, `CombinatorialCrossValidation(; n_folds = 4, n_test_folds = 3, purged_size = 1)` moves from finite to `NaN` on 8 to 11 valid samples. From 12 samples on it does not change.
+
+**A walk-forward over dates.** Before, a `DateWalkForward` in `cv` always raised an `IsNothingError`. Now it works when the returns data carries its timestamps `ts`. Its folds are cut between observations, so its sizes count dates and its purge counts observations. A `CrossSectionalFactorPrior` gives the timestamps to the forecast, in the batch fit and in the online step. Each online step then needs `ts`. The batch fit of a prior that wraps a `CrossSectionalFactorPrior` gives them too, also when a `PriorExpectedReturns` in an `EmpiricalPrior` or in an online selection rule holds it.
+
+A gap in the calendar can leave a fold with no training observation. The calibration leaves that fold out and keeps the others. A `MultipleRandomised` scheme over dates draws its windows among those that hold a fold, so the coefficient does not go away on a longer history. The split of a backtest still raises on such a fold or window.
+
+**A windowed expected returns estimator over a prior.** A `WindowedExpectedReturns` that holds a `PriorExpectedReturns` now cuts the exogenous series and the timestamps to its window. Before, it gave the whole exogenous series to the prior.
+
+The online steps of `CrossSectionalFactorPrior`, and of `BlackLittermanPrior` and `HighOrderPriorEstimator` around it, work with such a forecast. In v0.73.2, a prior under `Online` keeps no timestamps, so its call with no data raises an error. A later patch release corrects this.
+
+**The purge.** The default `purged_size` of a scheme is zero. With `horizon > 1`, state a purge, or the training targets hold returns of the test period. The docstring of `TargetReturnForecast` gives the count for each scheme.
+
+**Timestamps out of order.** A `DateWalkForward` now refuses timestamps that are not in increasing order, with an `ArgumentError`. Before, it searched them as if they were sorted, and gave wrong folds or an error that did not name the cause.
+
+**Your own estimators.** A forecast or a prior that needs `rd.ts` states it with a method of `PortfolioOptimisers.reads_timestamps`. A cross-validation scheme that cuts at dates adds a method of `PortfolioOptimisers.splits_by_date`, and one whose split count grows with the rows adds a method of `PortfolioOptimisers.calibrates_out_of_fold`. Estimators with no such method work as before.
+
+Every other coefficient that was finite before keeps every bit.
+
+## From v0.73.2 to v0.73.3
+
+### [The positions of the groups in a covariance or correlation view](@id migration-next-view-group-pair-positions)
+
+This change is for you when a covariance or correlation view of [`EntropyPoolingPrior`](@ref) or [`MeucciEntropyPoolingPrior`](@ref) has two or more pairs of groups, such as `(p, q) == prior(r, s)`, and an asset of a group can leave the investable universe.
+
+**The numbers of such a view can move.** The groups match by position. Before, each pair of groups dropped its departed positions by itself, so a row could read the prior value of another row. Now a position goes from every pair of the view when an asset at that position left in any of them.
+
+**A call that worked can now raise a `DimensionMismatch`.** The groups of one view must have the same number of members. Before, a departure could make groups of different lengths equal, and the fit gave numbers from the wrong rows. With `Z` departed, this view raises now:
+
+```julia
+sets = UniverseSets(;
+                    dict = Dict("nx" => ["A", "B", "C", "D", "Z"], "p" => ["A", "Z", "C"],
+                                "q" => ["B", "A", "D"], "r" => ["A", "B"], "s" => ["C", "D"]))
+EntropyPoolingPrior(; sets, cov_views = LinearConstraintEstimator(; val = "(p, q) == prior(r, s)"))
+```
+
+Write groups that match position by position. Here `r` and `s` take three members each, one for each member of `p`.
+
+The same error comes from a view that pairs `nx`, or a key that starts with `nx`, with a plain group that holds a departed asset. Such a key holds the investable assets alone. Write its assets as a plain group.
+
+## From v0.73.7 to v0.74.0
+
+### [The correlation of a pair in an available-case covariance](@id migration-next-available-case-shared-rows)
+
+A `Covariance` with a [`CoveragePolicy`](@ref) fits each pair on the observations that both assets share. Before, the correlation of the pair divided that covariance by the variances of all the observations of each asset. After a late listing or a holiday, a change of volatility outside the shared observations moved the correlation, although the true one was the same, and the correlation could exceed one. Now it reads the variances of the shared observations, as [`ExpWeightedCovariance`](@ref) does. The covariance of the pair is that correlation times the two volatilities of the result.
+
+**These numbers move.** Under a policy, each covariance and correlation of two assets with different histories moves, and so does each prior, distance and optimisation that reads them. This holds for the full moment and the semi-moment, with and without observation weights. The variances do not move. A sample in which every asset has the same observations keeps every bit, apart from the next case, and so does every estimator with no policy. Write `pair_variance = OwnRowVariance()` for the earlier numbers:
+
+```julia
+Covariance(; cvg = CoveragePolicy(; pair_variance = OwnRowVariance()))
+```
+
+**A dynamic weight that reads the values moves more.** A [`DynamicAbstractWeights`](@ref) resolves on the two assets of a pair. When it reads the returns, the weights of the pair differ from those of each asset. The correlation then reads the two variances under the weights of the pair, also in a sample with no gap. The library has no such type, and your own type can be one. A type that reads the number of rows alone keeps every bit there. `OwnRowVariance()` gives the earlier numbers here too.
+
+**These calls change.**
+
+- **The positional constructor** of `CoveragePolicy` takes `pair_variance` as its fourth argument. `CoveragePolicy(min_coverage, alg, peel)` becomes `CoveragePolicy(min_coverage, alg, peel, pair_variance)`. The keyword constructor keeps every call.
+- **A state and an estimator with different rules.** `cov(ce, state)` reads a state by the rule of `ce`. An estimator with `SharedRowVariance()` refuses a state that one with `OwnRowVariance()` made. `merge_states` refuses two states of different rules.
+- **A state that you saved** with an earlier release does not load, because the coverage counts have one more field.
+
+## From v0.74.1 to v0.75.0
+
+### [`Lasso` follows its exact path](@id migration-next-least-angle-regression)
+
+This change is for you when you fit a [`Lasso`](@ref), when you state an infinite strength, or when you wrote an algorithm or a strength rule for an [`ElasticNet`](@ref). An `ElasticNet` with its default algorithm and a finite strength keeps every bit.
+
+**The default algorithm of `Lasso` is [`LeastAngleRegression`](@ref).** It is exact, so the numbers of a fit move by the error of the coordinate sweeps. When the sweeps reach the optimum, that is rounding: under `1e-14` of the coefficients on data with little or moderate correlation. When the factors are almost collinear, the sweeps can stop before the optimum with a warning. The exact fit is then better, and the coefficients can move a lot. When the lasso has more than one minimiser, as with two equal factors or more factors than observations, the fit can return another one. Of two equal factors, the first one now gets the whole coefficient, and the sweeps can split it over the two. To keep the old algorithm, name it:
+
+```julia
+Lasso(; alg = CoordinateDescent())
+```
+
+`ElasticNet(; theta = 1)` also keeps the coordinate sweeps.
+
+**An infinite strength raises an error.** `FixedStrength(; gamma = Inf)` now throws a `DomainError` when you make it. Before, an `ElasticNet` with `theta` between zero and one gave coefficients of zero, with a duality gap of `NaN` and a warning. State a large finite value, such as `gamma = 1e300`, to get the same coefficients with no warning. The fit throws the same error when a strength rule of your own returns a strength that is negative or not finite.
+
+**The method that an algorithm adds has a new signature.** `PortfolioOptimisers.elastic_net_solve` now takes one [`PortfolioOptimisers.ElasticNetProblem`](@ref) in place of seven arguments:
+
+| Before | Now |
+| --- | --- |
+| `elastic_net_solve(alg, P, Q, y, z, r, nrm2, a, ridge, pen)` | `elastic_net_solve(alg, prob, a, ridge)`, where `prob` has the fields `P`, `Q`, `y`, `v`, `pen`, `nrm2`, `z`, `r` and `g` |
+
+## From v0.75.0 to v0.76.0
+
+### [A return series that is constant to round-off](@id migration-next-constant-series-sharpe)
+
+The returns of a cash account can differ in their last digits alone. Before, the standard deviation of such a series was that round-off. Its Sharpe ratio was about `1e16`, and its [`probabilistic_sharpe_ratio`](@ref) was `1`. Now the series has a volatility of zero, as an exactly constant series has.
+
+**These numbers are now `NaN` for such a series.**
+
+- [`probabilistic_sharpe_ratio`](@ref), [`minimum_track_record_length`](@ref) and [`deflated_sharpe_ratio`](@ref).
+- The Sharpe ratio, its standard error and the information ratio of [`performance_summary`](@ref). The information ratio reads the difference from the benchmark, with the round-off of the two series.
+- The Sharpe ratio and the autocorrelation of a factor in [`factor_model_summary`](@ref), and the information ratios of [`exposure_ic_summary`](@ref) and of a forecast evaluation.
+- The t-statistic of such a trial in [`multiple_testing_hurdle`](@ref), when its returns come from prices. The trial is not tested, and it no longer counts in `p0` as a fraction.
+- The correlation of a factor, of an asset or of a component with the portfolio in a realised [`factor_attribution`](@ref).
+
+**Some calls now raise an error.**
+
+- A realised [`factor_attribution`](@ref) divides by the volatility of the portfolio, so it raises a `DomainError` for such a net return series, as it does for an exactly constant one.
+- [`multiple_testing_hurdle`](@ref) raises an `IsEmptyError` when no trial is left, such as for cash alone.
+- [`multiple_testing_hurdle`](@ref) raises a `DomainError` when a [`CountOf`](@ref) in `p0` no longer leaves a false trial. Two strategies and cash under `CountOf(2)` are such a search.
+
+A trial that drops out also changes the number of tested trials, so the hurdle of the other trials moves.
+
+**A rule decides which series is constant.** A [`DoubleBootstrap`](@ref) holds it in its new field `constant`, which [`multiple_testing_hurdle`](@ref) reads. Each of the other functions takes it in the new keyword `constant`, and so do [`forecast_portfolio`](@ref), [`forecast_quantile_spread`](@ref), [`forecast_evaluation_summary`](@ref), [`forecast_holding_period`](@ref) and [`forecast_decay`](@ref). The exception is [`exposure_ic_summary`](@ref), which reads coefficients and not returns. It takes the bound of [`mean_test`](@ref).
+
+| Rule | A series is constant when no entry is further from the mean than | Use |
+| --- | --- | --- |
+| [`PriceRatioRoundOff`](@ref), the default | `eps * (n * max(abs(r)) + 3)` | Every series of returns |
+| [`EntryCountRoundOff`](@ref) | `eps * n * (max(abs(r)) + 1)` | A book that multiplies a cash account |
+
+Here `n` is the number of entries, `r` holds the returns and `eps` is the round-off of their number type. A return is a price ratio less one, so its round-off has the size of the ratio. Two rounded prices and one division give the 3. The error of the mean grows with the number of entries. The factor `n * eps` stops at one half, so under the default a very long series with gains and losses keeps its volatility in a short number type. A series of one sign with a small spread can still be constant: in `Float32`, returns of `1e-4` give or take 30 % are so from 4.2 million entries on. Under [`EntryCountRoundOff`](@ref), a series of returns below a third in size is constant from that count on. [`mean_test`](@ref) takes the same limit. In `Float32` it starts at 4.2 million entries, and there a coefficient series that had no t-statistic can now have one.
+
+**A `PerformanceSummaryResult` records the rule, and this is a breaking change.** It has a new field `constant` after `rf`, and `DataFrame(ps)` writes it as metadata of the table. Both constructors of [`PerformanceSummaryResult`](@ref) take the field, so change each call that builds one by hand:
+
+Before, 29 positional arguments:
+
+```julia
+PerformanceSummaryResult(names, paths, members, date0, date1, n_periods, ppy, alpha,
+                         compound, rf, fields_after_rf...)
+```
+
+Now, 30 positional arguments:
+
+```julia
+PerformanceSummaryResult(names, paths, members, date0, date1, n_periods, ppy, alpha,
+                         compound, rf, PriceRatioRoundOff(), fields_after_rf...)
+```
+
+Before:
+
+```julia
+PerformanceSummaryResult(; n_periods, ppy, alpha, compound, rf, fields...)
+```
+
+Now `constant` is required, as `ppy`, `alpha`, `compound` and `rf` are:
+
+```julia
+PerformanceSummaryResult(; n_periods, ppy, alpha, compound, rf, constant = PriceRatioRoundOff(),
+                         fields...)
+```
+
+**A `DoubleBootstrap` holds the rule too, and this is a breaking change for its positional constructor.** It takes `constant` after `block_size`. The keyword constructor keeps every call, with `PriceRatioRoundOff` as the default:
+
+Before, 9 positional arguments:
+
+```julia
+DoubleBootstrap(p0, target, hurdles, n_perturb, n_sim, bootstrap, block_size, rng, seed)
+```
+
+Now, 10 positional arguments:
+
+```julia
+DoubleBootstrap(p0, target, hurdles, n_perturb, n_sim, bootstrap, block_size,
+                PriceRatioRoundOff(), rng, seed)
+```
+
+**The figures take the keywords of their tables.** [`plot_forecast_evaluation_summary`](@ref) takes `constant`, `mt`, `align` and `paired`, and passes them to [`forecast_evaluation_summary`](@ref). [`plot_forecast_portfolio_by_holding_period`](@ref), [`plot_forecast_portfolio_decay`](@ref), [`plot_forecast_ic_by_holding_period`](@ref) and [`plot_forecast_ic_decay`](@ref) take `constant` and `mt`. Before, the chart took such a keyword and ignored it. [`plot_performance_summary`](@ref) and [`plot_factor_model_summary`](@ref) take `constant` too.
+
+**The default does not see every hedge.** A position of 11 in one cash account and of -10 in another multiplies the round-off of each account. Its Sharpe ratio is still a ratio of round-off under the default. Give `constant = EntryCountRoundOff()` for such a book:
+
+```julia
+performance_summary(r; constant = EntryCountRoundOff())
+```
+
+The second rule misses a leveraged hedge over few entries too, near 12 and below. In `Float32` it reaches ordinary series, because its distance grows with the number of entries. The distance is a return of `3e-5` for 252 entries, `3e-4` for 2500 and `1.2e-2` for 98000. Ten years of daily returns of a treasury bill fund then have a volatility of zero. Compute the returns in `Float64` from the prices for this rule. A conversion of `Float32` returns to `Float64` keeps the round-off of `Float32`, and then no rule sees a cash account.
+
+A series with a greater spread keeps its numbers. For a rule of your own, add a subtype of [`AbstractConstantSeriesRule`](@ref) and a method of [`is_round_off_spread`](@ref).
+
+## From v0.76.0 to v0.76.1
+
+### [A schedule of the set of an online selection head](@id migration-next-online-head-scheduled-set)
+
+**The weights of an online walk-forward change when an `OnlinePortfolioSelection` holds a `TimeDependent` schedule in `set` or in `alg`, at any depth.** The leader of a `FollowTheLeader` and the views of the prior of a `ProgrammeAllocationSet` are two such places. Fold `i` now runs over every row that it trains on under entry `i`, from the start allocation. Each fold gives the weights of the batch walk-forward `IndexWalkForward(train, test; expand_train = true)`. Before, the online run and the batch run gave different weights, and the same head as a member of a `Blend` ignored its schedule during the step.
+
+Take two assets. The first doubles at each row, and the second is flat. `BuyAndHold()` starts at `[1/2, 1/2]`, the cap of fold 1 is 0.6, and fold 2 has no cap.
+
+| Run | Fold 1 | Fold 2 |
+| --- | --- | --- |
+| Batch, before and after | `[0.6, 0.4]` | `[8/9, 1/9]` |
+| Online, before | `[0.6, 0.4]` | `[3/4, 1/4]` |
+| Online in a `Blend`, before | `[4/5, 1/5]` | `[8/9, 1/9]` |
+| Online, after, alone and in a `Blend` | `[0.6, 0.4]` | `[8/9, 1/9]` |
+
+Four things can touch your code:
+
+- **The weights.** A run with no schedule in `set` or in `alg` gives the same weights as before. So does a schedule of `fees` or of `fb`.
+- **The time.** A fold whose entry changes runs over all its rows again, as the batch fold does. A fold with the entry of the fold before adds only its new rows.
+- **The field `opt` of the Result** is a `ScheduledOnlineEstimator` for such a run. Your head is in its field `est`, so `res.opt.set` becomes `res.opt.est.set`.
+- **The method `rows_needed(td::TimeDependent)`** is removed, because a head steps with the entry of the fold and never with a schedule. When you call it, take the entry of the fold and call `rows_needed` on that. The other methods of `rows_needed` stay.
+
+The reading that carries one allocation through the sets in their order is not available in this release.
+
+### [A schedule of priors in an online walk-forward](@id migration-next-online-step-schedule)
+
+**An online walk-forward takes a `TimeDependent` schedule of the prior and of the optimiser itself.** Before, the run threw an `ArgumentError` before the first fold. The same holds for a schedule of the members of a `Blend`, of one member, and of the optimisation step of a `Pipeline` that holds no prior step. At a fold where the entry changes, the loop fits the new entry again from every row that the fold trains on. At every other fold it adds only the new rows. Each fold gives the weights of the batch walk-forward.
+
+**An entry of a schedule can be an `Online`.** `TimeDependent([Online(prior_1), Online(prior_2)])` states a refit prior for each fold, and `TimeDependent(Online(prior))` states one for every fold. Before, the constructor refused both.
+
+**The fallback of an `OnlinePortfolioSelection` takes the same schedules.** Before, `fb = TimeDependent([InverseVolatility(), EqualWeighted()])` raised an error at the first fold whose head failed, and a schedule in the prior of `fb` raised one before the first fold. Now a fold whose head fails gives the weights of the batch walk-forward. The head keeps its rows for such a fallback, and it fits an entry only at a fold that needs it. The head can also be a member of a `Blend`, or of a `Blend` in a `Pipeline`.
+
+Three things can touch your code:
+
+- **A `try` block around such a run** no longer catches an error.
+- **The field `opt` of the Result** of such a run is a `ScheduledOnlineEstimator`. Its field `step` holds the estimator of the last fold, and its field `est` holds your configuration. `optimise(res.opt)`, `fit_and_predict(res.opt, rd, nothing, test_idx)`, `partial_fit(res.opt, rows)` and `Resume(res)` take it as it is.
+- **A schedule `TimeDependent(Returns(x))` in a run over a part of the assets.** `x` holds one entry for each asset of the full data, as each entry of a vector schedule does, and the run takes the entries of its own assets. Before, the run used the whole of `x` for every subset. Take six assets and `cols = [1, 3, 5]`. The six bounds of `TimeDependent(Returns(wb))` work now, and three bounds that you cut by hand raise a `BoundsError`.
+
+A step that you take by hand, `partial_fit!(opt, rows)`, has no fold to read an entry from. So it still refuses a schedule of the prior and of the optimiser itself. An `OnlinePortfolioSelection` is the exception. Its step by hand takes a schedule in the fallback and reads the `default` of the schedule.
+
+## From v0.76.1 to v0.76.2
+
+### [An observation at the centre of a Tyler fit](@id migration-next-tyler-centre-rows)
+
+An observation at the centre has no direction, so the shape of a `TylerCovariance` does not read it. A day with no return about a centre of zero is such an observation. Three readers of the same fit counted it. They now read the observations away from the centre alone. The fit with the joint location also refuses a window that does not fix one location and one shape. A fit about a fixed centre with no observation at the centre keeps every bit of its result. So does a joint fit over `p + 3` different observations of `p` assets or more, when no observation lies at its location or near it.
+
+**This fit now has an answer.** The largest weight on an observation at the centre no longer refuses the fit:
+
+```julia
+w = pweights([10.0; ones(19)])
+X = [zeros(1, 5); randn(19, 5)]
+cov(TylerCovariance(; w), X; mean = zeros(1, 5))
+```
+
+**So does this one, with the joint location.** A joint location can lie on one heavy observation. The default fit refused each sample in which one observation held more than `1/(p + 1)` of the weight. It now gives the fit of the sample that repeats that observation, as the field `w` states for `StatsBase.FrequencyWeights`:
+
+```julia
+w = fweights([5; ones(Int, 19)])
+cov(TylerCovariance(; w), X)
+```
+
+- When the other observations do not hold the heavy one in balance, no such fit exists. The fit then raises a `SingularFitError` after its iterations, in place of the `DomainError` before them. Weights that no location admits still raise the `DomainError`.
+- A fixed intensity of `PenalisedShrinkage` follows the same rule. The `DomainError` names two bounds: the smallest one of any location, and the one of a location on no observation.
+- `ConditionNumberIntensity` with `PenalisedShrinkage` and unequal weights can give a smaller intensity under `ClimbJointFit()`, the default, and `BisectJointFit()`. Its search started at the bound of a location on no observation. It now starts at the smallest bound of any location, and gives the intensity of the repeated observations. With one observation of weight 10 beside 19 others of five assets, it gave 0.62, and it gives 0. Exponential weights with a large decay can move too.
+- One asset with an observation of more than half of the weight has a smaller intensity too. Its covariance does not change.
+- Equal observations count as one here too. With a run of equal observations that the others do not hold in balance, the iterations can stop before they converge. The fit gave that last iterate with a warning. It now raises a `SingularFitError` when the weight of the run admits no fit, as the frequency weight does.
+
+**The joint location is on an observation, or it is off it.** The fit reads this from the balance of the other observations, and not from a distance alone.
+
+- When the location is an observation, `mu` equals that observation. The iterations left it a small distance away, up to 0.01 % of the median distance in `Float64` and 1.9 % in `Float32`. The location thus moves by less than that distance, and the covariance with it.
+- When the location is only near an observation, the fit keeps the observation. In `Float32`, `TylerCovariance()`, and one with a shrinkage such as `PenalisedShrinkage`, refused some long windows of two or three assets for this reason, such as 18 of 300 windows of 1,000 observations of two assets. It fits them now. On other windows it left the observation out, and the covariance moves toward the one of `Float64`, by up to 2 % on 100 observations of two assets.
+- A small `iters` raised a `SingularFitError` on some of these windows, because an observation was near the last location. When the location reached no observation, it now gives the last iterate with the warning of `iters`, as on other windows.
+- Two heavy observations can be near each other and not be equal, such as two rows of weight 10 at `1e-6` of the median distance beside 19 others. When no location holds, the iterations go from one row to the other. The fit left both rows out with no message, and its covariance could be near zero. It now raises a `SingularFitError`. Give the two rows the same value to count them as one.
+- With one asset and no weights, the location is the median, as before.
+- With unequal weights, equal observations that are half of the window or more could stay in the fit when the location was on them. The covariance now is the one of a single observation with their total weight, or the fit raises.
+
+**A window on which one line or plane holds too many days now raises.** With the joint location on it, a line can hold at most `1/p` of the observations of `p` assets, and a plane at most `2/p`. An example is a window of three assets on which one asset alone moves on 40 % of the days:
+
+```julia
+X = 0.01 .* randn(60, 3)
+X[1:24, 2:3] .= 0
+cov(TylerCovariance(), X)
+```
+
+- Most such windows have no fit. The fit left out the days near its location, and gave a covariance of the usual size with no message. That covariance solves no equation of the fit. It now raises a `SingularFitError`. In 1,152 windows of three to eight assets, with 0.9 to 1.4 times this limit on a line or a plane, 37 raised before and 374 raise now. A long run finds no fit on any of them.
+- `PenalisedShrinkage` follows the same rule. An intensity `rho` raises the limit by the factor `1 / (1 - rho)`. `TraceNormalisedShrinkage` with a positive intensity has no limit.
+- The limit is exact for a location on the line. With its location off the line, a window can have a fit above the limit, and the fit returns it.
+- The unit of an asset does not change which observations count as near the location.
+- The rule reads a window with an observation near the last location. It reads the last shape of iterations that did not converge too, so some windows that gave the warning of `iters` now raise. With a small `iters`, this can also refuse a window that has a fit. The error names the field, and a larger `iters` finds the fit.
+- With no observation near the last location, the fit can still give a volatility near zero, in most cases with the warning of `iters`. One asset of two with no return on more than half of the days gives either result.
+
+Use `shr = TylerShrinkage()`, or remove the assets that do not trade.
+
+The scale of the covariance still counts every observation. With no shrinkage and no `ve`, it is the weighted median of all the squared distances, and an observation at the centre has the distance zero. The observations at the centre thus lower the covariance. With about half of the weight at the centre or more, the scale is zero, and the fit raises a `SingularFitError` that names this cause. It also raises when that weight lies on a few observations nearer to the location than the fit resolves, such as two heavy observations `1e-9` apart. It returned a covariance near zero there. Set `ve`, or use a shrinkage, for such a sample.
+
+**A default fit on a short window now raises.** This is the change that you are most likely to meet. `TylerCovariance()` has no shrinkage and the joint location, `me = nothing`. On a window of `p + 1` or `p + 2` observations of `p` assets, it returned a covariance that depended on the start of its iterations. Another start gave a covariance 30 % to 40 % away in a typical case.
+
+- With `p + 1` observations of positive weight, no location and no shape is unique. The fit raises a `DomainError` before it starts, as it did with `p` observations.
+- With `p + 2` observations, the fit is unique only when its location lies on one of them. Otherwise it raises a `SingularFitError`. In 200 normal windows, 183 raise. With unequal weights, it can also raise when such a fit exists.
+- Equal observations count as one. A long window of `p + 2` different observations thus follows the same rule.
+- When the location lies on an observation, the others must fix the shape, as about a fixed centre below. On some short windows, the fit also left out an observation far from its location, and returned a wrong covariance with no message. It now leaves out the observations at the location alone, or raises.
+
+Use `shr = TylerShrinkage()` or a longer window. A fixed centre, such as `me = MedianExpectedReturns()`, fits when more than `p` observations lie away from it.
+
+**A fit about a fixed centre now raises a `SingularFitError` on some windows.** With no shrinkage, the observations away from the centre must number more than the assets `p`, and none of them can hold `1/p` of their weight or more. The fit counted the observations at the centre too, and returned a shape that does not exist or is not unique:
+
+- With exactly `p` observations away from the centre and equal weights, the shape depended on the start of the iterations.
+- With one heavy observation away from the centre, the covariance was almost singular.
+
+Use `shr = TylerShrinkage()` or a longer window.
+
+A prior over the estimator gives its `NaN` estimate with a warning, where it gave these numbers. `Covariance(; ce = TylerCovariance(), alg = SemiMoment())` reads the days with a negative return alone, so it raises when `p` days or fewer have one. An `SCovariance` or an `MMCovariance` with `RobustStartS(; ce = TylerCovariance())`, and a `RobustExpectedReturns(; ce = TylerCovariance())`, raise with the fit that they read.
+
+**These numbers move**, on a sample with observations at the centre:
+
+- The intensity of `SphericityIntensity`, `OracleIntensity` and `AsymptoticIntensity` in a `TylerShrinkage`. Their sample size counts the other observations. With no weights or with frequency weights it falls, so the intensity rises. With probability or analytic weights, a heavy observation at the centre made the effective count too small, and the intensity falls.
+- The intensity of `SphericityIntensity` in a `MinimumCovarianceDeterminantShrinkage`, for the same reason. About a fixed centre, the count of the subset leaves out its observations at the centre too, so the intensity rises.
+- The intensity of `ConditionNumberIntensity` with `PenalisedShrinkage`, whose search starts at the bound.
+- The fit of `ConditionNumberIntensity`, the default `joint_fit = ClimbJointFit()` included, with the joint location on some short windows. These are mostly windows of `p + 1` or `p + 2` observations. The rule kept the intensity zero, where the joint fit is not unique.
+  - `ClimbJointFit()` now gives a small positive intensity, with its `@info`.
+  - `BisectJointFit()` now gives a small positive intensity.
+  - `FixPilotCentre()` now gives the fit at the coordinatewise median, with its `@info`.
+  - `joint_fit = nothing` now raises a `SingularFitError`. Use one of the three rules.
+
+**These errors change.**
+
+- Weights such as `[10, 1, 1, 1, 1]` on three assets, with a fixed centre, admit a shape only when the heavy observation lies at the centre. When it does not, the fit raises a `SingularFitError` in place of a `DomainError`. The fit raises it after it computes the centre.
+- A fixed intensity of zero in a `TylerShrinkage` meets the conditions of a fit with no shrinkage.
+- With the joint location on observations, a fixed intensity meets the bound of the other observations. Below it, the fit gave a warning or an almost singular covariance, and it now raises a `SingularFitError`.
+- With `PenalisedShrinkage`, a fixed intensity at or below the bound of the observations away from the centre raises a `SingularFitError`. Many observations at the centre raise that bound.
+- The `DomainError` of a fixed intensity with unequal weights names two bounds: the smallest one of any fixed centre, and the one with no observation at the centre.
+
+The readers of the estimator treat a `SingularFitError` as a failed fit of the window, where a `DomainError` of the fit stopped the run. A prior gives its `NaN` estimate, as before. An optimisation over a fold records a failed fold and runs its fallback. An asset selection keeps every asset, with a warning.
+
+## From v0.76.2 to v0.76.3
+
+### [The Gerber variance of a constant asset](@id migration-next-gerber-constant-asset)
+
+[`GerberCovariance`](@ref), [`GerberIQCovariance`](@ref) and [`SmythBrobyCovariance`](@ref) now give a constant asset, such as cash, a variance of exactly zero, as [`Covariance`](@ref) does. Before, the variance was `4.9e-32`, the square of `eps`. The correlation from `cor` keeps its values: 1 with the asset itself and 0 with each other asset.
+
+**Some calls now throw or give `NaN` for a constant asset.**
+
+- An [`EntropyPoolingPrior`](@ref) or a [`MeucciEntropyPoolingPrior`](@ref) over one of these estimators throws a `DomainError` for a correlation, a skewness or a kurtosis view that names a constant asset. None of the three is defined there. Before, the prior accepted a correlation view such as `(A, CASH) == 0.3`. Remove the constant asset from the view.
+- A correlation view that takes its target from the prior correlation of a constant asset, such as `(A, B) == prior(A, CASH)`, throws an `ArgumentError`. That prior correlation is now `NaN`. Before, it was 0. Write the number in the view: `(A, B) == 0.0`.
+- [`distance`](@ref) of the covariance matrix alone gives `NaN` in the row of a constant asset, and a clustering of those distances refuses the asset. Give the estimator and the returns in place of the matrix:
+
+```julia
+#! Before, this gave a finite row for a constant asset. Now the row is NaN.
+distance(Distance(), cov(GerberCovariance(), X))
+#! This gives a finite row, before and now.
+distance(Distance(), GerberCovariance(), X)
+```
+
+- A [`GeodesicShrinkageCovariance`](@ref) over one of these estimators gives a constant asset a `NaN` row in `cor`, as it does over [`Covariance`](@ref). Before, the row held rounding noise, up to 0.72 in one sample. The covariance of the other assets keeps its values, except with a [`ConstantCorrelationTarget`](@ref), where it moved by less than 1 %.
+- A distance reader over that shrinkage refuses the constant asset. A hierarchical optimiser then leaves the asset out with a warning, so all the weights move. With `strict = true` it throws an `IsNonFiniteError`, and [`clusterise`](@ref) throws a `DistanceReaderRefusalError`. To keep the asset, give the reader the Gerber estimator without the shrinkage, or a [`FixedSeriationResult`](@ref).
+
+**Some results move for a sample with a constant asset.** The numbers come from a sample of 250 observations, with 12 assets and one or two constant assets, unless a bullet states another sample.
+
+- A weight can move when an upper bound cuts the weight of the constant asset. The section [An asset of zero risk gets a weight](@ref migration-next-zero-risk-split) gives the rule: at a risk of exactly zero, the other assets can share the rest equally. With an upper bound of 0.3 and one constant asset, [`InverseVolatility`](@ref) gave the other assets from 0.042 to 0.081, and now gives each one 0.058. [`HierarchicalEqualRiskContribution`](@ref), [`HierarchicalRiskParity`](@ref) and [`SchurComplementHierarchicalRiskParity`](@ref) can move too. With no upper bound that binds, the weights of these four optimisers stay the same to round-off.
+- The weights of a JuMP optimiser whose best portfolio has almost no risk can move inside the tolerance of the solver, because many portfolios are then optimal. In a sample with five assets and two constant assets, [`MeanRisk`](@ref) with [`MaximumRatio`](@ref) and no upper bound moved the weights of the two constant assets by up to 0.13. With one constant asset, [`MinimumRisk`](@ref) moved the weight of cash from 0.9914 to 0.9930, and [`RelaxedRiskBudgeting`](@ref) moved it by up to 0.005. [`RiskBudgeting`](@ref) kept its weights.
+- A Black-Litterman view that reads several constant assets or factors, such as `CASH1 - CASH2 == 0.001`, now reads the rule of the constants, such as [`VarianceRatioConstants`](@ref). Before, the variances were not zero, so the prior did not read the rule, and the two constants took equal parts of the change. With the ratios 1 and 9, they now take those parts. The default rule, [`EqualVarianceConstants`](@ref), gives the same numbers to round-off, and a view on one constant does too.
+- Three steps of [`MatrixProcessing`](@ref) moved the covariance of the other assets when a constant asset joined the sample: [`FixedDenoise`](@ref), [`NonlinearShrinkage`](@ref) and [`LoGo`](@ref). For [`GerberCovariance`](@ref) and [`SmythBrobyCovariance`](@ref) the result is now the result of the sample without the constant asset. The largest move in the sample was 9 %, for [`LoGo`](@ref).
+- The radius of a [`NormalKUncertaintyAlgorithm`](@ref) in a [`NormalUncertaintySet`](@ref) gets smaller. The radius for the mean went from 5.32 to 4.77 in the sample. The simulated bounds of a box set for the covariance move too.
+
+**A deviation below `eps` that is not zero also gives a smaller variance.** The returns of a cash account that come from rounded prices are an example. The variance is now the square of the deviation, and not the square of `eps`: `1.1e-32` in place of `4.9e-32` for one such account. It is small and not zero, so a reader that tests for a zero variance does not see the asset. For `Float32` returns the bound is `1.2e-7`, and for `Float16` returns `9.8e-4`. Convert such returns to `Float64`.
+
+## From v0.76.6 to v0.77.0
+
+### [Two instances of a measure that shares its risk expression](@id migration-next-shared-risk-expression)
+
+This change is for you when one vector of risk measures holds two or more [`MaximumDrawdown`](@ref), two or more [`WorstRealisation`](@ref), two or more [`Range`](@ref) or two or more [`NoRisk`](@ref) measures. Every JuMP optimiser that takes a vector of risk measures reads such a vector, and so do the risk ceilings of a [`ProgrammeAllocationSet`](@ref). A vector with one instance of each type keeps its rows and its results. It is also for you when your code reads the key of the bound of one of these measures from the model, because that key changes for one instance too.
+
+**Each instance keeps its bound and its risk term.** Before, the model applied the settings of the first instance only, and it logged a warning for each later one. Now it builds the shared risk expression once, and each instance adds its own `ub`, `scale` and `rke`. The warning is gone.
+
+You can thus write the bound and the objective as two measures:
+
+```julia
+bound = MaximumDrawdown(; settings = RiskMeasureSettings(; rke = false, ub = 0.1))
+MeanRisk(; r = [bound, MaximumDrawdown(), StandardDeviation()], opt = opt)
+```
+
+**One instance can hold both.** `MaximumDrawdown(; settings = RiskMeasureSettings(; ub = 0.1))` bounds the drawdown and adds it to the risk, so you seldom need a second instance.
+
+**These results move.**
+
+| Vector of measures | Before | Now |
+| --- | --- | --- |
+| `[bound, MaximumDrawdown()]` | An `ArgumentError`, because the model had no risk | The minimum of the drawdown under the bound |
+| `[bound, MaximumDrawdown(), StandardDeviation()]` | The risk was the standard deviation alone | The risk is the drawdown plus the standard deviation |
+| `[MaximumDrawdown(), bound]` | The bound was not in the model | The bound holds |
+| Two bounds | The first bound held | The smaller bound holds |
+| Two instances with `rke = true` | The first instance counted | Each one counts, times its `scale` |
+| A [`Frontier`](@ref) or a vector of bounds on a later instance | The sweep was not in the model | [`MeanRisk`](@ref) and [`NearOptimalCentering`](@ref) sweep it. Every other JuMP optimiser throws an `ArgumentError`, as it does for a sweep on the first instance |
+
+A sweep on a later instance changes the shape of the result. `[MaximumDrawdown(), swept]`, where `swept` has `ub = Frontier(; N = 3)`, gave one portfolio and now gives three. Two instances with three points each give nine, one for each pair of bounds. Give the later instance one number for one portfolio.
+
+To keep the risk of the last release, remove the instances that the warning named. The one exception is a [`NearOptimalCentering`](@ref) whose later instance has `rke = true`.
+
+The weights of such a [`NearOptimalCentering`](@ref) move too. Its risk targets already held each instance with `rke = true`, but its model held the first instance alone. The model now holds the same measures as the targets. No vector of measures gives the old weights back, because the old targets and the old model held different measures.
+
+**A [`WorstRealisation`](@ref) in a tail counts too.** A [`WorstRealisation`](@ref) in a tail of a [`GenericValueatRiskRange`](@ref) and a separate one each keep their bound. The separate one also keeps its risk term, so the objective moves when the range comes first and its loss tail has a bound. The bounds in the tails of two ranges both hold too.
+
+**The key of a bound holds the position of its measure.** The position counts from 1 in the vector of risk measures, and a single measure has the position 1. The keys of an indexed measure, such as `model[:cvar_risk_1_ub]`, already had this form. A frontier adds a parameter under the same key with `_var` at its end.
+
+**These names change.**
+
+| Before | Now |
+| --- | --- |
+| `model[:mdd_risk_ub]` | `model[:mdd_risk_1_ub]`, with the position of the measure |
+| `model[:wr_risk_ub]` | `model[:wr_risk_1_ub]` |
+| `model[:wr_risk_ub]` of a measure in the loss tail of a range | `model[:wr_risk_loss_1_ub]`, with the side of the tail and the position of the range |
+| `model[:wr_risk_gain_ub]` of a measure in the gain tail of a range | `model[:wr_risk_gain_gain_1_ub]`, in the same form |
+| `model[:range_risk_ub]` | `model[:range_risk_1_ub]` |
+| `model[:nr_risk_ub]` | `model[:nr_risk_1_ub]` |
+| `model[:mdd_risk_ub_var]` and the same entry of each other type | `model[:mdd_risk_1_ub_var]`, with the same index |
+| `model[:mdd_risk_settings]` and the same entry of each other type | Gone |
+
+A range type of your own can hold a [`NoRisk`](@ref) or a [`Range`](@ref) in a tail. Its bound key takes the side and the position in the same way, such as `model[:nr_risk_loss_1_ub]` and `model[:range_risk_gain_1_ub]`.
+
+The risk expression keeps its name, such as `model[:mdd_risk]`, because the instances share it.
+
+**This internal function is gone.** `PortfolioOptimisers.set_unindexed_risk_bounds_and_expression!` had one job that `PortfolioOptimisers.set_risk_bounds_and_expression!` now does, with the name `:mdd_risk_` and the index of the measure.
+
+## From v0.77.0 to v0.77.1
+
+### [A constant asset adds nothing to the others](@id migration-next-zero-variance-rule)
+
+A constant asset, such as cash at a constant return, has a variance of exactly zero. Its row of the covariance matrix is zero, so the matrix has no inverse. The readers below take the generalised inverse, which leaves the constant asset out. One reader does not do so yet: the evaluation of a covariance forecast, `covariance_forecast_evaluation`, scores no step whose forecast holds a constant asset.
+
+**The chi-squared radius of an uncertainty set gets smaller with a constant asset.** The estimation error of such an asset is zero, so its axis is not a degree of freedom. Before, the radius of `ChiSquaredKUncertaintyAlgorithm` counted it. Cash then made the set of the other assets wider, and the sampled radius of `NormalKUncertaintyAlgorithm` did not do so. Now the radius is the one of the universe without cash. With four assets and cash at `q = 0.05`, the radius of the mean set is 3.08, where it was 3.33. This changes the mean set and the covariance set of:
+
+- an ellipsoid of `NormalUncertaintySet` or `ARCHUncertaintySet`,
+- a norm ball of `NormalUncertaintySet`.
+
+**The ambiguity radius of `ConcentrationRadius` and `DimensionalRateRadius` changes with a constant asset.** Both counted the asset as a dimension of the ball, and averaged its dispersion of zero into the scale. Now both read the assets that move, so the radius is the one of the universe without cash. With four assets of one dispersion and cash, the radius of `ConcentrationRadius` at its defaults was 14 % too small. With a stated `scale`, it was 8 % too large. In `DimensionalRateRadius` the exponent goes from 1/5 to 1/4. For a drawdown measure, an asset whose drawdown is always zero counts as constant. A constant loss, such as cash at a negative rate, counts as constant too, also in `DualNormRadius`, which read a dispersion from its drawdown. When every asset is constant, both give a radius of zero. A stated `scale` gave a positive radius there.
+
+A universe with no constant asset keeps its numbers.
+
+**The means of `BayesStein` and `BodnarOkhrinParolya` do not depend on the number of constant assets.** Both read the number of assets, and counted every constant asset. A further constant asset with the same mean then made the shrinkage of the other assets stronger. Now all the constant assets count as one. With 10 assets that move, 60 observations and 10 halted assets, the median weight of `BayesStein` on the target is 0.50, where it was 0.63. The number of observations that `BodnarOkhrinParolya` needs uses the same count. A shorter window then gives an estimate, when the covariance estimator gives a constant asset a variance of zero, as the default does. A universe with one constant asset, or with none, keeps its numbers.
+
+**The `HillTailDecay` and `RadialTailDecay` rules of a drawdown measure leave out a constant loss.** The drawdown of cash at a negative rate falls on a fixed path. The rules read that path as an asset that moves, and the path has no tail. With five assets, 500 days and cash at -0.0003 a day, the tail index at `alpha = 0.05` changed by a factor between 0.40 and 2.13 for `RadialTailDecay`, and between 0.63 and 1.25, with a median near 0.95, for `HillTailDecay`, over 200 samples. Now the deformation parameter is the one of the universe without cash. A universe whose assets are all constant, with a constant loss among them, had an estimate in both rules. Both now raise a `SingularFitError`, and a solve falls back.
+
+**A constant factor has a loading of zero in `DimensionReductionRegression`.** Before, its loading was rounding noise divided by `eps()`, which could be as large as a true loading. The fitted returns were the same, because the factor does not move. The intercept can change with the loading. A pinned choice, `PinnedChoice`, stores a row of zeros for the factor.
+
+**Correction: the weights of `SchurComplementHierarchicalRiskParity` are not a limit.** The section [An asset of zero risk gets a weight](@ref migration-next-zero-risk-split) says that the weights take the limit of the rule. That is not correct for this optimiser at a `gamma` above zero. As the variance of an asset goes to zero, the limit depends on the path of its correlations, so there is no single limit. The rule is the generalised Schur complement, `A - gamma * B * pinv(C) * B'`. At every split, a constant asset adds nothing to the other half. The weights do not change in this release, only the statement does.
+
+**Correction: some estimates at a zero variance are not a limit.** The section [The variance of a constant asset is exactly zero](@ref migration-next-constant-column-mean) says that a list of estimates takes the limit of a zero variance. For the `VolatilityWeighted` target, that is correct for one constant asset. With more than one, the limit depends on the ratio of the variances, and the equal shares are the rule. For `BayesStein` and `BodnarOkhrinParolya`, the limit depends on the path of the correlations when the constant asset has its mean at the target. The value is that of the generalised inverse. No number moves here.
+
+## From v0.77.1 to v0.77.2
+
+### [The weights that a dynamic weight type gives to a measure](@id migration-next-dynamic-measure-weights)
+
+A [`MeanValue`](@ref), a [`MedianValue`](@ref), a [`StandardDeviationValue`](@ref) and a [`VarianceValue`](@ref) refuse fixed weights that are negative or not finite. Before, they did not check the weights of a [`DynamicAbstractWeights`](@ref). A negative weight then gave a wrong number with no message. The values 0.2, 0.6 and 0.7 under the weights -1, 1 and 1 had a mean of 1.1.
+
+**This call now raises.** A reduction under a dynamic weight type that gives a negative weight raises a `DomainError`, which names the type, the position and the weight. A weight that is not finite raises a `DomainError` too. Few calls meet that part of the rule, because the constructors of StatsBase refuse such weights first, with an `ArgumentError`, unless you state their sum. A [`StandardisedValue`](@ref) raises these errors too, because it reads two such measures. The library has no dynamic weight type, so only your own type can meet the rule. Give a weight of zero to an observation that the measure must not read.
+
+Each other number keeps every bit.
+
+### [The keywords of a covariance wrapper with `dims = 2`](@id migration-next-wrapper-matrix-keywords)
+
+A [`PortfolioOptimisersCovariance`](@ref), a [`GeodesicShrinkageCovariance`](@ref), a [`GraphicalLassoCovariance`](@ref) and an [`ImpliedVolatility`](@ref) pass the keywords of a call to their inner estimator. With `dims = 2` they turned the returns and left most of the keywords as they were. A mask or an `iv` that you gave in the orientation of the returns then raised a `DimensionMismatch`. With as many observations as assets, it gave a wrong number with no message. They now turn these keywords with the returns, in `cov`, `cor`, `var`, `std` and `variance_series`.
+
+**This call now raises.** Before, a call with `dims = 2` worked only when you gave the keyword as `observations × assets`, against the orientation of `X`. That call now raises a `DimensionMismatch`. With as many observations as assets, it gives another number. Give the keyword in the orientation of `X`. For example, `X` and `iv` are both `observations × assets` here. Change this call:
+
+```julia
+ce = PortfolioOptimisersCovariance(;
+                                   ce = ImpliedVolatility(; ppy = 252,
+                                                          alg = ImpliedVolatilityPremium()))
+cov(ce, X'; dims = 2, iv = iv, ivpa = 1.2)
+```
+
+to this one:
+
+```julia
+cov(ce, X'; dims = 2, iv = iv', ivpa = 1.2)
+```
+
+The table gives the keywords that change. With `dims = 1`, no call changes.
+
+| Estimator | Keywords |
+| --- | --- |
+| `PortfolioOptimisersCovariance` | `iv`, `estimation_mask`, and `active_mask` beside an asset panel |
+| `GeodesicShrinkageCovariance`, `GraphicalLassoCovariance` | `iv`, `active_mask`, `estimation_mask` |
+| `ImpliedVolatility` | `active_mask` with no asset panel, `estimation_mask`. It turned `iv` before |
+
+A `mean` of `1 × assets` keeps its result, and a `mean` of `assets × 1` now works too.
+
+The `variance_series` of an `ImpliedVolatility` over an asset panel now gives the variance at each row, under [`ImpliedVolatilityPremium`](@ref). It still raises a `DomainError` under [`ImpliedVolatilityRegression`](@ref), the default, because its first rows hold too few observations for the regression. A `PortfolioOptimisersCovariance` or a `GeodesicShrinkageCovariance` over an `ImpliedVolatility` still raises an `IsNonFiniteError` at the first row, where the correlations are not finite. So does a `GraphicalLassoCovariance` whose penalty covers the variances.
+
+## From v0.77.2 to v0.77.3
+
+### [The weight levels of a mix of books](@id migration-next-weight-levels-of-a-mix)
+
+An asset of exactly zero risk takes the whole book of an inverse-risk optimiser, and the weight of each other asset is zero. When [`Stacking`](@ref), [`NestedClustered`](@ref), [`SubsetResampling`](@ref) or [`Blend`](@ref) mixes such a book and cuts that asset with an upper bound, the rest now goes to the other assets by their inverse risks. Before, each other asset got an equal share.
+
+**These numbers move.** The weights of the four optimisers move when a member holds an asset of exactly zero risk and the finaliser changes the mix. [`Stacking`](@ref) also moves with no bound, when its `scale` is zero on each member that the outer book holds: the outer weights `[1, 0]` with `scale = [0, 1]` gave a book of zeros, and they now give the second member. So do the weights of [`HierarchicalRiskParity`](@ref) and [`SchurComplementHierarchicalRiskParity`](@ref) when a slot of a [`JuMPWeightFinaliser`](@ref) cuts such an asset. A book with no weight of exactly zero keeps every bit.
+
+**Four cases have a rule of their own.**
+
+- Each risk of exactly zero counts as the same small number, in each member and under each measure. A mix of members with risks of a different degree, such as `InverseVolatility(sq = false)` and `InverseVolatility(sq = true)`, keeps this convention. The answer can then differ from the one at a very small variance.
+- With a negative outer weight, the assets of positive weight share the rest where that is the limit of the loop of [`IterativeWeightFinaliser`](@ref): no lower bound is negative, and no positive lower bound holds an asset under its share. Another mix with a negative outer weight keeps its answer.
+- A member that excludes an asset, with an upper bound of zero or a threshold, gives a mix its ratios when its finaliser is [`IterativeWeightFinaliser`](@ref), [`EntropicWeightFinaliser`](@ref), or a [`JuMPWeightFinaliser`](@ref) with a relative deviation, an entropic, a Tsallis or a log-barrier divergence, and no slot. With another finaliser the member keeps its answer, and the mix can give the excluded asset an equal share of the cut weight. State the bound of zero on the outer optimiser too.
+- An algorithm of your own that subtypes [`SchurComplementAlgorithm`](@ref PortfolioOptimisers.SchurComplementAlgorithm) keeps its answer. Add one method of `PortfolioOptimisers.schur_repair_flag`, and a mix then shares by the ratios of its book:
+
+```julia
+PortfolioOptimisers.schur_repair_flag(::MyAlgorithm, flag::Bool, ::Number) = flag
+```
+
+**A slot of a [`JuMPWeightFinaliser`](@ref) can need a few solves.** The finaliser has one solve when the assets of zero risk can hold the book inside the slot. Otherwise it has up to two solves for each Weight Level above zero, and one more. A penalty under a norm that is not squared can add one solve. A floor above zero on an asset of positive risk beside such a penalty needs more than one solve in each case.
+
+**A cardinality slot can miss the limit.** With an integer variable the sequence of solves is not always the limit when a slot cuts the assets of zero risk. The finaliser then logs a warning. The book respects the bounds and the slots, but another choice of the assets can be the limit. The docstring of [`solve_finaliser_programme!`](@ref PortfolioOptimisers.solve_finaliser_programme!) states the reason and the numbers. An entropic and a Tsallis divergence keep the exact limit. To state the choice, set an upper bound of zero on each asset that must hold nothing. Do not state it as a row of a linear constraint, because the L1 norm then counts the asset as one that can hold a weight.
+
+**A penalty beside a slot has two forms.** They differ only when a slot cuts the assets of zero risk or a floor holds another asset, under a relative deviation and a norm that is not squared. The new field `pen` of [`ErrorWeightFinaliser`](@ref) picks the form:
+
+- [`LimitPenaltyPlacement`](@ref), the default, gives the exact limit of the programme. The penalty comes before the deviation of the assets of zero risk. Its size has no effect, unless a level between has the order of the penalty and shares its stage.
+- [`LevelZeroPenaltyPlacement`](@ref) adds the penalty to the deviation of these assets. The weights then move smoothly with the size of the penalty.
+
+To state a place of your own, subtype [`AbstractPenaltyPlacement`](@ref PortfolioOptimisers.AbstractPenaltyPlacement) and add a method of [`penalty_level`](@ref PortfolioOptimisers.penalty_level).
+
+Take a book that holds `[0.7, 0.3]` in two assets of zero risk. Two other assets have inverse risks in the ratio 1 to 2. A slot holds the first two assets at 0.4 together, and the block has an L2 penalty of 0.5. The default gives `[0.2, 0.2, 0.12, 0.48]`, and the second form gives `[0.19384, 0.20616, 0.12, 0.48]`:
+
+```julia
+JuMPWeightFinaliser(; slv = slv, l2 = L2Regularisation(; val = 0.5),
+                    alg = ErrorWeightFinaliser(; alg = L2Norm(),
+                                               pen = LevelZeroPenaltyPlacement()))
+```
+
+The default form adds a quadratic row when a custom objective term is quadratic, or when a quadratic L2 penalty stands beside a custom term or an integer variable. A solver that takes no such row then fails, and the warning names the second form.
+
+**A positional call of [`ErrorWeightFinaliser`](@ref) breaks.** It takes `pen` as a third argument, and the old call raises a `MethodError`. A call with keywords needs no change.
+
+**A positional call of the constructor of seven results breaks.** It takes one argument more, and the old call raises a `MethodError`. The results are [`NaiveOptimisationResult`](@ref), [`HierarchicalResult`](@ref), [`SchurComplementHierarchicalRiskParityResult`](@ref), [`NestedClusteredResult`](@ref), [`StackingResult`](@ref), [`SubsetResamplingResult`](@ref) and [`BlendResult`](@ref). The new argument `wl` comes directly after `w`, and `nothing` is the value of a book with no levels. A call with keywords needs no change:
+
+```julia
+NaiveOptimisationResult(pr, wb, fees, retcode, w, wl, imsk, fb)
+```
+
+**A result that you saved with an earlier release does not load**, because its type now has one field more. Run the optimisation again, or save the weights and not the result.

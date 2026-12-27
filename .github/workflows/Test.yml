@@ -17,9 +17,11 @@ on:
     tags: ["*"]
   workflow_dispatch:
 
-# The caller sets the ceiling for `ReusableTest.yml`, which only builds and tests.
+# The caller sets the ceiling for `ReusableTest.yml`, which builds and tests, and reads the results
+# and the artifacts of its own run.
 permissions:
   contents: read
+  actions: read
 
 # A push to a branch other than `main` cancels the run of its old head, because a merge reads the
 # new head alone.

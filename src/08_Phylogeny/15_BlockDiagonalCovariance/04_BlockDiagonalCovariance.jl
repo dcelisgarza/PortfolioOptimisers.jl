@@ -112,7 +112,7 @@ julia> cov(ce, X)[3, 1:2]
     """
     @fprop @vprop ce
     """
-    Name of the categorical Panel Field whose labels are the Known Groups, or `nothing`. A filled label counts only when the sample of the fit holds an observation of it. A window or a fold that starts after the observation loses the label, and the fit warns with the assets.
+    Name of the categorical Panel Field whose labels are the Known Groups, or `nothing`. A filled label counts only when the sample of the fit holds an observation of it. A window or a fold that starts after the observation loses the label, and the fit warns with the assets. A blank label at an observation where both assets are active starts the history of a pair again. A [`ForwardPanelFill`](@ref) of the field avoids it. An [`Online`](@ref) wrapper records no field of a static panel, so its call with no data takes the codes through the keyword `groups`.
     """
     group
     """
@@ -171,6 +171,10 @@ Return the fields that the printer shows: each field but the partial-fit state.
 
 The state is a value of one sample, and not a part of the configuration.
 
+# Returns
+
+  - `fields::Tuple`: The field names to render, which is `(:ce, :group, :links, :bcor, :pdm, :weak)`.
+
 # Related
 
   - [`@define_pretty_show`](@ref)
@@ -186,9 +190,9 @@ Each verb of a [`BlockDiagonalCovariance`](@ref) calls it with the covariance of
 
 # Algorithm
 
- 1. Put the observations of the returns, the mask, the codes and the keywords on the rows. The active mask is the keyword, or the mask of the panel when the call gives none.
+ 1. Put the observations of the returns, the mask, the codes and the keywords on the rows. The active mask comes from [`fit_active_mask`](@ref).
  2. Resolve the Known Groups and the window of the inner estimator with [`block_frame`](@ref). Cut the sample to the window. Warn with the assets that lose a label, see [`warn_lost_labels`](@ref).
- 3. Take the assets of positive finite variance, and their correlation `R` from `sigma`. An entry that is not finite becomes zero.
+ 3. Take the assets of positive finite variance, and their correlation `R` from `sigma`. An entry that is not finite becomes zero, or `NaN` under a rule that refits, see [`mark_gaps!`](@ref).
  4. Collect the valid rows of these assets with [`shared_row_sample`](@ref), and number the units with [`known_group_units`](@ref).
  5. Take the correlation that decides the links from [`link_correlation`](@ref), the cutoffs from [`link_cutoffs`](@ref), and the blocks from [`linked_blocks`](@ref).
  6. Number the blocks with [`block_labels`](@ref), and clear each pair outside them with [`clear_pairs!`](@ref). The diagonal stays.
@@ -208,6 +212,7 @@ Each verb of a [`BlockDiagonalCovariance`](@ref) calls it with the covariance of
 
 # Validation
 
+  - The rules of [`fit_active_mask`](@ref).
   - The rules of [`known_groups`](@ref).
   - `ce.links` is not `nothing`, or an asset has a Known Group at the last observation. An `ArgumentError` is thrown otherwise.
 
@@ -226,27 +231,21 @@ function block_diagonal!(ce::BlockDiagonalCovariance, sigma::MatNum, X::MatNum,
                          active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
                          groups::Option{<:AbstractVecOrMat{<:Integer}} = nothing, kwargs...)
     Xo = dims_oriented(dims, X)
-    amsk = if isnothing(active_mask)
-        first(panel_moment_masks(pnl))
-    else
-        dims_oriented(dims, active_mask)
-    end
+    amsk = fit_active_mask(active_mask, pnl, size(Xo), dims)
     codes = isa(groups, AbstractMatrix) ? dims_oriented(dims, groups) : groups
     N = size(Xo, 2)
-    inner, rows, grp = block_frame(ce, codes, pnl, size(Xo, 1), N)
-    warn_lost_labels(ce.group, codes, pnl)
+    inner, rows, grp = block_frame(ce, codes, pnl, amsk, size(Xo, 1), N)
+    warn_lost_labels(ce.group, codes, pnl, amsk)
     @argcheck(!isnothing(ce.links) || any(!iszero, known_group_codes(grp, N)),
               ArgumentError("a `BlockDiagonalCovariance` with `links = nothing` takes its blocks from Known Groups, and no asset has one at the last observation. Name a Panel Field in `group`, give codes with the keyword `groups`, or infer the blocks with `links = CorrelationLinks()`. A filled label counts only when the sample holds an observation of it."))
     v = LinearAlgebra.diag(sigma)
     idx = findall(x -> isfinite(x) && x > zero(x), v)
     s = sqrt.(view(v, idx))
-    R = scaled_correlation(view(sigma, idx, idx), s)
-    if !isnothing(amsk)
-        @argcheck(size(amsk) == size(Xo),
-                  DimensionMismatch("the active mask holds one mark for each observation and asset, got the size $(size(amsk)) for returns of the size $(size(Xo))."))
-        amsk = view(amsk, rows, idx)
-    end
-    smp = shared_row_sample(view(Xo, rows, idx), amsk, known_groups_view(grp, :, idx),
+    S = view(sigma, idx, idx)
+    R = mark_gaps!(ce.bcor, scaled_correlation(S, s), S)
+    amsk = isnothing(amsk) ? nothing : view(amsk, rows, idx)
+    smp = shared_row_sample(inner, view(Xo, rows, idx), amsk,
+                            known_groups_view(grp, :, idx),
                             refit_keywords(asset_keywords(dims; kwargs...), rows, idx))
     code = known_group_codes(smp.grp, length(idx))
     unit = known_group_units(code)
@@ -257,6 +256,48 @@ function block_diagonal!(ce::BlockDiagonalCovariance, sigma::MatNum, X::MatNum,
     bad = write_blocks!(sigma, ce, inner, R, L, smp, s, idx, code, block)
     warn_weak_groups(bad, isnothing(grp) ? nothing : grp.names, ce.weak)
     return sigma, blocks
+end
+"""
+    fit_active_mask(active_mask::Option{<:AbstractMatrix{<:Bool}},
+                    pnl::Option{<:AssetPanel}, sz::Dims{2}, dims::Int)
+        -> Option{<:AbstractMatrix{<:Bool}}
+
+Return the active mask that a fit of a [`BlockDiagonalCovariance`](@ref) reads, with the observations on the rows.
+
+The keyword `active_mask` takes the place of the mask of the panel, as it does in the inner estimator. The rows of a pair and the labels of the Known Groups read this one mask.
+
+# Arguments
+
+  - `active_mask`: The keyword of the call, in the orientation of the returns, or `nothing`.
+  - `pnl`: The Asset Panel of the returns, or `nothing`.
+  - `sz`: Number of observations and number of assets.
+  - $(arg_dict[:dims])
+
+# Validation
+
+  - The mask has the size `sz`. A `DimensionMismatch` is thrown otherwise.
+
+# Returns
+
+  - `amsk::Option{<:AbstractMatrix{<:Bool}}`: The mask, `observations × assets`, or `nothing` when neither the call nor the panel has one.
+
+# Related
+
+  - [`block_diagonal!`](@ref)
+  - [`known_groups`](@ref)
+"""
+function fit_active_mask(active_mask::Option{<:AbstractMatrix{<:Bool}},
+                         pnl::Option{<:AssetPanel}, sz::Dims{2}, dims::Int)
+    amsk = if isnothing(active_mask)
+        first(panel_moment_masks(pnl))
+    else
+        dims_oriented(dims, active_mask)
+    end
+    if !isnothing(amsk)
+        @argcheck(size(amsk) == sz,
+                  DimensionMismatch("the active mask holds one mark for each observation and asset, got the size $(size(amsk)) for returns of the size $(sz)."))
+    end
+    return amsk
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -270,6 +311,7 @@ The labels are read over the whole sample and then cut. A window of the inner es
   - `ce`: The block estimator.
   - `codes`: Codes of the Known Groups with the observations on the rows, or `nothing`.
   - `pnl`: The Asset Panel of the returns, or `nothing`.
+  - `amsk`: The active mask of the fit, from [`fit_active_mask`](@ref), or `nothing`.
   - `T`: Number of observations.
   - `N`: Number of assets.
 
@@ -287,13 +329,14 @@ The labels are read over the whole sample and then cut. A window of the inner es
 """
 function block_frame(ce::BlockDiagonalCovariance,
                      codes::Option{<:AbstractVecOrMat{<:Integer}},
-                     pnl::Option{<:AssetPanel}, T::Integer, N::Integer)
+                     pnl::Option{<:AssetPanel}, amsk::Option{<:AbstractMatrix{<:Bool}},
+                     T::Integer, N::Integer)
     inner, rows = refit_estimator(library_covariance_estimator(ce.ce), 1:T,
                                   refit_min_obs(ce.bcor))
     if rows != 1:T
         inner = obs_weights_view(inner, rows)
     end
-    grp = known_groups(ce.group, codes, pnl, T, N)
+    grp = known_groups(ce.group, codes, pnl, amsk, T, N)
     return inner, rows, known_groups_view(grp, rows, :)
 end
 """
@@ -400,12 +443,51 @@ Return the correlation of a covariance matrix with a finite entry at each pair a
 # Related
 
   - [`block_diagonal!`](@ref)
+  - [`mark_gaps!`](@ref)
 """
 function scaled_correlation(S::MatNum, s::VecNum)
     R = S ./ (s .* transpose(s))
     o = one(eltype(R))
     R .= ifelse.(isfinite.(R), clamp.(R, -o, o), zero(o))
     R[LinearAlgebra.diagind(R)] .= o
+    return R
+end
+"""
+    mark_gaps!(bcor::Option{<:AbstractBlockCorrelation}, R::MatNum, S::MatNum) -> MatNum
+    mark_gaps!(bcor::Union{PairwiseRows, JointRows}, R::MatNum, S::MatNum) -> MatNum
+
+Write `NaN` at each pair for which the covariance estimator gives no finite entry, under a rule that refits.
+
+[`scaled_correlation`](@ref) writes zero at such a pair, and the zero is no estimate. The mark tells it apart from a correlation of zero. No link changes, because `NaN` exceeds no cutoff and neither does zero.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. `nothing`, or a rule that a caller implements: return `R`. [`AbstractBlockCorrelation`](@ref) gives such a rule finite entries.
+ 2. [`PairwiseRows`](@ref) or [`JointRows`](@ref): write `NaN` where `S` is not finite. The rule refits such a pair, and it counts as unfitted when the refit gives no number.
+
+# Arguments
+
+  - `bcor`: The rule of the correlation inside a block, or `nothing`.
+  - `R`: The correlation of [`scaled_correlation`](@ref), mutated in place.
+  - `S`: The covariance that `R` comes from.
+
+# Returns
+
+  - `R::MatNum`: The correlation.
+
+# Related
+
+  - [`block_diagonal!`](@ref)
+  - [`refit_pairs`](@ref)
+  - [`unfitted_pairs!`](@ref)
+"""
+function mark_gaps!(::Option{<:AbstractBlockCorrelation}, R::MatNum, ::MatNum)
+    return R
+end
+function mark_gaps!(::Union{PairwiseRows, JointRows}, R::MatNum, S::MatNum)
+    R .= ifelse.(isfinite.(S), R, eltype(R)(NaN))
     return R
 end
 """
@@ -488,7 +570,7 @@ julia> X = 0.01 * [sin.(1:60) cos.(1:60) sin.(2:61)];
 julia> ce = BlockDiagonalCovariance(; links = nothing, weak = nothing);
 
 julia> iszero.(cov(ce, X; groups = [7, 0, 7]))
-3×3 Matrix{Bool}:
+3×3 BitMatrix:
  0  1  0
  1  0  1
  0  1  0
@@ -667,26 +749,28 @@ end
 # A variance series refits a composite over the block estimator at each row. The row needs the
 # Panel Field of the Known Groups, and a row where no asset has one is a row with no fit.
 function reads_panel_fields(ce::BlockDiagonalCovariance)
-    return !isnothing(ce.group)
+    return !isnothing(ce.group) || reads_panel_fields(ce.ce)
 end
 function reduces_each_window(ce::BlockDiagonalCovariance)
     return isnothing(ce.group) && reduces_each_window(ce.ce)
 end
 function covers_an_asset(ce::BlockDiagonalCovariance, X::MatNum, pnl::Option{<:AssetPanel};
                          dims::Int = 1,
+                         active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
                          groups::Option{<:AbstractVecOrMat{<:Integer}} = nothing, kwargs...)
     codes = isa(groups, AbstractMatrix) ? dims_oriented(dims, groups) : groups
-    N = size(X, 3 - dims)
+    T, N = size(X, dims), size(X, 3 - dims)
     # With no inferred links, a fit needs an asset with a Known Group.
     has_block = if isnothing(ce.links)
-        grp = last(block_frame(ce, codes, pnl, size(X, dims), N))
+        amsk = fit_active_mask(active_mask, pnl, (T, N), dims)
+        grp = last(block_frame(ce, codes, pnl, amsk, T, N))
         any(!iszero, known_group_codes(grp, N))
     else
         true
     end
     return has_block &&
            covers_an_asset(library_covariance_estimator(ce.ce), X, pnl; dims = dims,
-                           kwargs...)
+                           active_mask = active_mask, kwargs...)
 end
 function fits_a_variance(ce::BlockDiagonalCovariance, X::MatNum, pnl::Option{<:AssetPanel};
                          groups = nothing, kwargs...)
@@ -697,6 +781,9 @@ function gap_fill_value(ce::BlockDiagonalCovariance)
 end
 function reads_active_mask(ce::BlockDiagonalCovariance)
     return reads_active_mask(ce.ce)
+end
+function restarts_history(ce::BlockDiagonalCovariance)
+    return restarts_history(ce.ce)
 end
 function fold_mask_keywords(ce::BlockDiagonalCovariance, amsk, emsk)
     return fold_mask_keywords(ce.ce, amsk, emsk)

@@ -20,5 +20,4 @@ process_observation!(cache::RegimeAdjustedCovarianceState, ce::RegimeAdjustedExp
 apply_active_mask!
 assert_regime_target
 regime_adjusted_covariance_pass!
-regime_adjusted_covariance
 ```

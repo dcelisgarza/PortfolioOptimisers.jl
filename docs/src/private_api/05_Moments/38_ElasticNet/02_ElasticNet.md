@@ -1,5 +1,5 @@
 ```@meta
-Description = "Elastic net, private API of PortfolioOptimisers.jl: ElasticNetFit, StatsAPI.coef, StatsAPI.dof, elastic_net_design, elastic_net_gap!, warn_elastic_net_gap, …"
+Description = "Elastic net, private API of PortfolioOptimisers.jl: ElasticNetFit, StatsAPI.coef, StatsAPI.dof, elastic_net_design, elastic_net_problem, elastic_net_fit, …"
 ```
 
 # Elastic net: private API
@@ -11,6 +11,8 @@ PortfolioOptimisers.ElasticNetFit
 PortfolioOptimisers.StatsAPI.coef(m::PortfolioOptimisers.ElasticNetFit)
 PortfolioOptimisers.StatsAPI.dof(m::PortfolioOptimisers.ElasticNetFit)
 PortfolioOptimisers.elastic_net_design
+PortfolioOptimisers.elastic_net_problem
+PortfolioOptimisers.elastic_net_fit
 PortfolioOptimisers.elastic_net_gap!
 PortfolioOptimisers.warn_elastic_net_gap
 PortfolioOptimisers.ElasticNetCounts

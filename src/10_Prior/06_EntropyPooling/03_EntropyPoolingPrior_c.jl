@@ -122,8 +122,7 @@ function ep_tail_views!(tail_views::AbstractEntropyPoolingTailViewEstimator,
     views = parse_equation(tail_views.views.val; ops1 = ("==", ">=", "<="),
                            ops2 = (:call, :(==), :(>=), :(<=)), datatype = eltype(X))
     views = replace_group_by_assets(views, sets, false, true, false; ledger = ledger)
-    views = replace_prior_views(views, pr, sets, ep_tail_view_prior_args(tail_views, w)...;
-                                strict = strict)
+    views = replace_prior_views(views, pr, sets, ep_tail_view_prior_args(tail_views, w)...)
     if !isa(views, AbstractVector)
         views = [views]
     end
@@ -204,6 +203,8 @@ The posterior `sigma` is then uncorrected too. [`H0_EntropyPooling`](@ref) has n
 
 A `prior(...)` reference in a skewness or kurtosis view reads the sample statistic of the scenarios under the observation weights of the prior of the stage, as a value at risk reference does. The statistic standardises by its own variance estimator, not by the variance that the row reads.
 
+A view can apply a function to prior values, such as `A == sqrt(prior(A))` or `(A, B) == max(prior(A, B), 0.2)`. The function reads the prior value first, and `prior(<group>)` is the sum over the members, so `sqrt(prior(g))` is the root of that sum. The functions are those of [`allowed_functions`](@ref). The coefficient of a posterior term is a number, so `B*prior(A)` raises an `ArgumentError`. In a view whose names the universe holds, a value that is not real or not finite raises a `DomainError`. [`prior_term_value`](@ref) states the rules.
+
 At `alpha = 1` the CVaR, the EVaR and the RLVaR are all the mean loss. The estimator writes each view of a group at that level as one linear row. The row is exact for every operator and for coefficients of both signs. Both optimisers take it, and the estimator does not read the `alg` of the group.
 
 A tail view at a level below one needs auxiliary variables. The estimator writes it in the JuMP model, not as rows that multiply the posterior probabilities. This has three effects on the solver:
@@ -230,6 +231,8 @@ A tail view group also holds `alg`, the formulation. For an [`EntropicValueatRis
 
     A `cvar_views` target at or near the worst loss of its asset can stop Clarabel at `SLOW_PROGRESS` at its default settings. The view then raises an error, although a posterior meets it. The tip of [`JuMPEntropyPooling`](@ref) states the measurement and the two settings of the solver that remove the stall.
 
+A field typed [`TD`](@ref) or [`TD_Option`](@ref) can hold a [`TimeDependent`](@ref) per-fold schedule in place of a static value. The fold loop of an optimiser that holds the estimator resolves each schedule at each fold. A fit with no fold sets each one to its static default, or to the `default` of its schedule, see [`reset_time_dependent_fields`](@ref). A schedule of `sets` has no static default, so it needs a `default` to reach a fit with no fold.
+
 # Algorithm
 
 The constructor derives the prior probabilities and validates every other field.
@@ -246,17 +249,17 @@ $(DocStringExtensions.FIELDS)
 
     EntropyPoolingPrior(;
         pe::AbstractLowOrderPriorEstimator_Asset_Factor_AssetFactor = EmpiricalPrior(),
-        mu_views::Option{<:LinearConstraintEstimator} = nothing,
-        var_views::Option{<:VV_VecVV} = nothing,
-        cvar_views::Option{<:CVV_VecCVV} = nothing,
-        evar_views::Option{<:EVV_VecEVV} = nothing,
-        rlvar_views::Option{<:RVV_VecRVV} = nothing,
-        sigma_views::Option{<:LinearConstraintEstimator} = nothing,
-        sk_views::Option{<:LinearConstraintEstimator} = nothing,
-        kt_views::Option{<:LinearConstraintEstimator} = nothing,
-        cov_views::Option{<:LinearConstraintEstimator} = nothing,
-        rho_views::Option{<:LinearConstraintEstimator} = nothing,
-        sets::Option{<:UniverseSets} = nothing,
+        mu_views::TD_Option{<:LinearConstraintEstimator} = nothing,
+        var_views::TD_Option{<:VV_VecVV} = nothing,
+        cvar_views::TD_Option{<:CVV_VecCVV} = nothing,
+        evar_views::TD_Option{<:EVV_VecEVV} = nothing,
+        rlvar_views::TD_Option{<:RVV_VecRVV} = nothing,
+        sigma_views::TD_Option{<:LinearConstraintEstimator} = nothing,
+        sk_views::TD_Option{<:LinearConstraintEstimator} = nothing,
+        kt_views::TD_Option{<:LinearConstraintEstimator} = nothing,
+        cov_views::TD_Option{<:LinearConstraintEstimator} = nothing,
+        rho_views::TD_Option{<:LinearConstraintEstimator} = nothing,
+        sets::TD_Option{<:UniverseSets} = nothing,
         opt::NonCVaREP = OptimEntropyPooling(),
         diagnose::Option{<:Slv_VecSlv} = nothing,
         w::Option{<:ScenarioProbabilities} = nothing,
@@ -269,8 +272,9 @@ Keywords correspond to the struct's fields.
 
 ## Validation
 
-  - If a view field is not `nothing`, `sets` must not be `nothing`.
-  - If `cvar_views` holds a group whose `alpha` is below one, `opt` must be a [`JuMPEntropyPooling`](@ref). [`assert_ep_cvar_levels`](@ref) checks it.
+  - If a view field is not `nothing`, `sets` must not be `nothing`. A schedule in a view field counts as a view.
+  - Each entry of a schedule meets the rules, see [`assert_time_dependent_substitution`](@ref). The rebuild at each fold checks the rules again.
+  - If `cvar_views` holds a group whose `alpha` is below one, `opt` must be a [`JuMPEntropyPooling`](@ref). [`assert_ep_cvar_levels`](@ref) checks it. The rule holds for each entry of a schedule too.
   - If a view field is a vector, it must not be empty.
   - If `diagnose` is a vector, it must not be empty.
   - If `w` is not `nothing`, it must not be empty. At solve time, its length must equal the number of observations of the wrapped result.
@@ -474,17 +478,17 @@ This prior has no exact incremental recursion, and it takes the online step by a
     """
     x_src
     function EntropyPoolingPrior(pe::AbstractLowOrderPriorEstimator_Asset_Factor_AssetFactor,
-                                 mu_views::Option{<:LinearConstraintEstimator},
-                                 var_views::Option{<:VV_VecVV},
-                                 cvar_views::Option{<:CVV_VecCVV},
-                                 evar_views::Option{<:EVV_VecEVV},
-                                 rlvar_views::Option{<:RVV_VecRVV},
-                                 sigma_views::Option{<:LinearConstraintEstimator},
-                                 sk_views::Option{<:LinearConstraintEstimator},
-                                 kt_views::Option{<:LinearConstraintEstimator},
-                                 cov_views::Option{<:LinearConstraintEstimator},
-                                 rho_views::Option{<:LinearConstraintEstimator},
-                                 sets::Option{<:UniverseSets}, opt::NonCVaREP,
+                                 mu_views::TD_Option{<:LinearConstraintEstimator},
+                                 var_views::TD_Option{<:VV_VecVV},
+                                 cvar_views::TD_Option{<:CVV_VecCVV},
+                                 evar_views::TD_Option{<:EVV_VecEVV},
+                                 rlvar_views::TD_Option{<:RVV_VecRVV},
+                                 sigma_views::TD_Option{<:LinearConstraintEstimator},
+                                 sk_views::TD_Option{<:LinearConstraintEstimator},
+                                 kt_views::TD_Option{<:LinearConstraintEstimator},
+                                 cov_views::TD_Option{<:LinearConstraintEstimator},
+                                 rho_views::TD_Option{<:LinearConstraintEstimator},
+                                 sets::TD_Option{<:UniverseSets}, opt::NonCVaREP,
                                  diagnose::Option{<:Slv_VecSlv},
                                  w::Option{<:ScenarioProbabilities},
                                  alg::AbstractEntropyPoolingAlgorithm,
@@ -493,7 +497,8 @@ This prior has no exact incremental recursion, and it takes the online step by a
         assert_returns_source(x_src, DATA_RETURNS_SOURCES, :EntropyPoolingPrior)
         assert_inner_reader(pe, :pe, :EntropyPoolingPrior)
         assert_scenario_refit(pe)
-        assert_ep_cvar_levels(opt, cvar_views)
+        # The substitution below checks each entry of a schedule.
+        isa(cvar_views, TimeDependent) || assert_ep_cvar_levels(opt, cvar_views)
         if !isnothing(w)
             @argcheck(!isempty(w), IsEmptyError("w cannot be empty"))
             # Weights with no entry above zero have no normalisation. A view can cut fixed
@@ -529,6 +534,12 @@ This prior has no exact incremental recursion, and it takes the online step by a
         if isa(rlvar_views, AbstractVector)
             @argcheck(!isempty(rlvar_views), IsEmptyError("rlvar_views cannot be empty"))
         end
+        assert_time_dependent_substitution(EntropyPoolingPrior,
+                                           (; pe, mu_views, var_views, cvar_views,
+                                            evar_views, rlvar_views, sigma_views, sk_views,
+                                            kt_views, cov_views, rho_views, sets, opt,
+                                            diagnose, w, alg, cache, x_src),
+                                           time_dependent_field_defaults(EntropyPoolingPrior))
         return new{typeof(pe), typeof(mu_views), typeof(var_views), typeof(cvar_views),
                    typeof(evar_views), typeof(rlvar_views), typeof(sigma_views),
                    typeof(sk_views), typeof(kt_views), typeof(cov_views), typeof(rho_views),
@@ -541,17 +552,17 @@ This prior has no exact incremental recursion, and it takes the online step by a
 end
 function EntropyPoolingPrior(;
                              pe::AbstractLowOrderPriorEstimator_Asset_Factor_AssetFactor = EmpiricalPrior(),
-                             mu_views::Option{<:LinearConstraintEstimator} = nothing,
-                             var_views::Option{<:VV_VecVV} = nothing,
-                             cvar_views::Option{<:CVV_VecCVV} = nothing,
-                             evar_views::Option{<:EVV_VecEVV} = nothing,
-                             rlvar_views::Option{<:RVV_VecRVV} = nothing,
-                             sigma_views::Option{<:LinearConstraintEstimator} = nothing,
-                             sk_views::Option{<:LinearConstraintEstimator} = nothing,
-                             kt_views::Option{<:LinearConstraintEstimator} = nothing,
-                             cov_views::Option{<:LinearConstraintEstimator} = nothing,
-                             rho_views::Option{<:LinearConstraintEstimator} = nothing,
-                             sets::Option{<:UniverseSets} = nothing,
+                             mu_views::TD_Option{<:LinearConstraintEstimator} = nothing,
+                             var_views::TD_Option{<:VV_VecVV} = nothing,
+                             cvar_views::TD_Option{<:CVV_VecCVV} = nothing,
+                             evar_views::TD_Option{<:EVV_VecEVV} = nothing,
+                             rlvar_views::TD_Option{<:RVV_VecRVV} = nothing,
+                             sigma_views::TD_Option{<:LinearConstraintEstimator} = nothing,
+                             sk_views::TD_Option{<:LinearConstraintEstimator} = nothing,
+                             kt_views::TD_Option{<:LinearConstraintEstimator} = nothing,
+                             cov_views::TD_Option{<:LinearConstraintEstimator} = nothing,
+                             rho_views::TD_Option{<:LinearConstraintEstimator} = nothing,
+                             sets::TD_Option{<:UniverseSets} = nothing,
                              opt::NonCVaREP = OptimEntropyPooling(),
                              diagnose::Option{<:Slv_VecSlv} = nothing,
                              w::Option{<:ScenarioProbabilities} = nothing,
@@ -561,6 +572,9 @@ function EntropyPoolingPrior(;
     return EntropyPoolingPrior(pe, mu_views, var_views, cvar_views, evar_views, rlvar_views,
                                sigma_views, sk_views, kt_views, cov_views, rho_views, sets,
                                opt, diagnose, w, alg, cache, x_src)
+end
+function time_dependent_field_defaults(::Type{<:EntropyPoolingPrior})::NamedTuple
+    return (; sets = NoDefault())
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -615,7 +629,7 @@ Compute the entropy pooling prior moments of the asset returns, with moment view
 
 # Algorithm
 
- 1. Orient `X` and `F` to observations by assets with [`dims_oriented`](@ref), so every step below reads one observation in each row. Orient the keywords with [`dims_oriented_keywords`](@ref).
+ 1. Set each [`TimeDependent`](@ref) schedule that a fold loop did not resolve to its value outside every fold loop, with [`reset_time_dependent_fit`](@ref). Inside a fold, that function refuses such a schedule. Then orient `X` and `F` to observations by assets with [`dims_oriented`](@ref), so every step below reads one observation in each row. Orient the keywords with [`dims_oriented_keywords`](@ref).
  2. When `pe.sets` is set, check that the length of its asset universe is equal to the number of columns of `X`, with [`assert_ep_views_axis`](@ref).
  3. When `pe.w` has no entry above zero, see [`has_positive_weight`](@ref), no scenario carries a prior probability, so the fit has no value. Return the `NaN` estimate with [`warned_no_asset_prior`](@ref), which names the cause, as a weighted moment fit does, see [`fit_observation_weights`](@ref). A solve over the result falls back.
  4. Dispatch on `pe.alg` through [`ep_prior`](@ref), and return the [`LowOrderPrior`](@ref) that it makes.
@@ -649,6 +663,7 @@ Compute the entropy pooling prior moments of the asset returns, with moment view
 function prior(pe::EntropyPoolingPrior, X::MatNum, F::Option{<:MatNum} = nothing,
                pnl::Option{<:AssetPanel} = nothing; dims::Int = 1, strict::Bool = false,
                kwargs...)
+    pe = reset_time_dependent_fit(pe)
     X, F = dims_oriented(dims, X, F)
     kwargs = dims_oriented_keywords(dims; kwargs...)
     assert_ep_views_axis(pe.sets, X)

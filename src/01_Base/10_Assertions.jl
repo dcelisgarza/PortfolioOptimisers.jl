@@ -833,7 +833,9 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Return the keywords of a moment call with the observations of each matrix along the rows.
 
-A wrapper that orients the returns matrix with [`dims_oriented`](@ref) calls its inner estimator with `dims = 1`. The keywords that have the axes of the returns matrix must then turn with it. They are the two universe masks `active_mask` and `estimation_mask`, the implied volatilities `iv`, and the `mean`. The codes `groups` of the Known Groups turn too when they are a matrix. The observed series `E` of a [`CrossSectionalFactorPrior`](@ref) turn too, because a prior that wraps it passes them on. Without this step the inner estimator reads them with their axes swapped.
+A wrapper that orients the returns matrix with [`dims_oriented`](@ref) calls its inner estimator with `dims = 1`. The keywords that have the axes of the returns matrix must then turn with it. They are the two universe masks `active_mask` and `estimation_mask`, the implied volatilities `iv`, and the `mean`. The codes `groups` of the Known Groups turn too when they are a matrix.
+
+The observed series `E` of a [`CrossSectionalFactorPrior`](@ref) turn too. An inner estimator gives its keywords to its expected returns estimator, and a [`PriorExpectedReturns`](@ref) gives them to its prior. Without this step the inner estimator reads the keywords with their axes swapped.
 
 # Algorithm
 

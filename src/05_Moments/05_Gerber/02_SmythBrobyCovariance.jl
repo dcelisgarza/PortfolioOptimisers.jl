@@ -570,6 +570,8 @@ Estimates a covariance matrix from the co-movements of each pair of assets outsi
 
 Each entry of a Smyth-Broby matrix is a separate ratio of one pair, so the matrix is not positive definite in general. The `pdm` field projects the result onto the nearest positive definite matrix, and `pdm = nothing` returns the statistic with no repair. Of the nine markers, the source defines only [`SmythBroby1`](@ref). The docstring of each other marker states what the library adds to the source. [`smythbroby`](@ref) states the shared statistic once.
 
+A constant asset, such as cash, has a variance of exactly zero when `ve` gives it that variance, as the default does. It never crosses its indecision zone, so its correlation is one with itself and zero with each other asset. [`Covariance`](@ref) gives `NaN` there. A distance reader with this estimator thus keeps the asset, see [`assert_distance_reader_rows`](@ref).
+
 # Fields
 
 $(DocStringExtensions.FIELDS)
@@ -1073,7 +1075,7 @@ The policy object `pol` is a [`SmythBrobyKernel`](@ref) or a [`GerberIQKernel`](
  1. Read the observation count `T` from the first dimension of `X`.
  2. For every asset pair `(i, j)` with `i` at most `j`, run steps 3 to 6. The executor `ex` runs the outer index in parallel.
  3. Build the pair state `st` with [`comovement_pair_state`](@ref).
- 4. Open the accumulator `acc`, a [`ComovementSums`](@ref). The three counts start at the zero of the weight that [`observation_weight`](@ref) gives, an integer zero with no weights. The five scores start at the zero of the promoted type of that weight and `eltype(X)`. The type of each field thus stays the same over the loop. A policy reads the fields that its marker needs, and the other fields stay at zero. Only [`iq_add_diagonal`](@ref) writes the two diagonal projections `di` and `dj`.
+ 4. Open the accumulator `acc`, a [`ComovementSums`](@ref). The three counts start at a zero of the type of the sum of the weights, from [`signed_if_integer`](@ref), an integer zero with no weights. The five scores start at the zero of the promoted type of that sum and `eltype(X)`. The type of each field thus stays the same over the loop. A policy reads the fields that its marker needs, and the other fields stay at zero. Only [`iq_add_diagonal`](@ref) writes the two diagonal projections `di` and `dj`.
  5. Add each observation `k` of the pair into `acc` with [`comovement_step`](@ref). The step reads the weight of `k` from the `w` field of `pol`.
  6. Reduce `acc` with [`comovement_finalise`](@ref), and write the result into `rho[i, j]` and `rho[j, i]`.
 
@@ -1100,8 +1102,9 @@ function gerber_comovement!(rho::AbstractMatrix, ex::FLoops.Transducers.Executor
                             pol)
     T = size(X, 1)
     # With no weights, the counts are integers and the scores have the type of `X`, so the
-    # unweighted path keeps its values bit for bit.
-    c0 = zero(eltype(something(pol.w, 0:0)))
+    # unweighted path keeps its values bit for bit. A count of weights has the signed type of
+    # their sum, which holds it and the difference of two counts.
+    c0 = zero(signed_if_integer(sum(something(pol.w, 0:0))))
     z = zero(promote_type(eltype(X), typeof(c0)))
     FLoops.@floop ex for j in axes(X, 2)
         for i in 1:j
@@ -1756,7 +1759,7 @@ The `me` and `ve` fields of the estimator compute the mean and the standard devi
 # Algorithm
 
  1. Orient `X` to observations × assets with [`dims_oriented`](@ref).
- 2. Compute the standard deviation `sd` of each column with `ce.ve`, and clamp it from below at `eps(eltype(sd))`. The clamp prevents a division by zero for a constant column.
+ 2. Compute the standard deviation `sd` of each column with `ce.ve`.
  3. Compute the mean `mu` of each column with `ce.me`.
  4. Get the observation weights `w` of the statistic from `ce.ve` with [`variance_observation_weights`](@ref).
  5. Return the matrix that [`smythbroby`](@ref) builds from `X`, `mu`, `sd` and `w`.
@@ -1781,6 +1784,7 @@ The `me` and `ve` fields of the estimator compute the mean and the standard devi
   - [`SmythBrobyCovariance`](@ref)
   - [`SmythBrobyCovarianceAlgorithm`](@ref)
   - [`smythbroby`](@ref)
+  - [`threshold_deviation`](@ref)
   - [`cov(ce::SmythBrobyCovariance, X::MatNum; dims::Int = 1, kwargs...)`](@ref)
 """
 function Statistics.cor(ce::SmythBrobyCovariance, X::MatNum; dims::Int = 1, kwargs...)
@@ -1788,26 +1792,25 @@ function Statistics.cor(ce::SmythBrobyCovariance, X::MatNum; dims::Int = 1, kwar
     kwargs = dims_oriented_keywords(dims; kwargs...)
     assert_finite_sample(X)
     sd = Statistics.std(library_covariance_estimator(ce.ve), X; dims = 1, kwargs...)
-    sd .= max.(sd, eps(eltype(sd)))
     mu = Statistics.mean(ce.me, X; dims = 1, kwargs...)
     w = variance_observation_weights(ce.ve, X; kwargs...)
-    return smythbroby(ce, X, mu, sd, w)
+    return smythbroby(ce, X, mu, threshold_deviation(sd), w)
 end
 """
     Statistics.cov(ce::SmythBrobyCovariance, X::MatNum; dims::Int = 1, kwargs...)
 
 Compute the Smyth-Broby covariance matrix.
 
-The method scales the correlation matrix by the same `sd` that the zones use. The covariance is therefore exactly the correlation times the outer product of `sd`, and its diagonal is exactly `sd .^ 2`.
+The method scales the correlation matrix by the standard deviations `sd` of `ce.ve`. The covariance is therefore exactly the correlation times the outer product of `sd`, and its diagonal is exactly `sd .^ 2`. The zones use the same deviations, each one raised to at least `eps`.
 
 # Algorithm
 
  1. Orient `X` to observations × assets with [`dims_oriented`](@ref).
- 2. Compute the standard deviation `sd` of each column with `ce.ve`, and clamp it from below at `eps(eltype(sd))`.
+ 2. Compute the standard deviation `sd` of each column with `ce.ve`.
  3. Compute the mean `mu` of each column with `ce.me`.
  4. Get the observation weights `w` of the statistic from `ce.ve` with [`variance_observation_weights`](@ref).
- 5. Build the correlation matrix `sigma` with [`smythbroby`](@ref) from `X`, `mu`, `sd` and `w`.
- 6. Scale `sigma` in place to a covariance matrix with `StatsBase.cor2cov!` and `sd`, and return it.
+ 5. Build the correlation matrix `sigma` with [`smythbroby`](@ref) from `X`, `mu`, `w` and the deviations of [`threshold_deviation`](@ref). These prevent a division by zero for a constant column.
+ 6. Scale `sigma` in place to a covariance matrix with `StatsBase.cor2cov!` and `sd`, the deviations of step 2, and return it.
 
 # Arguments
 
@@ -1829,6 +1832,7 @@ The method scales the correlation matrix by the same `sd` that the zones use. Th
   - [`SmythBrobyCovariance`](@ref)
   - [`SmythBrobyCovarianceAlgorithm`](@ref)
   - [`smythbroby`](@ref)
+  - [`threshold_deviation`](@ref)
   - [`cor(ce::SmythBrobyCovariance, X::MatNum; dims::Int = 1, kwargs...)`](@ref)
 """
 function Statistics.cov(ce::SmythBrobyCovariance, X::MatNum; dims::Int = 1, kwargs...)
@@ -1836,10 +1840,9 @@ function Statistics.cov(ce::SmythBrobyCovariance, X::MatNum; dims::Int = 1, kwar
     kwargs = dims_oriented_keywords(dims; kwargs...)
     assert_finite_sample(X)
     sd = Statistics.std(library_covariance_estimator(ce.ve), X; dims = 1, kwargs...)
-    sd .= max.(sd, eps(eltype(sd)))
     mu = Statistics.mean(ce.me, X; dims = 1, kwargs...)
     w = variance_observation_weights(ce.ve, X; kwargs...)
-    sigma = smythbroby(ce, X, mu, sd, w)
+    sigma = smythbroby(ce, X, mu, threshold_deviation(sd), w)
     return StatsBase.cor2cov!(sigma, sd)
 end
 

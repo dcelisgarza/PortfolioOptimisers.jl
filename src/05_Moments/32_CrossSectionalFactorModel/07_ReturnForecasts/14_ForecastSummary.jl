@@ -496,7 +496,8 @@ $(DocStringExtensions.FIELDS)
 end
 """
     forecast_summary_row(fe::ForecastEvaluationResult, w::Option{<:MatNum},
-                         bins::Integer, mt::AbstractMeanTestEstimator) -> SummaryRowParts
+                         bins::Integer, mt::AbstractMeanTestEstimator;
+                         constant::AbstractConstantSeriesRule = PriceRatioRoundOff()) -> SummaryRowParts
 
 Return the five parts of one evaluation in a summary.
 
@@ -509,7 +510,7 @@ The threshold is the one that the evaluation carries, and the row takes no keywo
 # Algorithm
 
  1. Summarise the coefficients of [`forecast_ic`](@ref) with [`forecast_ic_summary`](@ref), at `mt`, at the lag that [`forecast_ic_lags`](@ref) derives and at the window that [`forecast_ic_window`](@ref) derives, giving `ic`.
- 2. Score the rank book and the z-score book with [`forecast_portfolio`](@ref), giving `rk` and `zs`.
+ 2. Score the rank book and the z-score book with [`forecast_portfolio`](@ref) under `constant`, giving `rk` and `zs`.
  3. Read the calibration at `bins` bins with [`forecast_calibration`](@ref), giving `cb`.
  4. Read the seven coverage figures with [`forecast_summary_coverage`](@ref), giving `cv`.
  5. Collect `ic`, `rk`, `zs`, `cb` and `cv` into a [`SummaryRowParts`](@ref).
@@ -520,6 +521,7 @@ The threshold is the one that the evaluation carries, and the row takes no keywo
   - `w`: Cross-sectional weight history `observations × assets`, or `nothing` for equal weights.
   - `bins`: Number of quantile bins the calibration curve cuts.
   - `mt`: The Mean Test of the two t-statistics, the two p-values and the two intervals.
+  - $(arg_dict[:constant_series])
 
 # Validation
 
@@ -540,20 +542,23 @@ The threshold is the one that the evaluation carries, and the row takes no keywo
   - [`forecast_summary_coverage`](@ref)
 """
 function forecast_summary_row(fe::ForecastEvaluationResult, w::Option{<:MatNum},
-                              bins::Integer, mt::AbstractMeanTestEstimator)
+                              bins::Integer, mt::AbstractMeanTestEstimator;
+                              constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
     ic = forecast_ic_summary(forecast_ic(fe, w); lags = forecast_ic_lags(fe),
                              window = forecast_ic_window(fe), mt = mt)
-    rk = forecast_portfolio(fe; kind = :rank)
-    zs = forecast_portfolio(fe; kind = :zscore)
+    rk = forecast_portfolio(fe; kind = :rank, constant = constant)
+    zs = forecast_portfolio(fe; kind = :zscore, constant = constant)
     cb = forecast_calibration(fe, w; bins = bins)
     cv = forecast_summary_coverage(fe, w)
     return SummaryRowParts(ic, rk, zs, cb, cv)
 end
 """
     forecast_summary_spreads(fes::AbstractVector{<:ForecastEvaluationResult},
-                             quantiles::Nothing) -> Tuple
+                             quantiles::Nothing;
+                             constant::AbstractConstantSeriesRule = PriceRatioRoundOff()) -> Tuple
     forecast_summary_spreads(fes::AbstractVector{<:ForecastEvaluationResult},
-                             quantiles) -> Tuple
+                             quantiles;
+                             constant::AbstractConstantSeriesRule = PriceRatioRoundOff()) -> Tuple
 
 Return the quantile-spread block of a summary, or five `nothing`s when the caller asks for no quantile.
 
@@ -562,13 +567,14 @@ Every other column of a summary holds one number per forecast. This block holds 
 # Algorithm
 
  1. Collect the tail fractions into the vector `q`. A single fraction becomes a vector of one.
- 2. For each evaluation, cut the spread at every fraction of `q` with [`forecast_quantile_spread`](@ref), giving `s`.
+ 2. For each evaluation, cut the spread at every fraction of `q` with [`forecast_quantile_spread`](@ref) under `constant`, giving `s`.
  3. Write the annualised mean, the annualised volatility, their ratio and the hit rate of `s` into the row of the evaluation in `sm`, `sv`, `si` and `sh`.
 
 # Arguments
 
   - `fes`: The evaluations to summarise.
   - `quantiles`: Tail fractions, each in `(0, 0.5]`, as a collection or as one number, or `nothing`.
+  - $(arg_dict[:constant_series])
 
 # Validation
 
@@ -584,11 +590,13 @@ Every other column of a summary holds one number per forecast. This block holds 
   - [`ForecastSummaryResult`](@ref)
   - [`forecast_quantile_spread`](@ref)
 """
-function forecast_summary_spreads(::AbstractVector{<:ForecastEvaluationResult}, ::Nothing)
+function forecast_summary_spreads(::AbstractVector{<:ForecastEvaluationResult}, ::Nothing;
+                                  constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
     return nothing, nothing, nothing, nothing, nothing
 end
 function forecast_summary_spreads(fes::AbstractVector{<:ForecastEvaluationResult},
-                                  quantiles)
+                                  quantiles;
+                                  constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
     q = vec(collect(quantiles))
     n = length(fes)
     m = length(q)
@@ -606,7 +614,7 @@ function forecast_summary_spreads(fes::AbstractVector{<:ForecastEvaluationResult
     # that generator is what its analysis reports.
     for (i, k) in enumerate(eachindex(fes))
         fe::ForecastEvaluationResult = fes[k]
-        s = forecast_quantile_spread(fe; quantiles = q)
+        s = forecast_quantile_spread(fe; quantiles = q, constant = constant)
         am::VecNum = s.ann_mean
         av::VecNum = s.ann_vol
         ai::VecNum = s.ann_ir
@@ -1117,7 +1125,8 @@ end
                                 w::Option{<:MatNum} = nothing; align::Bool = false,
                                 paired::Bool = true, names = nothing, bins::Integer = 10,
                                 quantiles = nothing,
-                                mt::AbstractMeanTestEstimator = WildBootstrapMeanTest()) -> ForecastSummaryResult
+                                mt::AbstractMeanTestEstimator = WildBootstrapMeanTest(),
+                                constant::AbstractConstantSeriesRule = PriceRatioRoundOff()) -> ForecastSummaryResult
     forecast_evaluation_summary(fes::AbstractVector{<:ForecastEvaluationResult},
                                 csfm::CrossSectionalFactorModel;
                                 weighting::Option{<:AbstractOrthogonalityMetric} = nothing,
@@ -1162,6 +1171,7 @@ A weighting reaches the summary in one of two forms, as it reaches every other b
   - `bins`: Number of quantile bins the calibration curve cuts.
   - `quantiles`: Tail fractions the quantile spreads are cut at, each in `(0, 0.5]`, as a collection or as one number, or `nothing` for none.
   - `mt`: The Mean Test of the t-statistics, the p-values and the intervals. Each evaluation resolves its generator, so a seeded test draws the same multipliers for every evaluation.
+  - $(arg_dict[:constant_series])
   - `weighting`: The [`AbstractOrthogonalityMetric`](@ref) whose weight history the weighted statistics read.
 
 # Validation
@@ -1190,7 +1200,8 @@ function forecast_evaluation_summary(fes::AbstractVector{<:ForecastEvaluationRes
                                      w::Option{<:MatNum} = nothing; align::Bool = false,
                                      paired::Bool = true, names = nothing,
                                      bins::Integer = 10, quantiles = nothing,
-                                     mt::AbstractMeanTestEstimator = WildBootstrapMeanTest())::ForecastSummaryResult
+                                     mt::AbstractMeanTestEstimator = WildBootstrapMeanTest(),
+                                     constant::AbstractConstantSeriesRule = PriceRatioRoundOff())::ForecastSummaryResult
     @argcheck(!isempty(fes), IsEmptyError("fes cannot be empty"))
     @argcheck(paired || !align,
               ConflictingArgumentError("`paired = false` lists the summary of each evaluation on its own grid, and `align = true` puts the evaluations on one grid, so the two cannot be given together"))
@@ -1202,9 +1213,9 @@ function forecast_evaluation_summary(fes::AbstractVector{<:ForecastEvaluationRes
     # The element is asserted rather than taken from the iterator: `afes` is an
     # `AbstractVector` of an abstract element type, so without the assertion every read
     # inside the row is analysed against an unknown type.
-    rows = [forecast_summary_row(afes[i]::ForecastEvaluationResult, w, bins, mt)
-            for i in eachindex(afes)]
-    q, sm, sv, si, sh = forecast_summary_spreads(afes, quantiles)
+    rows = [forecast_summary_row(afes[i]::ForecastEvaluationResult, w, bins, mt;
+                                 constant = constant) for i in eachindex(afes)]
+    q, sm, sv, si, sh = forecast_summary_spreads(afes, quantiles; constant = constant)
     return ForecastSummaryResult(nm, [r.ic.spearman.mean_ic for r in rows],
                                  [r.ic.spearman.std_ic for r in rows],
                                  [r.ic.spearman.ic_ir for r in rows],

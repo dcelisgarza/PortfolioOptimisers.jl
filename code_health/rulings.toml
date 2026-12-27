@@ -106,15 +106,20 @@ against a file that is about to be deleted spends a permanent slot. A prototype 
 day it becomes source: moving a file into `src/` faces the entry test of ADR 0074, because an \
 Unmeasured Path holds no row for a rename to pair with."""
 
+[[unmeasured_path]]
+path = ".github/"
+reason = """
+The scripts that the workflows call. They are tooling and not library code, as `code_health/` is."""
+
 # --- rationales ------------------------------------------------------------
 #
 # One named paragraph, cited by many entries. A new block here needs the maintainer.
 
 [rationale.keyword-constructor-arity]
 text = """
-An estimator's constructor takes one argument per field. This library's house style is a keyword \
-constructor over a wide configuration object, so the argument count of such a constructor is a \
-count of the estimator's configuration and not a measure of the constructor's difficulty. A branch \
+The constructor of an estimator, a Result or a state takes one argument per field. This library's \
+house style is a keyword constructor over a wide object, so the argument count of such a constructor \
+is a count of the fields of the object and not a measure of the constructor's difficulty. A branch \
 is extractable where an argument per field is not, so the same definition stays a candidate under \
 cyclomatic and cognitive complexity. Issue #356 measured the alternatives and rejected both: \
 counting positional slots alone leaves 86 of the 196 files above the old threshold of 5, and \
@@ -367,7 +372,7 @@ metric = "arg"
 rationale = "keyword-constructor-arity"
 
 # `PerformanceSummaryResult` checks its values in its constructor by the same rule (#2104), so its
-# constructor takes one argument for each of its 29 fields.
+# constructor takes one argument for each of its 30 fields.
 [[exemption]]
 path = "src/18_ExpectedReturns/03_PerformanceSummary.jl"
 definition = "PerformanceSummaryResult"
@@ -384,7 +389,7 @@ rationale = "keyword-constructor-arity"
 
 # Two Partial Fit States check their values in their inner constructors by the same rule (#2197),
 # so that a fold, a rebuild and a lens write run the checks. Each constructor takes one argument
-# for each field: 13 for `SampleBufferState`, 14 for `ReturnsBufferState`.
+# for each field: 14 for `SampleBufferState`, 14 for `ReturnsBufferState`.
 [[exemption]]
 path = "src/01_Base/15_Online_a.jl"
 definition = "SampleBufferState"
@@ -418,6 +423,15 @@ rationale = "keyword-constructor-arity"
 [[exemption]]
 path = "src/17_Optimisation/10_OnlinePortfolioSelection/03_OnlinePortfolioSelection.jl"
 definition = "OnlinePortfolioSelection"
+metric = "arg"
+rationale = "keyword-constructor-arity"
+
+# The state of the online head takes one field for each record of the recursion, and the rows of a
+# scheduled fallback `fbr` joined them (#2991). So `OnlinePortfolioSelectionState` takes 11
+# arguments.
+[[exemption]]
+path = "src/17_Optimisation/10_OnlinePortfolioSelection/01_Base_OnlinePortfolioSelection_b.jl"
+definition = "OnlinePortfolioSelectionState"
 metric = "arg"
 rationale = "keyword-constructor-arity"
 
@@ -862,18 +876,6 @@ metric = "cog"
 rationale = "a-definition-a-file-split-moved-unchanged"
 
 [[exemption]]
-path = "src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/05_EntropyPoolingMomentViews.jl"
-definition = "replace_coprior_views"
-metric = "cyc"
-rationale = "a-definition-a-file-split-moved-unchanged"
-
-[[exemption]]
-path = "src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/05_EntropyPoolingMomentViews.jl"
-definition = "replace_coprior_views"
-metric = "cog"
-rationale = "a-definition-a-file-split-moved-unchanged"
-
-[[exemption]]
 path = "src/02_Tools/05_Propagatable.jl"
 definition = "propagatable_parse_body"
 metric = "cog"
@@ -1003,6 +1005,15 @@ rationale = "a-signature-line-counter-on-a-method-whose-body-is-reached"
 [[coverage_exemption]]
 path = "src/21_Pipeline/07_AssetScorers.jl"
 definition = "weight_mass_grid"
+misses = 1
+rationale = "a-signature-line-counter-on-a-method-whose-body-is-reached"
+
+# Run 51923516980 (f4ef9928b7): the `function` line of `bop_window_asset_count` reads 0 while its body
+# runs 38 times, through the row limit of the `BodnarOkhrinParolya` form in
+# `test_08n_constant_column_mean.jl`. The method came with #3133.
+[[coverage_exemption]]
+path = "src/05_Moments/15_ShrunkExpectedReturns.jl"
+definition = "bop_window_asset_count"
 misses = 1
 rationale = "a-signature-line-counter-on-a-method-whose-body-is-reached"
 
@@ -1344,8 +1355,9 @@ count = 2
 rationale = "a-form-its-package-recommends"
 
 # The pair formulations of #2353 register `Dx` and `cbdvariance_noc` as two JuMP containers
-# `[p = 1:P]`, at lines 50 and 133. Measured on 2026-11-26 with Julia 1.13.4: the four reports are
-# the only four of the file, two on each container line.
+# `[p = 1:P]`, one in `set_brownian_distance_pairs!` and one in `set_brownian_distance_mean!`.
+# Measured on 2026-11-26 with Julia 1.13.4: the four reports are the only four of the file, two on
+# each container line.
 [[dismissal]]
 file = "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/11_BrownianDistanceVarianceConstraints.jl"
 kind = "BuiltinErrorReport"
@@ -1397,6 +1409,15 @@ message = "invalid builtin function call: getfield"
 count = 2
 rationale = "a-form-its-package-recommends"
 
+# The two families of cone rows of `set_level_barrier!`, `JuMP.@constraint(model, level_curve[i = 1:P], ...)`,
+# one row for each asset of the Tsallis and of the log-barrier divergence.
+[[dismissal]]
+file = "src/17_Optimisation/14_LevelledWeightProgramme.jl"
+kind = "BuiltinErrorReport"
+message = "invalid builtin function call: getfield"
+count = 4
+rationale = "a-form-its-package-recommends"
+
 # The inner constructor of `PanelFieldScorer` takes `bib::Option{<:Bool}` and builds
 # `new{…, typeof(bib), …}(…, bib, …)`, the form of every struct of the library. JET splits
 # `typeof(bib)` and `bib` apart, and reports the pair of the type `Bool` with the value `nothing`.
@@ -1429,18 +1450,6 @@ rationale = "a-form-its-package-recommends"
 # covers every Finding of the rule in the definition. Issue #1312 wrote the first rows.
 
 [[perf_dismissal]]
-file = "src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/02_EntropyPoolingMeanViews.jl"
-rule = "loop_allocation"
-definition = "replace_prior_views"
-rationale = "an-allocation-the-loop-keeps"
-
-[[perf_dismissal]]
-file = "src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/05_EntropyPoolingMomentViews.jl"
-rule = "loop_allocation"
-definition = "replace_coprior_views"
-rationale = "an-allocation-the-loop-keeps"
-
-[[perf_dismissal]]
 file = "src/09_ConstraintGeneration/09_CrossSectionalFactorAxis.jl"
 rule = "loop_allocation"
 definition = "cross_sectional_factor_sets"
@@ -1456,18 +1465,6 @@ rationale = "an-allocation-the-loop-keeps"
 file = "src/17_Optimisation/02_CrossValidation/03_Combinatorial.jl"
 rule = "loop_allocation"
 definition = "split"
-rationale = "an-allocation-the-loop-keeps"
-
-[[perf_dismissal]]
-file = "src/17_Optimisation/04_Hierarchical/02_HierarchicalRiskParity.jl"
-rule = "loop_allocation"
-definition = "_optimise"
-rationale = "an-allocation-the-loop-keeps"
-
-[[perf_dismissal]]
-file = "src/17_Optimisation/04_Hierarchical/03_SchurComplementHierarchicalRiskParity.jl"
-rule = "loop_allocation"
-definition = "schur_complement_weights"
 rationale = "an-allocation-the-loop-keeps"
 
 [[perf_dismissal]]

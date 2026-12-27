@@ -694,10 +694,10 @@ julia> ce.min_obs
         assert_unit_interval(regime_decay, :regime_decay)
         assert_regime_debias(regime_method, debias, :RegimeAdjustedExpWeightedVariance)
         if isnothing(min_obs)
-            min_obs = round(Int, max(1, decay_half_life(decay)), rounding)
+            min_obs = round_count(max(1, decay_half_life(decay)), rounding)
         end
         if isnothing(regime_min_obs)
-            regime_min_obs = round(Int, max(1, decay_half_life(decay) / 2), rounding)
+            regime_min_obs = round_count(max(1, decay_half_life(decay) / 2), rounding)
         end
         assert_nonempty_gt0_finite_val(min_obs, :min_obs)
         assert_nonempty_gt0_finite_val(regime_min_obs, :regime_min_obs)

@@ -500,7 +500,8 @@ function nn_chain_pair!(chain::AbstractVector{Int}, len::Integer, dd::MatNum,
                         sz::AbstractVector{<:Integer})
     if iszero(len)
         len = 1
-        chain[1] = findfirst(!iszero, sz)
+        # A merge is left to do, so a live cluster exists.
+        chain[1] = something(findfirst(!iszero, sz))
     end
     while true
         x = chain[len]

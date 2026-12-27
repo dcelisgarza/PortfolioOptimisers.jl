@@ -1,5 +1,5 @@
 ```@meta
-Description = "Type roots, private API of PortfolioOptimisers.jl: AbstractEstimator, AbstractAlgorithm, AbstractResult, CrossValidationEstimator, …"
+Description = "Type roots, private API of PortfolioOptimisers.jl: AbstractEstimator, AbstractAlgorithm, AbstractResult, AbstractCalibrationAlgorithm."
 ```
 
 # Type roots: private API
@@ -12,6 +12,5 @@ Most types of `PortfolioOptimisers.jl` are subtypes of the abstract types below.
 AbstractEstimator
 AbstractAlgorithm
 AbstractResult
-CrossValidationEstimator
 AbstractCalibrationAlgorithm
 ```

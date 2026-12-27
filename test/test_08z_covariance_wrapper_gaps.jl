@@ -40,6 +40,9 @@ windowed(ce) = WindowedCovariance(; ce = ce, window = W)
 geodesic(ce) = GeodesicShrinkageCovariance(; ce = ce)
 correlation(ce) = CorrelationCovariance(; ce = ce)
 processed(ce) = PortfolioOptimisersCovariance(; ce = ce)
+# The variances of the first are those of its inner estimator, and the second fits its own.
+lasso(ce) = GraphicalLassoCovariance(; ce = ce)
+fulllasso(ce) = GraphicalLassoCovariance(; ce = ce, penalty = FullMatrixPenalty())
 
 const EW = ExpWeightedCovariance(; min_obs = 5)
 const PRE = ExpWeightedCovariance(; min_obs = 5, centring = PreCentred())
@@ -87,7 +90,8 @@ end
 # estimators. A nest of wrappers takes one gap-aware inner estimator, to compile less.
 const ALL = (AWARE..., PLAIN)
 const WRAPPERS = ((processed, false, ALL), (correlation, false, ALL),
-                  (geodesic, false, ALL), (windowed, true, ALL),
+                  (geodesic, false, ALL), (windowed, true, ALL), (lasso, false, ALL),
+                  (fulllasso, false, (EW, PLAIN)), (lasso ∘ windowed, true, (EW, PLAIN)),
                   (processed ∘ windowed, true, (EW, PLAIN)),
                   (geodesic ∘ windowed, true, (EW, PLAIN)),
                   (windowed ∘ geodesic, true, (EW, PLAIN)),
@@ -132,7 +136,7 @@ end
 @testset "A row of a series whose window covers no asset is NaN through each wrapper" begin
     Z = copy(X)
     Z[1, :] .= NaN
-    for wrap in (geodesic, correlation)
+    for wrap in (geodesic, correlation, lasso, fulllasso)
         ce = wrap(WindowedCovariance(; ce = PLAIN, window = 10))
         @test !PO.covers_an_asset(ce, Z[1:10, :], nothing)
         @test PO.covers_an_asset(ce, Z[1:11, :], nothing)
@@ -170,7 +174,9 @@ end
     end
     # The implied volatilities, and the `mean` that `ImpliedVolatility` gives to its estimator.
     iv = ImpliedVolatility(; ppy = 252, alg = ImpliedVolatilityPremium())
-    for wrap in (identity, processed, correlation, geodesic, windowed), verb in (cov, cor)
+    for wrap in (identity, processed, correlation, geodesic, windowed, lasso, fulllasso),
+        verb in (cov, cor)
+
         ce = wrap(iv)
         ref = verb(ce, X; iv = IV, ivpa = 1.1, mean = m)
         @test same(verb(ce, turned(X); dims = 2, iv = turned(IV), ivpa = 1.1,
@@ -180,7 +186,7 @@ end
     end
     # The variance series turn the keywords of each fit too.
     for ce in (PLAIN, processed(PLAIN), geodesic(PLAIN), geodesic(windowed(PLAIN)),
-               correlation(windowed(PLAIN)))
+               correlation(windowed(PLAIN)), lasso(PLAIN), fulllasso(windowed(PLAIN)))
         ref = PO.variance_series(ce, X, PNL; mean = m)
         @test same(PO.variance_series(ce, turned(X), PNL; dims = 2, mean = turned(m)),
                    turned(ref))
@@ -306,11 +312,13 @@ end
     # The fold: the state is in the inner estimator, and a seed window drops the first rows.
     for inner in (EW, PRE, POLICY, REGIME, PLAIN)
         ref = PO.forecast_location(partial_fit!(inner, X))
-        @test same(PO.forecast_location(partial_fit!(geodesic(inner), X)), ref)
+        for wrap in (geodesic, lasso)
+            @test same(PO.forecast_location(partial_fit!(wrap(inner), X)), ref)
+            @test_throws ArgumentError PO.forecast_location(wrap(inner))
+        end
         seed = WindowedCovariance(; ce = inner, window = W, rule = SeedWindow())
         @test same(PO.forecast_location(partial_fit!(seed, X)),
                    PO.forecast_location(partial_fit!(inner, X[(T - W + 1):T, :])))
-        @test_throws ArgumentError PO.forecast_location(geodesic(inner))
         @test_throws ArgumentError PO.forecast_location(seed)
     end
 end
@@ -374,7 +382,7 @@ end
 
 @testset "A series with no panel reads the gaps as a series with one" begin
     for inner in (windowed(PLAIN), windowed(EW), EW, PLAIN), Z in (X, X_OUT, X_IN)
-        for wrap in (geodesic, correlation, processed)
+        for wrap in (geodesic, correlation, processed, lasso, fulllasso)
             ce = wrap(inner)
             vs = PO.variance_series(ce, Z, nothing)
             @test same(vs, PO.variance_series(ce, Z, PNL))
@@ -441,11 +449,16 @@ end
 end
 
 @testset "The other questions that a wrapper passes to its inner estimator" begin
-    for wrap in (processed, correlation, geodesic)
+    for wrap in (processed, correlation, geodesic, lasso, fulllasso)
         @test PO.coverage_floor(wrap(Covariance(;
                                                 cvg = CoveragePolicy(; min_coverage = 0.4)))) ==
               0.4
         @test isnothing(PO.coverage_floor(wrap(PLAIN)))
+        # Each wrapper that keeps a history restarts it as its inner estimator does.
+        for alg in (DecayCoverage(), ResetCoverage())
+            inner = Covariance(; cvg = CoveragePolicy(; alg = alg))
+            @test PO.restarts_history(wrap(inner)) == PO.restarts_history(inner)
+        end
         # The window of the inner estimator leaves the warm-up of the beta, or it does not. A
         # correlation has no variance to read, whatever its window is.
         @test_throws ArgumentError ExpWeightedResidualVolatility(; ce = wrap(PLAIN))
@@ -463,7 +476,7 @@ end
         @test occursin("needs", PO.fit_rows_message(ce, X[1:3, 1:3]))
     end
     # The refusal of a correlation holds at each depth.
-    for wrap in (processed, geodesic, windowed, geodesic ∘ windowed,
+    for wrap in (processed, geodesic, windowed, lasso, geodesic ∘ windowed,
                  x -> Covariance(; ce = GeneralCovariance(; ce = x)))
         @test PO.fits_correlation(wrap(correlation(EW))) && !PO.fits_correlation(wrap(EW))
         @test_throws "PortfolioOptimisers.fits_correlation" ExpWeightedResidualVolatility(;
@@ -480,9 +493,11 @@ end
     # The share of a window is no share of the sample, so a windowed policy states no floor.
     @test isnothing(PO.coverage_floor(windowed(POLICY)))
     me = MedianExpectedReturns()
-    @test PO.standardisation_mean(geodesic(Covariance(; me = me)), nothing) === me
     w = pweights(range(0.5, 1.5; length = T))
-    @test PO.standardisation_mean(geodesic(EW), w).w === w
+    for wrap in (geodesic, lasso)
+        @test PO.standardisation_mean(wrap(Covariance(; me = me)), nothing) === me
+        @test PO.standardisation_mean(wrap(EW), w).w === w
+    end
 end
 
 const PREMIUM = ImpliedVolatilityPremium()
@@ -495,7 +510,8 @@ const KEEP = [1, 2, 4]
     IVG[40, 1] = NaN
     rows = (2, 39, 40, 49, 50, T)
     for ce in
-        (implied(PLAIN), Covariance(; ce = implied(PLAIN)), processed(implied(PLAIN))),
+        (implied(PLAIN), Covariance(; ce = implied(PLAIN)), processed(implied(PLAIN)),
+         lasso(implied(PLAIN)), fulllasso(implied(PLAIN))),
         ivpa in (1.1, [1.1, 1.2, 1.3, 1.4])
 
         vs = PO.variance_series(ce, X_IN, PNL; iv = IVG, ivpa = ivpa)
@@ -535,7 +551,7 @@ end
     for cut in (longer, shorter)
         iv, A = cut(IV), cut(AMSK)
         for ce in (implied(PLAIN), windowed(implied(PLAIN)), geodesic(implied(PLAIN)),
-                   processed(implied(PLAIN)))
+                   processed(implied(PLAIN)), lasso(implied(PLAIN)), fulllasso(implied(PLAIN)))
             @test_throws DimensionMismatch PO.variance_series(ce, X; kw(iv)...)
             @test_throws DimensionMismatch PO.variance_series(ce, X, PNL; kw(iv)...)
             @test_throws DimensionMismatch PO.variance_series(ce, turned(X), PNL; dims = 2,
@@ -579,6 +595,13 @@ end
     # A static panel has no rows.
     static = AssetPanel(; pf = [NumericPanelField(; name = "size", vals = collect(1.0:N))])
     @test isnothing(PO.assert_panel_rows(static, X, 1))
+    # A vector `ts` or `E` has one entry for each observation.
+    for k in (:ts, :E)
+        @test isnothing(PO.assert_keyword_rows(X, 1; k => 1:T))
+        @test isnothing(PO.assert_keyword_rows(turned(X), 2; k => 1:T))
+        @test_throws "the keyword `$k`" PO.assert_keyword_rows(X, 1; k => 1:(T + 1))
+    end
+    @test_throws "the keyword `E`" PO.assert_keyword_rows(X, 1; E = zeros(T - 1, 2))
     # The Scenario Cap keeps the last rows of the returns, of the panel and of each keyword.
     # The low order fit of a plain estimator accepts another number of rows, and cuts none.
     capped = HighOrderPriorEstimator(;
@@ -654,7 +677,8 @@ end
     kw = (; iv = IV, ivpa = 1.1)
     kl = (; iv = IV[:, live], ivpa = 1.1)
     for ce in (implied(PLAIN), processed(implied(PLAIN)), geodesic(implied(PLAIN)),
-               windowed(implied(PLAIN))), a in ((), (PNL,))
+               windowed(implied(PLAIN)), lasso(implied(PLAIN)), fulllasso(implied(PLAIN))),
+        a in ((), (PNL,))
 
         C = cov(ce, Z, a...; kw...)
         @test all(isnan, C[2, :]) && all(isnan, C[:, 2])

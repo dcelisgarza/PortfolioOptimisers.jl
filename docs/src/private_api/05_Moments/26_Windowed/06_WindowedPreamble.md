@@ -18,15 +18,15 @@ windowed_mask_panel
 windowed_series_rows
 windowed_series_row
 panel_series_row
+expanding_panel_series
+coverage_variance_series
 wrapper_series_row
+covers_an_asset
 fits_a_variance
 windowed_probe
 parts_fit
 reads_me_beside_mean
 part_fits
-expanding_panel_series
-coverage_variance_series
-reads_panel_fields(::Any)
 reduces_each_window
 variance_series(est, w::Option{<:ObsWeights}, window::Option{<:Int_VecInt}, X::MatNum, pnl::Option{<:AssetPanel})
 SeedWindowed

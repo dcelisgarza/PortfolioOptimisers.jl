@@ -179,9 +179,11 @@ end
     @test isnothing(hop.kt)
     F = randn(StableRNG(1), 5, 3) ./ 100
     X4 = randn(StableRNG(2), 5, 4) ./ 100
+    # Four assets on five observations are `p + 1` of them, which the joint location
+    # refuses before its iterations (#2994).
     hof = @test_logs((:warn,
-                      Regex("HighOrderFactorPriorEstimator prices no asset of the window, and returns the `NaN` estimate: " *
-                            cause.pattern)), match_mode = :any,
+                      r"HighOrderFactorPriorEstimator prices no asset of the window, and returns the `NaN` estimate: a robust scatter of p assets with the joint location needs .* larger than p \+ 1"),
+                     match_mode = :any,
                      prior(HighOrderFactorPriorEstimator(; kte = Cokurtosis(; me = rob),
                                                          ske = nothing), X4, F))
     @test PO.prices_no_asset(hof.pr)
