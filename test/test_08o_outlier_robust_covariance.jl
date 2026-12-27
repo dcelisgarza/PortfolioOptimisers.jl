@@ -775,6 +775,16 @@ end
         # The stop is no failure to converge, so the fit does not warn.
         rb = @test_logs StatsAPI.fit(bq, X)
         @test isposdef(rb.sigma)
+        # A stop at the first step returns the raw covariance, which is symmetric in the
+        # arithmetic. The product of its two triangular factors is not, from about 20 assets on.
+        X20 = exact_fit_sample(1, 0.6; n = 400, p = 20)
+        raw20 = StatsAPI.fit(MinimumCovarianceDeterminant(; exact_fit = DropExactFit(),
+                                                          rw = nothing), X20)
+        r20 = StatsAPI.fit(bq, X20)
+        @test r20.mu ≈ raw20.mu rtol = 1e-12
+        @test r20.sigma ./ r20.sigma[1, 1] ≈ raw20.sigma ./ raw20.sigma[1, 1] rtol = 1e-12
+        @test issymmetric(r20.sigma)
+        @test isposdef(r20.sigma)
         wfactor(w, mu, fixed) = POR.scatter_cholesky(POR.weighted_scatter(X, w, mu, fixed)[2],
                                                      size(X, 1))
         @test isnothing(wfactor(rb.w, rb.mu, false))
@@ -1200,6 +1210,13 @@ end
             @test r32.sigma ≈
                   StatsAPI.fit(MinimumCovarianceDeterminant(; shr = shr), Float64.(X32)).sigma rtol = 1e-4
         end
+        # The bisquare step reads a constant of `Float64`, and its fit keeps the type of the data.
+        bq32 = MinimumCovarianceDeterminant(; rw = BisquareReweighting())
+        r32 = StatsAPI.fit(bq32, X32)
+        @test eltype(r32.mu) == Float32
+        @test eltype(r32.sigma) == Float32
+        @test issymmetric(r32.sigma)
+        @test r32.sigma ≈ StatsAPI.fit(bq32, Float64.(X32)).sigma rtol = 1e-3
         # With a target of `Float32`, each test of an exact fit keeps the search in `Float32`.
         shr32 = MinimumCovarianceDeterminantShrinkage(; tgt = Diagonal(ones(Float32, 4)),
                                                       intensity = 0.2f0)

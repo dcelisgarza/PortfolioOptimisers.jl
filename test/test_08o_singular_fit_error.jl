@@ -124,8 +124,8 @@ end
     @test_throws SingularFitError PO.unit_determinant!(zeros(2, 2),
                                                        cholesky(Symmetric(zeros(2, 2));
                                                                 check = false))
-    # The M-step factorises the raw covariance with no test. On a covariance with no Cholesky
-    # factorisation, the log of its negative pivot raised a `DomainError`.
+    # The M-step takes the factorisation of the raw covariance from its caller, with no test. On
+    # a factorisation that failed, the log of its negative pivot raised a `DomainError`.
     @test_throws SingularFitError PO.bisquare_mstep(BisquareReweighting(),
                                                     randn(StableRNG(1), 20, 2), zeros(2),
                                                     [1.0 2.0; 2.0 1.0],

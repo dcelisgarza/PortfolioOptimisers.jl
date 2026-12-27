@@ -137,7 +137,7 @@ Does the M-step of [`BisquareReweighting`](@ref) from the location `mu` and the 
   - `rw`: The reweighting step.
   - `X`: The data matrix, `observations × assets`. [`mcd_reweight`](@ref) passes the data in the coordinates of the search of the MCD.
   - `mu`: The location of the raw fit.
-  - `sigma`: The covariance of the raw fit.
+  - `sigma`: The covariance of the raw fit. It is symmetric in the arithmetic, because a stop at the first step returns it.
   - `F`: The Cholesky factorisation of `sigma`. [`mcd_reweight`](@ref) passes the factor of the raw fit, which keeps a pivot share that the rounding of `sigma` loses.
   - `fixed`: Whether the centre is fixed at `mu`.
   - `q`: The probability of the cut-off of the outliers.
@@ -240,8 +240,11 @@ function mcd_reweight(rw::BisquareReweighting, ce::MinimumCovarianceDeterminant,
     # The raw covariance is `f` times the scatter that `C` factorises.
     f = raw.sigma[1, 1] / abs2(s[1] * C.U[1, 1])
     F = LinearAlgebra.Cholesky(C.U * sqrt(f))
-    res = bisquare_mstep(rw, smp.Y, m, transpose(F.U) * F.U, F, !isnothing(smp.centre),
-                         ce.q, ce.exact_fit, ce.exact_fit_test)
+    # The product of two triangular factors is not symmetric in the arithmetic, and a stop at the
+    # first step returns this matrix. The raw covariance over the scales is symmetric.
+    S = raw.sigma ./ (s .* transpose(s))
+    res = bisquare_mstep(rw, smp.Y, m, S, F, !isnothing(smp.centre), ce.q, ce.exact_fit,
+                         ce.exact_fit_test)
     T = promote_type(eltype(smp.X), eltype(smp.loc))
     mu, sigma = mcd_units(smp.scl, smp.loc, res.mu, res.sigma, F, one(f), T)
     return RobustCovarianceResult(mu, sigma, res.d2, res.w, res.outlier, nothing)
@@ -441,8 +444,8 @@ Fits the MM estimate of [`MMCovariance`](@ref) to the data.
 
  1. Set each [`TimeDependent`](@ref) schedule that a fold loop did not resolve to its value outside every fold loop, with [`reset_time_dependent_fit`](@ref). Inside a fold, that function refuses such a schedule. An estimator with no schedule passes unchanged.
  2. Fit the S estimate `ce.s` with its `StatsAPI.fit`, with `dims`, `mean` and `kwargs`.
- 3. Orient `X` with [`dims_oriented`](@ref).
- 4. Do the M-step of `ce.rw` from the S estimate with [`bisquare_mstep`](@ref). The centre is fixed when the `mean` keyword or the `me` of `ce.s` is not `nothing`.
+ 3. Orient `X` with [`dims_oriented`](@ref), and take the Cholesky factorisation of the S covariance. The S estimate read that covariance as regular, so the factorisation takes no second test.
+ 4. Do the M-step of `ce.rw` from the S estimate and this factorisation with [`bisquare_mstep`](@ref). The centre is fixed when the `mean` keyword or the `me` of `ce.s` is not `nothing`.
 
 # Arguments
 
