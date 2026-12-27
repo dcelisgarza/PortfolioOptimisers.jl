@@ -786,7 +786,12 @@ end
     Es = copy(As)
     Es[8:10, 5] .= false
     IVs = 0.2 .+ 0.01 .* abs.(randn(StableRNG(3146), 12, 12))
-    square = EmpiricalPrior(; me = me, ce = REGIME)
+    # The estimation mask enters the regime alone. The default warm-up of the regime is longer than
+    # this sample, and the bounds of the multiplier could hide the mask, so both are off here.
+    square = EmpiricalPrior(; me = me,
+                            ce = RegimeAdjustedExpWeightedCovariance(; min_obs = 5,
+                                                                     regime_min_obs = 1,
+                                                                     regime_lohi_mult = nothing))
     for (pe, kw, k) in
         ((EmpiricalPrior(; me = me, ce = EW), (; active_mask = As), :active_mask),
          (square, (; active_mask = As, estimation_mask = Es), :estimation_mask),
