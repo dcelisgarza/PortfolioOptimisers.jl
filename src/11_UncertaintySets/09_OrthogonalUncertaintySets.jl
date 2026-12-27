@@ -62,6 +62,236 @@ IdiosyncraticVarianceScaling()
 """
 struct IdiosyncraticVarianceScaling <: AbstractOrthogonalScaling end
 """
+$(DocStringExtensions.TYPEDEF)
+
+Abstract supertype of the rules for the idiosyncratic variance of a Leverage-One Pair.
+
+An asset that is alone in a level of a one-hot factor is a Leverage-One Pair. Its residual is zero by construction, so its idiosyncratic variance states nothing. The variance is zero for an asset that was always alone, and it decays for an asset that lost its last sibling. A rule of this family states the variance that the metric, the scaling and the radius of the set read in its place.
+
+[`orthogonality_weights`](@ref) shows when the variance matters. Every rule gives the same two sets when the latest loadings give the asset a direction of the factor span of its own. The rules differ when those loadings hold another asset of the same level. An example is an investable asset of the same industry outside the estimation universe. Another example is an asset that enters the industry at the latest observation, because the last fit reads earlier exposures.
+
+# Interfaces
+
+A rule is a marker for dispatch, and it holds no data. The estimator holds it in its `leverage_one_variance` field. To implement a new rule, subtype `AbstractLeverageOneVariance` and implement the following method:
+
+## `leverage_one_variance_value`
+
+  - `leverage_one_variance_value(rule::MyLeverageOneVariance, d::VecNum) -> Number`: The variance that each Leverage-One Pair takes.
+
+### Arguments
+
+  - `rule`: The concrete subtype instance.
+  - `d`: The idiosyncratic variances of the other assets. It is empty when every asset is a Leverage-One Pair.
+
+### Returns
+
+  - `v::Number`: The variance, finite and `>= 0`. A zero gives the asset an infinite weight under [`InverseIdiosyncraticVarianceMetric`](@ref).
+
+# Related
+
+  - [`MeanLeverageOneVariance`](@ref)
+  - [`ZeroLeverageOneVariance`](@ref)
+  - [`leverage_one_variance_value`](@ref)
+  - [`leverage_one_variance_block`](@ref)
+  - [`OrthogonalUncertaintySet`](@ref)
+  - [`AbstractLeverageOneMask`](@ref)
+"""
+abstract type AbstractLeverageOneVariance <: AbstractAlgorithm end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+State the idiosyncratic variance of a Leverage-One Pair as the mean variance of the other assets.
+
+This is the default rule of an [`OrthogonalUncertaintySet`](@ref). The asset then has the specific risk of an average asset. When the latest loadings hold another asset of the same level, the two share the penalty of the pair. The value is on the scale of the other variances, so the decomposition of the weighted loadings keeps its precision.
+
+# Examples
+
+```jldoctest
+julia> MeanLeverageOneVariance()
+MeanLeverageOneVariance()
+```
+
+# Related
+
+  - [`AbstractLeverageOneVariance`](@ref)
+  - [`ZeroLeverageOneVariance`](@ref)
+"""
+struct MeanLeverageOneVariance <: AbstractLeverageOneVariance end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+State the idiosyncratic variance of a Leverage-One Pair as zero.
+
+The rule takes the exact fit as it stands, so the return of the asset is the return of its level. Under [`InverseIdiosyncraticVarianceMetric`](@ref) the asset has an infinite weight, and the set is the limit of the sets of a weight that grows. The covariance set gives the asset no penalty. When the latest loadings hold another asset of the same level, that asset pays the penalty of the pair alone.
+
+# Examples
+
+```jldoctest
+julia> ZeroLeverageOneVariance()
+ZeroLeverageOneVariance()
+```
+
+# Related
+
+  - [`AbstractLeverageOneVariance`](@ref)
+  - [`MeanLeverageOneVariance`](@ref)
+  - [`weighted_factor_basis`](@ref)
+"""
+struct ZeroLeverageOneVariance <: AbstractLeverageOneVariance end
+"""
+    leverage_one_variance_value(rule::MeanLeverageOneVariance, d::VecNum) -> Number
+    leverage_one_variance_value(rule::ZeroLeverageOneVariance, d::VecNum) -> Number
+
+Return the idiosyncratic variance that a rule states for each Leverage-One Pair.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. [`MeanLeverageOneVariance`](@ref): return the mean of `d`, or one when `d` is empty. The metric then weighs every asset equally.
+ 2. [`ZeroLeverageOneVariance`](@ref): return zero.
+
+# Arguments
+
+  - `rule`: The rule of the estimator.
+  - `d`: The idiosyncratic variances of the other assets.
+
+# Returns
+
+  - `v::Number`: The variance of each Leverage-One Pair.
+
+# Related
+
+  - [`AbstractLeverageOneVariance`](@ref)
+  - [`leverage_one_variance_block`](@ref)
+"""
+function leverage_one_variance_value(::MeanLeverageOneVariance, d::VecNum)::Number
+    return isempty(d) ? one(eltype(d)) : Statistics.mean(d)
+end
+function leverage_one_variance_value(::ZeroLeverageOneVariance, d::VecNum)::Number
+    return zero(eltype(d))
+end
+"""
+    leverage_one_assets(rr::AbstractLoadingsRegressionResult) -> Nothing
+    leverage_one_assets(rr::CrossSectionalFactorModel) -> Option{<:AbstractVector{Bool}}
+
+Return the assets of a loadings block whose latest idiosyncratic variance states nothing.
+
+# Algorithm
+
+ 1. Return `nothing` for a block that carries no cross-sectional fit, or whose fit states no leverage-one mask.
+ 2. Mark each asset that [`last_residual_leverage_one`](@ref) answers `true` for at the latest observation, under the active mask of the block.
+ 3. Return the marks, or `nothing` when no asset has one.
+
+# Arguments
+
+  - `rr`: Fitted loadings block.
+
+# Returns
+
+  - `marks::Option{<:AbstractVector{Bool}}`: One entry per asset, or `nothing`.
+
+# Related
+
+  - [`last_residual_leverage_one`](@ref)
+  - [`leverage_one_variance_block`](@ref)
+  - [`orthogonality_weights`](@ref)
+"""
+function leverage_one_assets(::AbstractLoadingsRegressionResult)::Nothing
+    return nothing
+end
+function leverage_one_assets(rr::CrossSectionalFactorModel)::Option{<:AbstractVector{Bool}}
+    csr = rr.csr
+    h1 = isnothing(csr) ? nothing : csr.h1
+    if isnothing(h1)
+        return nothing
+    end
+    t = size(h1, 1)
+    marks = [last_residual_leverage_one(h1, csr.eps, rr.amr, t, i) for i in axes(h1, 2)]
+    return any(marks) ? marks : nothing
+end
+"""
+    leverage_one_variance_block(rule::AbstractLeverageOneVariance,
+                                rr::AbstractLoadingsRegressionResult)
+        -> AbstractLoadingsRegressionResult
+
+Return a loadings block with the variance that a rule states for each Leverage-One Pair.
+
+An [`OrthogonalUncertaintySet`](@ref) reads the block once here. Its metric, its scaling and its radius then read one variance for each asset.
+
+# Algorithm
+
+ 1. Take the marked assets with [`leverage_one_assets`](@ref). Return `rr` itself when there is none, or when `rr` carries no `esigma`.
+ 2. Read `d` with [`idiosyncratic_variances`](@ref), and take `v` with [`leverage_one_variance_value`](@ref) over its entries at the other assets.
+ 3. Write `v` in `d` at each marked asset.
+ 4. Return `rr` with the covariance that [`replaced_idiosyncratic_covariance`](@ref) gives at `d`.
+
+# Arguments
+
+  - `rule`: The rule of the estimator.
+  - `rr`: Fitted loadings block.
+
+# Returns
+
+  - `rr::AbstractLoadingsRegressionResult`: The block, with a new `esigma` when an asset is marked.
+
+# Related
+
+  - [`AbstractLeverageOneVariance`](@ref)
+  - [`leverage_one_assets`](@ref)
+  - [`replaced_idiosyncratic_covariance`](@ref)
+  - [`orthogonal_factor_span`](@ref)
+"""
+function leverage_one_variance_block(rule::AbstractLeverageOneVariance,
+                                     rr::AbstractLoadingsRegressionResult)::AbstractLoadingsRegressionResult
+    marks = leverage_one_assets(rr)
+    if isnothing(marks) || isnothing(rr.esigma)
+        return rr
+    end
+    d = idiosyncratic_variances(rr)
+    v = leverage_one_variance_value(rule, d[.!marks])
+    esigma = replaced_idiosyncratic_covariance(rr.esigma, ifelse.(marks, v, d))
+    return rebuild_struct(rr, (; esigma = esigma))
+end
+"""
+    replaced_idiosyncratic_covariance(esigma::VecNum, d::VecNum) -> VecNum
+    replaced_idiosyncratic_covariance(esigma::MatNum, d::VecNum) -> MatNum
+
+Return an idiosyncratic covariance with the diagonal `d` and the correlation of `esigma`.
+
+The function keeps the correlation, so the answer stays positive semi-definite. An asset with a variance of zero in `esigma` has no covariance there, and it has none in the answer.
+
+# Algorithm
+
+ 1. On a vector of variances, return `d`.
+ 2. On a matrix, take for each asset the square root of the ratio of `d` to the diagonal of `esigma`. Multiply each entry by the values of its row and its column. A ratio is zero where the diagonal is zero.
+ 3. Write `d` on the diagonal.
+
+# Arguments
+
+  - `esigma`: Idiosyncratic variances, or the idiosyncratic covariance.
+  - `d`: The variances of the answer, one per asset.
+
+# Returns
+
+  - `esigma::VecNum_MatNum`: The covariance, in the shape of the argument.
+
+# Related
+
+  - [`leverage_one_variance_block`](@ref)
+  - [`idiosyncratic_variances`](@ref)
+"""
+function replaced_idiosyncratic_covariance(::VecNum, d::VecNum)::VecNum
+    return d
+end
+function replaced_idiosyncratic_covariance(esigma::MatNum, d::VecNum)::MatNum
+    s = [iszero(b) ? zero(sqrt(a)) : sqrt(a / b)
+         for (a, b) in zip(d, LinearAlgebra.diag(esigma))]
+    D = esigma .* (s .* transpose(s))
+    D[LinearAlgebra.diagind(D)] = d
+    return D
+end
+"""
     orthogonality_weights(::Nothing, ::AbstractLoadingsRegressionResult)
     orthogonality_weights(::InverseIdiosyncraticVarianceMetric, rr::AbstractLoadingsRegressionResult)
     orthogonality_weights(::BenchmarkWeightMetric, rr::AbstractLoadingsRegressionResult)
@@ -71,10 +301,34 @@ struct IdiosyncraticVarianceScaling <: AbstractOrthogonalScaling end
 
 Cross-sectional weight vector the [`AbstractOrthogonalityMetric`](@ref) names, read off a fitted loadings block. `nothing` in the place of a metric weighs every asset equally.
 
+An asset that is alone in a level of a one-hot factor is a Leverage-One Pair, and its idiosyncratic variance states nothing. An [`OrthogonalUncertaintySet`](@ref) writes the variance of its [`AbstractLeverageOneVariance`](@ref) rule in the block before it calls this function. A variance of zero at such an asset gives an infinite weight.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+w_{i} &= d_{i}^{-1}\\,, \\\\
+\\operatorname{col}(\\mathbf{W}^{1/2}\\mathbf{B}) &= \\operatorname{span}(\\boldsymbol{e}_{i}) \\oplus \\left\\{\\mathbf{W}^{1/2}\\boldsymbol{v} \\,\\vert\\, \\boldsymbol{v} \\in \\operatorname{col}(\\mathbf{B}),\\, v_{i} = 0\\right\\}\\,.
+\\end{align}
+```
+
+Where:
+
+  - ``d_{i}``: Idiosyncratic variance of asset ``i``.
+  - ``w_{i}``: Cross-sectional weight of asset ``i``.
+  - ``\\mathbf{B}``: Effective loadings, ``N \\times K``.
+  - ``\\mathbf{W}``: Diagonal matrix of the weights ``w_{i}``.
+  - ``\\boldsymbol{e}_{i}``: Unit vector of asset ``i``.
+  - $(math_dict[:N])
+
+The last line holds for an asset ``i`` with ``\\boldsymbol{e}_{i} \\in \\operatorname{col}(\\mathbf{B})``, as an asset that is alone in its level has. Its right side does not hold ``w_{i}``, so the weighted factor span is the same for each positive ``w_{i}``. The orthogonal projector onto the complement of the span has a row and a column of zeros at asset ``i``. The two sets read ``w_{i}`` and ``d_{i}`` only through that row and that column, so neither value changes a penalty or a radius.
+
+The weight can matter when the loadings of the latest observation hold another asset of the same level. An example is an asset of that level outside the estimation universe. The [`AbstractLeverageOneVariance`](@ref) rule then states the variance that the fit does not state.
+
 # Algorithm
 
  1. On `nothing`, return `nothing`. The caller reads a `nothing` as a vector of ones, and skips the scaling of the loadings and the division of the projector.
- 2. On [`InverseIdiosyncraticVarianceMetric`](@ref), read `d`, the idiosyncratic variances, with [`idiosyncratic_variances`](@ref), refuse an entry that is not finite or not `> 0`, and return the element-wise inverse of `d`.
+ 2. On [`InverseIdiosyncraticVarianceMetric`](@ref), read `d`, the idiosyncratic variances, with [`idiosyncratic_variances`](@ref). Refuse an entry that is not finite or not `> 0`, except a zero at an asset that [`leverage_one_assets`](@ref) marks. Return the element-wise inverse of `d`.
  3. On [`BenchmarkWeightMetric`](@ref) and [`RegressionWeightMetric`](@ref) over a [`CrossSectionalFactorModel`](@ref), read the history `w`, the field `bw` or `rw`. Refuse a `nothing` history, because the block declares the field and this fit left it unset. Refuse an empty history.
  4. Take `wl`, the last row of `w`, as a view. These are the weights of the latest observation. The uncertainty set serves the next decision, so it reads the newest cross-section and not an average of the sample. Refuse `wl` when an entry is not finite or not `> 0`, and return it otherwise. The two methods hold one copy each of steps 3 and 4, and the copies differ only in the name of the field.
  5. On the same two metrics over any other loadings block, throw. A block fitted per asset over the observations carries no cross-sectional weight history, so the metric has nothing to read.
@@ -86,20 +340,22 @@ Cross-sectional weight vector the [`AbstractOrthogonalityMetric`](@ref) names, r
 
 # Validation
 
-  - On [`InverseIdiosyncraticVarianceMetric`](@ref): every idiosyncratic variance is finite and `> 0`, else a `DomainError`. `idiosyncratic_variances` itself throws when the block carries none.
+  - On [`InverseIdiosyncraticVarianceMetric`](@ref): every idiosyncratic variance is finite and `> 0`, else a `DomainError`. A zero at a Leverage-One Pair is accepted. `idiosyncratic_variances` itself throws when the block carries none.
   - On a weight history: the history is not `nothing`, else an `IsNothingError` that names the field. The history is non-empty, else an `IsEmptyError`.
   - Every weight of the last row of the history is finite and `> 0`, else a `DomainError`. A weight of zero excluded its asset from the fit, and an excluded asset gives the metric a singular direction. The Investable Mask does not remove this case. An asset can be investable, with a finite return and a stated moment, and still sit outside the estimation universe of the latest cross-section, so its weight is zero while its loadings and variance are finite. [`InverseIdiosyncraticVarianceMetric`](@ref) and the `nothing` metric read no weight history, so they accept such an asset.
   - On a weight metric over a block that carries no history: an `IsNothingError` naming the field.
 
 # Returns
 
-  - `w::Option{<:VecNum}`: Weight vector of length ``N``, or `nothing` on a `nothing` metric.
+  - `w::Option{<:VecNum}`: Weight vector of length ``N``, or `nothing` on a `nothing` metric. An infinite entry gives the limit that [`weighted_factor_basis`](@ref) states.
 
 # Related
 
   - [`AbstractOrthogonalityMetric`](@ref)
   - [`OrthogonalUncertaintySet`](@ref)
   - [`idiosyncratic_variances`](@ref)
+  - [`AbstractLeverageOneVariance`](@ref)
+  - [`leverage_one_assets`](@ref)
   - [`CrossSectionalFactorModel`](@ref)
 """
 function orthogonality_weights(::Nothing, ::AbstractLoadingsRegressionResult)
@@ -108,9 +364,12 @@ end
 function orthogonality_weights(::InverseIdiosyncraticVarianceMetric,
                                rr::AbstractLoadingsRegressionResult)
     d = idiosyncratic_variances(rr)
-    @argcheck(all(x -> isfinite(x) && x > zero(x), d),
+    marks = leverage_one_assets(rr)
+    @argcheck(all(((i, x),) -> isfinite(x) &&
+                               (x > zero(x) || iszero(x) && !isnothing(marks) && marks[i]),
+                  enumerate(d)),
               DomainError(d,
-                          "every idiosyncratic variance must be finite and > 0 to be inverted into a cross-sectional weight"))
+                          "every idiosyncratic variance must be finite and > 0 to be inverted into a cross-sectional weight. A cross-sectional fit gives an asset a variance of zero when the asset is alone in a level of a one-hot factor. The regression marks such an asset under `leverage = true`, its default, and the metric then accepts the zero"))
     return inv.(d)
 end
 function orthogonality_weights(::BenchmarkWeightMetric,
@@ -284,6 +543,8 @@ Where:
   - $(math_dict[:Sigma_hat])
   - $(math_dict[:kappa_cpt])
 
+A Leverage-One Pair has no variance that the fit states. The rule in `leverage_one_variance` states ``d_{i}`` for such an asset, and the metric, the scaling and the radius read that value.
+
 Both penalties are zero on a portfolio in the column space of ``\\mathbf{W}\\mathbf{B}``, because ``\\mathbf{G}^{\\intercal}\\mathbf{W}\\mathbf{B} = \\mathbf{0}`` and ``\\mathbf{C}\\mathbf{W}\\mathbf{B} = \\mathbf{W}^{1/2}\\mathbf{B}``. Every other portfolio pays on both axes when both radii are positive and ``\\mathbf{\\Lambda}`` is positive definite. Under `metric = nothing` that column space is the span of the loadings. Under any other metric it is a different space, and a portfolio along a column of ``\\mathbf{B}`` pays on both axes.
 
 The rank of the mean set is ``r``, not ``N``, because a flat set is a confidence region of its own subspace. Loadings that span the whole cross-section leave ``r = 0``, a mean set of radius zero and a covariance basis of ``N`` columns, so neither axis carries a penalty.
@@ -300,7 +561,8 @@ $(DocStringExtensions.FIELDS)
         scaling::Option{<:AbstractOrthogonalScaling} = nothing,
         kappa::Num_CptRad = 1.0,
         metric::Option{<:AbstractOrthogonalityMetric} = InverseIdiosyncraticVarianceMetric(),
-        mtx_sqrt::Option{<:AbstractMatrixSquareRootAlgorithm} = EigenFallbackSquareRoot()
+        mtx_sqrt::Option{<:AbstractMatrixSquareRootAlgorithm} = EigenFallbackSquareRoot(),
+        leverage_one_variance::AbstractLeverageOneVariance = MeanLeverageOneVariance()
     ) -> OrthogonalUncertaintySet
 
 Keywords correspond to the struct's fields.
@@ -315,12 +577,13 @@ Keywords correspond to the struct's fields.
 ```jldoctest
 julia> OrthogonalUncertaintySet()
 OrthogonalUncertaintySet
-         q ┼ Float64: 0.05
-    method ┼ ChiSquaredKUncertaintyAlgorithm()
-   scaling ┼ nothing
-     kappa ┼ Float64: 1.0
-    metric ┼ InverseIdiosyncraticVarianceMetric()
-  mtx_sqrt ┴ EigenFallbackSquareRoot()
+                      q ┼ Float64: 0.05
+                 method ┼ ChiSquaredKUncertaintyAlgorithm()
+                scaling ┼ nothing
+                  kappa ┼ Float64: 1.0
+                 metric ┼ InverseIdiosyncraticVarianceMetric()
+               mtx_sqrt ┼ EigenFallbackSquareRoot()
+  leverage_one_variance ┴ MeanLeverageOneVariance()
 ```
 
 # Related
@@ -328,6 +591,7 @@ OrthogonalUncertaintySet
   - [`AbstractPriorUncertaintySetEstimator`](@ref)
   - [`AbstractOrthogonalityMetric`](@ref)
   - [`AbstractOrthogonalScaling`](@ref)
+  - [`AbstractLeverageOneVariance`](@ref)
   - [`NormBallUncertaintySet`](@ref)
   - [`CompactCovarianceUncertaintySet`](@ref)
   - [`ucs`](@ref)
@@ -367,11 +631,16 @@ OrthogonalUncertaintySet
     Square-root algorithm of the scaling ``\\mathbf{\\Lambda}`` of the mean set, whose square root gives the geometry map ``\\mathbf{L}``, or `nothing` for the plain Cholesky factor, which raises a [`SingularFitError`](@ref) on a matrix that is not positive definite. The default takes the square root of the eigendecomposition of a singular positive semidefinite matrix, and every algorithm refuses an indefinite one. The set of order `2` reads only ``\\mathbf{L} \\mathbf{L}^\\intercal``, so the algorithm does not change the set where two of them succeed. [`matrix_square_root`](@ref) states each algorithm.
     """
     mtx_sqrt
+    """
+    Rule that states the idiosyncratic variance of a Leverage-One Pair, such as the only member of an industry. It changes a set only when the loadings of the latest observation hold another asset of the same level.
+    """
+    leverage_one_variance
     function OrthogonalUncertaintySet(q::Number, method::Num_UcSK,
                                       scaling::Option{<:AbstractOrthogonalScaling},
                                       kappa::Num_CptRad,
                                       metric::Option{<:AbstractOrthogonalityMetric},
-                                      mtx_sqrt::Option{<:AbstractMatrixSquareRootAlgorithm})
+                                      mtx_sqrt::Option{<:AbstractMatrixSquareRootAlgorithm},
+                                      leverage_one_variance::AbstractLeverageOneVariance)
         @argcheck(zero(q) < q < one(q), DomainError(q, "q must be in (0, 1)"))
         # A rule states no number yet, so its range is checked where the number lands, in
         # `CompactCovarianceUncertaintySet`'s own constructor.
@@ -382,8 +651,13 @@ OrthogonalUncertaintySet
                       DomainError(kappa, "kappa must be finite and >= 0"))
         end
         return new{typeof(q), typeof(method), typeof(scaling), typeof(kappa),
-                   typeof(metric), typeof(mtx_sqrt)}(q, method, scaling, kappa, metric,
-                                                     mtx_sqrt)
+                   typeof(metric), typeof(mtx_sqrt), typeof(leverage_one_variance)}(q,
+                                                                                    method,
+                                                                                    scaling,
+                                                                                    kappa,
+                                                                                    metric,
+                                                                                    mtx_sqrt,
+                                                                                    leverage_one_variance)
     end
 end
 function OrthogonalUncertaintySet(; q::Number = 0.05,
@@ -391,8 +665,10 @@ function OrthogonalUncertaintySet(; q::Number = 0.05,
                                   scaling::Option{<:AbstractOrthogonalScaling} = nothing,
                                   kappa::Num_CptRad = 1.0,
                                   metric::Option{<:AbstractOrthogonalityMetric} = InverseIdiosyncraticVarianceMetric(),
-                                  mtx_sqrt::Option{<:AbstractMatrixSquareRootAlgorithm} = EigenFallbackSquareRoot())::OrthogonalUncertaintySet
-    return OrthogonalUncertaintySet(q, method, scaling, kappa, metric, mtx_sqrt)
+                                  mtx_sqrt::Option{<:AbstractMatrixSquareRootAlgorithm} = EigenFallbackSquareRoot(),
+                                  leverage_one_variance::AbstractLeverageOneVariance = MeanLeverageOneVariance())::OrthogonalUncertaintySet
+    return OrthogonalUncertaintySet(q, method, scaling, kappa, metric, mtx_sqrt,
+                                    leverage_one_variance)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -404,13 +680,12 @@ Weighted factor span of the prior's loadings block, the geometry both sets are b
  1. Refuse when `pr.rr` is `nothing`. The set reads the loadings off the prior result, and a prior that fitted no factor model carries none.
  2. Read `B`, the effective loadings `rr.L`. The field reads back as `rr.M` when no Factor Family was re-based, and a re-based model is already reduced to a full-rank basis.
  3. Count `nnf`, the rows of `B` that hold an entry that is not finite, and refuse when it is not zero. A singular value decomposition of such a row gives a LAPACK error, not a span. The `NaN` rows that a point-in-time Asset Panel writes outside the Investable Mask never reach this step, because the optimiser's builders pass the prior reduced to that mask, and the standalone verbs reduce to it first through [`investable_ucs_reduction`](@ref). A non-finite row here therefore belongs to an asset that the prior calls investable, whose `mu` and variance are finite and whose loadings are not, and the message says so.
- 4. Read `w`, the cross-sectional weights, through [`orthogonality_weights`](@ref), and take `w_sqrt`, their element-wise square root, or keep `nothing`.
- 5. Scale the rows of `B` by `w_sqrt`, giving `Bw`.
- 6. Take `F`, the thin `LinearAlgebra.svd` of `Bw`, with the singular values `s`.
- 7. Count `r`, the singular values above `maximum(size(Bw)) * eps * s[1]`. The tolerance reads the larger dimension, so it is wider than the default of `LinearAlgebra.rank`, which reads the smaller one.
- 8. Return `rr`, `w_sqrt` and the first `r` left singular vectors of `F`.
+ 4. Write the variance of each Leverage-One Pair in `rr` with [`leverage_one_variance_block`](@ref) under `ue.leverage_one_variance`. The scaling and the radius of the two sets read this block.
+ 5. Read `w`, the cross-sectional weights, through [`orthogonality_weights`](@ref), and take `w_sqrt`, their element-wise square root, or keep `nothing`.
+ 6. Take `Q`, the basis of the weighted span, with [`weighted_factor_basis`](@ref).
+ 7. Return `rr`, `w_sqrt` and `Q`.
 
-Step 7 counts the rank after the re-basis that step 2 reads, because the selected universe can still leave the exposures numerically dependent, and a dependent direction that survives widens the span that the penalty spares.
+Step 6 counts the rank after the re-basis that step 2 reads, because the selected universe can still leave the exposures numerically dependent, and a dependent direction that survives widens the span that the penalty spares.
 
 # Arguments
 
@@ -424,14 +699,16 @@ Step 7 counts the rank after the re-basis that step 2 reads, because the selecte
 
 # Returns
 
-  - `rr::AbstractLoadingsRegressionResult`: The loadings block the span came from.
-  - `w_sqrt::Option{<:VecNum}`: Element-wise square root of the metric, or `nothing` on a `nothing` metric.
+  - `rr::AbstractLoadingsRegressionResult`: The loadings block the span came from, with the variances of step 4.
+  - `w_sqrt::Option{<:VecNum}`: Element-wise square root of the metric, or `nothing` on a `nothing` metric. An infinite weight gives an infinite entry.
   - `Q::MatNum`: Orthonormal basis of the weighted factor span, ``N \\times r_{\\mathbf{B}}``.
 
 # Related
 
   - [`OrthogonalUncertaintySet`](@ref)
   - [`orthogonality_weights`](@ref)
+  - [`leverage_one_variance_block`](@ref)
+  - [`weighted_factor_basis`](@ref)
   - [`ucs`](@ref)
 """
 function orthogonal_factor_span(ue::OrthogonalUncertaintySet, pr::AbstractPriorResult)
@@ -442,17 +719,141 @@ function orthogonal_factor_span(ue::OrthogonalUncertaintySet, pr::AbstractPriorR
     nnf = count(i -> !all(isfinite, view(B, i, :)), axes(B, 1))
     @argcheck(iszero(nnf),
               IsNonFiniteError("`$(nameof(typeof(ue)))` takes the span of the factor loadings, and $(nnf) of the $(size(B, 1)) assets of `pr.rr` carry a loading that is not finite, so the span is not defined over them. The fit reduces the prior to its Investable Mask first, so every such asset has a finite `mu` and variance and a loadings row that is not: the prior estimator wrote a moment for an asset it fitted no loadings on.\nCheck the loadings block of the prior, `pr.rr.L`, on those assets.\nGot\npr => $(nameof(typeof(pr)))\nrr => $(nameof(typeof(rr)))\nassets with a non-finite loading => $(nnf)"))
+    rr = leverage_one_variance_block(ue.leverage_one_variance, rr)
     w = orthogonality_weights(ue.metric, rr)
     w_sqrt = isnothing(w) ? nothing : sqrt.(w)
-    Bw = isnothing(w_sqrt) ? B : w_sqrt .* B
-    F = LinearAlgebra.svd(Bw)
-    s = F.S
+    return rr, w_sqrt, weighted_factor_basis(B, w_sqrt)
+end
+"""
+    weighted_factor_basis(B::MatNum, w_sqrt::Nothing) -> MatNum
+    weighted_factor_basis(B::MatNum, w_sqrt::VecNum) -> MatNum
+
+Return an orthonormal basis of the column space of the weighted loadings.
+
+An infinite entry of `w_sqrt` gives the limit of the column space when the weights of those assets grow together. The function computes the limit from a reduced problem, and it uses no large number.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+\\lim_{t \\to \\infty} \\operatorname{col}\\begin{pmatrix} t \\mathbf{B}_{\\mathcal{M}} \\\\ \\mathbf{W}_{\\mathcal{R}}^{1/2}\\mathbf{B}_{\\mathcal{R}} \\end{pmatrix}
+&= \\operatorname{col}\\begin{pmatrix} \\mathbf{B}_{\\mathcal{M}} \\\\ \\mathbf{0} \\end{pmatrix} \\oplus \\operatorname{col}\\begin{pmatrix} \\mathbf{0} \\\\ \\mathbf{W}_{\\mathcal{R}}^{1/2}\\mathbf{B}_{\\mathcal{R}}\\mathbf{Z} \\end{pmatrix}\\,.
+\\end{align}
+```
+
+Where:
+
+  - ``\\mathcal{M}``: Assets with an infinite weight.
+  - ``\\mathcal{R}``: Every other asset.
+  - ``\\mathbf{B}_{\\mathcal{M}}``, ``\\mathbf{B}_{\\mathcal{R}}``: Rows of the effective loadings at these assets.
+  - ``\\mathbf{W}_{\\mathcal{R}}``: Diagonal matrix of the finite weights.
+  - ``\\mathbf{Z}``: Orthonormal basis of the null space of ``\\mathbf{B}_{\\mathcal{M}}``.
+  - ``t``: Square root of the weight of the assets of ``\\mathcal{M}``.
+
+A vector ``\\mathbf{B}\\boldsymbol{x}`` with ``\\mathbf{B}_{\\mathcal{M}}\\boldsymbol{x} \\neq \\mathbf{0}`` turns to the first part as ``t`` grows. The vectors with ``\\boldsymbol{x} \\in \\operatorname{col}(\\mathbf{Z})`` do not hold ``t`` and give the second part. The two parts keep the rank of the loadings, because no positive weight changes that rank. The rank of ``\\mathbf{B}`` less the rank of ``\\mathbf{B}_{\\mathcal{M}}`` is therefore the number of columns of the second part. A rank test of the product cannot give that number, because the product can hold round-off alone. That round-off grows with the condition number of ``\\mathbf{B}_{\\mathcal{M}}``.
+
+# Algorithm
+
+ 1. On `nothing`, return the answer of [`leading_left_basis`](@ref) on `B`.
+ 2. When every entry of `w_sqrt` is finite, return the answer of [`leading_left_basis`](@ref) on `B` with its rows scaled by `w_sqrt`.
+ 3. Take the full singular value decomposition of the rows of `B` with an infinite weight. Count `r`, its rank, with [`factor_span_rank`](@ref) at the larger dimension of `B`. The leading left vectors give the first part, and the trailing right vectors give `Z`.
+ 4. Scale the other rows of `B` by their entries of `w_sqrt`, and take the singular value decomposition of the product with `Z`. The leading left vectors give the second part, and their number is the rank of `B` less `r`. The two ranks read one tolerance factor.
+ 5. Write the two parts in the rows of their assets.
+
+# Arguments
+
+  - `B`: Effective loadings, ``N \\times K``, all finite.
+  - `w_sqrt`: Element-wise square root of the metric, or `nothing`. An entry is positive, and it can be infinite.
+
+# Returns
+
+  - `Q::MatNum`: Orthonormal basis, ``N \\times r_{\\mathbf{B}}``.
+
+# Related
+
+  - [`orthogonal_factor_span`](@ref)
+  - [`leading_left_basis`](@ref)
+  - [`ZeroLeverageOneVariance`](@ref)
+"""
+function weighted_factor_basis(B::MatNum, ::Nothing)::MatNum
+    return leading_left_basis(B)
+end
+function weighted_factor_basis(B::MatNum, w_sqrt::VecNum)::MatNum
+    if !any(isinf, w_sqrt)
+        return leading_left_basis(w_sqrt .* B)
+    end
+    m = findall(isinf, w_sqrt)
+    o = findall(isfinite, w_sqrt)
+    n = maximum(size(B))
+    F = LinearAlgebra.svd(B[m, :]; full = true)
+    r = factor_span_rank(F.S, n)
+    rB = factor_span_rank(LinearAlgebra.svdvals(B), n)
+    Z = view(F.V, :, (r + 1):size(B, 2))
+    Ur = LinearAlgebra.svd((view(w_sqrt, o) .* view(B, o, :)) * Z).U
+    # The two ranks come from two decompositions, so a singular value at the tolerance can count
+    # in one alone. The `min` then keeps the count inside the columns that exist.
+    Qr = Ur[:, 1:min(rB - r, end)]
+    Q = zeros(promote_type(eltype(F.U), eltype(Qr)), size(B, 1), r + size(Qr, 2))
+    Q[m, 1:r] = view(F.U, :, 1:r)
+    Q[o, (r + 1):end] = Qr
+    return Q
+end
+"""
+    leading_left_basis(A::MatNum) -> MatNum
+
+Return an orthonormal basis of the numerical column space of a matrix.
+
+# Algorithm
+
+ 1. Take `F`, the thin `LinearAlgebra.svd` of `A`.
+ 2. Count its rank with [`factor_span_rank`](@ref), and return the leading left singular vectors.
+
+# Arguments
+
+  - `A`: Matrix whose column space the function takes.
+
+# Returns
+
+  - `Q::MatNum`: Orthonormal basis. It has no column when the rank is zero.
+
+# Related
+
+  - [`factor_span_rank`](@ref)
+  - [`weighted_factor_basis`](@ref)
+"""
+function leading_left_basis(A::MatNum)::MatNum
+    F = LinearAlgebra.svd(A)
+    return F.U[:, 1:factor_span_rank(F.S, maximum(size(A)))]
+end
+"""
+    factor_span_rank(s::VecNum, n::Integer) -> Integer
+
+Return the numerical rank of a matrix from its singular values.
+
+# Algorithm
+
+ 1. Count the singular values above `n * eps * s[1]`. The tolerance reads the larger dimension, so it is wider than the default of `LinearAlgebra.rank`, which reads the smaller one.
+
+# Arguments
+
+  - `s`: Singular values, from large to small.
+  - `n`: The larger dimension of the matrix, or of the matrix whose rows it holds.
+
+# Returns
+
+  - `r::Integer`: The rank. It is zero when `s` is empty.
+
+# Related
+
+  - [`leading_left_basis`](@ref)
+  - [`weighted_factor_basis`](@ref)
+"""
+function factor_span_rank(s::VecNum, n::Integer)::Integer
     # The tolerance reads `s[1]` inside the predicate rather than above the count, so a
     # block with no factor column needs no branch of its own: `count` over an empty vector
     # never calls the predicate, and answers a rank of zero. The machine epsilon is read off
     # the singular values, which are floating point even when the loadings are integers.
-    r = count(x -> x > maximum(size(Bw)) * eps(eltype(s)) * s[1], s)
-    return rr, w_sqrt, F.U[:, 1:r]
+    return count(x -> x > n * eps(eltype(s)) * s[1], s)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -462,9 +863,9 @@ Builds the mean [`NormBallUncertaintySet`](@ref) on the Orthogonal Subspace, fro
 # Algorithm
 
  1. Form `P`, the orthogonal projector `I - Q * Q'`.
- 2. Form `A`, the rows of `P` divided by `w_sqrt`, or `P` itself when `w_sqrt` is `nothing`. `A` is the projector read back in the asset coordinates.
+ 2. Form `A`, the rows of `P` divided by `w_sqrt`, or `P` itself when `w_sqrt` is `nothing`. `A` is the projector read back in the asset coordinates. An infinite entry of `w_sqrt` divides its row by one. The basis of [`weighted_factor_basis`](@ref) has no column that joins such an asset to another one, so any finite positive number gives the same column space.
  3. Take `E`, the symmetric eigendecomposition of `A' * A`.
- 4. Select `keep`, the indices of the trailing `N - size(Q, 2)` eigenvectors of `E`. The count is exact: `Q` is orthonormal, so `P` has rank `N - size(Q, 2)`, the metric scaling is an invertible diagonal, and `LinearAlgebra.eigen` on a `Symmetric` orders the eigenvalues from small to large. An eigenvalue tolerance can sit so close to the eigenvalue it must cut that the cut changes with the reduction order of the machine and states a subspace one dimension too wide. Step 7 of [`orthogonal_factor_span`](@ref) still reads a tolerance, because the rank of the loadings is a property of the data and not of a projector.
+ 4. Select `keep`, the indices of the trailing `N - size(Q, 2)` eigenvectors of `E`. The count is exact: `Q` is orthonormal, so `P` has rank `N - size(Q, 2)`, the metric scaling is an invertible diagonal, and `LinearAlgebra.eigen` on a `Symmetric` orders the eigenvalues from small to large. An eigenvalue tolerance can sit so close to the eigenvalue it must cut that the cut changes with the reduction order of the machine and states a subspace one dimension too wide. [`factor_span_rank`](@ref) still reads a tolerance, because the rank of the loadings is a property of the data and not of a projector.
  5. Orthonormalise `A` times the selected eigenvectors with a reduced `LinearAlgebra.qr`, giving `G`, and read `r`, the dimension of the Orthogonal Subspace, as its column count. An empty `keep` gives a `G` with no column.
  6. When `r` is `0`, return the set with a radius of zero, a map of one zero column, and `pr.mu` as its centre. The zero radius leaves the nominal mean.
  7. Take `lambda`, the scaling, through [`orthogonal_scaling`](@ref).
@@ -496,7 +897,11 @@ function orthogonal_mu_set(ue::OrthogonalUncertaintySet, pr::AbstractPriorResult
                            Q::MatNum)
     N = size(Q, 1)
     P = LinearAlgebra.I - Q * transpose(Q)
-    A = isnothing(w_sqrt) ? Matrix(P) : Matrix(P) ./ w_sqrt
+    A = if isnothing(w_sqrt)
+        Matrix(P)
+    else
+        Matrix(P) ./ ifelse.(isinf.(w_sqrt), one(eltype(w_sqrt)), w_sqrt)
+    end
     E = LinearAlgebra.eigen(LinearAlgebra.Symmetric(transpose(A) * A))
     # The rank is counted, not cut at a tolerance. `I - Q * Q'` has rank `N - size(Q, 2)`
     # because `Q` is orthonormal, and the metric scaling is an invertible diagonal, so
@@ -527,7 +932,7 @@ Builds the covariance [`CompactCovarianceUncertaintySet`](@ref) on the Orthogona
 
 # Algorithm
 
- 1. Form `C`, the diagonal metric square root, as the element-wise inverse of `w_sqrt`, or as a vector of ones when `w_sqrt` is `nothing`.
+ 1. Form `C`, the diagonal metric square root, as the element-wise inverse of `w_sqrt`, or as a vector of ones when `w_sqrt` is `nothing`. An infinite entry of `w_sqrt` gives a zero.
  2. Settle `kappa`, the radius, with [`k_compact`](@ref). A stated number passes through unchanged. A rule of [`AbstractCompactRadiusAlgorithm`](@ref) receives the confidence level, the metric, the prior result, the loadings block, `C`, `Q` and `rd`.
  3. Return the set with `Q` as the basis it spares and `pr.sigma` as the nominal covariance. A span of rank zero gives a basis with no column, which the type admits, and the penalty then reaches every direction.
 
@@ -686,7 +1091,9 @@ Return the cross-sectional weight history an [`AbstractOrthogonalityMetric`](@re
  1. On `nothing`, return `nothing`.
  2. On [`BenchmarkWeightMetric`](@ref), refuse a `nothing` history `csfm.bw`, and return it otherwise.
  3. On [`RegressionWeightMetric`](@ref), refuse a `nothing` history `csfm.rw`, and return it otherwise.
- 4. On [`InverseIdiosyncraticVarianceMetric`](@ref), read `vs`, the idiosyncratic variance history `csfm.vs`. Refuse a `nothing` history, and return its element-wise inverse otherwise.
+ 4. On [`InverseIdiosyncraticVarianceMetric`](@ref), read `vs`, the idiosyncratic variance history `csfm.vs`. Refuse a `nothing` history. Otherwise write `NaN` at every variance that last read a Leverage-One Pair with [`leverage_one_variances`](@ref), and return the element-wise inverse.
+
+The variance of a Leverage-One Pair states nothing about the asset, so its weight is `NaN`, and each diagnostic leaves the asset out of that observation.
 
 Each of the three methods holds its own copy of the refusal, and the copies differ only in the name of the field and in what it holds.
 
@@ -698,16 +1105,18 @@ Each of the three methods holds its own copy of the refusal, and the copies diff
 # Validation
 
   - The field that the metric names is not `nothing`, else an `IsNothingError` that names the field.
+  - On [`InverseIdiosyncraticVarianceMetric`](@ref): the rules of [`leverage_one_variances`](@ref).
 
 # Returns
 
-  - `u::Option{<:MatNum}`: `observations × assets`, and `nothing` under a `nothing` metric, which the diagnostics read as equal weights.
+  - `u::Option{<:MatNum}`: `observations × assets`, and `nothing` under a `nothing` metric, which the diagnostics read as equal weights. A weight that is not finite leaves its asset out of the observation.
 
 # Related
 
   - [`AbstractOrthogonalityMetric`](@ref)
   - [`orthogonality_weights`](@ref)
   - [`exposure_weights`](@ref)
+  - [`leverage_one_variances`](@ref)
   - [`CrossSectionalFactorModel`](@ref)
 """
 function cs_diagnostic_weights(::Nothing, ::CrossSectionalFactorModel)
@@ -728,8 +1137,10 @@ function cs_diagnostic_weights(::InverseIdiosyncraticVarianceMetric,
     vs = csfm.vs
     @argcheck(!isnothing(vs),
               IsNothingError("vs cannot be nothing: an exposure diagnostic reads the idiosyncratic variance history of the block"))
-    return one(real(eltype(vs))) ./ vs
+    return one(real(eltype(vs))) ./ leverage_one_variances(csfm.csr, vs, csfm.amr)
 end
 
-export IdiosyncraticVarianceScaling, OrthogonalUncertaintySet
-public AbstractOrthogonalScaling, orthogonal_scaling
+export IdiosyncraticVarianceScaling, OrthogonalUncertaintySet, MeanLeverageOneVariance,
+       ZeroLeverageOneVariance
+public AbstractOrthogonalScaling, orthogonal_scaling, AbstractLeverageOneVariance,
+       leverage_one_variance_value

@@ -99,3 +99,22 @@ Result.**
   nested, under Meucci, and under a Black-Litterman prior, and over a pool, a pool with `pe1`,
   and a factor prior over a pool. The fit with a caller's `w` takes 96 ms and 71 MB in place of
   174 ms and 155 MB, single-threaded.
+
+## Amendment (2026-12-26)
+
+A `CrossSectionalFactorPrior` stores the active-mask history `amr` on its block on every fit, and
+`cache_reg = true` adds the Return Forecast history `hist` alone (#3121, #3122, #3128). Each reader
+of the idiosyncratic variances needs the active mask: a finite return of an inactive asset is no
+residual of its variance, so it must not end the mark of a Leverage-One Pair (ADR 0186, amendment
+of 2026-12-25). A reader that has the block alone could not tell the two apart.
+
+The assembly holds the mask already, so the field costs no computation and no copy. The Alternative
+*Store the cache on every fit* stays refused for the Return Forecast history and for the rows of a
+pool, which are full matrices.
+
+Two facts of the Decision change:
+
+- The block of a plain fit now serves a refit as a cache when no Calibration Slot reads the
+  history. The refit gives the same numbers, as the consequences above measure.
+- A block with `amr = nothing` comes from a caller who built it by hand. Its readers take every
+  asset as active.
