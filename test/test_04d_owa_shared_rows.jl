@@ -121,6 +121,17 @@ PortfolioOptimisers.range_risk_key(::SharedRowsRange) = :shared_rows_range_risk_
         push!(cases, (alg -> [gmd(; ub = ug), tail(alg; ub = ut)], MaximumReturn()),
               (alg -> [BrownianDistanceVariance(), tail(alg)], MinimumRisk()),
               (alg -> [gmd(), OrderedWeightsArrayRange(; alg = alg)], MinimumRisk()))
+        # Two equal distance variances, one with a bound: they share one network, and the bound
+        # of one measure holds beside the other.
+        dv(; kw...) = BrownianDistanceVariance(; settings = rs(; kw...))
+        least = solve(dv())
+        ud = (value_of(dv(), least) + value_of(dv(), hi)) / 2
+        twin = solve([dv(), dv(; ub = ud)]; obj = MaximumReturn())
+        solo = solve(dv(; ub = ud); obj = MaximumReturn())
+        @test length(twin.model[:sorting_networks]) == 1
+        @test twin.model[:bdvariance_sowa_z_1] === twin.model[:bdvariance_sowa_z_2]
+        @test value_of(dv(), twin) <= ud * (1 + 1e-5)
+        @test isapprox(twin.w, solo.w; atol = 1e-4)
         for (r, obj) in cases
             res, ref = solve(r(network); obj = obj), solve(r(other); obj = obj)
             @test vars(res) + 2 * K == vars(ref)
