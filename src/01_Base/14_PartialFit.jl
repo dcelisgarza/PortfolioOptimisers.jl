@@ -474,24 +474,25 @@ end
 """
     shared_series_member_rows(X::MatNum, gaps::Nothing; kwargs...)
     shared_series_member_rows(X::MatNum, gaps::AbstractVector{Bool}; active_mask = nothing,
-                              kwargs...)
+                              estimation_mask = nothing, kwargs...)
 
 Returns the observations of a carry step that its members fold, and the keyword arguments of their fold.
 
-A carry fold adds each observation to running moments. A batch fit drops an observation with a Shared Series gap, see [`shared_series_view`](@ref), so the running moments must not get it. The carried rows keep it, because the Fold Context of an optimiser holds one row for each observation. So the members fold the unmarked rows of `X` and the same rows of the active mask. The carried rows keep every row and its mark.
+A carry fold adds each observation to running moments. A batch fit drops an observation with a Shared Series gap, see [`shared_series_view`](@ref), so the running moments must not get it. The carried rows keep it, because the Fold Context of an optimiser holds one row for each observation. So the members fold the unmarked rows of `X` and the same rows of each mask. The carried rows keep every row and its mark.
 
 # Algorithm
 
 The method that Julia selects is the algorithm.
 
  1. When `gaps` is `nothing`, return `X` and the keyword arguments with no change.
- 2. Otherwise, find the rows that `gaps` does not mark. Return the views of `X` and of `active_mask` at those rows, and the other keyword arguments.
+ 2. Otherwise, find the rows that `gaps` does not mark. Return the views of `X` and of each mask at those rows, and the other keyword arguments.
 
 # Arguments
 
   - `X`: The observations of the step, `observations × assets`.
   - `gaps`: One mark for each observation, `true` at an observation with a Shared Series gap, or `nothing`.
   - $(arg_dict[:pf_active_mask])
+  - $(arg_dict[:pf_estimation_mask])
   - `kwargs...`: The other keyword arguments of the fold of a member, unchanged.
 
 # Returns
@@ -509,14 +510,16 @@ function shared_series_member_rows(X::MatNum, ::Nothing; kwargs...)
 end
 function shared_series_member_rows(X::MatNum, gaps::AbstractVector{Bool};
                                    active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
+                                   estimation_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
                                    kwargs...)
     rows = findall(!, gaps)
-    kw = if isnothing(active_mask)
-        (; kwargs...)
+    amsk = isnothing(active_mask) ? (;) : (; active_mask = view(active_mask, rows, :))
+    emsk = if isnothing(estimation_mask)
+        (;)
     else
-        (; active_mask = view(active_mask, rows, :), kwargs...)
+        (; estimation_mask = view(estimation_mask, rows, :))
     end
-    return view(X, rows, :), kw
+    return view(X, rows, :), (; amsk..., emsk..., kwargs...)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)

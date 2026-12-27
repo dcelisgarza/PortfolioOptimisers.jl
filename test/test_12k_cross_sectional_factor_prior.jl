@@ -1370,6 +1370,48 @@ end
         pm = prior(est(; mp = MatrixProcessing(; pdm = clip)), rd)
         @test isequal(pm.rr.esigma, pc.rr.esigma)
     end
+    @testset "A block rule of `ce` reads the standardised idiosyncratic returns (#3036, #3065)" begin
+        # A strong driver outside the factors joins three assets. The first and the third have a
+        # return at alternate observations, so they share four of them. Each shares many with
+        # the second, and single linkage joins the three.
+        i = findall(all, eachcol(rd.pnl.amsk))[1:3]
+        Xb = copy(rd.X)
+        Tb = size(Xb, 1)
+        Xb[:, i] .+= 0.1 .* randn(StableRNG(3036), Tb)
+        Xb[1:2:(Tb - 4), i[1]] .= NaN
+        Xb[2:2:(Tb - 4), i[3]] .= NaN
+        rdb = PO.rebuild_struct(rd, (; X = Xb))
+        fit(bcor) = CrossSectionalFactorPrior(; factors = csfp_factors(), t = 0.1,
+                                              ce = BlockDiagonalCovariance(;
+                                                                           ce = Covariance(;
+                                                                                           cvg = CoveragePolicy()),
+                                                                           links = CorrelationLinks(;
+                                                                                                    linkage = SingleLinkage(),
+                                                                                                    t = 0.7),
+                                                                           bcor = bcor,
+                                                                           pdm = nothing,
+                                                                           weak = nothing))
+        pe = fit(PairwiseRows(; min_obs = 20))
+        pr = prior(pe, rdb)
+        S, amr = csfp_scatter_input(pe, pr, rdb)
+        blocks = covariance_blocks(pe.ce, S; active_mask = amr)
+        @test findall(==(blocks[i[1]]), blocks) == i
+        # The reference is the correlation of each pair over the rows that it shares.
+        shared(p, q) = findall(isfinite.(S[:, i[p]]) .& isfinite.(S[:, i[q]]))
+        r(p, q) = Statistics.cor(S[shared(p, q), i[p]], S[shared(p, q), i[q]])
+        @test length(shared(1, 3)) == 4 && min(r(1, 2), r(2, 3)) > 0.7
+        a = (r(1, 2) + r(2, 3)) / 2
+        late = PairwiseRows(; min_obs = 20, unfitted = BlockAverageCorrelation())
+        common = CommonCorrelation(; bcor = PairwiseRows(; min_obs = 20))
+        for (bcor, want) in ((late, [r(1, 2), a, r(2, 3)]), (common, [a, a, a]),
+                             (CommonCorrelation(; measure = 0.9, bcor = pe.ce.bcor), [0.9, 0.9, 0.9]))
+            prb = prior(fit(bcor), rdb)
+            D = prb.rr.esigma[i, i]
+            @test LinearAlgebra.diag(D) ≈ prb.rr.vs[end, i]
+            R = StatsBase.cov2cor(D)
+            @test [R[1, 2], R[1, 3], R[2, 3]] ≈ want
+        end
+    end
     @testset "A power of zero reads no market capitalisation" begin
         @test !PO.cross_sectional_needs_market_cap(0.0, MarketCapWeights(; p = 0.0))
         @test PO.cross_sectional_needs_market_cap(1.0, MarketCapWeights(; p = 0.0))

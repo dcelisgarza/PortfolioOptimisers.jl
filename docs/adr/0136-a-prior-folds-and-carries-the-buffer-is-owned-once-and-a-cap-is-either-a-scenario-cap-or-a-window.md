@@ -280,3 +280,19 @@ it, and the Panel Fields to a prior that records the panel. The fold of every pr
 [ADR 0193](0193-the-cross-sectional-factor-prior-refits-online-first-and-folds-as-a-host-next.md)
 holds the rest of the decision, and
 [#1467](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/1467) builds it.
+
+## Amendment (2026-12-25): no co-moment folds beside a capped buffer
+
+[#3134](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/3134) found that the amendment
+of 2026-09-25 holds for a co-moment that does not fold, and not for one that folds. Under
+`HighOrderPriorEstimator(; pe = Online(pe; max_history = m))` the state of a folded co-moment held
+every observation, while `mu`, `sigma` and `X` read the last `m`. A state cannot drop an observation.
+
+**Decision.** `folds_comoment` answers `false` for each co-moment when the buffer of the embedded prior
+has a cap. The step then leaves the co-moments as they are, and the read-out fits them over the rows of
+the buffer, as it does for a `SemiMoment`. The step and the read-out ask the one function. The cost is
+one fit of each co-moment over the window at each read-out, which `Online` already pays for the prior. A
+buffer with no cap keeps the fold, and each number of it.
+
+A `SeedWindow` in a co-moment is refused at the first step under a cap, because a refit has no first fit
+to remember, and `Online` refuses it for the same reason.
