@@ -273,8 +273,10 @@ Statistics.cov(c::OwnCovariance; kwargs...) = c.cache.S ./ c.cache.n
     @testset "A finaliser with a prior of its own" begin
         slv = Solver(; name = :clarabel, solver = Clarabel.Optimizer)
         cte = CentralityConstraint(; x_src = PriorSource())
-        for (pe, fpe) in ((EmpiricalPrior(), EmpiricalPrior(; ce = LateCovariance())),
-                          (EmpiricalPrior(; ce = LateCovariance()), EmpiricalPrior()))
+        # A step folds the prior of a finaliser only when that prior holds a state.
+        cold(; kw...) = EmpiricalPrior(; cache = PO.PriorCarryState(), kw...)
+        for (pe, fpe) in ((EmpiricalPrior(), cold(; ce = LateCovariance())),
+                          (EmpiricalPrior(; ce = LateCovariance()), cold()))
             wf = JuMPWeightFinaliser(; slv = slv, cte = cte, pe = fpe)
             holds(InverseVolatility(; pe = pe, wf = wf),
                   o -> (moments(o.pe), moments(o.wf.pe)), rows,
@@ -404,6 +406,10 @@ Statistics.cov(c::OwnCovariance; kwargs...) = c.cache.S ./ c.cache.n
             e = partial_fit!(est, mat(1:20))
             @test PO.spare_states(e, nothing) === e
         end
+        # A buffer appends after the rows that it holds, and a prior keeps the promise itself.
+        buf = partial_fit!(PO.SampleBufferState(), mat(1:5))
+        me = PriorExpectedReturns()
+        @test PO.spare_state(buf, nothing) === buf && PO.spare_states(me, nothing) === me
         @test PO.spare_states(1, nothing) == 1
         @test isnothing(PO.fold_comoment(nothing, PO.SampleBufferState(), mat(1:2)))
         # The tables of bias factors of a regime covariance go into the spare ones too.
