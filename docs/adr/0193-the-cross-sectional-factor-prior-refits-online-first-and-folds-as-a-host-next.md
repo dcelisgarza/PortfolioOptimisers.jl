@@ -495,4 +495,9 @@ but the carry of a prior did not ask that of a member that it refits. The pin of
   the buffer, so the forecaster has a first fit in each refit, and the numbers are those of the online
   arm. Under `max_history` the pass starts at the first row of the window, and the start allocation of
   the head starts there too. That is the definition of a cap: the batch verb over the last rows. The
-  head fits a forecaster that does not fold again at each row, so `Online` still refuses a window there.
+  head fits a forecaster that does not fold again at each row. The constructor of the rule refuses a
+  window there, with or without `Online` (#3164). It refuses one too in every other part that the head
+  fits again over its rows at each step: the measures and the prior of a `RiskLoss`, the prior and the
+  readers of a `ProgrammeAllocationSet`, and the leader of a `FollowTheLeader`. The regression target of
+  a `KernelTrendPattern` and the clusterer of a `ClusterMatch` pass, for the reason of `cre`: they read
+  the values of one step and no row of the head.

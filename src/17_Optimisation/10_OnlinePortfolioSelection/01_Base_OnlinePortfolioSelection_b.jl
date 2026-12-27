@@ -920,6 +920,47 @@ By default it returns a copy of the statistic as it is, because a schedule that 
 function schedule_state_view(s, ::Any)
     return copy_column(s)
 end
+"""
+    assert_refit_windows(slots::NamedTuple, holder::AbstractString) -> nothing
+
+Refuses a [`SeedWindow`](@ref) in an estimator that an [`OnlinePortfolioSelection`](@ref) fits again over its rows at each step.
+
+A seed window keeps the window of the first fit alone. A new fit has no first fit to remember. With no check, the window rolls with each row, as a [`RollingWindow`](@ref) does, and no message says it. The constructor of each part of the head that holds such an estimator calls this function. A schedule that is a function has no value at construction. The fold that resolves it builds the part again, and the constructor then checks the value.
+
+Two parts of a head take a seed window with no check, because that window reads no row of the head. The regression target of a [`KernelTrendPattern`](@ref) reads the assets of one row. The clusterer of a [`ClusterMatch`](@ref) reads the entries of the windows of one step. The window there belongs to that step, as the window of the cross-sectional regression of a [`CrossSectionalFactorPrior`](@ref) belongs to its observation.
+
+# Algorithm
+
+ 1. Find the first seed window in `slots` with [`seed_window_path`](@ref).
+ 2. Refuse the estimator when the path is not `nothing`, and name the path.
+
+# Arguments
+
+  - `slots`: The fields that hold the estimators, by name.
+  - `holder`: The part of the head that holds them, as the message starts with it.
+
+# Validation
+
+  - No field in the tree of a slot holds a [`SeedWindow`](@ref). An `ArgumentError` that names the path is thrown otherwise.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`seed_window_path`](@ref)
+  - [`assert_forecaster`](@ref)
+  - [`RiskLoss`](@ref)
+  - [`ProgrammeAllocationSet`](@ref)
+  - [`FollowTheLeader`](@ref)
+"""
+function assert_refit_windows(slots::NamedTuple, holder::AbstractString)::Nothing
+    path = seed_window_path(slots)
+    @argcheck(isnothing(path),
+              ArgumentError("$holder holds a `SeedWindow` at `$path`, and an online selection head fits that estimator again over its rows at each step. A new fit has no first fit to remember, so it cannot keep the window of the first fit. Set the rule to `RollingWindow()`, which gives the same numbers."))
+    return nothing
+end
 public online_update!, rule_state_seed, projection_geometry, AbstractLearningRateSchedule,
        learning_rate, restart, schedule_state_seed, schedule_update!, mixing_share,
        reads_period_row, schedule_state_view, price_relative
