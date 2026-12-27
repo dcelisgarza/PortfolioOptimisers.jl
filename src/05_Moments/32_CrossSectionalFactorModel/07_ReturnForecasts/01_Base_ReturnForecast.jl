@@ -467,6 +467,14 @@ The history lives on the cross-sectional fit the block nests, which is optional,
 
 A pair whose leverage is one, which the `h1` field of the fit marks, reads `NaN` through [`leverage_one_nan`](@ref). Its residual is zero by construction, so it is not an observation of the idiosyncratic return, and a forward target that reads it skips it. The block does not change.
 
+The fit marks active pairs alone. The block of an online step takes its mask from [`leverage_one_variance_mask`](@ref), which also marks a variance that an inactive asset keeps from a Leverage-One Pair. The residual of such a pair can be a true one, as the return of the day of a delisting is. The function therefore reads the marks at the active pairs of `amr` alone. An online step then reads the targets of the batch fit.
+
+# Algorithm
+
+ 1. Refuse a block with no cross-sectional fit.
+ 2. When the mask marks a pair and the block holds the active mask `amr`, keep the marks at the active pairs. Take the mask as it is otherwise.
+ 3. Write `NaN` at every pair that the mask of step 2 marks, with [`leverage_one_nan`](@ref).
+
 # Arguments
 
   - `csfm`: The fitted factor-model block.
@@ -477,20 +485,24 @@ A pair whose leverage is one, which the `h1` field of the fit marks, reads `NaN`
 
 # Returns
 
-  - `eps::MatNum`: Idiosyncratic returns, `observations × assets`, `NaN` at a pair that `h1` marks.
+  - `eps::MatNum`: Idiosyncratic returns, `observations × assets`, `NaN` at an active pair that `h1` marks.
 
 # Related
 
   - [`CrossSectionalFactorModel`](@ref)
   - [`CrossSectionalRegression`](@ref)
   - [`leverage_one_nan`](@ref)
+  - [`leverage_one_variance_mask`](@ref)
   - [`forward_mean_returns`](@ref)
 """
 function forecast_idiosyncratic_returns(csfm::CrossSectionalFactorModel)::MatNum
     csr = csfm.csr
     @argcheck(!isnothing(csr),
               IsNothingError("a fitted Return Forecast regresses its Descriptor scores on the forward idiosyncratic return, and the factor model block carries no cross-sectional fit in csr"))
-    return leverage_one_nan(csr.h1, csr.eps)
+    h1 = csr.h1
+    am = csfm.amr
+    m = isnothing(h1) || isnothing(am) || !any(h1) ? h1 : h1 .& am
+    return leverage_one_nan(m, csr.eps)
 end
 """
     forecast_idiosyncratic_variances(csfm::CrossSectionalFactorModel) -> MatNum

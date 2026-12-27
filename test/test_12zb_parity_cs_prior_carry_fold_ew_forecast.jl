@@ -383,24 +383,21 @@ end
         s1 = randn(rng, T, n)
         e = (0, 60, 79, 80, 81, 90, 91, 92, T)
         metric = InverseIdiosyncraticVarianceMetric()
-        function estimator(wa)
+        scores = DescriptorScores(; descriptors = [Passthrough(; field = "s1")])
+        ewf(horizon) = ExpWeightedReturnForecast(; scores = scores, half_life = 10,
+                                                 horizon = horizon, lag = 1)
+        function estimator(wa; cvg = CoveragePolicy(), rfe = ewf(1))
             return CrossSectionalFactorPrior(; lambda = 0.4, c = 0.6, minra = 5,
                                              pe = GRID_PE, wa = wa,
-                                             ve = SimpleVariance(; cvg = CoveragePolicy()),
+                                             ve = SimpleVariance(; cvg = cvg),
                                              families = ["industry" => nothing],
                                              factors = ["market" => ConstantExposure(),
                                                         "industry" => OneHotExposure(;
                                                                                      field = "industry",
                                                                                      family = "industry")],
-                                             rfe = ExpWeightedReturnForecast(;
-                                                                             scores = DescriptorScores(;
-                                                                                                       descriptors = [Passthrough(;
-                                                                                                                                  field = "s1")]),
-                                                                             half_life = 10,
-                                                                             horizon = 1,
-                                                                             lag = 1))
+                                             rfe = rfe)
         end
-        function panel(gone)
+        function panel(gone, lvl = lvl)
             X = copy(Xn)
             X[80:89, 1] = gone
             return ReturnsResult(; nx = ["a$a" for a in 1:n], X = X,
@@ -460,6 +457,43 @@ end
                 @test relerr(rl.seen[k], bl.seen[k]) < 1e-11
                 if e[k + 1] >= 90
                     @test iszero(rl.seen[k][89, 1]) && iszero(bl.seen[k][89, 1])
+                end
+            end
+        end
+
+        # `ExpireCoverage` keeps the variance of a delisted asset for `after` rows, so it is
+        # finite at an inactive row whose return can be finite too. Asset 3 is in "A" to row 76,
+        # so asset 1 is alone at rows 77 to 79. Row `t` of the fit holds the return of row
+        # `t + 1`, so the fit marks its rows 77 and 78, and its row 79 holds the true return of
+        # row 80. The variance there last read a marked residual. The forward target of an
+        # earlier row, at which the asset was active, reads that return and no other one, in the
+        # batch and in the step (#3121). A Target Return Forecast in the return unit and with no
+        # calibration reads no variance, so it takes the sample of row 78 too.
+        lvle = copy(lvl)
+        lvle[1:76, 3] .= "A"
+        held = CoveragePolicy(; alg = ExpireCoverage(; after = 2))
+        tgf = TargetReturnForecast(; scores = scores, half_life = 10.0, horizon = 1,
+                                   lag = 1, calibrate = false)
+        for (rfe, row) in ((ewf(3), 76), (tgf, 78)),
+            gone in ([0.013; fill(NaN, 9)], zeros(10))
+
+            lp = panel(gone, lvle)
+            pa = estimator(BlendedInverseVarianceWeights(; lambda = lambda); cvg = held,
+                           rfe = rfe)
+            @test po.folds_forecast_rows(rfe)
+            for (k, x) in enumerate(stream(pa, lp, e))
+                b = batch(pa, k, lp, e)
+                @test near(x.pr, b; tol = 1e-11)
+                @test relerr(x.pr.mu, b.mu) < 1e-11
+                @test close_to(x.pr.rr.rf.hist, b.rr.rf.hist; tol = 1e-11)
+                if e[k + 1] >= 80
+                    rr = b.rr
+                    @test rr.csr.h1[76:79, 1] == [false, true, true, false]
+                    @test isfinite(rr.csr.eps[79, 1]) && isfinite(rr.vs[79, 1])
+                    @test !rr.amr[79, 1]
+                    y = po.forward_mean_returns(po.forecast_idiosyncratic_returns(rr),
+                                                rfe.horizon, rfe.lag)
+                    @test y[row, 1] == rr.csr.eps[79, 1]
                 end
             end
         end

@@ -842,6 +842,26 @@ end
         @test isequal(PO.forecast_idiosyncratic_variances(blki(BitMatrix([1 1; 1 1; 1 0]))),
                       [0.1 0.2; 0.3 NaN; 0.2 NaN])
         @test_throws DomainError PO.forecast_idiosyncratic_variances(blki(nothing))
+        # The block of an online step marks the kept variance of row 3 too. The residual there
+        # is the true return of an inactive asset, so the target reads it, as with the mask of
+        # the fit. With no active mask each mark is that of a residual.
+        blkv(amr) = CrossSectionalFactorModel(; M = reshape([1.0, 1.0], 2, 1), b = zeros(2),
+                                              csr = CrossSectionalRegression(; f = csri.f,
+                                                                             eps = csri.eps,
+                                                                             n = csri.n,
+                                                                             h1 = BitMatrix([0 0;
+                                                                                             0 1;
+                                                                                             0 1])),
+                                              vs = [0.1 0.2; 0.3 0.0; 0.2 0.0], amr = amr)
+        ami = BitMatrix([1 1; 1 1; 1 0])
+        for blk in (blki(ami), blkv(ami))
+            @test isequal(PO.forecast_idiosyncratic_returns(blk),
+                          [0.1 0.2; 0.3 NaN; 0.1 0.013])
+            @test isequal(PO.forecast_idiosyncratic_variances(blk),
+                          [0.1 0.2; 0.3 NaN; 0.2 NaN])
+        end
+        @test isequal(PO.forecast_idiosyncratic_returns(blkv(nothing)),
+                      [0.1 0.2; 0.3 NaN; 0.1 NaN])
         # A mask that marks no pair gives the history back as it is.
         csr0 = CrossSectionalRegression(; f = zeros(2, 1), eps = [0.1 0.2; 0.3 0.4],
                                         n = [2, 2], h1 = falses(2, 2))

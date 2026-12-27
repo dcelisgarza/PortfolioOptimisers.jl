@@ -401,7 +401,7 @@ The mask of the fit marks a pair that the fit reproduces. An active asset with n
 # Algorithm
 
  1. On a `nothing` mask, return `nothing`.
- 2. Copy the mask at `rows`.
+ 2. Copy the mask at `rows`. Return the copy when the whole mask marks no pair, because no variance then has a mark to keep.
  3. At every pair of `rows` with a finite variance, write the mark that [`last_residual_leverage_one`](@ref) gives over the whole history. It is the mark of the fit where the variance read the residual of the pair itself.
 
 # Arguments
@@ -439,6 +439,9 @@ function leverage_one_variance_mask(h1::AbstractMatrix{Bool}, eps::MatNum, vs::M
     @argcheck(size(something(am, eps)) == size(eps),
               DimensionMismatch("am ($(join(size(something(am, eps)), "×"))) must have the size of eps ($(join(size(eps), "×")))"))
     mask = h1[rows, :]
+    if !any(h1)
+        return mask
+    end
     for i in axes(mask, 2), (s, t) in enumerate(rows)
         if isfinite(vs[t, i])
             mask[s, i] = last_residual_leverage_one(h1, eps, am, t, i)

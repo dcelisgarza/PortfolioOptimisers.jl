@@ -214,6 +214,12 @@ that reads whether the variance is finite in place of the active mask is wrong w
 `ExpireCoverage` holds the last variance of an inactive asset. An argument that the caller can leave
 out makes the wrong rule the easy one, so the internal readers have no default for it.
 
+The mark of a variance is not the mark of the residual of the same observation. Under
+`ExpireCoverage` an inactive asset keeps its variance for some observations, so that variance keeps
+the mark while the return there can be a true one. An online step gives the Return Forecast a block
+whose mask holds the marks of the variances. The forward target reads the residuals of that block,
+so it reads the marks at the active pairs alone, and the step has the targets of the batch fit.
+
 The rule does not hold for a window that is a vector of indices. Its variance reads the residuals at
 those indices alone, and the mark follows the last residual of the asset. The mark then ends at a
 residual that the variance does not read. The rule for such a window needs the rows of the window,
