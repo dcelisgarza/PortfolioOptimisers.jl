@@ -344,6 +344,8 @@
         :AbstractPricesPreprocessingEstimator,
         :AbstractPricesPreprocessingResult,
         :AbstractPricesResult,
+        :AbstractMaskRecord,
+        :AbstractPriorStepRule,
         :AbstractPriorEstimator,
         :AbstractPriorResult,
         :AbstractPriorUncertaintySetEstimator,
