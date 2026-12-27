@@ -10,7 +10,8 @@ Before, these calls returned a vector of length `N`:
 
 - `mean(EquilibriumExpectedReturns(), X; dims)`
 - `mean(ExpWeightedExpectedReturns(), X; dims)`, with and without a `pnl` argument
-- `mean(ExcessExpectedReturns(; me), X; dims)` and `mean(WindowedExpectedReturns(; me), X; dims)` around one of the two
+- `mean(VarianceExpectedReturns(; ce), X; dims)` and `mean(StandardDeviationExpectedReturns(; ce), X; dims)`, when `ce` is an [`ExpWeightedVariance`](@ref) or a [`RegimeAdjustedExpWeightedVariance`](@ref)
+- `mean(ExcessExpectedReturns(; me), X; dims)` and `mean(WindowedExpectedReturns(; me), X; dims)` around one of these estimators
 - `mean(me)` and `mean(me, state)` of a folded [`ExpWeightedExpectedReturns`](@ref) or [`SimpleExpectedReturns`](@ref)
 
 **These calls change.** Code that reads the mean as a vector takes `vec` of it:
