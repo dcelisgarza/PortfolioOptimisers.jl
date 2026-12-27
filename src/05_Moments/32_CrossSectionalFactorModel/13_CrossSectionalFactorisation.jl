@@ -300,6 +300,7 @@ julia> PortfolioOptimisers.leverage_one_nan(BitMatrix([0 1; 0 0]), [0.1 0.0; 0.3
 
   - [`CrossSectionalRegression`](@ref)
   - [`cross_sectional_leverage_one`](@ref)
+  - [`leverage_one_variances`](@ref)
 """
 function leverage_one_nan(::Nothing, A::MatNum)::MatNum
     return A
@@ -313,6 +314,326 @@ function leverage_one_nan(h1::AbstractMatrix{Bool}, A::MatNum)::MatNum
     B = typeof(sqrt(one(real(eltype(A))))).(A)
     B[h1] .= NaN
     return B
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Return whether the idiosyncratic variance of an asset reads the residual of an observation.
+
+A variance reads a residual where it is finite and the asset is active. An inactive asset can have a finite return. The return of the day of a delisting is one, and so is a zero that a feed writes after it. No variance reads the residual of such a return.
+
+# Arguments
+
+  - `eps`: The residuals of the fit, `observations × assets`.
+  - `am`: The active mask of the same observations, `observations × assets`, or `nothing` when every asset is active.
+  - `t`: The observation.
+  - `i`: The asset.
+
+# Returns
+
+  - `read::Bool`: Whether the variance of asset `i` reads its residual at observation `t`.
+
+# Related
+
+  - [`last_residual_leverage_one`](@ref)
+  - [`leverage_one_lagged_mask`](@ref)
+"""
+function variance_reads_residual(eps::MatNum, am::Option{<:AbstractMatrix{Bool}},
+                                 t::Integer, i::Integer)::Bool
+    return isfinite(eps[t, i]) && (isnothing(am) || am[t, i])
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Return whether the idiosyncratic variance of an asset last read a Leverage-One Pair.
+
+A variance recursion takes a step only where [`variance_reads_residual`](@ref) answers `true`. An active asset with no return at an observation keeps the variance of its last residual, and the fit does not mark that observation. The same holds for an inactive asset, with a finite return or with none. When the last residual was that of a Leverage-One Pair, the kept variance states nothing either. A multiplier that scales every asset, such as that of [`RegimeAdjustedExpWeightedVariance`](@ref), can move the value and adds nothing about the asset. The mark of a variance is therefore the mark of the last residual that it read.
+
+The fit marks a pair with a finite residual only. A mark at a pair with no residual comes from [`leverage_one_variance_mask`](@ref), which writes it for a kept variance. The function reads that mark as the answer, so a block of some observations keeps a mark whose residual is before its first observation.
+
+# Algorithm
+
+ 1. Take `s`, the last observation up to `t` at which asset `i` has a mark, or at which the variance reads its residual.
+ 2. Return the mark of that observation, or `false` when there is no such observation.
+
+# Arguments
+
+  - `h1`: The leverage-one mask of [`CrossSectionalRegression`](@ref), or the mask of [`leverage_one_variance_mask`](@ref), `observations × assets`.
+  - `eps`: The residuals of the same fit, `observations × assets`.
+  - `am`: The active mask of the same observations, `observations × assets`, or `nothing` when every asset is active.
+  - `t`: The observation of the variance.
+  - `i`: The asset.
+
+# Returns
+
+  - `mark::Bool`: Whether the variance of asset `i` at observation `t` states nothing.
+
+# Related
+
+  - [`variance_reads_residual`](@ref)
+  - [`leverage_one_variance_mask`](@ref)
+  - [`leverage_one_lagged_mask`](@ref)
+  - [`leverage_one_assets`](@ref)
+  - [`cross_sectional_leverage_one`](@ref)
+"""
+function last_residual_leverage_one(h1::AbstractMatrix{Bool}, eps::MatNum,
+                                    am::Option{<:AbstractMatrix{Bool}}, t::Integer,
+                                    i::Integer)::Bool
+    for s in t:-1:1
+        if h1[s, i] || variance_reads_residual(eps, am, s, i)
+            return h1[s, i]
+        end
+    end
+    return false
+end
+"""
+    leverage_one_variance_mask(h1::Nothing, eps::MatNum, vs::MatNum,
+                               am::Option{<:AbstractMatrix{Bool}},
+                               rows::AbstractUnitRange) -> Nothing
+    leverage_one_variance_mask(h1::AbstractMatrix{Bool}, eps::MatNum, vs::MatNum,
+                               am::Option{<:AbstractMatrix{Bool}},
+                               rows::AbstractUnitRange) -> AbstractMatrix{Bool}
+
+Return the leverage-one mask of a range of observations, with a mark at every variance that states nothing.
+
+The mask of the fit marks a pair that the fit reproduces. An active asset with no return is not in the fit, and it keeps the variance of its last residual. When that residual was of a Leverage-One Pair, this mask marks the kept variance too. The last residual can be before `rows`, so the function takes the whole history. A reader that cuts the history to a range takes the mask first and cuts the histories after it. The mask of the cut histories is then the mask itself, so a second call changes nothing.
+
+# Algorithm
+
+ 1. On a `nothing` mask, return `nothing`.
+ 2. Copy the mask at `rows`. Return the copy when the whole mask marks no pair, because no variance then has a mark to keep.
+ 3. At every pair of `rows` with a finite variance, write the mark that [`last_residual_leverage_one`](@ref) gives over the whole history. It is the mark of the fit where the variance read the residual of the pair itself.
+
+# Arguments
+
+  - `h1`: The leverage-one mask of [`CrossSectionalRegression`](@ref), or an earlier answer of this function, `observations × assets`, or `nothing`.
+  - `eps`: The residuals of the same fit, `observations × assets`.
+  - `vs`: The idiosyncratic variance history of the same fit, `observations × assets`.
+  - `am`: The active mask of the same observations, `observations × assets`, or `nothing` when every asset is active.
+  - `rows`: The observations that the mask covers.
+
+# Validation
+
+  - `size(h1) == size(eps) == size(vs)`, and `size(am) == size(eps)` when `am` is given. Raises a `DimensionMismatch`.
+
+# Returns
+
+  - `mask::Option{<:AbstractMatrix{Bool}}`: The mask, `length(rows) × assets`, or `nothing`.
+
+# Related
+
+  - [`last_residual_leverage_one`](@ref)
+  - [`leverage_one_variances`](@ref)
+  - [`cross_sectional_carry_forecast`](@ref)
+"""
+function leverage_one_variance_mask(::Nothing, ::MatNum, ::MatNum,
+                                    ::Option{<:AbstractMatrix{Bool}},
+                                    ::AbstractUnitRange)::Nothing
+    return nothing
+end
+function leverage_one_variance_mask(h1::AbstractMatrix{Bool}, eps::MatNum, vs::MatNum,
+                                    am::Option{<:AbstractMatrix{Bool}},
+                                    rows::AbstractUnitRange)::AbstractMatrix{Bool}
+    @argcheck(size(h1) == size(eps) == size(vs),
+              DimensionMismatch("h1 ($(size(h1, 1))×$(size(h1, 2))), eps ($(size(eps, 1))×$(size(eps, 2))) and vs ($(size(vs, 1))×$(size(vs, 2))) must have the same size"))
+    @argcheck(size(something(am, eps)) == size(eps),
+              DimensionMismatch("am ($(join(size(something(am, eps)), "×"))) must have the size of eps ($(join(size(eps), "×")))"))
+    mask = h1[rows, :]
+    if !any(h1)
+        return mask
+    end
+    for i in axes(mask, 2), (s, t) in enumerate(rows)
+        if isfinite(vs[t, i])
+            mask[s, i] = last_residual_leverage_one(h1, eps, am, t, i)
+        end
+    end
+    return mask
+end
+"""
+    leverage_one_lagged_mask(h1::Nothing, eps::MatNum, V::MatNum, am, m0, v0) -> Nothing
+    leverage_one_lagged_mask(h1::AbstractMatrix{Bool}, eps::MatNum, V::MatNum,
+                             am::Option{<:AbstractMatrix{Bool}},
+                             m0::Option{<:AbstractVector{Bool}},
+                             v0::Option{<:VecNum}) -> Option{<:BitMatrix}
+
+Return the mark of the variance that each observation reads from the observation before it.
+
+The second pass of [`BlendedInverseVarianceWeights`](@ref) weighs observation `t` with the variance after observation `t - 1`. That variance states nothing when the last residual that it read is of a Leverage-One Pair. The last row of the answer is the mark after the last observation. The carry fold of a [`CrossSectionalFactorPrior`](@ref) gives it to its next step as `m0`.
+
+The mark goes with the last residual that the variance read, and a row reads it only where the variance is finite. A residual that [`variance_reads_residual`](@ref) refuses ends no mark. The finite return of the day of a delisting is one.
+
+The rule is correct for each variance estimator whose finite variance has read the last such residual. A variance that expands, a recursion, and a window of a number of observations are of this kind. A [`WindowedVariance`](@ref) or a [`WindowedCovariance`](@ref) with a vector of indices as its window is not. Its variance reads the residuals at the indices alone, and the mark follows a residual that it does not read.
+
+[`ExpWeightedVariance`](@ref) drops the history of an asset at a delisting. A finite variance after a new listing then has read a new residual, and the asset is as one that lists for the first time. A [`SimpleVariance`](@ref) with a [`CoveragePolicy`](@ref) under [`DecayCoverage`](@ref) keeps that history. The variance after a new listing is then that of the old residuals, and its mark is still correct.
+
+An asset with no variance takes a mark at each observation where it is a Leverage-One Pair, because its level has no other weight there.
+
+# Algorithm
+
+ 1. On a `nothing` mask, return `nothing`. Return `nothing` too when neither `h1` nor `m0` holds a mark, so a panel with no Leverage-One Pair pays for no row.
+ 2. Write `m0` in row `1`, or no mark when `m0` is `nothing`.
+ 3. For each observation `t`, write row `t + 1`, the mark of the last residual. An asset with a mark at observation `t`, or whose variance reads the residual there, takes `h1[t, i]`. Any other asset keeps its mark of row `t`.
+ 4. Then change row `t` to the mark that the observation reads. An asset with a finite variance before the observation keeps its mark. Any other asset takes `h1[t, i]`.
+
+# Arguments
+
+  - `h1`: The leverage-one mask of [`CrossSectionalRegression`](@ref), `observations × assets`, or `nothing`.
+  - `eps`: The residuals of the same fit, `observations × assets`.
+  - `V`: The variance series of `eps`, `observations × assets`. Row `t` is the variance after observation `t`.
+  - `am`: The active mask of the same observations, `observations × assets`, or `nothing` when every asset is active.
+  - `m0`: The mark of each asset before the first observation, or `nothing`.
+  - `v0`: The variance of each asset before the first observation, or `nothing` when no variance precedes it.
+
+# Validation
+
+  - `size(h1) == size(eps) == size(V)`, and `size(am) == size(eps)` when `am` is given. Raises a `DimensionMismatch`.
+
+# Returns
+
+  - `marks::Option{<:BitMatrix}`: The marks, `(observations + 1) × assets`, or `nothing` when there is no mark. The last row is the mark of the last residual of each asset, whether its variance is finite or not.
+
+# Examples
+
+```jldoctest
+julia> PortfolioOptimisers.leverage_one_lagged_mask(BitMatrix([1 0; 0 0; 0 1]),
+                                                    [0.0 0.2; NaN 0.1; 0.3 0.0],
+                                                    [0.0 0.4; 0.0 0.3; 0.1 0.2], nothing, nothing,
+                                                    nothing)
+4×2 BitMatrix:
+ 1  0
+ 1  0
+ 1  0
+ 0  1
+```
+
+# Related
+
+  - [`last_residual_leverage_one`](@ref)
+  - [`leverage_one_variance_mask`](@ref)
+  - [`cs_weights_blend`](@ref)
+  - [`cross_sectional_fold_regression`](@ref)
+"""
+function leverage_one_lagged_mask(::Nothing, ::MatNum, ::MatNum,
+                                  ::Option{<:AbstractMatrix{Bool}},
+                                  ::Option{<:AbstractVector{Bool}},
+                                  ::Option{<:VecNum})::Nothing
+    return nothing
+end
+function leverage_one_lagged_mask(h1::AbstractMatrix{Bool}, eps::MatNum, V::MatNum,
+                                  am::Option{<:AbstractMatrix{Bool}},
+                                  m0::Option{<:AbstractVector{Bool}},
+                                  v0::Option{<:VecNum})::Option{BitMatrix}
+    @argcheck(size(h1) == size(eps) == size(V),
+              DimensionMismatch("h1 ($(size(h1, 1))×$(size(h1, 2))), eps ($(size(eps, 1))×$(size(eps, 2))) and V ($(size(V, 1))×$(size(V, 2))) must have the same size"))
+    @argcheck(size(something(am, eps)) == size(eps),
+              DimensionMismatch("am ($(join(size(something(am, eps)), "×"))) must have the size of eps ($(join(size(eps), "×")))"))
+    if !any(h1) && !any(something(m0, false))
+        return nothing
+    end
+    marks = falses(size(h1, 1) + 1, size(h1, 2))
+    marks[1, :] .= something(m0, false)
+    # Whether each asset has a variance before the observation.
+    known = isnothing(v0) ? falses(size(h1, 2)) : isfinite.(v0)
+    for t in axes(h1, 1)
+        h = view(h1, t, :)
+        mark = view(marks, t, :)
+        reads = variance_reads_residual.(Ref(eps), Ref(am), t, axes(eps, 2))
+        marks[t + 1, :] .= h .| (.!reads .& mark)
+        mark .= ifelse.(known, mark, h)
+        known = isfinite.(view(V, t, :))
+    end
+    return marks
+end
+"""
+    leverage_one_last_mark(h1::Nothing, marks::Nothing) -> Nothing
+    leverage_one_last_mark(h1::AbstractMatrix{Bool}, marks::Option{<:BitMatrix})
+        -> BitVector
+
+Reads the mark of each asset after a block out of the marks of the block.
+
+The type of the answer follows the leverage-one mask of the regression alone. The state of a step has the same type with a Leverage-One Pair in the panel and with none.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. `nothing`: the regression states no mask, so return `nothing`.
+ 2. A mask: return the last row of `marks`, or a mark of `false` for each asset when `marks` is `nothing`.
+
+# Arguments
+
+  - `h1`: The leverage-one mask of the first pass, `observations × assets`, or `nothing`.
+  - `marks`: The answer of [`leverage_one_lagged_mask`](@ref) for the block, or `nothing` when it holds no mark.
+
+# Returns
+
+  - `mark1::Option{<:BitVector}`: The mark of each asset after the block, all `false` when `marks` is `nothing`. It is `nothing` when the regression states no mask.
+
+# Examples
+
+```jldoctest
+julia> PortfolioOptimisers.leverage_one_last_mark(falses(2, 3), nothing)
+3-element BitVector:
+ 0
+ 0
+ 0
+```
+
+# Related
+
+  - [`cross_sectional_fold_regression`](@ref)
+  - [`leverage_one_lagged_mask`](@ref)
+"""
+function leverage_one_last_mark(::Nothing, ::Nothing)::Nothing
+    return nothing
+end
+function leverage_one_last_mark(h1::AbstractMatrix{Bool},
+                                marks::Option{<:BitMatrix})::BitVector
+    return isnothing(marks) ? falses(size(h1, 2)) : marks[end, :]
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Return the idiosyncratic variance history of a fit, with `NaN` at every variance that last read a Leverage-One Pair.
+
+The residual of a Leverage-One Pair is zero by construction, so the variance that reads it states nothing about the asset. An asset that is alone in its level from its first observation has a variance of zero. An asset that loses its last sibling keeps a positive variance that decays. The function gives both the same answer, and a reader that skips a value that is not finite leaves the asset out in both cases. It never changes `vs`.
+
+# Algorithm
+
+ 1. Return `vs` when the fit states no mask.
+ 2. When the mask marks a pair, take the mask of the variances with [`leverage_one_variance_mask`](@ref) over every observation and under the active mask `am`. Take the mask of the fit otherwise.
+ 3. Write `NaN` at every pair that the mask of step 2 marks with [`leverage_one_nan`](@ref), which returns `vs` when it marks none.
+
+# Arguments
+
+  - `csr`: The cross-sectional fit, or `nothing` when the block holds none.
+  - `vs`: The idiosyncratic variance history of the fit, `observations × assets`.
+  - `am`: The active mask of the same observations, `observations × assets`, or `nothing` when every asset is active.
+
+# Validation
+
+  - The rules of [`leverage_one_nan`](@ref), and of [`leverage_one_variance_mask`](@ref) when a pair is marked.
+
+# Returns
+
+  - `vs::MatNum`: `vs` itself when no pair is marked, otherwise a copy with `NaN` at every variance that states nothing.
+
+# Related
+
+  - [`leverage_one_nan`](@ref)
+  - [`leverage_one_variance_mask`](@ref)
+  - [`forecast_idiosyncratic_variances`](@ref)
+  - [`idio_diagnostic_data`](@ref)
+  - [`cs_diagnostic_weights`](@ref)
+"""
+function leverage_one_variances(csr::Option{<:CrossSectionalRegression}, vs::MatNum,
+                                am::Option{<:AbstractMatrix{Bool}})::MatNum
+    h1 = isnothing(csr) ? nothing : csr.h1
+    if isnothing(h1)
+        return vs
+    end
+    m = any(h1) ? leverage_one_variance_mask(h1, csr.eps, vs, am, axes(h1, 1)) : h1
+    return leverage_one_nan(m, vs)
 end
 """
     cross_sectional_least_squares(cre::CrossSectionalLinearRegression) -> Bool

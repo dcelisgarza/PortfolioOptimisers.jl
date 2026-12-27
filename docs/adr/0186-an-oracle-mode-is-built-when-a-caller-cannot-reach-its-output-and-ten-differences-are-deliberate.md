@@ -170,3 +170,73 @@ number in the `method` slot of the set algorithm is the radius, so
 library route that reaches the output of the mode, so the removal keeps every capability of the
 oracle. The row of the chi-squared radius in the table above reads that route in place of
 `ambient = true`.
+
+## Amendment (2026-12-25)
+
+The second pass of `BlendedInverseVarianceWeights` is one more deliberate difference (#3128). It
+joins the table of *The deliberate differences are in a default or a form*:
+
+| Mode of the oracle | The library | Why |
+| --- | --- | --- |
+| The variance of a Leverage-One Pair read as it stands in the inverse variance part of the weights | An asset whose lagged variance last read a marked residual takes its capitalisation weight. Both parts of the blend are normalised over the other assets, to the share of those assets in the capitalisation. `CrossSectionalLinearRegression(; leverage = false)` states no mark, and gives the oracle's rule. | The fit reproduces the return of the asset, so its variance is zero or decays towards zero, and it states nothing about the asset. The oracle's rule gives the asset a share of the inverse variance part that grows as that variance falls. The two parts of the blend then hold different totals over the other assets, so the blend coefficient of those assets is not `lambda`. The factor returns moved with a number that states nothing. |
+
+**The scale of the two groups.** Let `s` be the share of the marked asset in the capitalisation of
+the observation. Let `q` be the blend of the two parts, each normalised over the other assets, so
+`q` sums to one. The rule states two things: the other assets have the ratios of `q`, and the
+marked asset has its capitalisation weight. A least-squares fit reads the ratios of a row alone, so
+a weight is a share of the total of its row. With the other assets at `k q`, the share of the marked
+asset is `s / (s + k)`. It equals `s` for `k = 1 - s` alone. So the row is `s` at the asset and
+`(1 - s) q` at the others. It sums to one, and at `lambda = 0` it is the row of the capitalisation
+weights. The scale has no effect while the asset is alone in its level, because the fit then
+separates. It has one at the observation at which a sibling lists or comes back: the variance that
+this observation reads still has the mark, and the level holds two assets.
+
+**The start of a mark.** The mark is that of the lagged variance. So the rule starts one observation
+after the asset lost its last sibling: at the first observation where it is alone, its variance last
+read a true residual, and the blend reads that variance.
+
+**The end of a mark.** The mark is that of the last residual, and it ends at the next residual that
+no Leverage-One Pair gives. An observation reads the mark only where the lagged variance is finite,
+so the rule does not depend on what the variance estimator does at a delisting. The exponentially
+weighted estimators and `ResetCoverage` drop the history. A finite variance after a new listing then
+has read a new residual, and the asset is as one that lists for the first time. `DecayCoverage` and
+`ExpireCoverage` keep the history. The variance after a new listing is then that of the residuals
+before the delisting, and so is its mark. A rule that ends the mark at each variance that is not
+finite is wrong there: it gave an asset with a capitalisation share of 0.25 a weight of 0.73 at
+`lambda = 1`.
+
+A variance reads a residual where it is finite and the asset is active. The return of the day of a
+delisting can be finite, and a feed can write zeros after it. Such a residual ends no mark, because
+no variance read it. So every reader of a mark takes the active mask as an argument, and the block
+of the prior holds it (ADR 0219, amendment of 2026-12-26). A rule that reads the finite residuals
+alone gave the asset above a weight of 0.75 at `lambda = 1`. Two other rules were refused. A rule
+that reads whether the variance is finite in place of the active mask is wrong while
+`ExpireCoverage` holds the last variance of an inactive asset. An argument that the caller can leave
+out makes the wrong rule the easy one, so the internal readers have no default for it.
+
+The mark of a variance is not the mark of the residual of the same observation. Under
+`ExpireCoverage` an inactive asset keeps its variance for some observations, so that variance keeps
+the mark while the return there can be a true one. An online step gives the Return Forecast a block
+whose mask holds the marks of the variances. The forward target reads the residuals of that block,
+so it reads the marks at the active pairs alone, and the step has the targets of the batch fit.
+
+The rule does not hold for a window that is a vector of indices. Its variance reads the residuals at
+those indices alone, and the mark follows the last residual of the asset. The mark then ends at a
+residual that the variance does not read. The rule for such a window needs the rows of the window,
+which the readers of a block do not hold.
+
+An asset with no variance that is alone in its level at an observation takes the rule at that
+observation. So an asset that lists for the first time alone in its level takes its capitalisation
+weight at once. The maintainer ruled this on 2026-12-26 as the only rule, with no second option. The
+reason is the limit of the return of the level as `lambda` goes to one. At each `lambda` below one
+the asset has a positive weight, so its level has a return. With no weight at `lambda = 1` the level
+has none, and the capitalisation weight gives the limit.
+
+Where an observation reads a mark, the ratios of the other assets are those of a universe without the
+asset, so no factor return but that of the level of the asset depends on it. The level keeps a
+return at `lambda = 1`, where the asset has no other weight. Two other rules were measured and
+refused. A rule that leaves the asset out of the inverse variance part alone gives the level no
+return at `lambda = 1`, and the mean variance of the other assets keeps the wrong blend coefficient.
+
+No stored parity case moves. Each stored case of the prior under this policy fits the market and
+two styles, so no asset is alone in a level.
