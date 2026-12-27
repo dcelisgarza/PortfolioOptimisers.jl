@@ -11,10 +11,14 @@ BenchmarkWeightMetric
 RegressionWeightMetric
 InverseIdiosyncraticVarianceMetric
 IdiosyncraticVarianceScaling
+AbstractLeverageOneVariance
+MeanLeverageOneVariance
+ZeroLeverageOneVariance
 OrthogonalUncertaintySet
 orthogonal_scaling
 orthogonality_weights
 cs_diagnostic_weights
+leverage_one_variance_value
 ucs(ue::OrthogonalUncertaintySet, pr::AbstractPriorResult; kwargs...)
 mu_ucs(ue::OrthogonalUncertaintySet, pr::AbstractPriorResult; kwargs...)
 sigma_ucs(ue::OrthogonalUncertaintySet, pr::AbstractPriorResult; kwargs...)
