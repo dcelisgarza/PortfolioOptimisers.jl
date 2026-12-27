@@ -632,12 +632,12 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Assemble a [`NormBallUncertaintySet`](@ref) from an already-computed asymptotic covariance `cov`.
 
-It is the norm-ball twin of [`ellipsoidal_set`](@ref), and it takes the same two steps in the same order: the diagonal is taken before the radius is fitted, so an empirical radius is measured against whichever geometry the set carries. The degrees of freedom are the dimension of the set, which [`ucs_dimension`](@ref) gives: ``N(N+1)/2`` on a full covariance shape, although the repaired map has ``N^{2}`` columns. Its sibling [`norm_ball_deviation_set`](@ref) reads a sample instead of a covariance, and is the route that spares the ``N^{2} \\times N^{2}`` matrix.
+It is the norm-ball twin of [`ellipsoidal_set`](@ref), and it takes the same two steps in the same order: the diagonal is taken before the radius is fitted, so an empirical radius is measured against whichever geometry the set carries. The degrees of freedom are the dimension of the set, which [`ucs_dimension`](@ref) gives: ``N(N+1)/2`` on a full covariance shape, although the repaired map has ``N^{2}`` columns. A constant asset has a variance of zero in `cov` and does not add to them. Its sibling [`norm_ball_deviation_set`](@ref) reads a sample instead of a covariance, and is the route that spares the ``N^{2} \\times N^{2}`` matrix.
 
 # Algorithm
 
  1. Build the map with [`norm_ball_factor`](@ref) under `alg.diagonal` and `alg.mtx_sqrt`, giving `L`.
- 2. Fit the radius with [`k_norm_ball`](@ref) on `alg.method`, passing `ucs_dimension(class, alg.diagonal, size(L, 1))` as the degrees of freedom.
+ 2. Fit the radius with [`k_norm_ball`](@ref) on `alg.method`, passing `ucs_dimension(class, alg.diagonal, cov)` as the degrees of freedom. The count reads `cov` and not `L`, because the square root can hold round-off in the row of a zero variance.
  3. Build a [`NormBallUncertaintySet`](@ref) from `alg.p`, `L`, the radius, `class` and `val`.
 
 # Arguments
@@ -670,8 +670,8 @@ function norm_ball_set(alg::NormBallUncertaintySetAlgorithm, q::Number, samples,
     return NormBallUncertaintySet(;
                                   kappa = k_norm_ball(alg.method, q, samples, L,
                                                       ucs_dimension(class, alg.diagonal,
-                                                                    size(L, 1))), L = L,
-                                  p = alg.p, class = class, val = val)
+                                                                    cov)), L = L, p = alg.p,
+                                  class = class, val = val)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)

@@ -309,6 +309,9 @@ unique_key_dict!(ref_dict, :ref_dict,
                  :blanchet2019 => "[blanchet2019](@cite) J. Blanchet, Y. Kang and K. Murthy. *Robust Wasserstein profile inference and applications to machine learning*. Journal of Applied Probability 56, 830–857 (2019).",#
                  :fournier2015 => "[fournier2015](@cite) N. Fournier and A. Guillin. *On the rate of convergence in Wasserstein distance of the empirical measure*. Probability Theory and Related Fields 162, 707–738 (2015).",#
                  :tibshirani2012 => "[tibshirani2012](@cite) R. J. Tibshirani and J. Taylor. *Degrees of freedom in lasso problems*. The Annals of Statistics 40, 1198–1232 (2012).",#
+                 :efron2004 => "[efron2004](@cite) B. Efron, T. Hastie, I. Johnstone and R. Tibshirani. *Least angle regression*. The Annals of Statistics 32, 407–499 (2004).",#
+                 :osborne2000 => "[osborne2000](@cite) M. R. Osborne, B. Presnell and B. A. Turlach. *A new approach to variable selection in least squares problems*. IMA Journal of Numerical Analysis 20, 389–403 (2000).",#
+                 :tibshirani2013 => "[tibshirani2013](@cite) R. J. Tibshirani. *The lasso problem and uniqueness*. Electronic Journal of Statistics 7, 1456–1490 (2013).",#
                  :hurvich1998 => "[hurvich1998](@cite) C. M. Hurvich, J. S. Simonoff and C.-L. Tsai. *Smoothing parameter selection in nonparametric regression using an improved Akaike information criterion*. Journal of the Royal Statistical Society: Series B (Statistical Methodology) 60, 271–293 (1998).",#
                  :zou2007 => "[zou2007](@cite) H. Zou, T. Hastie and R. Tibshirani. *On the \"degrees of freedom\" of the lasso*. The Annals of Statistics 35, 2173–2192 (2007).",#
                  :hastie2009 => "[hastie2009](@cite) T. Hastie, R. Tibshirani and J. Friedman. *The Elements of Statistical Learning: Data Mining, Inference, and Prediction*. 2nd edition (Springer, 2009).",#
@@ -335,6 +338,11 @@ unique_key_dict!(ref_dict, :ref_dict,
                  :pison2002 => "[pison2002](@cite) G. Pison, S. Van Aelst and G. Willems. *Small sample corrections for LTS and MCD*. Metrika 55, 111–123 (2002).",#
                  :tyler1987 => "[tyler1987](@cite) D. E. Tyler. *A distribution-free M-estimator of multivariate scatter*. The Annals of Statistics 15, 234–251 (1987).",#
                  :hettmansperger2002 => "[hettmansperger2002](@cite) T. P. Hettmansperger and R. H. Randles. *A practical affine equivariant multivariate median*. Biometrika 89, 851–860 (2002).",#
+                 :banerjee2008 => "[banerjee2008](@cite) O. Banerjee, L. El Ghaoui and A. d'Aspremont. *Model selection through sparse maximum likelihood estimation for multivariate Gaussian or binary data*. Journal of Machine Learning Research 9, 485–516 (2008).",#
+                 :friedman2008 => "[friedman2008](@cite) J. Friedman, T. Hastie and R. Tibshirani. *Sparse inverse covariance estimation with the graphical lasso*. Biostatistics 9, 432–441 (2008).",#
+                 :witten2011 => "[witten2011](@cite) D. M. Witten, J. H. Friedman and N. Simon. *New insights and faster computations for the graphical lasso*. Journal of Computational and Graphical Statistics 20, 892–900 (2011).",#
+                 :mazumder2012 => "[mazumder2012](@cite) R. Mazumder and T. Hastie. *Exact covariance thresholding into connected components for large-scale graphical lasso*. Journal of Machine Learning Research 13, 781–794 (2012).",#
+                 :harveyliu2020 => "[harveyliu2020](@cite) C. R. Harvey and Y. Liu. *False (and missed) discoveries in financial economics*. The Journal of Finance 75, 2503–2553 (2020).",#
                  :ledoitwolf2020 => "[ledoitwolf2020](@cite) O. Ledoit and M. Wolf. *Analytical nonlinear shrinkage of large-dimensional covariance matrices*. The Annals of Statistics 48, 3043–3065 (2020).",#
                  :ledoitwolf2022 => "[ledoitwolf2022](@cite) O. Ledoit and M. Wolf. *Quadratic shrinkage for large covariance matrices*. Bernoulli 28, 1519–1547 (2022).",#
                  :oriol2024 => "[oriol2024](@cite) B. Oriol. *Asymptotic non-linear shrinkage and eigenvector overlap for weighted sample covariance*. arXiv preprint arXiv:2410.14420 (2024).",#

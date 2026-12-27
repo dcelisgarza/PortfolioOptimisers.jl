@@ -1,5 +1,6 @@
 @testset "Prefix-namespaced risk-state registration" begin
     using PortfolioOptimisers, Test, Clarabel, Random, LinearAlgebra, StableRNGs, JuMP
+    using StatsBase: fweights
 
     # Direct, build-level tests for the Step 4 prefix migration (ADR 0005). A risk
     # tracking build namespaces ALL of its shared model-state keys under a composed
@@ -24,6 +25,7 @@
     opt15 = JuMPOptimiser(; pe = pr15, slv = slv)
     w0 = fill(0.2, 5)
     w03 = fill(inv(3), 3)
+    w15 = fweights(1:15)
     ucs = sigma_ucs(NormalUncertaintySet(; pe = EmpiricalPrior(), rng = StableRNG(1),
                                          alg = BoxUncertaintySetAlgorithm()), rd.X)
 
@@ -67,7 +69,16 @@
               [:W1_vr_sk_kt, :W2_vr_sk_kt, :W3_vr_sk_kt, :L2W1_vr_sk_kt, :M_vr_sk_kt,
                :M_vr_sk_kt_PSD]),
              ("BrownianDistanceVariance", BrownianDistanceVariance(), opt15, w0, rd15,
-              [:bdvariance_md, :bdvariance_mu, :bdvariance_xc, :bdvariance_risk])]
+              [:bdvariance_md_1, :bdvariance_mu_1, :bdvariance_xc_1, :bdvariance_risk_1]),
+             ("BrownianDistanceVariance, weights in the pairs",
+              BrownianDistanceVariance(; w = w15,
+                                       alg2 = InequalityBrownianDistanceVariance()), opt15,
+              w0, rd15, [:Dt_1, :Dx_1, :cp_bdvariance_1, :cn_bdvariance_1]),
+             ("BrownianDistanceVariance, weights in the exact form",
+              BrownianDistanceVariance(; w = w15, alg2 = ExactOrderedWeightsArray()), opt15,
+              w0, rd15,
+              [:bdvariance_owa_d_1, :bdvariance_owa_delta_1, :cbdvariance_owa_d_pos_1,
+               :cbdvariance_owa_d_neg_1, :bdvariance_md_ub_1])]
 
     tr = WeightsTracking(; w = w03)
     mr = MeanRisk(;

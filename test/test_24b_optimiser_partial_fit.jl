@@ -220,7 +220,7 @@ end
         @test same_fields(po.returns_result(o), b)
         @test isapprox(optimise(o).w, optimise(opt, b).w; rtol = 1e-12)
         seeded = po.update_online_estimator(po.Online(probe))
-        pe, cache = po.fold_pipeline_owner(seeded, nothing, b, nothing)
+        pe, cache = po.fold_pipeline_owner(seeded, nothing, b, nothing, false)
         @test !isnothing(cache.X)
         @test isequal(po.returns_result(cache, po.prior_returns_buffer(pe)).X, b.X)
     end
@@ -411,7 +411,7 @@ end
                                                               ts = r11.ts))
         # The mask reader leaves the surface to its caller. The exact fold of a covariance
         # estimator ignores it, as its batch fit does (#1643).
-        @test isnothing(po.step_active_mask(r11))
+        @test isnothing(po.step_active_mask(nothing, r11))
         r5 = rows(rdi, 1:5)
         @test cov(partial_fit!(Covariance(), r5)) == cov(partial_fit!(Covariance(), r5.X))
     end
@@ -422,7 +422,7 @@ end
         # A finite allocation has no step and no read-out.
         @test_throws ArgumentError partial_fit!(DiscreteAllocation(; slv = slv), r1)
         @test_throws ArgumentError optimise(DiscreteAllocation(; slv = slv))
-        # A schedule on the prior, and a schedule of optimisers.
+        # A schedule on the prior, and a schedule of optimisers: a step by hand has no fold.
         @test_throws ArgumentError partial_fit!(MeanRisk(;
                                                          opt = JuMPOptimiser(;
                                                                              pe = TimeDependent([EmpiricalPrior()];
@@ -436,20 +436,12 @@ end
         # And it still answers the fold-less entry it always had.
         @test optimise(InverseVolatility(; pe = pr)).w ==
               optimise(InverseVolatility(; pe = pr), rd).w
-        # A time-varying Panel Field, and an estimation mask narrower than the active one.
+        # A time-varying Panel Field that the prior does not read.
         tv = AssetPanel(; pf = [NumericPanelField(; name = "cap", vals = ones(1, N))],
                         amsk = trues(1, N), emsk = trues(1, N))
         @test_throws ArgumentError partial_fit!(opt,
                                                 ReturnsResult(; nx = nx, X = X[1:1, :],
                                                               pnl = tv))
-        em = trues(1, N)
-        em[1, 1] = false
-        @test_throws ArgumentError partial_fit!(opt,
-                                                ReturnsResult(; nx = nx, X = X[1:1, :],
-                                                              pnl = AssetPanel(;
-                                                                               amsk = trues(1,
-                                                                                            N),
-                                                                               emsk = em)))
         # The pinned context, and the column presence.
         o = partial_fit!(opt, r1)
         @test_throws ArgumentError partial_fit!(o,
@@ -788,6 +780,12 @@ end
         @test po.fold_column(buf, 4:6, 4) === buf
         @test buf == [3, 4, 5, 6]
         @test po.fold_column(nothing, 1:3, nothing) == [1, 2, 3]
+        # A block of a wider type gives a new vector, so a time of day is not cut to its day.
+        days = [Dates.Date(2024, 1, 1), Dates.Date(2024, 1, 2)]
+        times = [Dates.DateTime(2024, 1, 3, 9), Dates.DateTime(2024, 1, 3, 16)]
+        @test po.fold_column(days, times, 3) == [days[2]; times]
+        @test po.merge_column(days, times, nothing) == [days; times]
+        @test length(days) == 2
     end
 
     @testset "Exogenous Graphs travel the step with the returns (#2286)" begin

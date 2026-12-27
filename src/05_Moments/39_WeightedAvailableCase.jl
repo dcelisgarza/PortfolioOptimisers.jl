@@ -143,7 +143,8 @@ function coverage_mean(me::SimpleExpectedReturns{<:ObsWeights}, cvg::CoveragePol
     Xo, msk, _, active, stale = coverage_valid_block(X, active_mask, cvg.alg; dims = dims)
     assert_weighted_assets(Xo, msk, me.w)
     nu = vec(count(msk; dims = 1))
-    cmsk = coverage_admission(cvg, CoverageCounts(nu, nothing, active, stale), size(Xo, 1))
+    cmsk = coverage_admission(cvg, CoverageCounts(nu, nothing, active, stale, nothing),
+                              size(Xo, 1))
     mu = coverage_frame(weighted_coverage_centres(Xo, msk, me.w), nu, cmsk)
     return isone(dims) ? permutedims(mu) : reshape(mu, :, 1)
 end
@@ -216,7 +217,8 @@ function coverage_variance(f::F, ve::SimpleVariance{<:Any, <:ObsWeights},
     Xo, msk, _, active, stale = coverage_valid_block(X, active_mask, cvg.alg; dims = dims)
     assert_weighted_assets(Xo, msk, ve.w)
     nu = vec(count(msk; dims = 1))
-    cmsk = coverage_admission(cvg, CoverageCounts(nu, nothing, active, stale), size(Xo, 1))
+    cmsk = coverage_admission(cvg, CoverageCounts(nu, nothing, active, stale, nothing),
+                              size(Xo, 1))
     v = [weighted_observed_variance(view(Xo, :, j), ve.w, view(msk, :, j), ve.corrected)
          for j in axes(Xo, 2)]
     val = coverage_moment_map(f, coverage_frame(v, nu, cmsk))
@@ -362,7 +364,7 @@ end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Returns the weighted covariance of the pair of assets `i` and `j` over the observations that both share, or `NaN` when the sample gives it no value.
+Returns the weighted covariance of the pair of assets `i` and `j` over the observations that both share, and the two weighted variances over them. Each one is `NaN` when the sample gives it no value. The weights of the fit come last, under a dynamic weight.
 
 The pair reads the rows at which both assets are valid, with their weights, through [`observed_sample`](@ref). A [`DynamicAbstractWeights`](@ref) resolves on those rows of `Xo`. The covariance goes through [`robust_cov`](@ref) with a `StatsBase.SimpleCovariance`, the call of the weighted path of [`GeneralCovariance`](@ref). It takes the divisor of [`weighted_moment`](@ref), which writes `NaN` when the divisor of the weights is not positive. A pair with no observation of positive weight is `NaN`.
 
@@ -378,7 +380,7 @@ The pair reads the rows at which both assets are valid, with their weights, thro
 
 # Returns
 
-  - `sigma_ij::Number`: The weighted covariance of the pair, or `NaN`.
+  - `(sigma_ij, v_i, v_j, w_ij)::Tuple`: The weighted covariance of the pair, the weighted variances of assets `i` and `j` over its observations, and the weights of those observations. The three numbers are `NaN` together. Fixed weights need no comparison with [`is_own_sample`](@ref), so the last entry is `nothing` for them.
 
 # Related
 
@@ -391,13 +393,146 @@ function weighted_pair_covariance(D::MatNum, Xo::MatNum, msk::AbstractMatrix{Boo
                                   mean)
     obs = view(msk, :, i) .& view(msk, :, j)
     _, wo = observed_sample(view(Xo, :, [i, j]), w, obs)
+    # Fixed weights that store a range change their type at a cut, and a return of them allocates.
+    w_ij = isa(w, DynamicAbstractWeights) ? wo : nothing
     Tf = eltype(D)
     if !has_positive_weight(wo, count(obs))
-        return Tf(NaN)
+        return Tf(NaN), Tf(NaN), Tf(NaN), w_ij
     end
     sigma = robust_cov(StatsBase.SimpleCovariance(; corrected = corrected), D[obs, [i, j]],
                        wo; mean = mean)
-    return Tf(sigma[1, 2])
+    return Tf(sigma[1, 2]), Tf(sigma[1, 1]), Tf(sigma[2, 2]), w_ij
+end
+"""
+    own_sample_weights(Xo::MatNum, msk::AbstractMatrix{Bool}, w::DynamicAbstractWeights) -> AbstractVector
+    own_sample_weights(::MatNum, ::AbstractMatrix{Bool}, ::StatsBase.AbstractWeights) -> Nothing
+
+Returns the weights that the variance of each asset takes on the diagonal of a weighted available-case covariance.
+
+A [`DynamicAbstractWeights`](@ref) can read the values, so the weights of a pair can differ from the weights of each of its assets. [`is_own_sample`](@ref) compares the two. The weights resolve as in the fit of the diagonal, which reads the asset as a pair with itself. Fixed weights do not depend on the values. They need no comparison, and their method returns `nothing`.
+
+# Arguments
+
+  - `Xo`: The oriented block, on which a dynamic weight resolves.
+  - `msk`: The valid entries of the block.
+  - $(arg_dict[:oow])
+
+# Returns
+
+  - `own::Option{<:AbstractVector}`: The resolved weights of each asset over its valid observations, or `nothing` for fixed weights.
+
+# Related
+
+  - [`is_own_sample`](@ref)
+  - [`weighted_pair_block!`](@ref)
+  - [`observed_sample`](@ref)
+"""
+function own_sample_weights(Xo::MatNum, msk::AbstractMatrix{Bool},
+                            w::DynamicAbstractWeights)
+    return map(axes(Xo, 2)) do j
+        return last(observed_sample(view(Xo, :, [j, j]), w, view(msk, :, j)))
+    end
+end
+function own_sample_weights(::MatNum, ::AbstractMatrix{Bool}, ::StatsBase.AbstractWeights)
+    return nothing
+end
+"""
+    is_own_sample(::Nothing, ::Nothing, nu::AbstractMatrix{<:Integer}, i::Integer, j::Integer) -> Bool
+    is_own_sample(own::AbstractVector, wo::VecNum, ::AbstractMatrix{<:Integer}, i::Integer, ::Integer) -> Bool
+
+Returns `true` when the fit of the pair `i`, `j` reads asset `i` as the fit of asset `i` alone does.
+
+The two fits then take one variance of asset `i`, and the pair divides by the entry on the diagonal. Two fits of the same terms can round differently, and the one number keeps every bit.
+
+# Algorithm
+
+The method that Julia selects on `own` is the algorithm.
+
+ 1. `nothing`, for fixed weights: compare the counts of the observations. The observations of the pair are among those of the asset, so equal counts are equal observations, and their weights are the same.
+ 2. The weights of each asset, for a dynamic weight: compare them with the weights of the pair, with no tolerance. Equal weights have one length, so their observations are the same too.
+
+# Arguments
+
+  - `own`: The weights of [`own_sample_weights`](@ref).
+  - `wo`: The weights of the pair, or `nothing` for fixed weights.
+  - `nu`: The count of the shared observations of each pair, with the count of each asset on its diagonal.
+  - `i`, `j`: The two assets.
+
+# Returns
+
+  - `flag::Bool`: `true` when the pair and the asset take one sample with one set of weights.
+
+# Related
+
+  - [`own_sample_weights`](@ref)
+  - [`weighted_pair_block!`](@ref)
+"""
+function is_own_sample(::Nothing, ::Nothing, nu::AbstractMatrix{<:Integer}, i::Integer,
+                       j::Integer)
+    return nu[i, j] == nu[i, i]
+end
+function is_own_sample(own::AbstractVector, wo::VecNum, ::AbstractMatrix{<:Integer},
+                       i::Integer, ::Integer)
+    return own[i] == wo
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Returns the weighted covariance of every pair of assets over its shared observations, and writes the variances over those observations into `V`.
+
+# Algorithm
+
+ 1. Take the weights of each asset with [`own_sample_weights`](@ref), which gives `nothing` for fixed weights.
+ 2. Compare the counts of the pairs under fixed weights. They are equal exactly where every asset has the same observations. The variances of a pair are then those of the diagonal, and the method makes no matrix for `V`.
+ 3. Fit each pair of the upper triangle with [`weighted_pair_covariance`](@ref), and mirror the covariance. The diagonal entry of each asset comes before the pairs of that column.
+ 4. Write the variance of asset `i` in the entry `[i, j]` of the matrix and that of asset `j` in the entry `[j, i]`. An asset that [`is_own_sample`](@ref) finds in the pair takes its entry on the diagonal.
+ 5. Put the matrix in `V` when an entry is not one of the diagonal. Otherwise `V` stays empty, and the covariance keeps every bit.
+
+# Arguments
+
+  - `V`: The squares of [`shared_row_squares`](@ref). The method writes them in place.
+  - `D`: The matrix that the pairs read, from [`weighted_pair_sample`](@ref).
+  - `Xo`: The oriented block, on which a dynamic weight resolves.
+  - `msk`: The valid entries of the block.
+  - $(arg_dict[:oow])
+  - `nu`: The count of the shared observations of each pair.
+  - `corrected`: The bias correction of the covariance.
+  - `mean`: The centre of a pair, or `nothing` for its weighted mean.
+
+# Returns
+
+  - `sigma::MatNum`: The covariance of each pair, `NaN` where its weighted sample gives none.
+
+# Related
+
+  - [`weighted_pair_covariance`](@ref)
+  - [`is_own_sample`](@ref)
+  - [`shared_row_squares`](@ref)
+  - [`coverage_pair_covariance`](@ref)
+"""
+function weighted_pair_block!(V::Option{<:Base.RefValue}, D::MatNum, Xo::MatNum,
+                              msk::AbstractMatrix{Bool}, w::ObsWeights,
+                              nu::AbstractMatrix{<:Integer}, corrected::Bool, mean)
+    sigma = Matrix{eltype(D)}(undef, size(nu))
+    own = isnothing(V) ? nothing : own_sample_weights(Xo, msk, w)
+    A = isnothing(V) || (isnothing(own) && allequal(nu)) ? nothing : similar(sigma)
+    one_variance = true
+    # The descent of `i` fits the diagonal entry of `j` before the pairs that read it.
+    for j in axes(nu, 2), i in j:-1:1
+        sij, vi, vj, wo = weighted_pair_covariance(D, Xo, msk, w, i, j, corrected, mean)
+        sigma[i, j] = sigma[j, i] = sij
+        if !isnothing(A)
+            own_i = is_own_sample(own, wo, nu, i, j)
+            own_j = is_own_sample(own, wo, nu, j, i)
+            A[i, j] = ifelse(own_i, sigma[i, i], vi)
+            A[j, i] = ifelse(own_j, sigma[j, j], vj)
+            one_variance &= own_i & own_j
+        end
+    end
+    if !isnothing(V) && !one_variance
+        V[] = A
+    end
+    return sigma
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -406,15 +541,18 @@ The weighted [`FullMoment`](@ref) and [`SemiMoment`](@ref) method of the availab
 
 Each pair reads the observations that its two assets share, with their weights, through [`weighted_pair_covariance`](@ref). The arm reads the valid entries, the admission and the peel of the unweighted arms, so the two arms read one universe. The counts of the admission are counts of observations, and the weights do not change them. A pair whose weighted sample gives no covariance is `NaN`, also when it shares observations: every shared observation can have a weight of zero, or the divisor of the weights can be not positive. The peel counts no observation for such a pair, so the pair is undetermined, and the peel removes an asset of it or refuses it under `strict`, as it does for a pair with no shared observation.
 
+The fit of a pair gives the two variances over its shared observations too. The `pair_variance` rule of the policy normalises the pair by them, as in the unweighted arms. A [`DynamicAbstractWeights`](@ref) that reads the values gives a pair weights of its own. [`SharedRowVariance`](@ref) then normalises the pair by the two variances under those weights, also when every asset has the same observations.
+
 # Algorithm
 
  1. Refuse a `mean` from the caller. Read the bias correction of the inner estimator with [`coverage_inner_corrected`](@ref).
  2. Read the valid entries of the block and the bookkeeping of each asset with [`coverage_valid_block`](@ref).
  3. Refuse a block in which no asset has an observation of positive weight, with [`assert_weighted_assets`](@ref).
  4. Take the sample and the centre of each pair with [`weighted_pair_sample`](@ref).
- 5. Fill each entry of the upper triangle with [`weighted_pair_covariance`](@ref), and mirror it.
+ 5. Count the shared observations of each pair, and take its covariance and the variances over its shared observations with [`weighted_pair_block!`](@ref).
  6. Admit the assets with [`coverage_admission`](@ref), and peel the assets of the undetermined pairs with [`coverage_peel`](@ref). The peel reads a count of zero at each pair whose entry is `NaN`.
- 7. Put the matrix in a frame with [`coverage_frame`](@ref). Rescale it to a unit diagonal when the verb is `Statistics.cor`, with [`coverage_correlation`](@ref).
+ 7. Put the matrix in a frame with [`coverage_frame`](@ref). Normalise the pairs under the `pair_variance` rule with [`coverage_pair_covariance`](@ref).
+ 8. Rescale it to a unit diagonal when the verb is `Statistics.cor`, with [`coverage_correlation`](@ref).
 
 # Arguments
 
@@ -435,7 +573,8 @@ Each pair reads the observations that its two assets share, with their weights, 
 # Related
 
   - [`coverage_covariance`](@ref)
-  - [`weighted_pair_covariance`](@ref)
+  - [`weighted_pair_block!`](@ref)
+  - [`coverage_pair_covariance`](@ref)
   - [`coverage_peel`](@ref)
 """
 function coverage_covariance(f::F,
@@ -452,20 +591,24 @@ function coverage_covariance(f::F,
     assert_weighted_assets(Xo, msk, ce.w)
     D, m = weighted_pair_sample(ce.alg, Xo, msk, ce.w)
     N = size(Xo, 2)
-    sigma = Matrix{eltype(D)}(undef, N, N)
     nu = Matrix{Int}(undef, N, N)
     for j in 1:N, i in 1:j
-        sigma[i, j] = sigma[j, i] = weighted_pair_covariance(D, Xo, msk, ce.w, i, j,
-                                                             corrected, m)
         nu[i, j] = nu[j, i] = count(t -> msk[t, i] & msk[t, j], axes(msk, 1))
     end
+    V = shared_row_squares(cvg.pair_variance, eltype(D))
+    sigma = weighted_pair_block!(V, D, Xo, msk, ce.w, nu, corrected, m)
     # A pair whose weighted sample gives no covariance is undetermined, also when the pair
     # shares observations, so the peel counts no observation for it.
     nd = map((s, n) -> isnan(s) ? zero(n) : n, sigma, nu)
     cmsk = coverage_peel(cvg,
-                         coverage_admission(cvg, CoverageCounts(nu, nothing, active, stale),
-                                            size(Xo, 1)), nd, corrected, strict)
-    return coverage_correlation(f, coverage_frame(sigma, nu, cmsk))
+                         coverage_admission(cvg,
+                                            CoverageCounts(nu, nothing, active, stale,
+                                                           nothing), size(Xo, 1)), nd,
+                         corrected, strict)
+    # The entries of `V` are variances already, so a pair with an observation has a weight of one.
+    sigma = coverage_pair_covariance(>(0), cvg.pair_variance,
+                                     coverage_frame(sigma, nu, cmsk), V, nu)
+    return coverage_correlation(f, sigma)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -577,7 +720,7 @@ function weighted_comoment_block(alg::AbstractMomentAlgorithm, cvg::CoveragePoli
     Xo, msk, _, active, stale = coverage_valid_block(X, active_mask, cvg.alg; dims = dims)
     assert_weighted_assets(Xo, msk, w)
     Y = coverage_comoment_deviations(alg, Xo, weighted_coverage_centres(Xo, msk, w))
-    counts = CoverageCounts(vec(count(msk; dims = 1)), nothing, active, stale)
+    counts = CoverageCounts(vec(count(msk; dims = 1)), nothing, active, stale, nothing)
     return Xo, Y, msk, coverage_admission(cvg, counts, size(Xo, 1))
 end
 # The weighted method of the available-case arm of `coskewness`, whose docstring states its

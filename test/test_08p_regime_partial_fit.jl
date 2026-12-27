@@ -82,6 +82,11 @@ Each block that the online fold reads rebuilds the estimator through its keyword
 Julia build the type again on each call: 624 bytes for each rebuild, and 352 bytes more on each
 step than the `Accessors.@reset` route that the fold took before (R6 of #1817). The plain
 spellings admit the same values, so the rebuild allocates nothing.
+
+The inner constructor of `RegimeAdjustedExpWeightedCovariance` writes each argument of `new` out
+(#3005). With `new{...}(fs...)` over a tuple of its 17 fields, a rebuild took 192 bytes, the size
+of the object, also where the type parameters were written out. With the arguments written out it
+takes none. The type was inferred in each form (#3055).
 =#
 @testset "A rebuild of the folded estimator allocates nothing" begin
     X = ra_sample()
@@ -774,7 +779,8 @@ PortfolioOptimisers.reads_sample_values(::WrongDist2234) = false
                              (PortfolioOptimisersCovariance(; ce = Covariance(; ce = gcw)),
                               PortfolioOptimisersCovariance()),
                              (GeodesicShrinkageCovariance(; ce = Covariance(; w = w)),
-                              GeodesicShrinkageCovariance()))
+                              GeodesicShrinkageCovariance()),
+                             (GraphicalLassoCovariance(; ce = Covariance(; w = w)), GraphicalLassoCovariance()))
             @test !PO.supports_partial_fit(wtd)
             @test !accepts(wtd)
             warm = PO.update_online_estimator(Online(wtd))

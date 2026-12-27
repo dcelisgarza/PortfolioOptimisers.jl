@@ -828,16 +828,16 @@ end
         @test isa(res.retcode, OptimisationSuccess)
         @test isapprox(res.w, ref.w; atol = 2e-4)
         xw = Xb * res.w
-        @test isapprox(JuMP.value(res.model[:bdvariance_risk]), bdvar(xw); rtol = 5e-5)
+        @test isapprox(JuMP.value(res.model[:bdvariance_risk_1]), bdvar(xw); rtol = 5e-5)
         @test isapprox(JuMP.value(res.model[:risk]), bdvar(xw); rtol = 5e-5)
-        @test isapprox(JuMP.value(res.model[:bdvariance_md]), mean(abs.(xw .- xw'));
+        @test isapprox(JuMP.value(res.model[:bdvariance_md_1]), mean(abs.(xw .- xw'));
                        rtol = 1e-5)
-        @test isapprox(JuMP.value(res.model[:bdvariance_mu]), mean(xw); rtol = 1e-6)
+        @test isapprox(JuMP.value(res.model[:bdvariance_mu_1]), mean(xw); rtol = 1e-6)
         if a2 in pair_algs
             pd = [abs(xw[i] - xw[j]) for j in 1:(Tb - 1) for i in (j + 1):Tb]
-            @test maximum(abs, JuMP.value.(res.model[:Dt]) .- pd) < 1e-6
+            @test maximum(abs, JuMP.value.(res.model[:Dt_1]) .- pd) < 1e-6
         else
-            @test !haskey(res.model, :Dt)
+            @test !haskey(res.model, :Dt_1)
         end
     end
     # The mean distance is the OWA of the returns with the weights 2 (2t - T - 1) / T^2.
@@ -867,14 +867,14 @@ end
                   obj = MaximumRatio())
         @test isa(res.retcode, OptimisationSuccess)
         @test isapprox(bdvar(Xb * res.w), ub; rtol = 1e-4)
-        @test haskey(res.model, :bdvariance_dev)
+        @test haskey(res.model, :bdvariance_dev_1)
     end
     res = bdv(BrownianDistanceVariance(; alg1 = RSOCRiskExpression()))
-    @test haskey(res.model, :t_bdvariance_md) && haskey(res.model, :rsoc_bdvariance_md)
-    @test isapprox(JuMP.value(res.model[:t_bdvariance_md]),
-                   JuMP.value(res.model[:bdvariance_md])^2; rtol = 1e-5)
+    @test haskey(res.model, :t_bdvariance_md_1) && haskey(res.model, :rsoc_bdvariance_md_1)
+    @test isapprox(JuMP.value(res.model[:t_bdvariance_md_1]),
+                   JuMP.value(res.model[:bdvariance_md_1])^2; rtol = 1e-5)
     xw = Xb * res.w
-    @test isapprox(JuMP.value(res.model[:t_bdvariance_var]),
+    @test isapprox(JuMP.value(res.model[:t_bdvariance_var_1]),
                    2 * sum(abs2, xw .- mean(xw)) / Tb; rtol = 1e-5)
     # A bound on the measure under RiskBudgeting. The row of the logarithm adds exponential
     # cones, and Clarabel stops at SLOW_PROGRESS on such a model unless its scaling switch

@@ -430,3 +430,69 @@ The rule is a field of the prior, `carry::AbstractCarryRule`, with two singleton
 - ADR 0136 and ADR 0039 carry amendments that point here.
 - A pinned choice and a seed window are two routes on which the online call with no data equals no batch fit.
   Each is documented, and each is tested against the oracle.
+
+## Amendment (2026-12-23, a pending choice in an opinion pool)
+
+[#3002](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/3002) states when the step of an
+`OpinionPoolingPrior` runs a fit to pin a choice. The regressions of `pes` and `pe2` read the returns
+of `pe1`, so the pin needs a fit of `pe1`, and the pin of `pe2` needs a fit of each opinion too. The
+step made these fits while a choice was pending. A constant asset under `PendingConstantChoice`, or an
+asset with a gap in the buffer under either rule, keeps its choice pending for many steps, and none of
+these fits pinned it.
+
+- **The step asks the rows of the buffer first.** `pending_choice(est, X, pe1s)` answers whether a fit
+  over `X` can pin a choice. A series waits when it has a gap, or when it is constant and its rule
+  pins no set, and when each `pe1` between `X` and the regression keeps the series.
+- **`keeps_series(pe1, x)` states what a prior keeps.** It is `true` when the prior is sure to give a
+  constant or a gap back for a constant, and a gap back for a gap. A prior with no method answers
+  `false`, and the step then makes the fit. A regression or a Choice Rule of a caller that states only
+  `pending_choice(est)` is fitted while it is pending. So a wrong answer can only cost a fit.
+- **No pinned choice moves, but for a constant of `-0.0`.** The step skips a fit only when the pin over
+  it would write nothing. The product of the loadings and the factor returns can give a constant of
+  `-0.0` back as zeros of both signs, and the pin then ranked the factors by those signs. That series
+  now waits. The warnings and the errors of a skipped fit do not come from the step. The call with no
+  data runs the same fit and gives them.
+
+Two other forms were rejected. A scan of `X` with no question to `pe1` pins later than the batch fit
+does under a `pe1` that fills a gap, or whose regression has a log link. A cache of the returns of
+`pe1` between the steps saves nothing, because each new row changes the fit.
+
+## Amendment (2026-12-24, #3072): a refit inside another prior keeps the first choice, and refuses a seed window
+
+`SeedWindow()` and `PinnedChoice()` state what a stream remembers of its first fit. A step that fits an
+inner prior again followed neither, with no message. `Online` refused a seed window in its whole tree,
+but the carry of a prior did not ask that of a member that it refits. The pin of a choice reached a
+`CrossSectionalFactorPrior` only through its own buffer.
+
+- **The pin walks to a `CrossSectionalFactorPrior` at each depth.** `pending_choice`, `pin_prior_choice`
+  and `adopt_pinned_choice` have methods for it, for the `me` of an `EmpiricalPrior`, for a
+  `PriorExpectedReturns`, for a `WindowedExpectedReturns` over one, and for the asset prior of an
+  `AugmentedBlackLittermanPrior`. An `OpinionPoolingPrior` pins with no factor returns too.
+- **The carry of an `EmpiricalPrior` pins after its step**, over the rows that its call with no data
+  reads. A tree with no open choice pays one question, which copies no row.
+- **The pin of the prior itself uses the same route.** `cross_sectional_pin_choice` is gone, and
+  `cross_sectional_pinned_families` takes the rows, the panel and the keywords of the fit.
+- **The batch fit of an entropy-pooling prior pins only a choice that reads the weights**, which
+  `choice_reads_weights` answers. The dropped member of a Factor Family reads none, so its refit under
+  the posterior weights drops the same member with no pin.
+- **The first step of a prior refuses a seed window in a member that it refits**, by the path of the
+  rule. This holds for the two members of an `EmpiricalPrior`, for the co-moments of a
+  `HighOrderPriorEstimator`, and for `ve`, `ce`, `pe` and `rfe` of a `CrossSectionalFactorPrior`. The
+  target of a `TargetReturnForecast` is in `rfe`. A target other than a plain `LinearModel()` is fitted
+  again over every matured sample, so a window in its `ve` rolled. The state
+  records no start of the window, so the refit cannot find it. A state that records that start could
+  keep the window, here and under `Online`. `FoldOnStep()` keeps the window of a prior in
+  the expected returns, because that prior folds.
+- A seed window in a Descriptor is outside the rule. The carry reads the panel rows of each new
+  observation again, and the window of a Descriptor belongs to that observation. The Descriptor scores
+  of `rfe` are outside it for the same reason, and so is `cre`, whose regression reads the assets of one
+  observation. `refit_window_path` states the parts of `rfe` that the rule covers.
+- **A block with no observation does not spend a seed window.** The first fit is the first block that
+  holds an observation. A block of rows that all have a Shared Series gap gives the members no row, and
+  the window then waits for the next block.
+- **`Online` takes a seed window in a forecaster that a selection head folds.** The batch verb of an
+  `OnlinePortfolioSelection` is a causal pass (ADR 0155). Each refit starts the pass at the first row of
+  the buffer, so the forecaster has a first fit in each refit, and the numbers are those of the online
+  arm. Under `max_history` the pass starts at the first row of the window, and the start allocation of
+  the head starts there too. That is the definition of a cap: the batch verb over the last rows. The
+  head fits a forecaster that does not fold again at each row, so `Online` still refuses a window there.

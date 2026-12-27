@@ -115,6 +115,46 @@
         @test_throws "that no warm-up resolved" partial_fit!(po, rd)
     end
 
+    @testset "a refit keeps the seed window of a selection head (#3072)" begin
+        # A fit of the head is a pass from the first row that it gets, and the pass folds the
+        # forecaster. So the refit, the member step and the batch pass read one window.
+        ew = ExpWeightedExpectedReturns(; decay = 0.95, min_obs = 5)
+        mean_of(rule) = WindowedExpectedReturns(; me = ew, window = 10, rule = rule)
+        head(me) = OnlinePortfolioSelection(;
+                                            alg = ForecastReversion(; me = me, eps = 1.001))
+        blend(h) = Blend(; members = [h, EqualWeighted()], ex = seq)
+        pipeline(h) = Pipeline(; steps = [h])
+        stepped(o) = foldl((e, r) -> partial_fit!(e, rows(r)), (1:200, 201:201, 202:260);
+                           init = PO.update_online_estimator(o))
+        weights(o::Blend) = optimise(o).w
+        weights(o::Pipeline) = fit(o).ctx.opt.w
+        weights(o::Blend, r) = optimise(o, r).w
+        weights(o::Pipeline, r) = fit(o, r).ctx.opt.w
+        h, roll = head(mean_of(SeedWindow())), head(mean_of(RollingWindow()))
+        for make in (blend, pipeline)
+            w = weights(stepped(Online(make(h))))
+            @test w ≈ weights(make(h), rows(1:260))
+            @test !isapprox(w, weights(make(roll), rows(1:260)); rtol = 1e-3)
+            # A cap starts the pass at the first row of the window, the allocation too.
+            c = weights(stepped(Online(make(h); max_history = 100)))
+            @test c ≈ weights(make(h), rows(161:260))
+            @test !isapprox(c, w; rtol = 1e-3)
+        end
+        @test weights(stepped(Online(blend(h)))) ≈ weights(stepped(blend(h)))
+        # A window that holds one row or more keeps the first row of the pass, so the numbers
+        # are those of the forecaster with no window.
+        @test weights(stepped(Online(blend(h)))) ≈ weights(blend(head(ew)), rows(1:260))
+        # The forecaster of a Gradient Predictor folds in the same way.
+        hint = MirrorDescent(; predictor = ForecastGradient(; me = mean_of(SeedWindow())))
+        @test isnothing(PO.seed_window_path(OnlinePortfolioSelection(; alg = hint)))
+        @test Online(blend(OnlinePortfolioSelection(; alg = hint))) isa Online
+        # The head fits a forecaster that does not fold again at each row, so no pass keeps its
+        # window.
+        again = PriorExpectedReturns(; pe = EmpiricalPrior(; me = mean_of(SeedWindow())))
+        @test_throws "`members[1].alg.me.pe.me.rule`" Online(blend(head(again)))
+        @test_throws "`steps[1].alg.me.pe.me.rule`" Online(pipeline(head(again)))
+    end
+
     @testset "an Online Scheme equals the batch expanding walk-forward" begin
         sc = TimeDependent([[1, 0, 1], [1, 1, 1], [0, 1, 0], [1, 1, 1]])
         blc = Blend(;
@@ -142,12 +182,23 @@
                     members = TimeDependent([[EqualWeighted()], [InverseVolatility()],
                                              [EqualWeighted(), InverseVolatility()],
                                              [InverseVolatility()]]), ex = seq)
-        @test_throws "Online(blend" cross_val_predict(btd, rd, owf)
+        @test maxdiff(cross_val_predict(btd, rd, owf), cross_val_predict(btd, rd, bwf)) <
+              1e-12
         be = Blend(;
                    members = [TimeDependent([InverseVolatility(), EqualWeighted(),
                                              InverseVolatility(), EqualWeighted()]),
                               EqualWeighted()])
-        @test_throws "Blend.members[1]" cross_val_predict(be, rd, owf)
+        @test maxdiff(cross_val_predict(be, rd, owf), cross_val_predict(be, rd, bwf)) <
+              1e-12
+        # A schedule of the prior of one member swaps that member too.
+        pes = TimeDependent([EmpiricalPrior(), Online(EmpiricalPrior(); max_history = 120),
+                             EmpiricalPrior(), EmpiricalPrior()])
+        bp = Blend(; members = [InverseVolatility(; pe = pes), EqualWeighted()], ex = seq)
+        cp = cross_val_predict(bp, rd, owf)
+        ivw(r) = optimise(InverseVolatility(), rows(r)).w
+        for (i, r) in enumerate((1:200, 131:250, 1:300, 1:350))
+            @test cp.pred[i].res.w ≈ (ivw(r) + fill(1 / N, N)) / 2
+        end
         @test_throws "Blend.members" partial_fit!(btd, rd)
         @test_throws "Blend.members[1]" partial_fit!(be, rd)
         # On the refit route the schedule passes, and the run is the rolling walk-forward.
@@ -176,6 +227,16 @@
         @test PO.is_time_dependent(Online(btd))
         @test !PO.needs_previous_weights(Online(btd))
         @test_throws DimensionMismatch PO.assert_time_dependent_fold_count(Online(btd), 2)
+        # The view of a member goes through its `Online`, a `Pipeline` included.
+        v = PO.port_opt_view(bc, 1:3, X)
+        @test isa(v.members[1], Online) && v.members[1].max_history == 100
+        @test isa(v.members[1].est, Pipeline)
+        @test v.members[2].pe.max_history == 150
+        # An entry that is no vector is read as one member.
+        ow = InverseVolatility(; pe = Online(EmpiricalPrior()))
+        @test PO.blend_member_wrapper_path(ow) == "pe"
+        @test PO.blend_member_wrapper_path(InverseVolatility()) === nothing
+        @test PO.blend_member_wrapper_path(true) === nothing
     end
 
     @testset "cross_val_predict takes `Online(opt)` as a Pipeline takes it (#2700)" begin

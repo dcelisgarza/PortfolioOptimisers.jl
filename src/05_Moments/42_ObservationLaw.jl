@@ -22,7 +22,7 @@ The method that Julia selects is the algorithm.
  2. On [`Covariance`](@ref) and [`GeneralCovariance`](@ref), return the observation weights, through [`observation_weight_law`](@ref). A [`Covariance`](@ref) with no weights reads its inner estimator.
  3. On [`ExpWeightedCovariance`](@ref), return the weights of [`exp_weighted_observation_law`](@ref) over the rows of `X`. On [`RegimeAdjustedExpWeightedCovariance`](@ref), do the same with the decay of its correlation.
  4. On [`WindowedCovariance`](@ref), apply the window and the weights of the wrapper. Return the law of the inner estimator over the rows that the window keeps.
- 5. On [`PortfolioOptimisersCovariance`](@ref), [`CorrelationCovariance`](@ref), [`GeodesicShrinkageCovariance`](@ref) and [`ImpliedVolatility`](@ref), return the law of the inner estimator.
+ 5. On [`PortfolioOptimisersCovariance`](@ref), [`CorrelationCovariance`](@ref), [`GeodesicShrinkageCovariance`](@ref), [`GraphicalLassoCovariance`](@ref) and [`ImpliedVolatility`](@ref), return the law of the inner estimator.
  6. With no data, read the state of `ce`. The exponentially weighted states return the weights of step 3 over the folded rows. A buffer reads the batch form over its rows. Every other state gives its count.
 
 # Arguments

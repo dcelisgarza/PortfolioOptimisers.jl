@@ -307,9 +307,10 @@ weight it holds.
 The correlation state ``Q`` and the weight state ``W`` step only on the pairs of which both
 assets are valid, ``W`` on a unit product. ``Q_{ij} / W_{ij}`` is thus the weighted mean of the
 standardised product over the common observations of the pair. The correlation divides it by the
-root of the two weighted means of the squares, each over the observations of its own asset. An
-asset that lists late, or that has a holiday, holds fewer observations than an asset that did
-not. Its pairs thus hold less weight than the product of the two diagonal weights.
+root of two weighted means of the squares. Under [`SharedRowVariance`](@ref) each mean reads the
+common observations of the pair, and under [`OwnRowVariance`](@ref) the observations of its own
+asset. An asset that lists late, or that has a holiday, holds fewer observations than an asset
+that did not. Its pairs thus hold less weight than the product of the two diagonal weights.
 
 A normalisation of ``Q`` alone divides by that product, and it shrinks the correlation towards
 zero. Where every pair shares one history, ``W`` is one scalar on every entry, and the two
@@ -323,17 +324,16 @@ A matrix of pairs, each normalised by its own weight, need not be positive semid
 function makes no repair: [`regime_adjusted_covariance`](@ref) restores the report with
 [`restore_psd!`](@ref), and the regime statistic reads the block as it is.
 
-An asset whose diagonal mean is not above `min_val` has no scale to normalise by, so its
-correlation with every other asset is zero. A floor at `min_val` in place of the zero divides an
+An asset whose mean square is not above `min_val` has no scale to normalise by, so its
+correlation is zero. Under [`SharedRowVariance`](@ref) the test reads the mean of each pair. A floor at `min_val` in place of the zero divides an
 off-diagonal mean by a root near zero. With lags, or on pairs with uneven histories, that mean
 need not be near zero, and the clamp then reports a correlation of one.
 
 # Arguments
 
-  - `S::MatNum`: Correlation state, plain or of a HAC moment.
-  - `W::MatNum`: Weight of each pair in `S`.
-  - `idx::AbstractVector{<:Integer}`: Index of the assets of the block.
-  - `min_val::Number`: The diagonal mean at or below which an asset has a zero correlation.
+  - `C::MatNum`: Block of the weighted means of the correlation state, from [`pair_weighted_block`](@ref).
+  - `D::Option{<:MatNum}`: Mean squares over the shared observations of each pair, from [`shared_row_variance`](@ref). With `nothing` the diagonal of `C` serves each pair.
+  - `min_val::Number`: The mean square at or below which an asset has a zero correlation.
 
 # Returns
 
@@ -343,15 +343,14 @@ need not be near zero, and the clamp then reports a correlation of one.
 
   - [`RegimeAdjustedCovarianceState`](@ref)
   - [`pair_weighted_block`](@ref)
+  - [`pair_covariance`](@ref)
   - [`restore_psd!`](@ref)
   - [`update_var_cor!`](@ref)
   - [`bias_corrected_covariance`](@ref)
 """
-function pair_weighted_correlation(S::MatNum, W::MatNum, idx::AbstractVector{<:Integer},
-                                   min_val::Number)
-    C = pair_weighted_block(S, W, idx)
+function pair_weighted_correlation(C::MatNum, D::Option{<:MatNum}, min_val::Number)
     T = eltype(C)
-    d = LinearAlgebra.diag(C)
+    d = isnothing(D) ? LinearAlgebra.diag(C) : D
     inv_d = ifelse.(d .> min_val, inv.(sqrt.(abs.(d))), zero(T))
     rho = clamp.(C .* (inv_d .* transpose(inv_d)), -one(T), one(T))
     rho[LinearAlgebra.diagind(rho)] .= one(T)
@@ -365,7 +364,8 @@ statistic.
 
 This block calibrates the smoother and is never reported, so it takes no repair: the Cholesky
 factor of the Mahalanobis target refuses a block that is not positive definite. Where one decay
-runs, each entry is divided by the weight its pair holds with [`pair_weighted_block`](@ref). Where
+runs, each entry is divided by the weight its pair holds with [`pair_weighted_block`](@ref), and
+[`pair_covariance`](@ref) normalises it by the rule of `ce.pair_variance`. Where
 the separate path runs, the correlation already sits inside `cache.covariance`, each pair
 normalised by its weight, and the block applies the per-asset variance correction alone.
 [`bias_corrected_covariance`](@ref) makes the reported estimate from the state.
@@ -390,7 +390,8 @@ function regime_covariance_block(cache::RegimeAdjustedCovarianceState,
                                  ce::RegimeAdjustedExpWeightedCovariance,
                                  idx::AbstractVector{<:Integer})
     if !has_separate_cor_decay(ce)
-        return pair_weighted_block(cache.covariance, cache.weight, idx)
+        return pair_covariance(reported_pairs(nothing, ce.pair_variance, cache.covariance,
+                                              cache.weight, cache.shared, idx)...)
     end
     sigma = cache.covariance[idx, idx]
     K = centring_terms.(Ref(ce.centring), view(cache.obs_count, idx))

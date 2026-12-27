@@ -148,6 +148,93 @@ end
     end
 end
 
+@testset "#3071: a series that is constant to round-off has no volatility" begin
+    x = [isodd(t) ? 0.3 / 1000 : (0.1 + 0.2) / 1000 for t in 1:250]
+    ps = performance_summary(x; ppy = 252)
+    @test ps.ann_return ≈ 252 * 3e-4
+    @test iszero(ps.ann_volatility)
+    @test isnan(ps.sharpe) && isnan(ps.sharpe_stderr)
+    ps32 = performance_summary([isodd(t) ? 3.0f-4 : nextfloat(3.0f-4) for t in 1:250];
+                               ppy = 252.0f0)
+    @test iszero(ps32.ann_volatility) && isnan(ps32.sharpe) && ps32.sharpe isa Float32
+    # Cash whose returns come from its prices. The round-off has the size of the price ratio.
+    for (T, g) in ((Float64, 1e-4), (Float64, 1e-6), (Float32, 1.0f-4))
+        p = T(100) .* T(1 + g) .^ (0:252)
+        r = p[2:end] ./ p[1:(end - 1)] .- 1
+        @test std(r) > length(r) * eps(T) * maximum(abs, r)
+        pc = performance_summary(r; ppy = 252)
+        @test iszero(pc.ann_volatility) && isnan(pc.sharpe)
+        @test isnan(probabilistic_sharpe_ratio(r))
+        # Its excess over a second cash account is constant too.
+        q = T(50) .* T(1 + 2g) .^ (0:252)
+        pq = performance_summary(r; benchmark = q[2:end] ./ q[1:(end - 1)] .- 1)
+        @test iszero(pq.tracking_error) && isnan(pq.information_ratio)
+    end
+    # One observation still has no volatility at all.
+    @test isnan(performance_summary([0.01]).ann_volatility)
+    # A fund that beats its benchmark by a constant has no tracking error. The difference has
+    # the round-off of the two returns, which is larger than that of the constant.
+    b = [0.02, -0.03, 0.01, 0.05, -0.04]
+    f = b .+ 1e-6
+    e = f .- b
+    @test maximum(abs, e .- mean(e)) > length(e) * eps() * maximum(abs, e)
+    pe = performance_summary(f; ppy = 252, benchmark = b)
+    @test pe.excess_ret ≈ 252e-6
+    @test iszero(pe.tracking_error)
+    @test isnan(pe.information_ratio)
+    # The difference of two series of different number types has the round-off of the shorter
+    # type. The type of the figures is the wider one.
+    cash(T, g) = (p = T.(100 .* (1 + big(g)) .^ (0:252)); p[2:end] ./ p[1:(end - 1)] .- 1)
+    for (T, S) in ((Float32, Float64), (Float64, Float32)),
+        r in (PriceRatioRoundOff(), EntryCountRoundOff())
+
+        px = performance_summary(cash(T, 1e-4); benchmark = cash(S, 1e-4), constant = r)
+        @test iszero(px.tracking_error) && isnan(px.information_ratio)
+        @test px.tracking_error isa Float64
+        py = performance_summary(cash(T, 1e-4); benchmark = S.(1e-2 .* sin.(1:252)),
+                                 constant = r)
+        @test py.tracking_error > 0 && isfinite(py.information_ratio)
+    end
+    # A small spread that the data hold keeps its number.
+    q = 1e-4 .+ 1e-9 .* sin.(1:250)
+    pq = performance_summary(q; benchmark = zeros(250))
+    @test pq.sharpe ≈ mean(q) / std(q) rtol = 1e-12
+    @test pq.information_ratio ≈ pq.sharpe
+    @test isfinite(pq.sharpe_stderr)
+end
+
+@testset "#3071: the keyword `constant` names the rule of a constant series" begin
+    count = EntryCountRoundOff()
+    cash(T, g) = (p = T.(100 .* (1 + big(g)) .^ (0:252)); p[2:end] ./ p[1:(end - 1)] .- 1)
+    for T in (Float64, Float32)
+        # A book of 11 in one cash account and of -10 in another multiplies the round-off of
+        # each, so its spread is above the bound of one price ratio.
+        a, b = T(11) .* cash(T, 1e-4), T(10) .* cash(T, 2e-4)
+        h = a .- b
+        ps = performance_summary(h)
+        @test ps.ann_volatility ≈ std(h) && isfinite(ps.sharpe)
+        pc = performance_summary(h; constant = count)
+        @test iszero(pc.ann_volatility) && isnan(pc.sharpe) && isnan(pc.sharpe_stderr)
+        @test pc.ann_return ≈ ps.ann_return
+        # The excess over a benchmark reads the rule too.
+        @test isfinite(performance_summary(a; benchmark = b).information_ratio)
+        pe = performance_summary(a; benchmark = b, constant = count)
+        @test iszero(pe.tracking_error) && isnan(pe.information_ratio)
+        # Every series of a vector of candidates reads the one rule of the call.
+        pv = performance_summary([h, a .+ b]; constant = count)
+        @test all(iszero, pv.ann_volatility)
+        # The summary records the rule, for one entry and for many.
+        @test ps.constant === PriceRatioRoundOff() && pc.constant === pv.constant === count
+        @test all(>(0), performance_summary([h, a .+ b]).ann_volatility)
+        # The weights route forms the same book.
+        X = [cash(T, 1e-4) cash(T, 2e-4)]
+        w = T[11, -10]
+        @test performance_summary(w, X).ann_volatility > 0
+        @test iszero(performance_summary(w, X; constant = count).ann_volatility)
+    end
+    @test_throws TypeError performance_summary([0.01, 0.02]; constant = nothing)
+end
+
 @testset "performance_summary: a guarded statistic keeps the number type of the series" begin
     # #1193. A guard's `NaN` must take the number type its finite branch lands in. A bare
     # `NaN` literal is `Float64`, so a `Float32` series came back with a `Float64` Sortino,
@@ -985,6 +1072,7 @@ end
     @test df.name == ["a", "b"] && df.n_periods == [60, 30] && df.mdd == ps.risk.mdd
     @test metadata(df, "ppy") == 12 && metadata(df, "rf") == 0.001
     @test metadata(df, "alpha") == 0.05 && metadata(df, "compound") == false
+    @test metadata(df, "constant") === ps.constant === PriceRatioRoundOff()
     one = DataFrame(performance_summary(ret))
     @test size(one) == (1, 23)
     @test one.sharpe == [performance_summary(ret).sharpe]
@@ -1081,6 +1169,11 @@ end
     @test_throws DomainError rebuilt(one, :alpha, 1.5)
     @test_throws DomainError rebuilt(one, :ppy, 0)
     @test_throws DomainError rebuilt(one, :rf, Inf)
+    @test_throws TypeError rebuilt(one, :constant, nothing)
+    @test_throws UndefKeywordError PerformanceSummaryResult(;
+                                                            (k => v
+                                                             for (k, v) in fields(one)
+                                                             if k !== :constant)...)
     # `risk` has the names of `measures`, and `measures` holds risk measures.
     @test_throws ArgumentError rebuilt(one, :risk, (; x = 1.0))
     @test_throws ArgumentError rebuilt(one, :measures, (; mdd = 1.0))
@@ -1101,9 +1194,12 @@ end
     opts = PO.SummaryOptions(; ppy = 12, measures = [:mdd => MaximumDrawdown()])
     @test opts.ppy == 12 && opts.alpha == 0.05 && !opts.compound && opts.rf == 0
     @test keys(opts.measures) == (:mdd,)
-    @test_throws DomainError PO.SummaryOptions(12, 0.05, false, NaN, (;))
-    @test_throws DomainError PO.SummaryOptions(-1, 0.05, false, 0, (;))
-    @test_throws DomainError PO.SummaryOptions(12, 1.1, false, 0, (;))
+    @test opts.constant === PriceRatioRoundOff()
+    @test_throws DomainError PO.SummaryOptions(12, 0.05, false, NaN, (;),
+                                               PriceRatioRoundOff())
+    @test_throws DomainError PO.SummaryOptions(-1, 0.05, false, 0, (;),
+                                               PriceRatioRoundOff())
+    @test_throws DomainError PO.SummaryOptions(12, 1.1, false, 0, (;), PriceRatioRoundOff())
 
     # One record for the weight statistics, and its mean over many weight vectors.
     ws = PO.weight_statistics([0.65, 0.65, -0.3])

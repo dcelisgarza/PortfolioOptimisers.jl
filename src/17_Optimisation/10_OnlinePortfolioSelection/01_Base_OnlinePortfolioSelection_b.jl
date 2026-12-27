@@ -202,7 +202,7 @@ end
 
 Walks the rule tree for the schedules in the optimisers that the rules hold.
 
-A rule is static, but the leader of a [`FollowTheLeader`](@ref) is an optimiser, and a field of the leader can hold a [`TimeDependent`](@ref). The leader solves at each step of the head, and its `optimise` resets every schedule to its fold-less value first. So the fold loop of the head must resolve these schedules at the fold, before the step reads the leader. The [`OnlinePortfolioSelection`](@ref) methods of the three verbs call these methods on `alg`, as a JuMP head calls them on its inner [`JuMPOptimiser`](@ref).
+A rule is static, but the leader of a [`FollowTheLeader`](@ref) is an optimiser, and a field of the leader can hold a [`TimeDependent`](@ref). The leader solves at each step of the head, and its `optimise` resets every schedule to its fold-less value first. So the fold loop of the head must resolve these schedules at the fold, before the step reads the leader. The online arm does so through [`resolve_slot_schedules`](@ref), because its step is not in the fit of the fold. The [`OnlinePortfolioSelection`](@ref) methods of the three verbs call these methods on `alg`, as a JuMP head calls them on its inner [`JuMPOptimiser`](@ref).
 
 The walk reads the fields of [`rule_tree_fields`](@ref). A field that holds a rule or a vector of rules recurses, and a field that holds an optimiser takes the method of the optimiser. A rule that holds no schedule answers `false`, checks nothing, and comes back as the same object, so the head is not rebuilt for it. The leader has no inner fold loop, so the head's loop is the nearest loop of each schedule in it, and the walk passes `all_binds` on unchanged. The fold-less value needs no walk, because each leader resets its own schedules in its own `optimise`.
 
@@ -238,7 +238,7 @@ The update of a vector of rules returns `v` unchanged when no rule in it holds a
 
   - [`rule_tree_fields`](@ref)
   - [`OnlinePortfolioSelection`](@ref)
-  - [`online_step_fold`](@ref)
+  - [`resolve_slot_schedules`](@ref)
   - [`TimeDependent`](@ref)
 """
 function is_time_dependent(alg::AbstractOnlinePortfolioSelectionAlgorithm)
@@ -283,6 +283,96 @@ function update_time_dependent_estimator(v::AbstractVector{<:AbstractOnlinePortf
         return v
     end
     return map(alg -> update_time_dependent_estimator(alg, ctx, all_binds), v)
+end
+"""
+    step_schedule_fields(x)
+    step_schedule_fields(alg::AbstractOnlinePortfolioSelectionAlgorithm)
+    step_schedule_fields(opt::OnlinePortfolioSelection)
+
+Returns the names of the fields of `x` in which a schedule is a Step Schedule of an [`OnlinePortfolioSelection`](@ref) head.
+
+The first method returns the fields of [`time_dependent_candidate_fields`](@ref), which the batch fold loop walks. A rule adds the fields of [`rule_tree_fields`](@ref), because a leader is an optimiser and the batch loop walks it apart. The head adds its rule `alg`, and it leaves out `fees` and `fb`. The recursion reads no fee, and the fallback steps apart, see [`step_fallback`](@ref).
+
+# Related
+
+  - [`resolve_slot_schedules`](@ref)
+  - [`OnlinePortfolioSelection`](@ref)
+"""
+function step_schedule_fields(x)
+    return time_dependent_candidate_fields(x)
+end
+function step_schedule_fields(alg::AbstractOnlinePortfolioSelectionAlgorithm)
+    fns = time_dependent_candidate_fields(alg)
+    return (fns..., filter(f -> !(f in fns), rule_tree_fields(alg))...)
+end
+"""
+    resolve_slot_schedules(f, td::TimeDependent) -> (x′, entries)
+    resolve_slot_schedules(f, lead::AbstractOptimisationEstimator) -> (lead′, entries)
+    resolve_slot_schedules(f, x::NestedScheduleHolder) -> (x′, entries)
+    resolve_slot_schedules(f, v::AbstractVector) -> (v′, entries)
+    resolve_slot_schedules(f, x) -> (x, ())
+
+Replaces each schedule in a field that the step of an [`OnlinePortfolioSelection`](@ref) reads, at any depth, with its value under `f`.
+
+The recursion reads its Allocation Set and its rule at every row. A schedule at any depth in them is thus a Step Schedule. The prior of a [`ProgrammeAllocationSet`](@ref), the forecaster of a rule and a leader are such places. The walk reaches every schedule that a batch fold resolves there. Fold `i` then steps under the configuration of the batch fold `i`.
+
+The walk calls `f` on the schedule itself, and the entry is the value that the user gave. A schedule that repeats an entry over consecutive folds thus keeps the state, by the `===` rule of [`swap_step_schedules`](@ref). A leader is one entry, whatever fields of it hold a schedule. A leader whose resolution builds a new array at each fold is another entry at each fold. The loop then runs the recursion again at each fold, which costs time and does not change a weight.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. A [`TimeDependent`](@ref): take its value with [`resolve_schedule_value`](@ref), and go on in the value. An entry can hold schedules of its own.
+ 2. An optimiser, which is a leader: when it holds a schedule, call `f` on the function schedule that resolves the whole leader with [`update_time_dependent_estimator`](@ref). When the answer is itself a schedule, keep the leader as it is.
+ 3. Another [`NestedScheduleHolder`](@ref), such as a set, a rule or a prior: resolve each field of [`step_schedule_fields`](@ref), and rebuild the holder with [`rebuild_step_estimator`](@ref).
+ 4. A vector: resolve each element.
+ 5. Any other value: return it and no entry.
+
+A value with no schedule in it comes back as it is.
+
+# Arguments
+
+  - `f`: The function that gives the value of one schedule, as [`resolve_step_schedules`](@ref) takes it.
+  - `td`, `lead`, `x`, `v`: The value of the field.
+
+# Returns
+
+  - The value, with the entries in place.
+  - `entries::Tuple`: The entries, in the order of the walk.
+
+# Related
+
+  - [`resolve_step_schedules`](@ref)
+  - [`step_schedule_fields`](@ref)
+  - [`resolve_schedule_slot`](@ref)
+  - [`OnlinePortfolioSelection`](@ref)
+"""
+function resolve_slot_schedules(f, td::TimeDependent)
+    return resolve_schedule_value(resolve_slot_schedules, f, td)
+end
+function resolve_slot_schedules(f, lead::AbstractOptimisationEstimator)
+    if !is_time_dependent(lead)
+        return lead, ()
+    end
+    val = f(TimeDependent(ctx -> update_time_dependent_estimator(lead, ctx)))
+    return isa(val, TimeDependent) ? (lead, (val,)) : (val, (val,))
+end
+function resolve_slot_schedules(f, x::NestedScheduleHolder)
+    fns = step_schedule_fields(x)
+    resolved = map(g -> resolve_slot_schedules(f, time_dependent_slot(x, g)), fns)
+    entries = reduce((a, b) -> (a..., b...), map(last, resolved); init = ())
+    if isempty(entries)
+        return x, ()
+    end
+    return rebuild_step_estimator(f, x, NamedTuple{fns}(map(first, resolved))), entries
+end
+function resolve_slot_schedules(f, v::AbstractVector)
+    resolved = [resolve_slot_schedules(f, x) for x in v]
+    entries = mapreduce(last, (a, b) -> (a..., b...), resolved; init = ())
+    return isempty(entries) ? (v, ()) : (map(first, resolved), entries)
+end
+function resolve_slot_schedules(::Any, x)
+    return x, ()
 end
 """
     rule_state_view(st::Nothing, i, args...)
@@ -392,7 +482,8 @@ $(DocStringExtensions.FIELDS)
         pnl::Option{<:AssetPanel} = nothing,
         amsk::Option{<:AbstractVector{<:Bool}} = nothing,
         ts::Option{<:AbstractVector} = nothing,
-        hold::Option{<:HeldStep} = nothing
+        hold::Option{<:HeldStep} = nothing,
+        fbr::Option{<:ReturnsBufferState} = nothing
     ) -> OnlinePortfolioSelectionState
 
 Keywords correspond to the struct's fields.
@@ -407,10 +498,10 @@ Keywords correspond to the struct's fields.
 
 `OnlinePortfolioSelectionState` defines its own [`port_opt_view`](@ref) method rather than deriving one from field tags.
 
-  - The method passes `args...` to the view of the state of the rule and to the view of the rows buffer.
+  - The method passes `args...` to the view of the state of the rule and to the views of the two rows buffers.
   - `w` is sliced and renormalised through [`renormalised_view`](@ref), as a copy. The recursion keeps the full `w`.
   - `st` goes to the view of the state of the rule through [`rule_state_view`](@ref).
-  - `X`, `nx`, `pnl` and `amsk` are sliced along the asset axis.
+  - `X`, `fbr`, `nx`, `pnl` and `amsk` are sliced along the asset axis.
   - `nb` is sliced along the asset axis when it holds one name per asset, which is the names of a matrix benchmark. A single name is that of a vector benchmark, which every asset shares, so it is copied.
   - `n`, `ts` and `hold` pass through, and `ts` is copied.
 
@@ -463,13 +554,18 @@ Keywords correspond to the struct's fields.
     The [`HeldStep`](@ref) record of the last folded row when the step held a projection of that row, or `nothing` when every projection of it met the budget. The return code of the Recursion Result carries it.
     """
     hold
+    """
+    Every folded row, for a fallback `fb` that holds a Step Schedule, see [`holds_step_schedule`](@ref). It is a [`ReturnsBufferState`](@ref) with no cap, and no rule reads it. It is `nothing` for every other fallback.
+    """
+    fbr
     function OnlinePortfolioSelectionState(n::Integer, w::AbstractVector, st,
                                            X::Option{<:ReturnsBufferState},
                                            nx::Option{<:VecStr}, nb::Option{<:VecStr},
                                            pnl::Option{<:AssetPanel},
                                            amsk::Option{<:AbstractVector{<:Bool}},
                                            ts::Option{<:AbstractVector},
-                                           hold::Option{<:HeldStep})
+                                           hold::Option{<:HeldStep},
+                                           fbr::Option{<:ReturnsBufferState})
         assert_nonneg(n, :n)
         if !isnothing(nx)
             @argcheck(length(nx) == length(w),
@@ -484,8 +580,14 @@ Keywords correspond to the struct's fields.
                       ArgumentError("an OnlinePortfolioSelectionState pins a static Asset Panel and never a time-varying one: the masks of a time-varying panel are per-observation, so the state keeps the mask of the last row in `amsk` and the rest beside the rows."))
         end
         return new{typeof(n), typeof(w), typeof(st), typeof(X), typeof(nx), typeof(nb),
-                   typeof(pnl), typeof(amsk), typeof(ts), typeof(hold)}(n, w, st, X, nx, nb,
-                                                                        pnl, amsk, ts, hold)
+                   typeof(pnl), typeof(amsk), typeof(ts), typeof(hold), typeof(fbr)}(n, w,
+                                                                                     st, X,
+                                                                                     nx, nb,
+                                                                                     pnl,
+                                                                                     amsk,
+                                                                                     ts,
+                                                                                     hold,
+                                                                                     fbr)
     end
 end
 function OnlinePortfolioSelectionState(; n::Integer = 0, w::AbstractVector, st = nothing,
@@ -495,8 +597,9 @@ function OnlinePortfolioSelectionState(; n::Integer = 0, w::AbstractVector, st =
                                        pnl::Option{<:AssetPanel} = nothing,
                                        amsk::Option{<:AbstractVector{<:Bool}} = nothing,
                                        ts::Option{<:AbstractVector} = nothing,
-                                       hold::Option{<:HeldStep} = nothing)::OnlinePortfolioSelectionState
-    return OnlinePortfolioSelectionState(n, w, st, X, nx, nb, pnl, amsk, ts, hold)
+                                       hold::Option{<:HeldStep} = nothing,
+                                       fbr::Option{<:ReturnsBufferState} = nothing)::OnlinePortfolioSelectionState
+    return OnlinePortfolioSelectionState(n, w, st, X, nx, nb, pnl, amsk, ts, hold, fbr)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -522,7 +625,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Copies an [`OnlinePortfolioSelectionState`](@ref) so that the copy shares no array with the original.
 
-The method calls `copy` on `w`, `st`, `X`, `nx`, `nb`, `amsk` and `ts`. The state of the rule and the rows buffer copy their own arrays through their `Base.copy` methods. `n`, `pnl` and `hold` pass through unchanged.
+The method calls `copy` on `w`, `st`, `X`, `nx`, `nb`, `amsk`, `ts` and `fbr`. The state of the rule and the rows buffers copy their own arrays through their `Base.copy` methods. `n`, `pnl` and `hold` pass through unchanged.
 
 # Related
 
@@ -534,14 +637,14 @@ function Base.copy(x::OnlinePortfolioSelectionState)
                                          X = copy_column(x.X), nx = copy_column(x.nx),
                                          nb = copy_column(x.nb), pnl = x.pnl,
                                          amsk = copy_column(x.amsk), ts = copy_column(x.ts),
-                                         hold = x.hold)
+                                         hold = x.hold, fbr = copy_column(x.fbr))
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
 Slices an [`OnlinePortfolioSelectionState`](@ref) to the selected assets, giving the state of the same observations over those assets.
 
-The method slices `w` and renormalises it. It sends the state of the rule to its own view through [`rule_state_view`](@ref), and the rows buffer to the view of [`ReturnsBufferState`](@ref). It slices the names, the panel and the mask, and the benchmark names when there is one name per asset. It keeps the count, the timestamps and the hold record. The view is a copy for `optimise(opt)` with no data, and the recursion keeps the full `w`.
+The method slices `w` and renormalises it. It sends the state of the rule to its own view through [`rule_state_view`](@ref), and each rows buffer to the view of [`ReturnsBufferState`](@ref). It slices the names, the panel and the mask, and the benchmark names when there is one name per asset. It keeps the count, the timestamps and the hold record. The view is a copy for `optimise(opt)` with no data, and the recursion keeps the full `w`.
 
 # Arguments
 
@@ -570,7 +673,8 @@ function port_opt_view(x::OnlinePortfolioSelectionState, i, args...)
                                              nothing_scalar_array_view(x.nb, i)
                                          end, pnl = port_opt_view(x.pnl, i),
                                          amsk = nothing_scalar_array_view(x.amsk, i),
-                                         ts = copy_column(x.ts), hold = x.hold)
+                                         ts = copy_column(x.ts), hold = x.hold,
+                                         fbr = port_opt_view(x.fbr, i, args...))
 end
 """
     renormalised_view(w::Nothing, i)

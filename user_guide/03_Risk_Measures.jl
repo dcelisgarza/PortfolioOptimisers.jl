@@ -389,7 +389,9 @@ In an optimiser, `alg2` picks how the model writes ``\bar{D}``, which is an orde
 average of the returns. [`SortingNetworkOrderedWeightsArray`](@ref) is the default,
 [`ExactOrderedWeightsArray`](@ref) is the assignment form, and
 [`InequalityBrownianDistanceVariance`](@ref) and [`NormOneConeBrownianDistanceVariance`](@ref) write one
-variable for each pair of days. All four state the same problem. The
+variable for each pair of days. All four state the same problem. A prior with observation weights that
+differ, such as an [`EntropyPoolingPrior`](@ref), needs one of the last three, because the place of a
+return in the sorted sample does not give its weight. The
 [Brownian distance example](@ref example-browniandistancevariance-and-varianceskewkurtosis)
 compares them.
 

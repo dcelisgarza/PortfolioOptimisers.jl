@@ -31,6 +31,7 @@ non_investable_names
 record_non_investable_drop!
 record_group_shed!
 announce_non_investable
+universe_axis
 counterpart_axis_names
 shed_departed_members
 ```
