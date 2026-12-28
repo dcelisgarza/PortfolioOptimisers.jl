@@ -45,6 +45,11 @@ processed(ce) = PortfolioOptimisersCovariance(; ce = ce)
 # The variances of the first are those of its inner estimator, and the second fits its own.
 lasso(ce) = GraphicalLassoCovariance(; ce = ce)
 fulllasso(ce) = GraphicalLassoCovariance(; ce = ce, penalty = FullMatrixPenalty())
+thresholded(ce) = ThresholdedCovariance(; ce = ce, t = 0.1)
+function blocks(ce)
+    return BlockDiagonalCovariance(; ce = ce, links = CorrelationLinks(; t = 0.25),
+                                   weak = nothing)
+end
 
 const EW = ExpWeightedCovariance(; min_obs = 5)
 const PRE = ExpWeightedCovariance(; min_obs = 5, centring = PreCentred())
@@ -96,9 +101,11 @@ end
 const ALL = (AWARE..., PLAIN)
 const WRAPPERS = ((processed, false, ALL), (correlation, false, ALL),
                   (geodesic, false, ALL), (windowed, true, ALL), (lasso, false, ALL),
-                  (fulllasso, false, (EW, PLAIN)), (lasso ∘ windowed, true, (EW, PLAIN)),
+                  (thresholded, false, ALL), (fulllasso, false, (EW, PLAIN)),
+                  (lasso ∘ windowed, true, (EW, PLAIN)),
                   (processed ∘ windowed, true, (EW, PLAIN)),
                   (geodesic ∘ windowed, true, (EW, PLAIN)),
+                  (thresholded ∘ windowed, true, (EW, PLAIN)),
                   (windowed ∘ geodesic, true, (EW, PLAIN)),
                   (processed ∘ correlation ∘ windowed, true, (EW, PLAIN)))
 
@@ -141,7 +148,7 @@ end
 @testset "A row of a series whose window covers no asset is NaN through each wrapper" begin
     Z = copy(X)
     Z[1, :] .= NaN
-    for wrap in (geodesic, correlation, lasso, fulllasso)
+    for wrap in (geodesic, correlation, lasso, fulllasso, thresholded)
         ce = wrap(WindowedCovariance(; ce = PLAIN, window = 10))
         @test !PO.covers_an_asset(ce, Z[1:10, :], nothing)
         @test PO.covers_an_asset(ce, Z[1:11, :], nothing)
@@ -317,7 +324,7 @@ end
     # The fold: the state is in the inner estimator, and a seed window drops the first rows.
     for inner in (EW, PRE, POLICY, REGIME, PLAIN)
         ref = PO.forecast_location(partial_fit!(inner, X))
-        for wrap in (geodesic, lasso)
+        for wrap in (geodesic, lasso, thresholded)
             @test same(PO.forecast_location(partial_fit!(wrap(inner), X)), ref)
             @test_throws ArgumentError PO.forecast_location(wrap(inner))
         end
@@ -377,17 +384,26 @@ end
         @test same(cov(ce, turned(X); dims = 2), ref)
         @test same(cor(ce, turned(X); dims = 2), cor(ce, X))
         @test same(cov(processed(inner), turned(X); dims = 2), cov(processed(PLAIN), X))
+        @test same(cov(thresholded(inner), X), cov(thresholded(PLAIN), X))
+        @test same(cov(thresholded(inner), turned(X); dims = 2), cov(thresholded(PLAIN), X))
     end
     # The panel route names `dims = 1` for the sample that it turned.
     ce = geodesic(DeafCov())
     @test same(cov(ce, X, PNL), ref)
     @test same(cov(ce, turned(X), PNL; dims = 2), ref)
+    for wrap in (thresholded, blocks), verb in (cov, cor)
+        @test same(verb(wrap(DeafCov()), turned(X), PNL; dims = 2), verb(wrap(PLAIN), X))
+    end
+    bl = covariance_blocks(blocks(PLAIN), X)
+    @test bl == [1, 1, 2, 2]
+    @test covariance_blocks(blocks(DeafCov()), turned(X), PNL; dims = 2) == bl
     @test size(cov(ce, turned(X_IN), PNL; dims = 2)) == (N, N)
 end
 
 @testset "A series with no panel reads the gaps as a series with one" begin
     for inner in (windowed(PLAIN), windowed(EW), EW, PLAIN), Z in (X, X_OUT, X_IN)
-        for wrap in (identity, geodesic, correlation, processed, lasso, fulllasso)
+        for wrap in
+            (identity, geodesic, correlation, processed, lasso, fulllasso, thresholded)
             ce = wrap(inner)
             vs = PO.variance_series(ce, Z, nothing)
             @test same(vs, PO.variance_series(ce, Z, PNL))
@@ -483,7 +499,7 @@ end
 end
 
 @testset "The other questions that a wrapper passes to its inner estimator" begin
-    for wrap in (processed, correlation, geodesic, lasso, fulllasso)
+    for wrap in (processed, correlation, geodesic, lasso, fulllasso, thresholded)
         @test PO.coverage_floor(wrap(Covariance(;
                                                 cvg = CoveragePolicy(; min_coverage = 0.4)))) ==
               0.4
@@ -516,7 +532,7 @@ end
         @test occursin("needs", PO.fit_rows_message(ce, X[1:3, 1:3]))
     end
     # The refusal of a correlation holds at each depth.
-    for wrap in (processed, geodesic, windowed, lasso, geodesic ∘ windowed,
+    for wrap in (processed, geodesic, windowed, lasso, thresholded, geodesic ∘ windowed,
                  x -> Covariance(; ce = GeneralCovariance(; ce = x)))
         @test PO.fits_correlation(wrap(correlation(EW))) && !PO.fits_correlation(wrap(EW))
         @test_throws "PortfolioOptimisers.fits_correlation" ExpWeightedResidualVolatility(;
@@ -534,7 +550,7 @@ end
     @test isnothing(PO.coverage_floor(windowed(POLICY)))
     me = MedianExpectedReturns()
     w = pweights(range(0.5, 1.5; length = T))
-    for wrap in (geodesic, lasso)
+    for wrap in (geodesic, lasso, thresholded)
         @test PO.standardisation_mean(wrap(Covariance(; me = me)), nothing) === me
         @test PO.standardisation_mean(wrap(EW), w).w === w
     end
@@ -551,7 +567,7 @@ const KEEP = [1, 2, 4]
     rows = (2, 39, 40, 49, 50, T)
     for ce in
         (implied(PLAIN), Covariance(; ce = implied(PLAIN)), processed(implied(PLAIN)),
-         lasso(implied(PLAIN)), fulllasso(implied(PLAIN))),
+         lasso(implied(PLAIN)), fulllasso(implied(PLAIN)), thresholded(implied(PLAIN))),
         ivpa in (1.1, [1.1, 1.2, 1.3, 1.4])
 
         vs = PO.variance_series(ce, X_IN, PNL; iv = IVG, ivpa = ivpa)
@@ -591,7 +607,8 @@ end
     for cut in (longer, shorter)
         iv, A = cut(IV), cut(AMSK)
         for ce in (implied(PLAIN), windowed(implied(PLAIN)), geodesic(implied(PLAIN)),
-                   processed(implied(PLAIN)), lasso(implied(PLAIN)), fulllasso(implied(PLAIN)))
+                   processed(implied(PLAIN)), lasso(implied(PLAIN)), fulllasso(implied(PLAIN)),
+                   thresholded(implied(PLAIN)))
             @test_throws DimensionMismatch PO.variance_series(ce, X; kw(iv)...)
             @test_throws DimensionMismatch PO.variance_series(ce, X, PNL; kw(iv)...)
             @test_throws DimensionMismatch PO.variance_series(ce, turned(X), PNL; dims = 2,
@@ -739,8 +756,8 @@ end
     kw = (; iv = IV, ivpa = 1.1)
     kl = (; iv = IV[:, live], ivpa = 1.1)
     for ce in (implied(PLAIN), processed(implied(PLAIN)), geodesic(implied(PLAIN)),
-               windowed(implied(PLAIN)), lasso(implied(PLAIN)), fulllasso(implied(PLAIN))),
-        a in ((), (PNL,))
+               windowed(implied(PLAIN)), lasso(implied(PLAIN)), fulllasso(implied(PLAIN)),
+               thresholded(implied(PLAIN))), a in ((), (PNL,))
 
         C = cov(ce, Z, a...; kw...)
         @test all(isnan, C[2, :]) && all(isnan, C[:, 2])

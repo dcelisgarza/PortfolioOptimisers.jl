@@ -207,7 +207,7 @@ Each verb of a [`BlockDiagonalCovariance`](@ref) calls it with the covariance of
   - $(arg_dict[:pnl_moment])
   - $(arg_dict[:dims])
   - `active_mask`: Active mask of the size of `X`, or `nothing`.
-  - `groups`: Codes of the Known Groups, or `nothing`.
+  - `groups`: Codes of the Known Groups, resolved [`KnownGroups`](@ref) with the observations on the rows, or `nothing`.
   - `kwargs...`: The other keywords of the call.
 
 # Validation
@@ -229,7 +229,7 @@ Each verb of a [`BlockDiagonalCovariance`](@ref) calls it with the covariance of
 function block_diagonal!(ce::BlockDiagonalCovariance, sigma::MatNum, X::MatNum,
                          pnl::Option{<:AssetPanel}; dims::Int = 1,
                          active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
-                         groups::Option{<:AbstractVecOrMat{<:Integer}} = nothing, kwargs...)
+                         groups::Option{<:IntCodes_KnownGroups} = nothing, kwargs...)
     Xo = dims_oriented(dims, X)
     amsk = fit_active_mask(active_mask, pnl, size(Xo), dims)
     codes = isa(groups, AbstractMatrix) ? dims_oriented(dims, groups) : groups
@@ -309,7 +309,7 @@ The labels are read over the whole sample and then cut. A window of the inner es
 # Arguments
 
   - `ce`: The block estimator.
-  - `codes`: Codes of the Known Groups with the observations on the rows, or `nothing`.
+  - `codes`: Codes of the Known Groups or resolved [`KnownGroups`](@ref), with the observations on the rows, or `nothing`.
   - `pnl`: The Asset Panel of the returns, or `nothing`.
   - `amsk`: The active mask of the fit, from [`fit_active_mask`](@ref), or `nothing`.
   - `T`: Number of observations.
@@ -327,8 +327,7 @@ The labels are read over the whole sample and then cut. A window of the inner es
   - [`known_groups`](@ref)
   - [`block_diagonal!`](@ref)
 """
-function block_frame(ce::BlockDiagonalCovariance,
-                     codes::Option{<:AbstractVecOrMat{<:Integer}},
+function block_frame(ce::BlockDiagonalCovariance, codes::Option{<:IntCodes_KnownGroups},
                      pnl::Option{<:AssetPanel}, amsk::Option{<:AbstractMatrix{<:Bool}},
                      T::Integer, N::Integer)
     inner, rows = refit_estimator(library_covariance_estimator(ce.ce), 1:T,
@@ -548,7 +547,7 @@ Compute the block-diagonal covariance of the returns.
 
 # Algorithm
 
- 1. Compute the covariance of `ce.ce` over the same returns, with the panel when the call has one. With no panel, the call turns the returns and the keywords to `observations × assets` and names no `dims`. `ce.ce` can then be an estimator whose `cov` takes the matrix alone.
+ 1. Compute the covariance of `ce.ce` over the same returns, with the panel when the call has one. The call turns the returns and the keywords to `observations × assets` first. With no panel it names no `dims`, so `ce.ce` can be an estimator whose `cov` takes the matrix alone.
  2. Reduce it to its blocks with [`block_diagonal!`](@ref).
 
 # Arguments
@@ -600,8 +599,9 @@ end
 function Statistics.cov(ce::BlockDiagonalCovariance, X::MatNum, pnl::Option{<:AssetPanel};
                         dims::Int = 1,
                         groups::Option{<:AbstractVecOrMat{<:Integer}} = nothing, kwargs...)
-    sigma = Matrix(Statistics.cov(library_covariance_estimator(ce.ce), X, pnl; dims = dims,
-                                  kwargs...))
+    sigma = Matrix(Statistics.cov(library_covariance_estimator(ce.ce),
+                                  dims_oriented(dims, X), pnl; dims = 1,
+                                  dims_oriented_keywords(dims; kwargs...)...))
     return first(block_diagonal!(ce, sigma, X, pnl; dims = dims, groups = groups,
                                  kwargs...))
 end
@@ -691,8 +691,9 @@ function covariance_blocks(ce::BlockDiagonalCovariance, X::MatNum,
                            pnl::Option{<:AssetPanel}; dims::Int = 1,
                            groups::Option{<:AbstractVecOrMat{<:Integer}} = nothing,
                            kwargs...)
-    sigma = Matrix(Statistics.cov(library_covariance_estimator(ce.ce), X, pnl; dims = dims,
-                                  kwargs...))
+    sigma = Matrix(Statistics.cov(library_covariance_estimator(ce.ce),
+                                  dims_oriented(dims, X), pnl; dims = 1,
+                                  dims_oriented_keywords(dims; kwargs...)...))
     return last(block_diagonal!(ce, sigma, X, pnl; dims = dims, groups = groups, kwargs...))
 end
 """

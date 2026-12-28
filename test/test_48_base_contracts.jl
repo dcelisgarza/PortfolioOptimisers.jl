@@ -1342,7 +1342,7 @@ end
     # the batch route, and the fold reads the same rows.
     for ce in (ExpWeightedCovariance(), RegimeAdjustedExpWeightedCovariance(),
                GeodesicShrinkageCovariance(; ce = ExpWeightedCovariance()),
-               GraphicalLassoCovariance(; ce = ExpWeightedCovariance())),
+               GraphicalLassoCovariance(; ce = ExpWeightedCovariance()), ThresholdedCovariance()),
         mp in (MatrixProcessing(), dn)
 
         pcb = PortfolioOptimisersCovariance(; ce = ce, mp = mp)
@@ -1428,7 +1428,8 @@ end
     for ce in
         (PortfolioOptimisersCovariance(; ce = PortfolioOptimisersCovariance(; ce = ew)),
          CorrelationCovariance(; ce = ew), GeodesicShrinkageCovariance(; ce = ew),
-         GraphicalLassoCovariance(; ce = ew), ImpliedVolatility(; ce = ew, ppy = 252))
+         ThresholdedCovariance(; ce = ew), GraphicalLassoCovariance(; ce = ew),
+         ImpliedVolatility(; ce = ew, ppy = 252))
         @test pe.effective_observation_count(ce, X) ≈ Tew
     end
     # The batch route denoises at the ratio of the count, and a weighted moment moves.

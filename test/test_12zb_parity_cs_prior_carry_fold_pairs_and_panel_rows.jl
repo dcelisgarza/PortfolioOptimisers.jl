@@ -366,18 +366,20 @@ end
             z = po.cross_sectional_standardised_residuals(e, [v;;], m, nothing)
             @test isequal(only(z), iszero(v) ? NaN : 0.0)
         end
-        # `sigma` reads the residuals under a threshold above zero alone. There the row of
+        # `sigma` reads the residuals under a covariance estimator in `ce` alone. There the row of
         # asset 1 of the idiosyncratic correlation moves. Measured: 6.4e-2 of the largest
         # entry of `sigma`.
-        ta = prior(CrossSectionalFactorPrior(; lcfg..., t = 0.5), lp)
-        tb = prior(CrossSectionalFactorPrior(; lcfg..., t = 0.5,
+        tc = ThresholdedCovariance(; ce = ExpWeightedCovariance(; centring = PreCentred()),
+                                   t = 0.5)
+        ta = prior(CrossSectionalFactorPrior(; lcfg..., ce = tc), lp)
+        tb = prior(CrossSectionalFactorPrior(; lcfg..., ce = tc,
                                              l1mask = UnmaskedLeverageOne()), lp)
         @test a.sigma == b.sigma
         @test relerr(ta.sigma, tb.sigma) > 1e-2
         # The carry fold masks the same rows, so it equals the batch fit under each rule.
         le = (0, 200, 201, 300)
-        for l1 in (MaskedLeverageOne(), UnmaskedLeverageOne()), t in (0.0, 0.5)
-            pe = CrossSectionalFactorPrior(; lcfg..., t = t, l1mask = l1)
+        for l1 in (MaskedLeverageOne(), UnmaskedLeverageOne()), ce in (nothing, tc)
+            pe = CrossSectionalFactorPrior(; lcfg..., ce = ce, l1mask = l1)
             for (k, x) in enumerate(stream(pe, lp, le))
                 @test x.pe.cache isa po.CrossSectionalCarryState
                 bk = batch(pe, k, lp, le)

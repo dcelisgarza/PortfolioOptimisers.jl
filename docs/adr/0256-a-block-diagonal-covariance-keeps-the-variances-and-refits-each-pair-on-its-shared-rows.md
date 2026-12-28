@@ -227,7 +227,7 @@ time doubles.
   Fields of each step too, and the refit reads the panel of the rows. A panel that does not change
   with time has no step, so the buffer skips it, and the keyword `groups` serves the read-out.
 
-## Amendment (2026-12-24)
+## Amendment (2026-12-24, #3036, #3065)
 
 Issue #3036 adds one correlation for each block, and issue #3065 the block average for an unfitted
 pair.
@@ -343,3 +343,13 @@ The two entries have near the same error from 5 rows, because the volatility is 
 unfitted pairs alone has the smaller error where the pairs of the block differ, and the mean at every pair
 where they are equal. In the block of 3 assets with groups, the shared entry is a little better than each
 mean, because the late asset has a correlation of 0.9 with one asset and of 0.4 with the other.
+
+## Amendment (2026-12-24, the slot of the Cross-Sectional Factor Prior)
+
+`BlockDiagonalCovariance` is a choice of the slot `ce` of the Cross-Sectional Factor Prior (ADR 0257).
+The prior fits the inner `ce`, completes it where a robust estimator leaves an asset out, and then takes
+the blocks and their correlations. It scales them by its own variances, so the variances of the inner
+`ce` do not reach the prior. Under an exponentially weighted variance estimator with
+`centring = PreCentred()` in `ve`, `warmup_variance_series` gives the variances that standardise the
+returns of the fit, which is the reader that point 9 was built for. The prior gives the Known Groups as
+resolved labels, so `block_diagonal!` takes a `KnownGroups` in `groups` beside the codes.

@@ -504,3 +504,14 @@ but the carry of a prior did not ask that of a member that it refits. The pin of
   at each step. In a `CrossSectionalFactorPrior` that the head fits again, the walk also refuses a window
   in `cre` or in a Descriptor, as `Online` does. That window belongs to one observation, so the first
   step of a prior still takes it, and `RollingWindow()` gives the same numbers.
+
+## Amendment (2026-12-24, the slot of the idiosyncratic correlations)
+
+[#3006](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/3006) removes the field `t` of the
+prior (ADR 0257), so the text above that names `th > 0` reads "a covariance estimator in `ce`". The
+default `ce = nothing` states no correlation, and it folds. A `ThresholdedCovariance` folds when its inner
+estimator does. A `BlockDiagonalCovariance` does not fold: the prior refits it over every row at the
+call with no data, and `FoldOnly()` refuses it. The state keeps every panel row when `ce` reads the
+labels of a Panel Field, because the last run of a label can start at any row. The first step refuses a
+seed window in a `ce` that does not fold, and `cross_sectional_correlation_folds` answers that question
+for it too.

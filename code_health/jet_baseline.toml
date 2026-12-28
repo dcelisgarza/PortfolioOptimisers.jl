@@ -238,6 +238,7 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/05_Moments/41_FittedCentre.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/42_ObservationLaw.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/43_WarmupVariance.jl" = { raw = 0, reviewed = 0 }
+"src/05_Moments/44_ThresholdedCovariance.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/45_GraphicalLasso/01_GraphicalLassoSolver.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/45_GraphicalLasso/02_GraphicalLassoCovariance.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/45_GraphicalLasso/03_GraphicalLassoCrossValidation.jl" = { raw = 0, reviewed = 0 }
@@ -762,6 +763,7 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/05_Moments/41_FittedCentre.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/42_ObservationLaw.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/43_WarmupVariance.jl" = { raw = 0, reviewed = 0 }
+"src/05_Moments/44_ThresholdedCovariance.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/45_GraphicalLasso/01_GraphicalLassoSolver.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/45_GraphicalLasso/02_GraphicalLassoCovariance.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/45_GraphicalLasso/03_GraphicalLassoCrossValidation.jl" = { raw = 0, reviewed = 0 }
@@ -1286,6 +1288,7 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/05_Moments/41_FittedCentre.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/42_ObservationLaw.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/43_WarmupVariance.jl" = { raw = 0, reviewed = 0 }
+"src/05_Moments/44_ThresholdedCovariance.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/45_GraphicalLasso/01_GraphicalLassoSolver.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/45_GraphicalLasso/02_GraphicalLassoCovariance.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/45_GraphicalLasso/03_GraphicalLassoCrossValidation.jl" = { raw = 0, reviewed = 0 }
@@ -1810,6 +1813,7 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/05_Moments/41_FittedCentre.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/42_ObservationLaw.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/43_WarmupVariance.jl" = { raw = 0, reviewed = 0 }
+"src/05_Moments/44_ThresholdedCovariance.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/45_GraphicalLasso/01_GraphicalLassoSolver.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/45_GraphicalLasso/02_GraphicalLassoCovariance.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/45_GraphicalLasso/03_GraphicalLassoCrossValidation.jl" = { raw = 0, reviewed = 0 }

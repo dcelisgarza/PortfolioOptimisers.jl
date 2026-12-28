@@ -444,6 +444,11 @@ function census_cases(rd::ReturnsResult)
                           factors = [factors;
                                      "industry" => OneHotExposure(; field = "industry",
                                                                   family = "industry")])),
+                ((:prior, :cross_sectional_known_groups),
+                 "CrossSectionalFactorPrior with the Known Groups of a Panel Field",
+                 r -> fit(r;
+                          ce = BlockDiagonalCovariance(; group = "industry",
+                                                       weak = nothing))),
                 ((:prior,), "EmpiricalPrior on a ReturnsResult",
                  r -> prior(EmpiricalPrior(), r)),
                 ((:IdiosyncraticReturnUnit,), "a fixed-weight forecast",

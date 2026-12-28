@@ -315,6 +315,7 @@ end
     reads_active_mask(ce::CorrelationCovariance) -> Bool
     reads_active_mask(ce::GeodesicShrinkageCovariance) -> Bool
     reads_active_mask(ce::BlockDiagonalCovariance) -> Bool
+    reads_active_mask(ce::ThresholdedCovariance) -> Bool
     reads_active_mask(ce::GraphicalLassoCovariance) -> Bool
     reads_active_mask(re::AbstractTimeSeriesRegressionEstimator) -> Bool
     reads_active_mask(re::Union{StepwiseRegression, DimensionReductionRegression,
@@ -565,6 +566,8 @@ end
                                                      <:MatrixProcessing{<:Any, <:Any, <:Any,
                                                                         Nothing}}, X::MatNum,
                    amsk::Option{<:AbstractMatrix{<:Bool}} = nothing)
+    variance_count(ve::ThresholdedCovariance, X::MatNum,
+                   amsk::Option{<:AbstractMatrix{<:Bool}} = nothing)
     variance_count(ve::GraphicalLassoCovariance{<:Any, <:Any, <:Any, <:Any,
                                                 <:OffDiagonalPenalty}, X::MatNum,
                    amsk::Option{<:AbstractMatrix{<:Bool}} = nothing)
@@ -610,6 +613,7 @@ On an unweighted sample of ``T`` observations, ``n_{i} = T``. Then ``m_{i}`` is 
  7. On [`ExpWeightedCovariance`](@ref) and [`RegimeAdjustedExpWeightedCovariance`](@ref), take the count of step 3 at the `decay` and the `centring` of the estimator. The diagonal of the covariance weights the squares as the matching variance estimator does. The regime multiplier of the covariance can differ from the one of [`RegimeAdjustedExpWeightedVariance`](@ref), and the count ignores it, as step 3 states.
  8. On a [`PortfolioOptimisersCovariance`](@ref) whose [`MatrixProcessing`](@ref) has an `alg` step that reads no value of the sample, as [`reads_sample_values`](@ref) states, return the count of its `ce`. `nothing` and the default [`LoGo`](@ref) are such steps. The repair, the denoising, the detoning and such a step act on the fitted matrix and drop no observation, so the variance rests on the observations that `ce` counts. An `alg` step that reads the values of the sample can give a matrix that does not rest on those observations, so the composite then states no count.
  9. On a [`GraphicalLassoCovariance`](@ref) with an [`OffDiagonalPenalty`](@ref), return the count of its `ce`, because the penalty leaves the variances as they are. Under another penalty the variance is not that sum of squares, so step 1 gives `nothing`.
+10. On a [`ThresholdedCovariance`](@ref), return the count of its `ce`, because the threshold and the repair leave the variances as they are.
 
 # Arguments
 
@@ -661,7 +665,8 @@ end
     restarts_history(ce::Union{GeneralCovariance, PortfolioOptimisersCovariance,
                                CorrelationCovariance, ImpliedVolatility}) -> Bool
     restarts_history(ce::Union{WindowedVariance, WindowedCovariance}) -> Bool
-    restarts_history(ce::Union{GeodesicShrinkageCovariance, GraphicalLassoCovariance}) -> Bool
+    restarts_history(ce::Union{GeodesicShrinkageCovariance, ThresholdedCovariance,
+                               GraphicalLassoCovariance}) -> Bool
     restarts_history(ce::BlockDiagonalCovariance) -> Bool
     restarts_history(cvg::Nothing) -> Bool
     restarts_history(cvg::CoveragePolicy) -> Bool
@@ -767,7 +772,7 @@ The method that Julia selects is the algorithm.
  3. On [`GerberIQCovariance`](@ref), return the count that the rule `ce.oc` states for the temporal weights of the decay, with one method for each form of `ce.oc`. The temporal weights are multiplied by the observation weights of the variance estimator. The keywords go to the centring, so a `mean` of the caller centres the returns that a rule of the decay reads. `ce.oc = nothing` gives the count of the observation weights, as in step 2.
  4. On [`ExpWeightedCovariance`](@ref), return the count of [`exp_weighted_covariance_count`](@ref) over the rows of `X`. On [`RegimeAdjustedExpWeightedCovariance`](@ref), do the same with the decay and the centring of its correlation. The denoising step processes the correlation, so it reads the count of the correlation.
  5. On [`WindowedCovariance`](@ref), [`WindowedExpectedReturns`](@ref), [`WindowedCoskewness`](@ref) and [`WindowedCokurtosis`](@ref), apply the window and the weights of the wrapper with [`windowed_preamble`](@ref). Then return the count of the inner estimator over the rows that the window keeps.
- 6. On [`PortfolioOptimisersCovariance`](@ref), [`CorrelationCovariance`](@ref), [`GeodesicShrinkageCovariance`](@ref), [`GraphicalLassoCovariance`](@ref) and [`ImpliedVolatility`](@ref), return the count of the inner estimator, because these estimators pass `X` to it without change. [`ExcessExpectedReturns`](@ref) and [`ShrunkExpectedReturns`](@ref) return the count of their mean estimator `me.me`, and [`EquilibriumExpectedReturns`](@ref), [`StandardDeviationExpectedReturns`](@ref) and [`VarianceExpectedReturns`](@ref) return the count of their covariance estimator `me.ce`. [`RobustExpectedReturns`](@ref) does the same, and reads the count of `me.ce.me` when that estimator fixes the location of the fit. [`PriorExpectedReturns`](@ref) fits its prior, and returns the count of the mean of the prior result from [`moment_observation_count`](@ref). The form with no data reads the folded prior.
+ 6. On [`PortfolioOptimisersCovariance`](@ref), [`CorrelationCovariance`](@ref), [`GeodesicShrinkageCovariance`](@ref), [`ThresholdedCovariance`](@ref), [`GraphicalLassoCovariance`](@ref) and [`ImpliedVolatility`](@ref), return the count of the inner estimator, because these estimators pass `X` to it without change. [`ExcessExpectedReturns`](@ref) and [`ShrunkExpectedReturns`](@ref) return the count of their mean estimator `me.me`, and [`EquilibriumExpectedReturns`](@ref), [`StandardDeviationExpectedReturns`](@ref) and [`VarianceExpectedReturns`](@ref) return the count of their covariance estimator `me.ce`. [`RobustExpectedReturns`](@ref) does the same, and reads the count of `me.ce.me` when that estimator fixes the location of the fit. [`PriorExpectedReturns`](@ref) fits its prior, and returns the count of the mean of the prior result from [`moment_observation_count`](@ref). The form with no data reads the folded prior.
  7. With no data, read the state of `ce`, and return the count of the state. A composite that keeps no state of its own reads its inner estimator, as [`observation_count`](@ref) does. A windowed estimator under a [`SeedWindow`](@ref) reads its inner estimator too. The two exponentially weighted states return the count of step 4 over the folded rows.
 
 # Arguments

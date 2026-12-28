@@ -3,7 +3,9 @@ $(DocStringExtensions.TYPEDEF)
 
 Carries the carry fold of a Cross-Sectional Factor Prior between two online steps.
 
-A [`CrossSectionalFactorPrior`](@ref) with no `cache` seeds this state at its first [`partial_fit!`](@ref), as the carry of [`EmpiricalPrior`](@ref) seeds a [`PriorCarryState`](@ref). The state applies the rule of the carry fold: it folds what folds and refits the rest. A new observation changes no past Factor Exposure, no past regression and no past idiosyncratic variance, so a step computes them for the new observations alone. The idiosyncratic variance and the factor prior fold exactly. So does the idiosyncratic correlation under `t > 0` when its `ce` folds, as [`supports_partial_fit`](@ref) answers. The Return Forecast, and a `ce` that does not fold, refit at the call with no data from the carried rows. A Return Forecast that computes its history one observation at a time, as [`folds_forecast_rows`](@ref) answers, folds too: the state carries its Descriptor scores and its rows, and a step computes the rows of its new observations alone.
+A [`CrossSectionalFactorPrior`](@ref) with no `cache` seeds this state at its first [`partial_fit!`](@ref), as the carry of [`EmpiricalPrior`](@ref) seeds a [`PriorCarryState`](@ref). The state applies the rule of the carry fold: it folds what folds and refits the rest. A new observation changes no past Factor Exposure, no past regression and no past idiosyncratic variance, so a step computes them for the new observations alone. The idiosyncratic variance and the factor prior fold exactly.
+
+The idiosyncratic correlation folds too when [`cross_sectional_correlation_folds`](@ref) answers `true` for its `ce`. The Return Forecast, and a `ce` that does not fold, refit at the call with no data from the carried rows. A Return Forecast that computes its history one observation at a time, as [`folds_forecast_rows`](@ref) answers, folds too: the state carries its Descriptor scores and its rows, and a step computes the rows of its new observations alone.
 
 Two choices read every fitted observation: the automatic dropped member of a Factor Family under a [`BatchChoice`](@ref), and the mark of the Empty Factors. A step that moves the dropped member solves no observation of full rank again: [`cross_sectional_fold_move`](@ref) selects the columns of the raw factor returns that the new member keeps, and folds the factor prior again over them. That fold reads every fitted factor return, so its cost grows with the stream. The move solves each rank-deficient observation again with [`cross_sectional_move_solve`](@ref): an observation with an Unseen Member under [`SolvedUnseenMember`](@ref), or one with a dependent factor set. Under a [`CrossSectionalTargetRegression`](@ref) whose target answers `false` to [`is_basis_invariant`](@ref), a move fits every carried observation again, as [`cross_sectional_move_basis`](@ref) states. Under a [`GeneralisedLinearModel`](@ref) target the move folds too, because its iterative fit takes the same iterates in every basis. A step where an Empty Factor comes alive solves no fitted observation again: the factor has a return of zero at each of them, and [`cross_sectional_step_factors`](@ref) folds the factor prior again over every fitted factor return. That fold reads every fitted observation, so its cost grows with the stream, and it happens at most once for each factor. Under a regression estimator that changes the answer of an observation whose design gains a zero column, as [`cross_sectional_alive_folds`](@ref) answers, that step fits every carried observation again.
 
@@ -24,7 +26,7 @@ $(DocStringExtensions.FIELDS)
                              amsk = nothing, emsk = nothing, sums = nothing,
                              families = nothing, fcb = nothing, Z = nothing, csr = nothing,
                              lv1 = nothing, lv = nothing, W = nothing, vs = nothing,
-                             ve = nothing, ve1 = nothing, pe = nothing,
+                             vp = nothing, ve = nothing, ve1 = nothing, pe = nothing,
                              seed::Integer = 0, hist = nothing, S = nothing, Sc = nothing,
                              ce = nothing, fsc = nothing, fh = nothing, fst = nothing,
                              xf = nothing, fds = nothing,
@@ -130,6 +132,10 @@ Keywords correspond to the struct's fields, and every field but `buf` and `tip` 
     """
     vs
     """
+    The variances that standardise the returns of the idiosyncratic correlation, at the observations that the last step fitted, as [`cross_sectional_variance_history`](@ref) states them. It is `nothing` when the `ce` of the prior is `nothing`.
+    """
+    vp
+    """
     The variance estimator `ve` of the prior, folded over the residuals of the last pass, which it reads under the rule `variance_l1mask` of the prior.
     """
     ve
@@ -154,11 +160,11 @@ Keywords correspond to the struct's fields, and every field but `buf` and `tip` 
     """
     S
     """
-    The standardised idiosyncratic returns of every fitted observation with no fill, which the idiosyncratic correlation reads, or `nothing` before the first fit, when the threshold `t` of the prior is zero, and when `ce` folds them.
+    The standardised idiosyncratic returns of every fitted observation with no fill, which the idiosyncratic correlation reads. It is `nothing` before the first fit, when the `ce` of the prior is `nothing`, and when `ce` folds them.
     """
     Sc
     """
-    The covariance estimator `ce` of the prior, folded over the standardised idiosyncratic returns with no fill of every fitted observation, or `nothing` before the first fit, when the threshold `t` of the prior is zero, when `ce` does not fold, as [`supports_partial_fit`](@ref) answers, and while `ce` has folded no row. A step folds the rows of its new observations into it, so the call with no data reads the correlation from its state.
+    The [`cross_sectional_scatter_estimator`](@ref) of the `ce` of the prior, folded over the standardised idiosyncratic returns with no fill of every fitted observation. It is `nothing` before the first fit, when the `ce` of the prior is `nothing`, and while it has folded no row. It is `nothing` too when [`cross_sectional_correlation_folds`](@ref) answers `false`. A step folds the rows of its new observations into it, so the call with no data reads the correlation from its state.
     """
     ce
     """
@@ -193,15 +199,15 @@ function CrossSectionalCarryState(; buf::SampleBufferState = SampleBufferState()
                                   amsk = nothing, emsk = nothing, sums = nothing,
                                   families = nothing, fcb = nothing, Z = nothing,
                                   csr = nothing, lv1 = nothing, lv = nothing, W = nothing,
-                                  vs = nothing, ve = nothing, ve1 = nothing, pe = nothing,
-                                  seed::Integer = 0, hist = nothing, S = nothing,
-                                  Sc = nothing, ce = nothing, fsc = nothing, fh = nothing,
-                                  fst = nothing, xf = nothing, fds = nothing,
+                                  vs = nothing, vp = nothing, ve = nothing, ve1 = nothing,
+                                  pe = nothing, seed::Integer = 0, hist = nothing,
+                                  S = nothing, Sc = nothing, ce = nothing, fsc = nothing,
+                                  fh = nothing, fst = nothing, xf = nothing, fds = nothing,
                                   tip::Base.RefValue{Int} = Ref(0))::CrossSectionalCarryState
     return CrossSectionalCarryState(buf, win, der, nf, fam, Ms, X, Xl, obs, bw, mcap, amsk,
-                                    emsk, sums, families, fcb, Z, csr, lv1, lv, W, vs, ve,
-                                    ve1, pe, seed, hist, S, Sc, ce, fsc, fh, fst, xf, fds,
-                                    tip)
+                                    emsk, sums, families, fcb, Z, csr, lv1, lv, W, vs, vp,
+                                    ve, ve1, pe, seed, hist, S, Sc, ce, fsc, fh, fst, xf,
+                                    fds, tip)
 end
 function returns_buffer(state::CrossSectionalCarryState)
     return state.buf
@@ -318,6 +324,8 @@ Returns the number of panel rows that the carry fold of a Cross-Sectional Factor
 
 The Factor Exposures of a new observation read the last rows of the panel that [`carry_lookback`](@ref) of the prior counts, so the carry keeps them. A Descriptor that carries a state reads the new observation alone, as [`descriptor_carry`](@ref) folds it, so it adds no row. Under a Return Forecast that reads the panel at the call with no data, as [`cross_sectional_forecast_reads_panel`](@ref) answers, the carry keeps every row. A forecast that computes its history one observation at a time reads its last [`carry_lookback`](@ref) rows, which [`carry_lookback`](@ref) of the prior counts: a Descriptor of its scores that carries a state counts one row. An unbounded look-back keeps every row too.
 
+A `ce` that reads the Known Groups of a Panel Field keeps every row too, as [`reads_panel_fields`](@ref) answers. The correlation of a pair reads the label of each fitted observation.
+
 # Arguments
 
   - `pe`: Cross-Sectional Factor Prior estimator.
@@ -332,7 +340,9 @@ The Factor Exposures of a new observation read the last rows of the panel that [
   - [`CrossSectionalCarryState`](@ref)
 """
 function cross_sectional_carry_rows(pe::CrossSectionalFactorPrior)::Option{<:Integer}
-    return cross_sectional_forecast_reads_panel(pe.rfe) ? nothing : carry_lookback(pe)
+    whole = cross_sectional_forecast_reads_panel(pe.rfe) ||
+            (!isnothing(pe.ce) && reads_panel_fields(pe.ce))
+    return whole ? nothing : carry_lookback(pe)
 end
 function carry_lookback(pe::CrossSectionalFactorPrior)::Option{<:Integer}
     return cross_sectional_lookback(pe, carry_lookback(map(last, pe.factors)),
@@ -453,73 +463,6 @@ function cross_sectional_window_trim(A::AbstractArray, n::Integer)
 end
 function cross_sectional_window_trim(der::NamedTuple, n::Option{<:Integer})
     return map(A -> cross_sectional_window_trim(A, n), der)
-end
-"""
-$(DocStringExtensions.TYPEDSIGNATURES)
-
-Folds a variance estimator over a block of residuals, and returns its variance after each row.
-
-The first `seed` rows fold as one block: the series of those rows is the batch series, and a [`SeedWindow`](@ref) cuts the block. Each later row folds alone, and the variance after it is read from the folded state, so a row reads no residual after its own. An estimator that does not fold, as [`supports_partial_fit`](@ref) answers, gives the batch series of `E`, and the carry fold then gives it every fitted row at each step.
-
-A plain estimator, as [`reads_active_mask`](@ref) answers, has no correct answer for a gapped sample, so its batch fit refuses a gap. Its fold has one count for every asset, and a gap would write a non-finite value into its state. So the function refuses a gap in the rows that it folds, with the error of the batch fit.
-
-# Algorithm
-
- 1. When `ve` does not fold, return its batch series and `ve`.
- 2. When `seed > 0`, take the batch series of the first `seed` rows, which refuses a gap itself, and fold those rows as one block.
- 3. When `ve` is plain, refuse a gap in the later rows with [`assert_finite_sample`](@ref), before a row writes into the state.
- 4. Fold each later row with [`partial_fit!`](@ref), and read the variance after it. Each fold takes the masks that [`fold_mask_keywords`](@ref) gives.
-
-# Arguments
-
-  - `ve`: The variance estimator, folded so far.
-  - `E`: Residuals, `observations × assets`.
-  - `em`: Estimation mask of the rows of `E`.
-  - `am`: Active mask of the rows of `E`.
-  - `seed`: Number of leading rows to fold as one block, `0` when `ve` already folded.
-
-# Validation
-
-  - When `ve` is plain, every cell of `E` is finite and active. An [`IsNonFiniteError`](@ref) is thrown otherwise.
-
-# Returns
-
-  - `(V, ve)::Tuple`: `V::Matrix`, the variance after each row of `E`, and `ve`, the estimator after the last row.
-
-# Related
-
-  - [`variance_series`](@ref)
-  - [`partial_fit!`](@ref)
-  - [`fold_mask_keywords`](@ref)
-  - [`reads_active_mask`](@ref)
-  - [`cross_sectional_carry_fold`](@ref)
-"""
-function cross_sectional_fold_variance(ve, E::MatNum, em::AbstractMatrix{Bool},
-                                       am::AbstractMatrix{Bool}, seed::Integer)
-    if !supports_partial_fit(ve)
-        return variance_series(ve, E; dims = 1, estimation_mask = em, active_mask = am), ve
-    end
-    # Each row folds the estimator into the next, so the rows are not a comprehension. A row
-    # is a matrix of numbers (#1979).
-    rows = MatNum[]
-    if seed > 0
-        b = 1:seed
-        push!(rows,
-              variance_series(ve, E[b, :]; dims = 1, estimation_mask = em[b, :],
-                              active_mask = am[b, :]))
-        ve = partial_fit!(ve, E[b, :]; dims = 1,
-                          fold_mask_keywords(ve, view(am, b, :), view(em, b, :))...)
-    end
-    q = (seed + 1):size(E, 1)
-    if !reads_active_mask(ve)
-        assert_finite_sample(view(E, q, :), view(am, q, :))
-    end
-    for t in q
-        ve = partial_fit!(ve, E[t:t, :]; dims = 1,
-                          fold_mask_keywords(ve, view(am, t:t, :), view(em, t:t, :))...)
-        push!(rows, copy(asset_axis_moment(Statistics.var(ve), 1)))
-    end
-    return reduce(vcat, rows), ve
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -704,7 +647,8 @@ function cross_sectional_fold_regression(pe::CrossSectionalFactorPrior, blk::Nam
     ve = something(prev.ve1, pe.ve)
     h1 = p1.csr.h1
     E1 = leverage_one_variance_residuals(MaskedLeverageOne(), ve, h1, p1.csr.eps, t0)
-    V1, ve1 = cross_sectional_fold_variance(ve, E1, em, am, prev.seed)
+    # The weights read the published variance alone.
+    V1, _, ve1 = cross_sectional_fold_variance(nothing, ve, E1, em, am, prev.seed)
     W = cs_weights_blend(pe.wa, W, cross_sectional_lagged_inverse(V1, msk, v0), msk, h1)
     p2 = cross_sectional_fold_pass(pe, blk, W, prev.lv)
     return if isnothing(p2)
@@ -1172,7 +1116,7 @@ function cross_sectional_fold_refit(pe::CrossSectionalFactorPrior,
                                            seed = seed))
     E = leverage_one_variance_residuals(pe.variance_l1mask, pe.ve, reg.csr.h1, reg.csr.eps,
                                         0)
-    V, ve = cross_sectional_fold_variance(pe.ve, E, blk.em, blk.am, seed)
+    V, P, ve = cross_sectional_fold_variance(pe.ce, pe.ve, E, blk.em, blk.am, seed)
     f = cross_sectional_fold_factor_returns(unfitted_factor_returns(pe.ufmask, reg.csr.uf,
                                                                     reg.csr.f), reg.lv, cb)
     pf = cross_sectional_refold_factors(pe.pe, f, seed)
@@ -1183,7 +1127,7 @@ function cross_sectional_fold_refit(pe::CrossSectionalFactorPrior,
                                                                                 st.nf),
                                        fcb = fb.fcb, Z = fb.Ms[:, :, (D + 1):Tf],
                                        csr = reg.csr, lv1 = reg.lv1, lv = reg.lv, W = reg.W,
-                                       vs = V, ve = ve, ve1 = reg.ve1, pe = pf,
+                                       vs = V, vp = P, ve = ve, ve1 = reg.ve1, pe = pf,
                                        seed = seed))
 end
 """
@@ -1238,13 +1182,13 @@ function cross_sectional_fold_step(pe::CrossSectionalFactorPrior,
     end
     E = leverage_one_variance_residuals(pe.variance_l1mask, st.ve, reg.csr.h1, reg.csr.eps,
                                         blk.t0)
-    V, ve = cross_sectional_fold_variance(st.ve, E, blk.em, blk.am, 0)
+    V, P, ve = cross_sectional_fold_variance(pe.ce, st.ve, E, blk.em, blk.am, 0)
     csr = cross_sectional_fold_append(st.csr, reg.csr)
     return cross_sectional_carry_with(st,
                                       (; fcb = fcb, Z = Zc[:, :, (m + 1):end], csr = csr,
                                        W = cross_sectional_fold_append(st.W, reg.W),
-                                       vs = cross_sectional_fold_append(st.vs, V), ve = ve,
-                                       ve1 = reg.ve1, lv1 = reg.lv1, lv = reg.lv,
+                                       vs = cross_sectional_fold_append(st.vs, V), vp = P,
+                                       ve = ve, ve1 = reg.ve1, lv1 = reg.lv1, lv = reg.lv,
                                        pe = cross_sectional_step_factors(pe, st, csr,
                                                                          reg.lv)))
 end

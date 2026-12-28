@@ -150,7 +150,7 @@ Abstract supertype for the Leverage-One Mask rules of a cross-sectional prior.
 A Leverage-One Pair, which the `h1` field of [`CrossSectionalRegression`](@ref) marks, has a residual that is zero by construction. A rule of this family states how the prior reads that residual. A [`CrossSectionalFactorPrior`](@ref) has two fields with a rule:
 
   - `l1mask` holds for the standardised idiosyncratic returns, which give the residuals of the scenarios and the idiosyncratic correlation. Its default is [`MaskedLeverageOne`](@ref).
-  - `variance_l1mask` holds for the reported idiosyncratic variance history `vs`. Its default is [`UnmaskedLeverageOne`](@ref).
+  - `variance_l1mask` holds for the reported idiosyncratic variance history `vs`. With a covariance estimator in `ce`, it also holds for the variances that standardise the returns of the idiosyncratic correlation. Its default is [`UnmaskedLeverageOne`](@ref).
 
 The second pass of [`BlendedInverseVarianceWeights`](@ref) takes no rule. Its variance always reads a marked residual as a gap.
 

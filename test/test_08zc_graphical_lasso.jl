@@ -717,7 +717,7 @@ end
                graphical_lasso(gl(Covariance()), X[61:100, :]))
     for wrap in
         (c -> PortfolioOptimisersCovariance(; ce = c), c -> CorrelationCovariance(; ce = c),
-         c -> GeodesicShrinkageCovariance(; ce = c),
+         c -> GeodesicShrinkageCovariance(; ce = c), c -> ThresholdedCovariance(; ce = c),
          c -> GraphicalLassoCovariance(; ce = c))
         @test same(graphical_lasso(gl(wrap(win(; window = 60))), X),
                    graphical_lasso(gl(wrap(Covariance())), X[61:T, :]))

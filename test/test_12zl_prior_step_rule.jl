@@ -335,7 +335,8 @@ end
                                                                                          ve = SimpleVariance(;
                                                                                                              me = me)))))
             msg = message(build)
-            @test occursin(text(path), msg) && occursin("RefitOnRead()", msg)
+            @test (path, occursin(text(path), msg) && occursin("RefitOnRead()", msg)) ==
+                  (path, true)
         end
         # The walk enters a tuple, a named tuple, a dictionary and an algorithm, and finds
         # nothing in a container with no rule.
