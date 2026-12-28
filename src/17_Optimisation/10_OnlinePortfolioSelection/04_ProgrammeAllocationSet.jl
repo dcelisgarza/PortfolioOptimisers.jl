@@ -1009,7 +1009,7 @@ The root is the budget multiplier `mu` at which `Σ_i clip(phi(b_i + mu), lb_i, 
 
  1. Check that `Σ lb ≤ 1 ≤ Σ ub` with [`assert_feasible_bounds`](@ref).
  2. Write the clipped budget `f(mu)`. An asset whose base `b_i + mu` is at or below zero takes `ub_i`, and every other asset takes `clamp(phi(b_i + mu), lb_i, ub_i)`.
- 3. Evaluate `f` at an infinite multiplier, where every asset is at its floor. Return `lb` when this sum of the floors is one or more, up to its rounding, [`budget_rounding`](@ref).
+ 3. Evaluate `f` at an infinite multiplier, where every asset is at its floor. When this sum of the floors is one or more, up to its rounding, [`budget_rounding`](@ref), return the clipped allocation at this multiplier.
  4. Collect the finite entries of `b` in `finite`, and refuse an empty `finite`.
  5. Set the lower end `lo = -maximum(finite)`, at which every finite entry is at its cap. Refuse an `f(lo)` below one by more than the rounding of its sum, [`budget_rounding`](@ref).
  6. Find the upper end `hi` with [`barrier_upper_bracket`](@ref).
@@ -1045,12 +1045,13 @@ function barrier_projection(b::AbstractVector, phi, wb::WeightBounds)
     # Both arms give the type of the step, also beside bounds of a lower precision.
     clipped = (m, l, u) -> m > zero(m) ? clamp(phi(m), l, u) : zero(m) + u
     f = mu -> sum(i -> clipped(b[i] + mu, lb[i], ub[i]), eachindex(b, lb, ub))
-    s = f(typemax(eltype(b)))
+    top = typemax(eltype(b))
+    s = f(top)
     # Two orders of summation differ by less than `tol`, so floors that pass this test sum to
     # less than one in every call of `f`, and the search for the upper bracket ends.
     tol = budget_rounding(length(b), s, lb, ub)
     if s >= one(s) - tol
-        return collect(lb)
+        return clipped.(top, lb, ub)
     end
     finite = filter(isfinite, b)
     @argcheck(!isempty(finite),

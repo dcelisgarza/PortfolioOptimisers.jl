@@ -3212,13 +3212,17 @@ end
     # Floors and caps in `Float32` carry the rounding of `Float32` into a step in `Float64`.
     lb = Float32.(fill(1 / 41, 41))
     @test 1 - sum(Float64, lb) > po.budget_rounding(Float64, 41)
-    @test po.barrier_projection([Inf; fill(41.0, 40)], capped(inv),
-                                WeightBounds(; lb = lb, ub = copy(lb))) == lb
+    wn = po.barrier_projection([Inf; fill(41.0, 40)], capped(inv),
+                               WeightBounds(; lb = lb, ub = copy(lb)))
+    @test wn == lb
+    # The floors take the type of the step, as an allocation at a root does.
+    @test wn isa Vector{Float64}
     # Exact floors that miss one by less than the rounding of the step.
     lb = [fill(1 // 7, 6); 1 // 7 - 1 // 10^17]
     @test sum(lb) < 1
     @test po.barrier_projection(fill(7.0, 7), capped(inv),
-                                WeightBounds(; lb = lb, ub = 1.0 .* ones(7))) == lb
+                                WeightBounds(; lb = lb, ub = 1.0 .* ones(7))) ==
+          Float64.(lb)
     # The floors are the one allocation, so a raw step of zeros has a projection also when
     # their sum is just below one.
     six = fill(1 / 6, 6)
