@@ -206,6 +206,10 @@
     `AbstractResidualFillRule` joined with its `# Interfaces` section on 2026-12-25 (issue
     #3116, the maintainer's ruling): `MeanResidualFill` and `ZeroResidualFill` subtype it, and
     the field `residual_fill` of a `CrossSectionalFactorPrior` holds one of them.
+    `AbstractInverseVarianceFillRule` joined with its `# Interfaces` section on 2026-12-28 (issue
+    #3165, the maintainer's ruling): `CapitalisationInverseVarianceFill` and
+    `ZeroInverseVarianceFill` subtype it, and the field `inverse_variance_fill` of a
+    `BlendedInverseVarianceWeights` holds one of them.
     They are held to their own list for the same reason — public is API too.
     =#
     #! format: off
@@ -291,6 +295,7 @@
         :AbstractHurdleTarget,
         :AbstractPairVarianceRule,
         :AbstractIndefiniteBlockRule,
+        :AbstractInverseVarianceFillRule,
         :AbstractJointFitRule,
         :AbstractLearningRateSchedule,
         :AbstractLevelRecursion,

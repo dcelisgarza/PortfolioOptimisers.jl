@@ -3921,7 +3921,10 @@ end
         return CrossSectionalFactorPrior(; minra = 5, wa = wa, ve = ve, factors = fc,
                                          families = ["industry" => nothing], kw...)
     end
-    blend(lambda) = BlendedInverseVarianceWeights(; lambda = lambda)
+    function blend(lambda, fill = CapitalisationInverseVarianceFill())
+        return BlendedInverseVarianceWeights(; lambda = lambda,
+                                             inverse_variance_fill = fill)
+    end
     m = T - 1
     lone = falses(m, n)
     lone[1:(back - 1), 1] .= true
@@ -3943,13 +3946,14 @@ end
         return [(u = filter(isfinite, E[1:t, i]); length(u) < 2 ? NaN : var(u))
                 for t in 1:m, i in 1:n]
     end
-    # The weights of the second pass: a lone asset, and one that was alone and has no variance
-    # since, take their capitalisation share. The others share the rest by the blend.
-    function weights(g, V, lambda)
-        W, mark = zeros(m, n), falses(n)
+    # The weights of the second pass: a lone asset takes its capitalisation share, and so does an
+    # asset with no variance when `whole` is true. The others share the rest by the blend, where
+    # an asset with no variance has no inverse variance part.
+    function weights(g, V, lambda, whole)
+        W = zeros(m, n)
         for t in 1:m
             v = t == 1 ? fill(NaN, n) : V[t - 1, :]
-            mark = lone[t, :] .| (mark .& isnan.(v))
+            mark = lone[t, :] .| (whole .& isnan.(v))
             iv = [i for i in 1:n if !mark[i] && !isnan(v[i])]
             W[t, :] = g
             if !isempty(iv)
@@ -3969,14 +3973,24 @@ end
     sv = SimpleVariance(; cvg = CoveragePolicy())
     gap(E) = ifelse.(lone, NaN, E)
     E1, _ = fit(repeat(transpose(g), m))
-    for lambda in (0.5, 1.0)
-        W = weights(g, expanding(gap(E1)), lambda)
+    fills = (CapitalisationInverseVarianceFill(), ZeroInverseVarianceFill())
+    for lambda in (0.5, 1.0), (whole, fill) in zip((true, false), fills)
+        W = weights(g, expanding(gap(E1)), lambda, whole)
+        # Asset 1 has its first true residual at row 221, so it has no variance at row 222.
+        @test W[back:(back + 1), 1] ≈ (whole ? 1 : 1 - lambda) .* g[[1, 1]]
         E2, f = fit(W)
         for rule in (UnmaskedLeverageOne(), MaskedLeverageOne())
-            rr = prior(est(blend(lambda), sv; variance_l1mask = rule), rd).rr
-            @test rr.csr.h1 == lone
+            rr = prior(est(blend(lambda, fill), sv; variance_l1mask = rule), rd).rr
             @test isapprox(share(rr.rw), W; rtol = 1e-8)
             @test isapprox(rr.csr.f[:, 2], f; rtol = 1e-8)
+            # At `lambda = 1` the zero rule leaves asset 1 out of the fit while it has no
+            # variance, so its sibling is alone in the second pass there.
+            alone = copy(lone)
+            alone[back:(back + 1), 3] .= iszero(W[back, 1])
+            @test rr.csr.h1 == alone
+            if alone != lone
+                continue
+            end
             V = expanding(isa(rule, MaskedLeverageOne) ? gap(E2) : E2)
             @test isnan.(rr.vs) == isnan.(V)
             @test isapprox(filter(!isnan, rr.vs), filter(!isnan, V); rtol = 1e-7)
@@ -3990,6 +4004,14 @@ end
         W = share(rr.rw)
         @test W[[back, back + 1, back + 20], 1] ≈ fill(g[1], 3) rtol = 1e-10
         @test W[1:back, 1] ≈ fill(g[1], back) rtol = 1e-10
+        # The variance needs 40 residuals, so it arrives at the row 40 after the listing. The
+        # step at `lambda = 1` is twice that at 0.5. The two rules agree from there.
+        Z = share(prior(est(blend(lambda, ZeroInverseVarianceFill()), dflt), rd).rr.rw)
+        @test Z[1:(back - 1), 1] ≈ fill(g[1], back - 1) rtol = 1e-10
+        @test Z[back:(back + 39), 1] ≈ fill((1 - lambda) * g[1], 40) atol = 1e-12
+        @test W[back:(back + 39), 1] ≈ fill(g[1], 40) rtol = 1e-10
+        @test !isapprox(W[back + 40, 1], g[1]; rtol = 1e-3)
+        @test Z[(back + 40):m, :] ≈ W[(back + 40):m, :] rtol = 1e-12
         @test all(<(2 * g[2]), W[back:(back + 40), 2])
         # The variance that the prior reports reads the zeros by default, and is too small.
         gp = prior(est(blend(lambda), dflt; variance_l1mask = MaskedLeverageOne()), rd).rr
@@ -4080,6 +4102,13 @@ end
         for t in (60, 61, 62, 100)
             @test rr.rw[t, 1] / sum(rr.rw[t, :]) ≈ g rtol = 1e-10
         end
+        # Under the zero rule the asset has the share `1 - lambda` from the row of its sibling.
+        zero_fill = BlendedInverseVarianceWeights(; lambda = lambda,
+                                                  inverse_variance_fill = ZeroInverseVarianceFill())
+        zw = prior(PO.rebuild_struct(pe, (; wa = zero_fill)), rd).rr.rw
+        zw = zw[:, 1] ./ vec(sum(zw; dims = 2))
+        @test zw[60] ≈ g rtol = 1e-10
+        @test zw[[61, 62, 100]] ≈ fill((1 - lambda) * g, 3) atol = 1e-12
         # The zero of the default is no variance of the asset, so each reader leaves it out.
         @test isequal(rr.vs[100, 1], isa(rule, MaskedLeverageOne) ? NaN : 0.0)
         v = PO.forecast_idiosyncratic_variances(rr)

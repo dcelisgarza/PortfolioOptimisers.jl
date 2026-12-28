@@ -149,38 +149,23 @@ end
         @test W1 ≈ share(W0) rtol = 1e-14
         # A mask with no mark keeps every bit.
         @test refine(alg, W0, eps, ve, mask; h1 = falses(T, N)) == plain
-        # An asset that was alone before the block has a mark at each row with no variance
-        # before it. The last row is the history, which a finite variance does not end.
-        m0 = [true, true]
-        lagged(h1, V, m, v0 = nothing, am = nothing) = PO.leverage_one_lagged_mask(h1, V,
-                                                                                   am, m,
-                                                                                   v0)
-        V = [NaN 0.1; 0.2 0.3]
-        @test lagged(falses(2, 2), V, m0) == [1 1; 1 0; 1 1]
-        @test lagged(falses(2, 2), V, m0, [0.1, NaN]) == [0 1; 1 0; 1 1]
-        @test lagged(BitMatrix([0 0; 0 1]), V, m0) == [1 1; 1 1; 1 1]
-        @test lagged(BitMatrix([0 0; 0 1]), fill(NaN, 2, 2), nothing) == [0 0; 0 1; 0 1]
-        # A delisting ends the history.
-        am = BitMatrix([0 1; 1 1])
-        @test lagged(falses(2, 2), fill(NaN, 2, 2), m0, nothing, am) == [1 1; 0 1; 0 1]
-        @test_throws DimensionMismatch lagged(falses(2, 2), V, m0, nothing, trues(1, 2))
-        @test isnothing(lagged(nothing, ones(2, 2), nothing))
-        # No mark in the block and none before it: no row to pay for, and a state of one type.
-        for m in (nothing, falses(2))
-            @test isnothing(lagged(falses(2, 2), V, m))
-        end
-        last_mark = PO.leverage_one_last_mark
-        @test last_mark(falses(2, 3), nothing) == falses(3)
-        @test last_mark(trues(2, 2), trues(3, 2)) == trues(2)
-        @test isnothing(last_mark(nothing, nothing))
-        @test_throws DimensionMismatch lagged(falses(2, 3), ones(2, 2), nothing)
+        # The pairs that keep their capitalisation weight: an ineligible pair is never one, and
+        # a Leverage-One Pair is one under each rule, with a variance or without.
+        IV, elig = [2.0 NaN NaN; NaN 3.0 4.0], BitMatrix([1 1 0; 1 1 1])
+        lone = BitMatrix([0 0 0; 0 0 1])
+        keep = PO.capitalisation_weight_mask
+        cap, none = CapitalisationInverseVarianceFill(), ZeroInverseVarianceFill()
+        @test keep(cap, IV, elig, nothing) == [0 1 0; 1 0 0]
+        @test keep(cap, IV, elig, lone) == [0 1 0; 1 0 1]
+        @test keep(none, IV, elig, lone) == lone
+        @test isnothing(keep(none, IV, elig, nothing))
     end
 
     @testset "A variance that rests on no true residual gives no weight (#3165, #3166)" begin
         # Asset 7 is alone at rows 1 to 4, and a sibling joins it at row 5. The variance needs
-        # two true residuals, so it is finite after row 6 for the first time. The asset keeps its
-        # capitalisation weight to row 6. A window of the indices 1 to 4 reads no true residual,
-        # so the asset keeps that weight at each later row.
+        # two true residuals, so it is finite after row 6 for the first time. The asset has the
+        # weight of the rule for an asset with no variance at rows 5 and 6. A window of the
+        # indices 1 to 4 reads no true residual, so the asset has that weight at each later row.
         T, N = size(CSWS_EPS)
         i, o = 7, setdiff(1:N, 7)
         mask = copy(CSWS_MASK)
@@ -195,14 +180,19 @@ end
         cases = ((ExpWeightedVariance(; decay = 0.9, min_obs = 2), 6), (sv, 6),
                  (WindowedVariance(; ve = sv, window = collect(1:4)), T),
                  (WindowedVariance(; ve = sv, window = 3), 6))
-        for (ve, last) in cases, lambda in (0.0, 0.5, 1.0)
-            alg = BlendedInverseVarianceWeights(; lambda = lambda)
+        for (ve, last) in cases, lambda in (0.0, 0.5, 1.0),
+            fill in (CapitalisationInverseVarianceFill(), ZeroInverseVarianceFill())
+
+            alg = BlendedInverseVarianceWeights(; lambda = lambda,
+                                                inverse_variance_fill = fill)
             W0 = PO.cs_weights_initial(alg, CSWS_MCAP, mask)
             g = W0 ./ sum(W0; dims = 2)
             W1 = PO.cs_weights_refine(alg, W0, eps, ve, mask; h1 = h1)
             Wo = PO.cs_weights_refine(alg, W0[:, o], eps[:, o], ve, mask[:, o])
-            @test W1[1:last, i] ≈ g[1:last, i] rtol = 1e-13
-            @test W1[1:last, o] ≈ (1 .- g[1:last, i]) .* Wo[1:last, :] rtol = 1e-13
+            whole = isa(fill, CapitalisationInverseVarianceFill) ? last : 4
+            @test W1[1:whole, i] ≈ g[1:whole, i] rtol = 1e-13
+            @test W1[1:whole, o] ≈ (1 .- g[1:whole, i]) .* Wo[1:whole, :] rtol = 1e-13
+            @test W1[(whole + 1):last, i] ≈ (1 - lambda) .* g[(whole + 1):last, i] atol = 1e-15
             @test all(isapprox(1; rtol = 1e-13), sum(W1; dims = 2))
             # With a variance, the row is the blend of the residuals with the gaps by hand.
             byhand = PO.cs_weights_refine(alg, W0, gaps, ve, mask)
@@ -210,12 +200,66 @@ end
         end
     end
 
-    @testset "An asset that was alone and a new listing both have no variance (#3165)" begin
+    @testset "The weights of an asset with no variance, by hand (#3165)" begin
+        # Four assets with capitalisations 1 to 4 and `p = 1`, so `g` is 0.1 to 0.4. No bound
+        # is reached. The expected weights are the arithmetic of the blend.
+        fills = (CapitalisationInverseVarianceFill(), ZeroInverseVarianceFill())
+        function blend(fill, lambda, IV, cap = [1.0 2.0 3.0 4.0], h1 = nothing)
+            alg = BlendedInverseVarianceWeights(; p = 1.0, lambda = lambda, ratio = 100.0,
+                                                wins = (0.0, 1.0),
+                                                inverse_variance_fill = fill)
+            return PO.cs_weights_blend(alg, cap, copy(IV), trues(1, 4), h1)
+        end
+        g = [0.1 0.2 0.3 0.4]
+        # Asset 1 has no variance. It keeps 0.1, and the others share 0.9 in the ratios 1, 1 and 2
+        # of the inverse variance part. Under the zero rule they share the whole part.
+        IV = [NaN 1.0 1.0 2.0]
+        @test blend(fills[1], 0.5, IV) ≈ [0.1 0.2125 0.2625 0.425] rtol = 1e-14
+        @test blend(fills[1], 1.0, IV) ≈ [0.1 0.225 0.225 0.45] rtol = 1e-14
+        @test blend(fills[2], 0.5, IV) ≈ [0.05 0.225 0.275 0.45] rtol = 1e-14
+        @test blend(fills[2], 1.0, IV) ≈ [0.0 0.25 0.25 0.5] rtol = 1e-14
+        # The variance arrives with half of the inverse variances. The weight has a step of
+        # `lambda * (0.5 - 0.1)` under the default and of `lambda * 0.5` under the zero rule.
+        now = [4.0 1.0 1.0 2.0]
+        for fill in fills
+            @test blend(fill, 0.5, now) ≈ [0.3 0.1625 0.2125 0.325] rtol = 1e-14
+            @test blend(fill, 1.0, now) ≈ [0.5 0.125 0.125 0.25] rtol = 1e-14
+        end
+        for lambda in (0.5, 1.0), (fill, step) in zip(fills, (0.4, 0.5))
+            @test (blend(fill, lambda, now) - blend(fill, lambda, IV))[1] ≈ lambda * step rtol = 1e-14
+        end
+        # An asset with the same share of both components has no step under the default.
+        even = [2.0 4.0 6.0 8.0]
+        @test blend(fills[1], 1.0, even)[1] ≈ blend(fills[1], 1.0, [NaN 4.0 6.0 8.0])[1] rtol = 1e-14
+        # Assets 1 and 2 are a level with no variance. The default keeps both weights at
+        # `lambda = 1`, and the zero rule leaves the level no weight.
+        IV = [NaN NaN 1.0 1.0]
+        @test blend(fills[1], 1.0, IV) ≈ [0.1 0.2 0.35 0.35] rtol = 1e-14
+        @test blend(fills[2], 1.0, IV) ≈ [0.0 0.0 0.5 0.5] rtol = 1e-14
+        # No asset has a variance: the capitalisation weights under both rules.
+        for fill in fills, lambda in (0.0, 0.5, 1.0)
+            @test blend(fill, lambda, [NaN NaN NaN NaN]) ≈ g rtol = 1e-14
+            # A capitalisation of zero gives a weight of zero, and the others share the total.
+            @test blend(fill, lambda, [NaN 1.0 1.0 2.0], [0.0 2.0 3.0 5.0]) ≈
+                  lambda .* [0.0 0.25 0.25 0.5] .+ (1 - lambda) .* [0.0 0.2 0.3 0.5] rtol = 1e-14
+            # An asset that is alone in its level keeps its weight under both, with a variance
+            # and without.
+            for v in (NaN, 4.0)
+                W = blend(fill, lambda, [v 1.0 1.0 2.0], [1.0 2.0 3.0 4.0],
+                          BitMatrix([1 0 0 0]))
+                @test W ≈ blend(fills[1], lambda, [NaN 1.0 1.0 2.0]) rtol = 1e-14
+            end
+        end
+        alg = BlendedInverseVarianceWeights(; lambda = 0.5)
+        @test alg.inverse_variance_fill === CapitalisationInverseVarianceFill()
+    end
+
+    @testset "An asset that was alone and a new listing have one rule (#3165)" begin
         # Asset 7 is alone at rows 1 to 4. Asset 8 lists at row 5 in the same level, with the
         # same capitalisation. The variance needs two residuals, so neither has one at rows 5
-        # and 6. Asset 7 keeps its capitalisation weight, and the new listing has the share
-        # `1 - lambda` of it. With returns of 2 % and -1 %, the level return is their mean by
-        # those weights: 0.5 % at `lambda = 0`, 1 % at 0.5 and 2 % at 1.
+        # and 6. The two have equal weights under each rule. With returns of 2 % and -1 %, the
+        # return of the level is their mean, 0.5 %, at each `lambda`. At `lambda = 1` the zero
+        # rule leaves the level no weight.
         T, N = size(CSWS_EPS)
         i, j = 7, 8
         mask, eps, mcap = copy(CSWS_MASK), copy(CSWS_EPS), copy(CSWS_MCAP)
@@ -228,15 +272,21 @@ end
         h1 = falses(T, N)
         h1[1:4, i] .= true
         ve = ExpWeightedVariance(; decay = 0.9, min_obs = 2)
-        for (lambda, level) in ((0.0, 0.005), (0.5, 0.01), (1.0, 0.02))
-            alg = BlendedInverseVarianceWeights(; lambda = lambda)
+        for lambda in (0.0, 0.5, 1.0),
+            fill in (CapitalisationInverseVarianceFill(), ZeroInverseVarianceFill())
+
+            alg = BlendedInverseVarianceWeights(; lambda = lambda,
+                                                inverse_variance_fill = fill)
             W0 = PO.cs_weights_initial(alg, mcap, mask)
             g = W0 ./ sum(W0; dims = 2)
             W1 = PO.cs_weights_refine(alg, W0, eps, ve, mask; h1 = h1)
+            c = isa(fill, CapitalisationInverseVarianceFill) ? 1 : 1 - lambda
             for t in 5:6
-                @test W1[t, i] ≈ g[t, i] rtol = 1e-13
-                @test W1[t, j] ≈ (1 - lambda) * g[t, i] atol = 1e-15
-                @test (0.02 * W1[t, i] - 0.01 * W1[t, j]) / (W1[t, i] + W1[t, j]) ≈ level rtol = 1e-12
+                @test W1[t, [i, j]] ≈ [c * g[t, i], c * g[t, i]] atol = 1e-15
+                if c > 0
+                    @test (0.02 * W1[t, i] - 0.01 * W1[t, j]) / (W1[t, i] + W1[t, j]) ≈
+                          0.005 rtol = 1e-12
+                end
             end
             @test all(isapprox(1; rtol = 1e-13), sum(W1; dims = 2))
             # Each of the two has a variance from row 7 on.
@@ -247,12 +297,11 @@ end
     end
 
     @testset "Two variance estimators with no variance give one weight (#3165)" begin
-        # Asset 7 is alone at row 1 and never delisted. It has true residuals at rows 2 and 3 and
-        # no return at rows 4 to 7, and it is fitted again at row 8. A window of two rows has a
-        # variance after row 3 and none after row 7. An exponentially weighted variance that
-        # needs four residuals never has one. Neither has a variance at row 8, so each gives the
-        # asset its capitalisation weight there. The same history with a delisting at row 5 is
-        # that of a new listing, so each gives the share `1 - lambda`.
+        # Asset 7 is alone at row 1. It has true residuals at rows 2 and 3 and no return at rows
+        # 4 to 7, and it is fitted again at row 8. A window of two rows has a variance after row
+        # 3 and none after row 7. An exponentially weighted variance that needs four residuals
+        # never has one. Neither has a variance at row 8, so each gives the asset the weight of
+        # the rule. A delisting at row 5 changes nothing, because the rule reads no history.
         T, N = size(CSWS_EPS)
         i = 7
         mask, eps = copy(CSWS_MASK), copy(CSWS_EPS)
@@ -271,19 +320,23 @@ end
             v = PO.variance_series(ve, gaps)[:, i]
             @test isfinite(v[3]) == first && isnan(v[7])
         end
-        for ve in (short, slow), lambda in (0.0, 0.5, 1.0), listed in (true, false)
+        for ve in (short, slow), lambda in (0.0, 0.5, 1.0), listed in (true, false),
+            fill in (CapitalisationInverseVarianceFill(), ZeroInverseVarianceFill())
+
             active = trues(T, N)
             active[5, i] = listed
-            alg = BlendedInverseVarianceWeights(; lambda = lambda)
+            alg = BlendedInverseVarianceWeights(; lambda = lambda,
+                                                inverse_variance_fill = fill)
             W0 = PO.cs_weights_initial(alg, CSWS_MCAP, mask)
             g = W0[8, i] / sum(W0[8, :])
             W1 = PO.cs_weights_refine(alg, W0, eps, ve, mask; h1 = h1, active_mask = active)
-            @test W1[8, i] ≈ (listed ? 1 : 1 - lambda) * g atol = 1e-15
+            c = isa(fill, CapitalisationInverseVarianceFill) ? 1 : 1 - lambda
+            @test W1[8, i] ≈ c * g atol = 1e-15
             @test sum(W1[8, :]) ≈ 1 rtol = 1e-13
         end
     end
 
-    @testset "A mark ends with the variance that it marks (#3128)" begin
+    @testset "A lone asset keeps its weight when it lists again (#3128, #3165)" begin
         # Asset 7 is a Leverage-One Pair at rows 4 and 5, and it is delisted at rows 6 and 7. The
         # variance reads the active mask, so it is `NaN` after the delisting.
         T, N = size(CSWS_EPS)
@@ -297,8 +350,11 @@ end
         eps[4:5, i] .= 0
         eps[gap, i] .= NaN
         ve = ExpWeightedVariance(; decay = 0.9, min_obs = 2)
-        for lambda in (0.0, 0.5, 1.0)
-            alg = BlendedInverseVarianceWeights(; lambda = lambda)
+        for lambda in (0.0, 0.5, 1.0),
+            fill in (CapitalisationInverseVarianceFill(), ZeroInverseVarianceFill())
+
+            alg = BlendedInverseVarianceWeights(; lambda = lambda,
+                                                inverse_variance_fill = fill)
             W0 = PO.cs_weights_initial(alg, CSWS_MCAP, mask)
             g = W0 ./ sum(W0; dims = 2)
             function refine(rows, m, am, c = 1:N)
@@ -309,9 +365,10 @@ end
                 return PO.cs_weights_refine(alg, W0[:, c], E[:, c], ve, m[:, c];
                                             h1 = h1[:, c], active_mask = am[:, c])
             end
-            # Listed again beside a sibling: no variance and no mark, as a first listing.
+            # Listed again beside a sibling: no variance, so the weight of the rule.
             W1 = refine(4:5, mask, active)
-            @test W1[8, i] ≈ (1 - lambda) * g[8, i] atol = 1e-15
+            c = isa(fill, CapitalisationInverseVarianceFill) ? 1 : 1 - lambda
+            @test W1[8, i] ≈ c * g[8, i] atol = 1e-15
             @test all(isapprox(1; rtol = 1e-13), sum(W1; dims = 2))
             # Listed again alone: the capitalisation weight, and the others do not depend on it.
             W1 = refine([4, 5, 8], mask, active)
@@ -333,8 +390,7 @@ end
         # 7, active with no residual at row 8, and fitted again at row 9. An estimator that keeps
         # the history has a variance after row 8 that rests on the true residuals of rows 1 to 3,
         # so row 9 reads it unless the asset is alone there. An estimator that drops the history
-        # has none. The delisting ended the mark too, so the asset is as a new listing, and each
-        # of those estimators gives it the share `1 - lambda` of its capitalisation weight. The
+        # has none, and the asset has the weight of the rule for an asset with no variance. The
         # return of the day of the delisting can be finite, and a feed can write zeros after it.
         # No estimator reads such a residual.
         T, N = size(CSWS_EPS)
@@ -356,7 +412,8 @@ end
                  (ExpWeightedVariance(; decay = 0.9, min_obs = 2), false),
                  (RegimeAdjustedExpWeightedVariance(; min_obs = 2), false))
         for (ve, keeps) in cases, lambda in (0.0, 0.5, 1.0), alone in (true, false),
-            gone in gones
+            gone in gones,
+            fill in (CapitalisationInverseVarianceFill(), ZeroInverseVarianceFill())
 
             rows = alone ? [4, 5, 9] : [4, 5]
             h1 = falses(T, N)
@@ -367,7 +424,8 @@ end
             G = copy(E)
             G[rows, i] .= NaN
             @test isfinite(PO.variance_series(ve, G; active_mask = active)[8, i]) == keeps
-            alg = BlendedInverseVarianceWeights(; lambda = lambda)
+            alg = BlendedInverseVarianceWeights(; lambda = lambda,
+                                                inverse_variance_fill = fill)
             W0 = PO.cs_weights_initial(alg, CSWS_MCAP, mask)
             g = W0 ./ sum(W0; dims = 2)
             W1 = PO.cs_weights_refine(alg, W0, E, ve, mask; h1 = h1, active_mask = active)
@@ -382,7 +440,8 @@ end
                 @test W1[9, :] == byhand[9, :]
                 @test iszero(lambda) || !isapprox(W1[9, i], g[9, i]; rtol = 1e-3)
             else
-                @test W1[9, i] ≈ (1 - lambda) * g[9, i] atol = 1e-15
+                c = isa(fill, CapitalisationInverseVarianceFill) ? 1 : 1 - lambda
+                @test W1[9, i] ≈ c * g[9, i] atol = 1e-15
             end
         end
     end

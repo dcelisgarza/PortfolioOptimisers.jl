@@ -258,27 +258,44 @@ one true residual and on all the zeros before it. In the panel of #3165 an asset
 capitalisation share of 2.66 % had a weight of 14.09 % one observation after a sibling listed, at
 `lambda = 0.5`. With a gap at each marked pair, each finite variance rests on true residuals.
 
-**The mark of the weights.** An asset has a mark at each observation where it is a Leverage-One Pair.
-It also has one at each later observation where the lagged variance is not finite, until it is delisted.
-This replaces the paragraphs on the start of a
-mark, on its end, and on a window of indices in the amendment of 2026-12-25:
+**An asset with no variance.** With the gaps, an asset that was alone from its first observation has
+no variance when a sibling lists. So does each new listing. How the blend weighs such an asset is a
+modelling choice, because no data state it. The maintainer ruled on 2026-12-28 that it is a type in the
+field `inverse_variance_fill` of `BlendedInverseVarianceWeights`, a member of
+`AbstractInverseVarianceFillRule`:
 
-- The mark starts at the first observation where the asset is alone, not one observation after. The
-  factor returns of the other levels then do not depend on the variance of that asset.
-- An asset that was alone from its first observation keeps its capitalisation weight through the
-  warm-up of the variance, at each `lambda`. The other choice ends the mark at the first true
-  residual. The asset then has the share `1 - lambda` of its capitalisation weight, and at
-  `lambda = 1` it has none.
-- The history of the asset states whether it was alone, and the estimator states only whether there is
-  a variance. Two estimators that give the asset no variance at an observation then give it one weight.
-  A rule that ends the mark at the first finite variance does not: a window can lose the variance
-  again, and its asset had another weight than under an estimator that never had one.
-- A delisting ends the history. With no variance, the asset is then as one that lists for the first
-  time, under each estimator. The amendment of 2026-12-25 kept the mark under an estimator that keeps
-  its history through a delisting, because its variance of zeros needed one. No such variance is left.
-- The rule reads the finite entries of the variance series and no window. A window of indices that
-  reads no true residual gives no finite variance, so the asset keeps its capitalisation weight
-  (#3166). No verb of a variance estimator states its rows.
+| Rule | Weight of an asset with a capitalisation share `g` and no variance | At `lambda = 1` |
+| --- | --- | --- |
+| `CapitalisationInverseVarianceFill()`, the default | `g` | `g` |
+| `ZeroInverseVarianceFill()`, the rule of the oracle | `(1 - lambda) g` | none |
+
+- The rule reads the observation alone, and no history of the asset. A new listing, an asset that was
+  alone, and an asset that was alone, delisted and listed again have one answer. Two variance
+  estimators that both give no variance have one answer too. A window of indices that reads no true
+  residual gives no variance, so its asset takes the rule at each observation (#3166).
+- The default has the correct limit as `lambda` goes to one. Take two assets of equal capitalisation in
+  one level, with returns of 2 % and -1 % and no variance. The return of the level is 0.5 % at each
+  `lambda`. Under the zero rule it is 0.5 % at each `lambda` below one, and the level has no weight at
+  `lambda = 1`.
+- The weight has a step when the variance arrives. With `S` the capitalisation share of the assets that
+  the blend weighs by a variance, that asset included, and `r` its share of their inverse variances,
+  the step is `lambda (S r - g)` under the default and `lambda S r` under the zero rule. The first is
+  zero for an asset whose variance is the one that its capitalisation implies.
+- The default is one more difference from the oracle. It moves the weights of each new listing at
+  `lambda > 0` until its variance arrives. The zero rule gives the numbers of the oracle, and the
+  stored parity cases state it.
+
+**A rule of history was refused.** The mark of the amendment of 2026-12-25 followed the asset after its
+sibling listed, and a carry fold held it in its state. A first form of #3165 kept such a mark while the
+asset had no variance. An asset that was alone then had the weight `g` beside a new listing with
+`(1 - lambda) g`, and the return of their level was 1 % at `lambda = 0.5` in the example above. No
+reader of the weights holds a history now, and the state of a step has no mark. This replaces the
+paragraphs on the end of a mark and on a window of indices in that amendment, for the weights.
+
+**An asset that is alone at an observation.** It keeps its capitalisation weight at that observation
+under both rules, with a variance or without, as the ruling of 2026-12-26 states. The rule starts at the
+first observation where the asset is alone, not one observation after. The factor returns of the other
+levels then do not depend on the variance of that asset.
 
 **The variance that the prior reports.** `CrossSectionalFactorPrior` has the field `variance_l1mask`,
 which takes the two rules of `l1mask`. `UnmaskedLeverageOne()` is the default and keeps the decision

@@ -196,6 +196,163 @@ end
 """
 $(DocStringExtensions.TYPEDEF)
 
+Abstract supertype for the rules that state the inverse variance component of an asset with no variance estimate.
+
+A [`BlendedInverseVarianceWeights`](@ref) weighs an asset by its capitalisation and by the inverse of its variance. A new listing has no variance until the variance estimator has read enough of its residuals. The rule in the field `inverse_variance_fill` states the second component of such an asset at each observation.
+
+The rule reads the observation alone. It does not read why the asset has no variance. A new listing, an asset that lists again and an asset that was alone in its level get the same answer. Two variance estimators that give the asset no variance get the same answer too.
+
+# Interfaces
+
+In order to implement a new concrete type that works seamlessly with the library, subtype `AbstractInverseVarianceFillRule` and implement the following method:
+
+## `capitalisation_weight_mask`
+
+  - `capitalisation_weight_mask(rule::MyInverseVarianceFill, IV::MatNum, mask::AbstractMatrix{Bool}, h1::Option{<:AbstractMatrix{Bool}}) -> Option{<:AbstractMatrix{Bool}}`: Returns the pairs whose inverse variance component is their capitalisation weight.
+
+### Arguments
+
+  - `rule`: The member of the family.
+  - `IV`: Lagged inverse variances, `observations × assets`. A pair with no variance estimate is `NaN`.
+  - `mask`: Eligibility mask, `observations × assets`.
+  - `h1`: The Leverage-One Pairs of the first pass, `observations × assets`, or `nothing`. A member keeps each of these pairs in its answer.
+
+### Returns
+
+  - `keep::Option{<:AbstractMatrix{Bool}}`: The pairs, `observations × assets`, or `nothing` for no pair. An eligible pair outside `keep` with no variance estimate has a component of zero.
+
+# Related
+
+  - [`CapitalisationInverseVarianceFill`](@ref)
+  - [`ZeroInverseVarianceFill`](@ref)
+  - [`capitalisation_weight_mask`](@ref)
+  - [`BlendedInverseVarianceWeights`](@ref)
+  - [`AbstractAlgorithm`](@ref)
+"""
+abstract type AbstractInverseVarianceFillRule <: AbstractAlgorithm end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+State the inverse variance component of an asset with no variance estimate as its capitalisation weight.
+
+This is the default rule of a [`BlendedInverseVarianceWeights`](@ref). Both components of the asset are then its capitalisation weight, so the blend gives it that weight at each `lambda`. The other assets share the rest of the total. The ratios of their weights are those of a universe without the asset.
+
+A level whose assets all have no variance keeps a return at each `lambda`, which is the mean of their returns by the capitalisation weights.
+
+When the variance arrives, the weight of the asset moves from its capitalisation weight to the blend. [`BlendedInverseVarianceWeights`](@ref) states the size of the step.
+
+# Constructors
+
+    CapitalisationInverseVarianceFill() -> CapitalisationInverseVarianceFill
+
+# Examples
+
+```jldoctest
+julia> BlendedInverseVarianceWeights(; lambda = 0.5).inverse_variance_fill
+CapitalisationInverseVarianceFill()
+```
+
+# Related
+
+  - [`AbstractInverseVarianceFillRule`](@ref)
+  - [`ZeroInverseVarianceFill`](@ref)
+  - [`BlendedInverseVarianceWeights`](@ref)
+"""
+struct CapitalisationInverseVarianceFill <: AbstractInverseVarianceFillRule end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+State the inverse variance component of an asset with no variance estimate as zero.
+
+An inverse variance of zero is that of an asset whose variance has no bound. The blend then gives the asset the share `1 - lambda` of its capitalisation weight. At `lambda = 1` the asset has a weight of zero, so it takes no part in the fit of the observation.
+
+A level can have only assets with no variance at an observation. At `lambda = 1` no asset of positive weight loads on that level, and the fit has no data for its return. A Leverage-One Pair keeps its capitalisation weight under this rule too.
+
+# Constructors
+
+    ZeroInverseVarianceFill() -> ZeroInverseVarianceFill
+
+# Examples
+
+```jldoctest
+julia> BlendedInverseVarianceWeights(; lambda = 0.5,
+                                     inverse_variance_fill = ZeroInverseVarianceFill()).inverse_variance_fill
+ZeroInverseVarianceFill()
+```
+
+# Related
+
+  - [`AbstractInverseVarianceFillRule`](@ref)
+  - [`CapitalisationInverseVarianceFill`](@ref)
+  - [`BlendedInverseVarianceWeights`](@ref)
+"""
+struct ZeroInverseVarianceFill <: AbstractInverseVarianceFillRule end
+"""
+    capitalisation_weight_mask(rule::CapitalisationInverseVarianceFill, IV::MatNum,
+                               mask::AbstractMatrix{Bool},
+                               h1::Option{<:AbstractMatrix{Bool}}) -> AbstractMatrix{Bool}
+    capitalisation_weight_mask(rule::ZeroInverseVarianceFill, IV::MatNum,
+                               mask::AbstractMatrix{Bool},
+                               h1::Option{<:AbstractMatrix{Bool}})
+        -> Option{<:AbstractMatrix{Bool}}
+
+Return the pairs whose inverse variance component is their capitalisation weight.
+
+A Leverage-One Pair is always one of them. The fit reproduces its return at each positive weight. With its capitalisation weight in both components, the weights of the other assets do not depend on its variance.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. [`CapitalisationInverseVarianceFill`](@ref): the pairs of `h1`, and each eligible pair whose entry of `IV` is `NaN`.
+ 2. [`ZeroInverseVarianceFill`](@ref): the pairs of `h1` alone.
+
+# Arguments
+
+  - `rule`: The rule for an asset with no variance estimate.
+  - `IV`: Lagged inverse variances `observations × assets`, `NaN` where the asset has no variance estimate.
+  - `mask`: Eligibility mask `observations × assets`.
+  - `h1`: The Leverage-One Pairs of the first pass, `observations × assets`, or `nothing`.
+
+# Returns
+
+  - `keep::Option{<:AbstractMatrix{Bool}}`: The pairs, `observations × assets`, or `nothing` for no pair.
+
+# Examples
+
+```jldoctest
+julia> IV = [4.0 NaN NaN];
+
+julia> mask = [true true false];
+
+julia> PortfolioOptimisers.capitalisation_weight_mask(CapitalisationInverseVarianceFill(), IV,
+                                                      mask, nothing)
+1×3 BitMatrix:
+ 0  1  0
+
+julia> PortfolioOptimisers.capitalisation_weight_mask(ZeroInverseVarianceFill(), IV, mask,
+                                                      nothing) === nothing
+true
+```
+
+# Related
+
+  - [`AbstractInverseVarianceFillRule`](@ref)
+  - [`cs_weights_blend`](@ref)
+"""
+function capitalisation_weight_mask(::CapitalisationInverseVarianceFill, IV::MatNum,
+                                    mask::AbstractMatrix{Bool},
+                                    h1::Option{<:AbstractMatrix{Bool}})::AbstractMatrix{Bool}
+    return (mask .& isnan.(IV)) .| something(h1, false)
+end
+function capitalisation_weight_mask(::ZeroInverseVarianceFill, ::MatNum,
+                                    ::AbstractMatrix{Bool},
+                                    h1::Option{<:AbstractMatrix{Bool}})::Option{<:AbstractMatrix{Bool}}
+    return h1
+end
+"""
+$(DocStringExtensions.TYPEDEF)
+
 Blends market capitalisation weights with inverse idiosyncratic variance weights, in two passes.
 
 A first fit under the capitalisation weights gives the residuals. A variance estimated from those residuals gives the second component, and the caller fits again. The variance paired with observation `t` reads the residuals up to `t - 1` only, so a weight never reads the return it multiplies.
@@ -220,7 +377,7 @@ Where:
   - $(math_dict[:M_cs_mask])
   - ``\\mathcal{M}_{t}``: Eligible assets of observation ``t``, those with ``(t, i) \\in \\mathcal{M}``.
   - ``g_{t,i}``: Capitalisation weight, as a share of ``\\mathcal{M}_{t}``.
-  - ``\\mathcal{L}_{t}``: Assets of ``\\mathcal{M}_{t}`` that are a Leverage-One Pair at observation ``t``. It also holds each asset that was one before, since its last listing, and has no variance ``v_{t-1,i}``.
+  - ``\\mathcal{L}_{t}``: Assets of ``\\mathcal{M}_{t}`` that take their capitalisation weight in both components. Each Leverage-One Pair of observation ``t`` is one. Under [`CapitalisationInverseVarianceFill`](@ref), each asset with no variance estimate ``v_{t-1,i}`` is one too.
   - ``\\mathcal{V}_{t}``: Assets of ``\\mathcal{M}_{t} \\setminus \\mathcal{L}_{t}`` that carry a variance estimate ``v_{t-1,i}``.
   - ``\\mathcal{E}_{t}``: Estimation universe of observation ``t``, the assets of ``\\mathcal{V}_{t}`` with ``m_{t,i}^{p} > 0``.
   - ``q_{t}^{\\mathrm{lo}}``, ``q_{t}^{\\mathrm{hi}}``: Quantiles at the levels `wins` of the inverse variances of the assets of ``\\mathcal{E}_{t}``.
@@ -233,13 +390,30 @@ Over ``\\mathcal{M}_{t} \\setminus \\mathcal{L}_{t}`` each component sums to the
 
 The fit reproduces the return of a Leverage-One Pair, so its residual is zero by construction. The variance ``v_{t,i}`` reads such a residual as a gap, so each variance rests on true residuals alone. A variance estimator that reads no gap raises an [`IsNonFiniteError`](@ref) when a pair has a mark.
 
-An asset that was alone in its level from its first observation has no variance when a sibling lists. It stays in ``\\mathcal{L}_{t}`` until its variance rests on enough true residuals. A delisting ends that state, so an asset that lists again is as a new listing.
+The rule in `inverse_variance_fill` states the component ``u`` of an asset with no variance estimate, such as a new listing:
 
-The other assets have the weights of a universe without the assets of ``\\mathcal{L}_{t}``, scaled by one factor. The fit of an observation reads the ratios of its weights alone, so the factor returns do not depend on that variance. An asset of ``\\mathcal{L}_{t}`` keeps its capitalisation weight, so its level keeps a return at each ``\\lambda``. After a sibling with a variance joins, the weights of the two assets share the level.
+  - [`CapitalisationInverseVarianceFill`](@ref), the default, puts the asset in ``\\mathcal{L}_{t}``. Its weight is ``g_{t,i}`` at each ``\\lambda``.
+  - [`ZeroInverseVarianceFill`](@ref) leaves the component at zero. Its weight is ``\\left(1 - \\lambda\\right) g_{t,i}``.
 
-A new listing has no variance and was not a Leverage-One Pair since it listed, so it is not in ``\\mathcal{L}_{t}``. It has the share ``1 - \\lambda`` of its capitalisation weight. Beside an asset of ``\\mathcal{L}_{t}`` it has the smaller weight at the same capitalisation. At ``\\lambda = 1`` it has none until its variance is finite, and the asset of ``\\mathcal{L}_{t}`` alone gives the return of the level.
+The two rules give the same weights at an observation where each eligible asset has a variance estimate. An asset with a capitalisation of zero has a weight of zero under both rules while it has no variance.
 
-The mask of the first pass gives ``\\mathcal{L}_{t}``. A regression estimator with `leverage = false` states no mask, and ``\\mathcal{L}_{t}`` is then empty.
+The other assets have the weights of a universe without the assets of ``\\mathcal{L}_{t}``, scaled by one factor. The fit of an observation reads the ratios of its weights alone, so the factor returns do not depend on the variance of a Leverage-One Pair.
+
+The weight of an asset has a step at the first observation with a variance estimate. Let ``S`` be the sum of ``g`` over the assets of ``\\mathcal{M}_{t} \\setminus \\mathcal{L}_{t}`` other than asset ``i``. Let ``U`` be the sum of ``u`` over those of ``\\mathcal{V}_{t}``. With the same capitalisations and variances before and after, the step is
+
+```math
+\\begin{align}
+\\Delta_{\\mathrm{cap}} &= \\lambda \\left(\\left(S + g_{t,i}\\right) \\frac{u_{t,i}}{U + u_{t,i}} - g_{t,i}\\right) \\\\
+\\Delta_{\\mathrm{zero}} &= \\lambda \\left(S + g_{t,i}\\right) \\frac{u_{t,i}}{U + u_{t,i}}\\,.
+\\end{align}
+```
+
+Where:
+
+  - ``\\Delta_{\\mathrm{cap}}``: Step under [`CapitalisationInverseVarianceFill`](@ref). It is zero when the asset has the same share of the inverse variances as of the capitalisation.
+  - ``\\Delta_{\\mathrm{zero}}``: Step under [`ZeroInverseVarianceFill`](@ref). It is never negative, and it is the whole inverse variance component of the asset.
+
+The mask of the first pass gives the Leverage-One Pairs. A regression estimator with `leverage = false` states no mask, and no asset of ``\\mathcal{L}_{t}`` is then such a pair.
 
 An inverse variance is infinite where its variance is zero. The bounds then take the limit as those variances go to zero together, as [`cross_sectional_winsorise!`](@ref) and [`cross_sectional_median_cap!`](@ref) state.
 
@@ -253,7 +427,8 @@ $(DocStringExtensions.FIELDS)
         p::Real = 0.5,
         lambda::Real,
         ratio::Real = 20.0,
-        wins::Tuple{Real, Real} = (0.025, 0.975)
+        wins::Tuple{Real, Real} = (0.025, 0.975),
+        inverse_variance_fill::AbstractInverseVarianceFillRule = CapitalisationInverseVarianceFill()
     ) -> BlendedInverseVarianceWeights
 
 Keywords correspond to the struct's fields. `lambda` takes no default, because naming this member is the request for the second pass. A caller that wants one pass writes [`MarketCapWeights`](@ref) instead.
@@ -270,10 +445,11 @@ Keywords correspond to the struct's fields. `lambda` takes no default, because n
 ```jldoctest
 julia> BlendedInverseVarianceWeights(; lambda = 0.5)
 BlendedInverseVarianceWeights
-       p ┼ Float64: 0.5
-  lambda ┼ Float64: 0.5
-   ratio ┼ Float64: 20.0
-    wins ┴ Tuple{Float64, Float64}: (0.025, 0.975)
+                      p ┼ Float64: 0.5
+                 lambda ┼ Float64: 0.5
+                  ratio ┼ Float64: 20.0
+                   wins ┼ Tuple{Float64, Float64}: (0.025, 0.975)
+  inverse_variance_fill ┴ CapitalisationInverseVarianceFill()
 ```
 
 # Related
@@ -283,6 +459,7 @@ BlendedInverseVarianceWeights
   - [`cs_weights_initial`](@ref)
   - [`cs_weights_refine`](@ref)
   - [`variance_series`](@ref)
+  - [`AbstractInverseVarianceFillRule`](@ref)
 
 # References
 
@@ -294,7 +471,7 @@ BlendedInverseVarianceWeights
     """
     p
     """
-    Blend coefficient. It is the share of the inverse variance component in the second-pass weights, so `0` gives the capitalisation weights. `1` drops them on every observation that carries a variance estimate, and an observation with no estimate keeps them.
+    Blend coefficient. It is the share of the inverse variance component in the second-pass weights, so `0` gives the capitalisation weights. `1` drops them for every asset that has a variance estimate, and an observation with no estimate keeps them.
     """
     lambda
     """
@@ -305,8 +482,13 @@ BlendedInverseVarianceWeights
     Lower and upper quantile levels of the cross-sectional winsorisation of the inverse variances, applied before the median cap.
     """
     wins
+    """
+    Rule for the inverse variance component of an asset with no variance estimate, a member of [`AbstractInverseVarianceFillRule`](@ref). The default gives the asset its capitalisation weight, and [`ZeroInverseVarianceFill`](@ref) gives it the share `1 - lambda` of that weight.
+    """
+    inverse_variance_fill
     function BlendedInverseVarianceWeights(p::Real, lambda::Real, ratio::Real,
-                                           wins::Tuple{Real, Real})
+                                           wins::Tuple{Real, Real},
+                                           inverse_variance_fill::AbstractInverseVarianceFillRule)
         assert_finite(p, :p)
         assert_nonneg(p, :p)
         assert_closed_unit_interval(lambda, :lambda)
@@ -315,13 +497,15 @@ BlendedInverseVarianceWeights
         @argcheck(zero(wins[1]) <= wins[1] < wins[2] <= one(wins[2]),
                   DomainError(wins,
                               "wins must satisfy 0 <= wins[1] < wins[2] <= 1, got $(wins)"))
-        return new{typeof(p), typeof(lambda), typeof(ratio), typeof(wins)}(p, lambda, ratio,
-                                                                           wins)
+        return new{typeof(p), typeof(lambda), typeof(ratio), typeof(wins),
+                   typeof(inverse_variance_fill)}(p, lambda, ratio, wins,
+                                                  inverse_variance_fill)
     end
 end
 function BlendedInverseVarianceWeights(; p::Real = 0.5, lambda::Real, ratio::Real = 20.0,
-                                       wins::Tuple{Real, Real} = (0.025, 0.975))::BlendedInverseVarianceWeights
-    return BlendedInverseVarianceWeights(p, lambda, ratio, wins)
+                                       wins::Tuple{Real, Real} = (0.025, 0.975),
+                                       inverse_variance_fill::AbstractInverseVarianceFillRule = CapitalisationInverseVarianceFill())::BlendedInverseVarianceWeights
+    return BlendedInverseVarianceWeights(p, lambda, ratio, wins, inverse_variance_fill)
 end
 function needs_second_pass(::BlendedInverseVarianceWeights)::Bool
     return true
@@ -650,7 +834,6 @@ end
     cs_weights_refine(alg::BlendedInverseVarianceWeights, W0::MatNum, eps::MatNum,
                       ve::StatsBase.CovarianceEstimator, mask::AbstractMatrix{Bool};
                       h1::Option{<:AbstractMatrix{Bool}} = nothing,
-                      active_mask::Option{<:AbstractMatrix{Bool}} = nothing,
                       kwargs...) -> Matrix{<:Number}
 
 Return the second-pass cross-sectional regression weights of a weight policy.
@@ -661,8 +844,7 @@ The verb takes the first-pass weights and residuals as arguments rather than rea
 
  1. Write a gap over the residual of each pair that `h1` marks through [`leverage_one_variance_residuals`](@ref).
  2. Take the variance series of those residuals through [`variance_series`](@ref), and lag and invert it through [`cross_sectional_lagged_inverse`](@ref).
- 3. Take the assets that are or were alone and have no variance through [`leverage_one_lagged_mask`](@ref).
- 4. Blend the inverse variances with the first-pass weights through [`cs_weights_blend`](@ref).
+ 3. Blend the inverse variances with the first-pass weights through [`cs_weights_blend`](@ref).
 
 # Arguments
 
@@ -672,7 +854,6 @@ The verb takes the first-pass weights and residuals as arguments rather than rea
   - `ve`: Variance estimator.
   - `mask::AbstractMatrix{Bool}`: Eligibility mask `observations × assets`.
   - `h1`: The leverage-one mask of the first pass, `observations × assets`, or `nothing` when no pair is marked.
-  - `active_mask`: The active mask of the observations, `observations × assets`, or `nothing` when every asset is active. The variance series and the marks read it.
   - `kwargs...`: Additional keyword arguments passed to [`variance_series`](@ref).
 
 # Validation
@@ -715,19 +896,16 @@ julia> PortfolioOptimisers.cs_weights_refine(alg, W0, eps, SimpleVariance(), tru
 """
 function cs_weights_refine(alg::BlendedInverseVarianceWeights, W0::MatNum, eps::MatNum,
                            ve::StatsBase.CovarianceEstimator, mask::AbstractMatrix{Bool};
-                           h1::Option{<:AbstractMatrix{Bool}} = nothing,
-                           active_mask::Option{<:AbstractMatrix{Bool}} = nothing,
-                           kwargs...)::MatNum
+                           h1::Option{<:AbstractMatrix{Bool}} = nothing, kwargs...)::MatNum
     @argcheck(!isempty(eps), IsEmptyError("eps cannot be empty"))
     @argcheck(size(W0) == size(eps),
               DimensionMismatch("W0 ($(size(W0, 1))×$(size(W0, 2))) must match eps ($(size(eps, 1))×$(size(eps, 2)))"))
     @argcheck(all(isfinite, W0), IsNonFiniteError("all entries of W0 must be finite"))
     @argcheck(all(x -> x >= zero(x), W0), DomainError(W0, "all entries of W0 must be >= 0"))
     E = leverage_one_variance_residuals(MaskedLeverageOne(), ve, h1, eps, 0)
-    V = variance_series(ve, E; dims = 1, active_mask = active_mask, kwargs...)
+    V = variance_series(ve, E; dims = 1, kwargs...)
     IV = cross_sectional_lagged_inverse(V, mask, nothing)
-    marks = leverage_one_lagged_mask(h1, V, active_mask, nothing, nothing)
-    return cs_weights_blend(alg, W0, IV, mask, marks)
+    return cs_weights_blend(alg, W0, IV, mask, h1)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -738,13 +916,13 @@ Blend the first-pass weights with lagged inverse variances into the second-pass 
 
 # Algorithm
 
- 1. Write `NaN` over every entry of `IV` that `marks` marks. Such an asset is alone in its level, or it was and has no variance. The blend does not weigh it by a variance.
+ 1. Take the pairs that keep their capitalisation weight with [`capitalisation_weight_mask`](@ref) under the rule `alg.inverse_variance_fill`, and write `NaN` over their entries of `IV`. The blend weighs no such pair by a variance.
  2. Clamp `IV` to the cross-sectional quantiles through [`cross_sectional_winsorise!`](@ref).
  3. Cap and normalise it through [`cross_sectional_median_cap!`](@ref), which also names the observations that carry an estimate.
  4. Normalise the first-pass weights over the eligible assets.
- 5. Write zero over every entry that is still `NaN`, so a missing entry does not contribute.
+ 5. Write zero over every entry that is still `NaN`. This is the component of an ineligible pair, and of an asset with no variance under [`ZeroInverseVarianceFill`](@ref).
  6. Write the normalised first-pass weights into every observation that carries no estimate.
- 7. Give each marked asset its first-pass weight in both components with [`cross_sectional_leave_out!`](@ref). The other assets keep the rest of the inverse variance component.
+ 7. Give each pair of step 1 its first-pass weight in both components with [`cross_sectional_leave_out!`](@ref). The other assets keep the rest of the inverse variance component.
  8. Blend the two components by `alg.lambda`, and write zero outside `mask`.
 
 # Arguments
@@ -753,7 +931,7 @@ Blend the first-pass weights with lagged inverse variances into the second-pass 
   - `W0::MatNum`: First-pass weights `observations × assets`.
   - `IV::Matrix{<:Number}`: Lagged inverse variances `observations × assets`, changed in place.
   - `mask::AbstractMatrix{Bool}`: Eligibility mask `observations × assets`.
-  - `marks`: The marks of [`leverage_one_lagged_mask`](@ref), whose row `t` marks the assets that take their capitalisation weight at observation `t`, or `nothing` for no mark. The function does not read a row after the last observation.
+  - `h1`: The Leverage-One Pairs of the first pass, `observations × assets`, or `nothing`.
 
 # Validation
 
@@ -767,15 +945,17 @@ Blend the first-pass weights with lagged inverse variances into the second-pass 
 
   - [`cs_weights_refine`](@ref)
   - [`cross_sectional_lagged_inverse`](@ref)
+  - [`capitalisation_weight_mask`](@ref)
   - [`cross_sectional_leave_out!`](@ref)
 """
 function cs_weights_blend(alg::BlendedInverseVarianceWeights, W0::MatNum,
                           IV::Matrix{<:Number}, mask::AbstractMatrix{Bool},
-                          marks::Option{<:AbstractMatrix{Bool}})::MatNum
+                          h1::Option{<:AbstractMatrix{Bool}})::MatNum
     @argcheck(size(W0) == size(IV),
               DimensionMismatch("W0 ($(size(W0, 1))×$(size(W0, 2))) must match IV ($(size(IV, 1))×$(size(IV, 2)))"))
-    if !isnothing(marks)
-        IV[view(marks, axes(IV, 1), :)] .= eltype(IV)(NaN)
+    keep = capitalisation_weight_mask(alg.inverse_variance_fill, IV, mask, h1)
+    if !isnothing(keep)
+        IV[keep] .= eltype(IV)(NaN)
     end
     cross_sectional_winsorise!(IV, W0, alg.wins)
     ready = cross_sectional_median_cap!(IV, alg.ratio)
@@ -785,26 +965,26 @@ function cs_weights_blend(alg::BlendedInverseVarianceWeights, W0::MatNum,
     U = Tf.(IV)
     U[isnan.(U)] .= zero(Tf)
     U[.!ready, :] = Wm[.!ready, :]
-    cross_sectional_leave_out!(U, Wm, ready, marks)
+    cross_sectional_leave_out!(U, Wm, ready, keep)
     W1 = alg.lambda .* U .+ (one(Tf) - alg.lambda) .* Wm
     W1[.!mask] .= zero(Tf)
     return W1
 end
 """
     cross_sectional_leave_out!(U::MatNum, Wm::MatNum, ready::AbstractVector{Bool},
-                               marks::Nothing) -> Nothing
+                               keep::Nothing) -> Nothing
     cross_sectional_leave_out!(U::MatNum, Wm::MatNum, ready::AbstractVector{Bool},
-                               marks::AbstractMatrix{Bool}) -> Nothing
+                               keep::AbstractMatrix{Bool}) -> Nothing
 
-Give each marked asset its capitalisation weight in the inverse variance component of the blend, and scale the other assets to the rest, in place.
+Give each asset of `keep` its capitalisation weight in the inverse variance component of the blend, and scale the other assets to the rest, in place.
 
-[`cs_weights_blend`](@ref) normalised the inverse variance component over the assets that no mark leaves out. This step scales it to the share that those assets have in the capitalisation component. The two components then have the same sum over those assets, and their ratios are those of a universe without the marked assets. A marked asset has its capitalisation weight in both components, so the blend gives it that weight at each `lambda`. Each component sums to one, so a marked asset also has the correct weight against a sibling in its level.
+[`cs_weights_blend`](@ref) normalised the inverse variance component over the assets outside `keep`. This step scales it to the share that those assets have in the capitalisation component. The two components then have the same sum over those assets, and their ratios are those of a universe without the assets of `keep`. An asset of `keep` has its capitalisation weight in both components, so the blend gives it that weight at each `lambda`. Each component sums to one, so such an asset also has the correct weight against a sibling in its level.
 
 # Algorithm
 
  1. On `nothing`, change nothing.
- 2. Take each observation that `ready` marks and that holds a marked asset. An observation with no variance estimate keeps its capitalisation weights.
- 3. Copy the entries of `Wm` at the marked assets into `U`.
+ 2. Take each observation that `ready` marks and that holds an asset of `keep`. An observation with no variance estimate keeps its capitalisation weights.
+ 3. Copy the entries of `Wm` at the assets of `keep` into `U`.
  4. Multiply the entries of `U` at the other assets by the sum of the entries of `Wm` at those assets.
 
 # Arguments
@@ -812,7 +992,7 @@ Give each marked asset its capitalisation weight in the inverse variance compone
   - `U`: Inverse variance component `observations × assets`, changed in place.
   - `Wm`: Capitalisation component `observations × assets`, normalised over the eligible assets.
   - `ready`: One entry per observation, `true` where the observation has a variance estimate.
-  - `marks`: The marks of [`leverage_one_lagged_mask`](@ref), or `nothing`.
+  - `keep`: The answer of [`capitalisation_weight_mask`](@ref), `observations × assets`, or `nothing`.
 
 # Returns
 
@@ -821,6 +1001,7 @@ Give each marked asset its capitalisation weight in the inverse variance compone
 # Related
 
   - [`cs_weights_blend`](@ref)
+  - [`capitalisation_weight_mask`](@ref)
   - [`cross_sectional_median_cap!`](@ref)
 """
 function cross_sectional_leave_out!(::MatNum, ::MatNum, ::AbstractVector{Bool},
@@ -828,9 +1009,9 @@ function cross_sectional_leave_out!(::MatNum, ::MatNum, ::AbstractVector{Bool},
     return nothing
 end
 function cross_sectional_leave_out!(U::MatNum, Wm::MatNum, ready::AbstractVector{Bool},
-                                    marks::AbstractMatrix{Bool})::Nothing
+                                    keep::AbstractMatrix{Bool})::Nothing
     for t in findall(ready)
-        m = marks[t, :]
+        m = keep[t, :]
         if any(m)
             w = view(Wm, t, :)
             U[t, m] = w[m]
@@ -840,6 +1021,7 @@ function cross_sectional_leave_out!(U::MatNum, Wm::MatNum, ready::AbstractVector
     return nothing
 end
 
-export MarketCapWeights, BlendedInverseVarianceWeights
-public AbstractCrossSectionalWeightsAlgorithm, cs_weights_initial, cs_weights_refine,
-       needs_second_pass
+export MarketCapWeights, BlendedInverseVarianceWeights, CapitalisationInverseVarianceFill,
+       ZeroInverseVarianceFill
+public AbstractCrossSectionalWeightsAlgorithm, AbstractInverseVarianceFillRule,
+       capitalisation_weight_mask, cs_weights_initial, cs_weights_refine, needs_second_pass

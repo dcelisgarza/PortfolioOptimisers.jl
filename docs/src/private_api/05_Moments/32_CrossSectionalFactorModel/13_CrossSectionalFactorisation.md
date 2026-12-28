@@ -26,8 +26,6 @@ variance_reads_residual
 last_residual_leverage_one
 variance_states_nothing
 leverage_one_variance_mask
-leverage_one_lagged_mask
-leverage_one_last_mark
 leverage_one_variances
 cross_sectional_least_squares
 ```
