@@ -46,6 +46,7 @@ processed(ce) = PortfolioOptimisersCovariance(; ce = ce)
 lasso(ce) = GraphicalLassoCovariance(; ce = ce)
 fulllasso(ce) = GraphicalLassoCovariance(; ce = ce, penalty = FullMatrixPenalty())
 thresholded(ce) = ThresholdedCovariance(; ce = ce, t = 0.1)
+blocks(ce) = BlockDiagonalCovariance(; ce = ce, weak = nothing)
 
 const EW = ExpWeightedCovariance(; min_obs = 5)
 const PRE = ExpWeightedCovariance(; min_obs = 5, centring = PreCentred())
@@ -387,8 +388,9 @@ end
     ce = geodesic(DeafCov())
     @test same(cov(ce, X, PNL), ref)
     @test same(cov(ce, turned(X), PNL; dims = 2), ref)
-    @test same(cov(thresholded(DeafCov()), turned(X), PNL; dims = 2),
-               cov(thresholded(PLAIN), X))
+    for wrap in (thresholded, blocks), verb in (cov, cor)
+        @test same(verb(wrap(DeafCov()), turned(X), PNL; dims = 2), verb(wrap(PLAIN), X))
+    end
     @test size(cov(ce, turned(X_IN), PNL; dims = 2)) == (N, N)
 end
 

@@ -539,7 +539,7 @@ Compute the block-diagonal covariance of the returns.
 
 # Algorithm
 
- 1. Compute the covariance of `ce.ce` over the same returns, with the panel when the call has one. With no panel, the call turns the returns and the keywords to `observations × assets` and names no `dims`. `ce.ce` can then be an estimator whose `cov` takes the matrix alone.
+ 1. Compute the covariance of `ce.ce` over the same returns, with the panel when the call has one. The call turns the returns and the keywords to `observations × assets` first. With no panel it names no `dims`, so `ce.ce` can be an estimator whose `cov` takes the matrix alone.
  2. Reduce it to its blocks with [`block_diagonal!`](@ref).
 
 # Arguments
@@ -591,8 +591,9 @@ end
 function Statistics.cov(ce::BlockDiagonalCovariance, X::MatNum, pnl::Option{<:AssetPanel};
                         dims::Int = 1,
                         groups::Option{<:AbstractVecOrMat{<:Integer}} = nothing, kwargs...)
-    sigma = Matrix(Statistics.cov(library_covariance_estimator(ce.ce), X, pnl; dims = dims,
-                                  kwargs...))
+    sigma = Matrix(Statistics.cov(library_covariance_estimator(ce.ce),
+                                  dims_oriented(dims, X), pnl; dims = 1,
+                                  dims_oriented_keywords(dims; kwargs...)...))
     return first(block_diagonal!(ce, sigma, X, pnl; dims = dims, groups = groups,
                                  kwargs...))
 end
@@ -682,8 +683,9 @@ function covariance_blocks(ce::BlockDiagonalCovariance, X::MatNum,
                            pnl::Option{<:AssetPanel}; dims::Int = 1,
                            groups::Option{<:AbstractVecOrMat{<:Integer}} = nothing,
                            kwargs...)
-    sigma = Matrix(Statistics.cov(library_covariance_estimator(ce.ce), X, pnl; dims = dims,
-                                  kwargs...))
+    sigma = Matrix(Statistics.cov(library_covariance_estimator(ce.ce),
+                                  dims_oriented(dims, X), pnl; dims = 1,
+                                  dims_oriented_keywords(dims; kwargs...)...))
     return last(block_diagonal!(ce, sigma, X, pnl; dims = dims, groups = groups, kwargs...))
 end
 """

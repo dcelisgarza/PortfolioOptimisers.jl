@@ -19,7 +19,10 @@ end
 struct THCFixed{T} <: PortfolioOptimisers.AbstractCovarianceEstimator
     S::T
 end
-Statistics.cov(ce::THCFixed, ::AbstractMatrix; dims::Int = 1, kwargs...) = copy(ce.S)
+function Statistics.cov(ce::THCFixed, ::PortfolioOptimisers.MatNum; dims::Int = 1,
+                        kwargs...)
+    return copy(ce.S)
+end
 
 @testset "ThresholdedCovariance" begin
     rng = StableRNG(3006)

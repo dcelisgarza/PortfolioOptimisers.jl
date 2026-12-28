@@ -6,7 +6,7 @@
 [provenance]
 julia = "1.13.5"
 julia_syntax = "1.0.2"
-commit = "f626d87071"
+commit = "1182c8951f"
 
 [file]
 "ext/PortfolioOptimisersCovarianceEstimationExt.jl" = { code = 144 }
@@ -233,7 +233,7 @@ commit = "f626d87071"
 "src/05_Moments/41_FittedCentre.jl" = { code = 28 }
 "src/05_Moments/42_ObservationLaw.jl" = { code = 48 }
 "src/05_Moments/43_WarmupVariance.jl" = { code = 49 }
-"src/05_Moments/44_ThresholdedCovariance.jl" = { code = 177 }
+"src/05_Moments/44_ThresholdedCovariance.jl" = { code = 178 }
 "src/05_Moments/45_GraphicalLasso/01_GraphicalLassoSolver.jl" = { code = 184 }
 "src/05_Moments/45_GraphicalLasso/02_GraphicalLassoCovariance.jl" = { code = 375 }
 "src/05_Moments/45_GraphicalLasso/03_GraphicalLassoCrossValidation.jl" = { code = 173 }
@@ -278,7 +278,7 @@ commit = "f626d87071"
 "src/08_Phylogeny/15_BlockDiagonalCovariance/01_CorrelationLinks.jl" = { code = 69 }
 "src/08_Phylogeny/15_BlockDiagonalCovariance/02_KnownGroups.jl" = { code = 196 }
 "src/08_Phylogeny/15_BlockDiagonalCovariance/03_BlockCorrelation.jl" = { code = 382 }
-"src/08_Phylogeny/15_BlockDiagonalCovariance/04_BlockDiagonalCovariance.jl" = { code = 304 }
+"src/08_Phylogeny/15_BlockDiagonalCovariance/04_BlockDiagonalCovariance.jl" = { code = 306 }
 "src/09_ConstraintGeneration/01_Base_ConstraintGeneration.jl" = { code = 58 }
 "src/09_ConstraintGeneration/02_LinearConstraintGeneration_a.jl" = { code = 493 }
 "src/09_ConstraintGeneration/02_LinearConstraintGeneration_b.jl" = { code = 499 }

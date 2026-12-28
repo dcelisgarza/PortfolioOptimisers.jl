@@ -224,7 +224,7 @@ The method with no data reads the folded matrix of `ce.ce`, so it gives the batc
 
 # Algorithm
 
- 1. Compute the covariance of `ce.ce` over the same returns, with the panel when the call has one, or read it from the state of `ce.ce`. With no panel, the call turns the returns and the keywords to `observations × assets` and names no `dims`. `ce.ce` can then be an estimator whose `cov` takes the matrix alone.
+ 1. Compute the covariance of `ce.ce` over the same returns, with the panel when the call has one, or read it from the state of `ce.ce`. The call turns the returns and the keywords to `observations × assets` first. With no panel it names no `dims`, so `ce.ce` can be an estimator whose `cov` takes the matrix alone.
  2. Set each small correlation to zero with [`threshold_correlations!`](@ref).
  3. Repair the block of the assets with a finite variance under `ce.pdm`, with [`repair_finite_block!`](@ref).
 
@@ -269,8 +269,9 @@ function Statistics.cov(ce::ThresholdedCovariance, X::MatNum; dims::Int = 1, kwa
 end
 function Statistics.cov(ce::ThresholdedCovariance, X::MatNum, pnl::Option{<:AssetPanel};
                         dims::Int = 1, kwargs...)
-    sigma = Matrix(Statistics.cov(library_covariance_estimator(ce.ce), X, pnl; dims = dims,
-                                  kwargs...))
+    sigma = Matrix(Statistics.cov(library_covariance_estimator(ce.ce),
+                                  dims_oriented(dims, X), pnl; dims = 1,
+                                  dims_oriented_keywords(dims; kwargs...)...))
     return repair_finite_block!(ce.pdm, threshold_correlations!(sigma, ce.t))
 end
 function Statistics.cov(ce::ThresholdedCovariance{<:Any, <:Any, <:Any, Nothing}; kwargs...)
