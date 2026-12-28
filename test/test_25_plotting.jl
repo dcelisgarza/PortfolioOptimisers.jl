@@ -338,10 +338,13 @@ end
         @test tail_gini(plot_histogram(w_rd, rd; kw...)) ≈
               tail_gini(plot_histogram(calc_net_returns(w_rd, rd.X, nothing); kw...))
         for bad in
-            ((; alpha_i = 0.0), (; alpha_i = 0.05), (; alpha_i = 0.1), (; alpha_i = NaN),
+            ((; alpha_i = -0.1), (; alpha_i = 0.05), (; alpha_i = 0.1), (; alpha_i = NaN),
              (; a_sim = 1))
             @test_throws DomainError plot_histogram(ret; bad...)
         end
+        # An inner level of zero starts the grid at the largest loss (#2901).
+        @test tail_gini(plot_histogram(ret; alpha_i = 0)) ≈
+              -OrderedWeightsArray(; owa = owa_tg(T; alpha_i = 0))(ret)
     end
 
     @testset "#2877: a weight goes with its return, and every line reads the weights" begin
