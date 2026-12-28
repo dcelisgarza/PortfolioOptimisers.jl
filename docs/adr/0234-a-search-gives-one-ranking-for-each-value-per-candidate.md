@@ -159,4 +159,5 @@ of the search states this as the form of the `refit` of sklearn.
 finite count, of a candidate that is finite in every matrix and of a matrix with no finite column.
 The amendment of ADR 0120 of this date makes an infinite score a true value. So under
 `PerCandidate` a candidate enters when it has no `NaN` in any matrix. A matrix gives an empty entry
-when each of its columns holds a `NaN`, or when each value of its candidates is `NaN`.
+when each of its columns holds a `NaN`, or when each value of its candidates is `NaN`. Under a scorer
+that gives an index it is empty when each candidate holds a `NaN`, or both `Inf` and `-Inf`.

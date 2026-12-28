@@ -10,12 +10,13 @@ Each part of this page corrects a result that was wrong, or refuses an input tha
 
 - A grid search or a randomised search ranks a candidate with an infinite score. `Inf` comes first and `-Inf` comes last.
 - [`sort_by_measure`](@ref) ranks a path or a portfolio with an infinite measure too. Before, it put each measure that is not finite at the end.
-- The search calls your own scorer with each column that holds no `NaN`, so the matrix can hold an infinite score. A mean over `Inf` and `-Inf` is `NaN`, and the search leaves that candidate out.
+- The search calls your own scorer that returns values with each column that holds no `NaN`, so the matrix can hold an infinite score. A mean over `Inf` and `-Inf` is `NaN`, and the search leaves that candidate out.
+- A scorer that returns the index of a winner receives the same columns without those that hold both `Inf` and `-Inf`, so its mean of each column has a value. The search takes the index as it is. `argmax` ranks a `NaN` first, so return values when your scorer can give a `NaN` for one infinite score, as a standard deviation does.
+- When a column holds both signs, the search calls a function that returns values two times: without these columns, to learn the form of the return, and then with them. The search uses the second result. A subtype with a method of `candidate_scores` gets one call.
 
 These calls now raise an error:
 
-- A search with a scorer that returns the index of a winner whose column holds an infinite score. An index does not show if the value of the winner is `NaN`. Return the values of the candidates, and the search ranks them.
-- A search in which each candidate that finished has the value `NaN`.
+- A search in which each candidate that finished has the value `NaN`, or holds both `Inf` and `-Inf` under a scorer that returns an index.
 - A blend that weights its candidates with [`ProportionalScoreWeight`](@ref), when a candidate has an infinite score. An infinite score has no share. Use [`LinearRankWeight`](@ref), [`InverseRankWeight`](@ref) or the default `scale = nothing`.
 - [`PricesResult`](@ref) and [`price_ingestion`](@ref) with a repeated timestamp in `F`, `B`, `E` or `iv`. Before, the join kept the first of the two rows and dropped the other with no message.
 - [`brinson_attribution`](@ref) with a repeated timestamp in the prices. Before, the start of the window read the first of the two rows and the end read the last.

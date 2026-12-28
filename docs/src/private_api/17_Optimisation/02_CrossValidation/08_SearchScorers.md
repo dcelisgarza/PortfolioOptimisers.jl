@@ -1,5 +1,5 @@
 ```@meta
-Description = "Search scorers, private API of PortfolioOptimisers.jl: CrossValSearchScorer, finite_candidate_order, has_finite_scores, assert_ranked_candidate, …"
+Description = "Search scorers, private API of PortfolioOptimisers.jl: CrossValSearchScorer, finite_candidate_order, scorer_return, single_sign_return, has_finite_scores, …"
 ```
 
 # Search scorers: private API
@@ -7,6 +7,8 @@ Description = "Search scorers, private API of PortfolioOptimisers.jl: CrossValSe
 ```@docs
 CrossValSearchScorer
 finite_candidate_order
+scorer_return
+single_sign_return
 has_finite_scores
 assert_ranked_candidate
 assert_candidate_scores
