@@ -1368,12 +1368,19 @@ The type of a tuple or of a named tuple holds the type of each element. When no 
   - [`tree_path`](@ref)
 """
 function element_path(walk, v::Union{AbstractVector, Tuple})
+    # `findfirst` found a path at `i`, and the assertion says so to the compiler. A loop with
+    # one walk loses the type of each element of a tuple, and then a walk that finds nothing
+    # allocates.
     i = findfirst(x -> !isnothing(walk(x)), v)
-    return isnothing(i) ? nothing : tree_path(string("[", i, "]"), walk(v[i]))
+    return if isnothing(i)
+        nothing
+    else
+        tree_path(string("[", i, "]"), walk(v[i])::AbstractString)
+    end
 end
 function element_path(walk, d::NamedTuple)
     i = findfirst(x -> !isnothing(walk(x)), values(d))
-    return isnothing(i) ? nothing : tree_path(keys(d)[i], walk(d[i]))
+    return isnothing(i) ? nothing : tree_path(keys(d)[i], walk(d[i])::AbstractString)
 end
 function element_path(walk, d::AbstractDict)
     for (k, v) in pairs(d)
