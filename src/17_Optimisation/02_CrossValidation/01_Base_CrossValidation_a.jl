@@ -1488,7 +1488,7 @@ Sort the successful paths in a [`PopulationPredictionResult`](@ref) from the bes
 under `r`. A path in which any fold returned a failure code is left out.
 
 An infinite score is a true value. A ratio of return to risk is `Inf` on a path with a gain and a
-risk of exactly zero, so that path comes first, and it is `-Inf` on a path with a loss and a risk
+risk of exactly zero, so that path comes first. It is `-Inf` on a path with a loss and a risk
 of exactly zero, so that path comes last. A risk that is zero but for rounding is not this case.
 A path whose score is `NaN` has no place in the order, and it must not be the answer of a
 `first`, so it goes **after** every other path. The paths with a `NaN` keep their own order.

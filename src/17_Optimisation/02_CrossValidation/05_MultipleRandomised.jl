@@ -597,19 +597,21 @@ end
                          rng::Random.AbstractRNG = Random.default_rng(),
                          seed::Option{<:Integer} = nothing) -> Matrix{<:Integer}
 
-Draw `n_subsets` distinct subsets of `k` assets from `N` assets, each set of subsets with the same probability.
+Draw `n_subsets` distinct subsets of `k` assets from `N` assets.
+
+Each set of `n_subsets` subsets has the same probability.
 
 [`SubsetResampling`](@ref) draws all its subsets in one call. [`MultipleRandomised`](@ref) draws one subset for each path, so two of its paths can hold the same assets.
 
 # Algorithm
 
  1. Count the possible subsets, `n_comb = binomial(N, k)`, in `BigInt`.
- 2. If `n_comb` is at most `max_comb` and an integer of the type of `N` can hold it: draw `n_subsets` distinct ranks from `1:n_comb`, and turn each rank into its subset with [`combination_by_index`](@ref).
+ 2. If `n_comb` is at most `max_comb` and an integer of the type of `N` can hold it: draw `n_subsets` distinct ranks from `1:n_comb`. Turn each rank into its subset with [`combination_by_index`](@ref).
  3. Otherwise: draw `k` distinct assets for each subset, and draw again while the subset is equal to an earlier one.
 
 Both methods give distinct subsets, and `max_comb` chooses between them. The two methods read the random stream in different ways, so a seed gives other subsets when `max_comb` moves to the other side of `n_comb`.
 
-Step 3 ends, because an unused subset always remains. A request for all the subsets needs the most draws, about `n_comb * log(n_comb)` of them on average, and `n_comb` is then the count that the caller asks for. A request for a small part of the subsets draws almost none again.
+Step 3 ends, because an unused subset always remains. A request for all the subsets needs the most draws, about `n_comb * log(n_comb)` of them on average. There `n_comb` is the count that the caller asks for. A request for a small part of the subsets draws almost none again.
 
 # Arguments
 

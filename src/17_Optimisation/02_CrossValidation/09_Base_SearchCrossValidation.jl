@@ -688,7 +688,7 @@ end
 
 Refuse the kept fields of a [`SearchCrossValidationResult`](@ref) when they do not agree.
 
-The first form checks one ranking, the form of a search of one value. The second form checks one ranking for each value, the form of [`EachValue`](@ref). An entry of the second form can be empty: a measure under which no candidate finished every fold, or no candidate has a value that is not `NaN`, has no winner. Its `opt` and `idx` are then `nothing`.
+The first form checks one ranking, the form of a search of one value. The second form checks one ranking for each value, the form of [`EachValue`](@ref). An entry of the second form can be empty. A measure has no winner when no candidate finished every fold under it, or when each value is `NaN`. Its `opt` and `idx` are then `nothing`.
 
 # Arguments
 

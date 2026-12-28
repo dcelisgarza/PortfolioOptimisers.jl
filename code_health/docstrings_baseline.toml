@@ -332,7 +332,7 @@ commit = "b0bd54d7d67"
 "src/17_Optimisation/02_CrossValidation/04_WalkForward.jl" = { long_sentence = 36, modal = 4, semicolon = 6, so_opener = 2, rationale = 1, history = 2, emdash = 1, summary_link = 1, summary_long = 3, words = 5054 }
 "src/17_Optimisation/02_CrossValidation/05_MultipleRandomised.jl" = { long_sentence = 11, modal = 2, semicolon = 1, emdash = 1, summary_link = 1, words = 2208 }
 "src/17_Optimisation/02_CrossValidation/07_Scoring.jl" = { long_sentence = 9, modal = 1, so_opener = 4, summary_long = 2, unknown_section = 1, words = 2814 }
-"src/17_Optimisation/02_CrossValidation/08_SearchScorers.jl" = { long_sentence = 20, modal = 4, so_opener = 5, bold_label = 4, summary_link = 1, summary_long = 1, words = 4356 }
+"src/17_Optimisation/02_CrossValidation/08_SearchScorers.jl" = { long_sentence = 20, modal = 2, so_opener = 5, bold_label = 4, summary_link = 1, summary_long = 1, words = 5216 }
 "src/17_Optimisation/02_CrossValidation/09_Base_SearchCrossValidation.jl" = { long_sentence = 38, modal = 5, semicolon = 1, so_opener = 3, emdash = 3, fancy_is = 1, bold_label = 3, words = 4711 }
 "src/17_Optimisation/02_CrossValidation/10_GridSearchCrossValidation.jl" = { long_sentence = 7, so_opener = 1, words = 1541 }
 "src/17_Optimisation/02_CrossValidation/11_RandomisedSearchCrossValidation.jl" = { long_sentence = 5, so_opener = 1, words = 1186 }

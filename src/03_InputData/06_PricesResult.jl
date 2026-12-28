@@ -83,7 +83,7 @@ end
 
 Refuse a repeated timestamp in the series of a [`PricesResult`](@ref).
 
-A timestamp keys one observation. The join of [`price_ingestion`](@ref), [`align_series`](@ref) and [`port_opt_view`](@ref) find a row by its timestamp, so of two rows at one timestamp they read the first and drop the other with no message. The caller must choose which row to keep. The first form checks each series of a `PricesResult` by the second form. [`price_ingestion`](@ref) calls it before the join, and the constructor of [`PricesResult`](@ref) calls it on the series that it receives.
+A timestamp keys one observation. The join of [`price_ingestion`](@ref), [`align_series`](@ref) and [`port_opt_view`](@ref) find a row by its timestamp. Of two rows at one timestamp they read the first, and drop the other with no message. The caller must choose which row to keep. The first form checks each series of a `PricesResult` by the second form. [`price_ingestion`](@ref) calls it before the join, and the constructor of [`PricesResult`](@ref) calls it on the series that it receives.
 
 # Arguments
 

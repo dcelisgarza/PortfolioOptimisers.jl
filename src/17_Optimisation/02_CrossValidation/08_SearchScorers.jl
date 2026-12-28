@@ -18,15 +18,15 @@ It is the branch of [`AbstractCrossValidationScorer`](@ref) that selects a candi
 ## Returns
 
   - `candidate_scores`: `VecNum`, one value per column of the matrix the scorer received, in the order of the columns. The search refuses a vector of another length with a `DimensionMismatch`. A `NaN` drops its candidate when the column of the candidate holds an infinite score. The search refuses a `NaN` for a finite column with an [`IsNonFiniteError`](@ref).
-  - The index form: `Int`, the index of the optimal parameter set, **as a position in the matrix the scorer received**. The search refuses the index of a column that holds an infinite score with an `ArgumentError`, because an index does not show whether the value of that column is `NaN`.
+  - The index form: `Int`, the index of the optimal parameter set, **as a position in the matrix the scorer received**. The search refuses the index of a column that holds an infinite score with an `ArgumentError`. An index does not show whether the value of that column is `NaN`.
 
 ## A scorer never sees a failed candidate
 
-A failed fold scores `NaN`. The search, through `finite_candidate_order`, hands the scorer the columns that hold no `NaN`, and maps the order back to the parameter grid itself. So a candidate that failed a fold cannot win. The matrix a scorer receives is a *view* of the score matrix, and its column count can be smaller than the grid. So a scorer must return values or a position in that view, and must not index the grid itself.
+A failed fold scores `NaN`. The search, through `finite_candidate_order`, hands the scorer the columns that hold no `NaN`, and maps the order back to the parameter grid itself. A candidate that failed a fold cannot win. The matrix a scorer receives is a *view* of the score matrix, and its column count can be smaller than the grid. So a scorer must return values or a position in that view, and must not index the grid itself.
 
 ## An infinite score is a true value
 
-A scorer can receive an infinite score. A ratio of return to risk is `Inf` in a fold with a gain and a risk of exactly zero, for example a [`MaximumDrawdown`](@ref) over a fold in which the portfolio only rises. It is `-Inf` in a fold with a loss and a risk of exactly zero. A risk that is zero but for rounding is not this case: the ratio is then a large finite number.
+A scorer can receive an infinite score. A ratio of return to risk is `Inf` in a fold with a gain and a risk of exactly zero. A [`MaximumDrawdown`](@ref) over a fold in which the portfolio only rises is an example. It is `-Inf` in a fold with a loss and a risk of exactly zero. A risk that is zero but for rounding is not this case: the ratio is then a large finite number.
 
 A mean of a column with `Inf` is `Inf`, so the candidate ranks first, and a mean of a column with `-Inf` ranks last. A mean of a column with both signs is `NaN`, and so is a spread of a column with an infinite score. Such a candidate has no place in the order, and the search leaves it out. The other candidates keep their order.
 
@@ -291,7 +291,7 @@ A ranking is the pair `(rank_idx, rank_scores)`. The types of `r_sca`, `s_sca`, 
  1. Mark the columns of `test_scores` that hold no `NaN`, giving `cols`, through [`finished_score_columns`](@ref). Under [`PerCandidate`](@ref), a column must hold no `NaN` in every matrix.
  2. Throw an `IsNonFiniteError` when every column holds a `NaN`.
  3. Take the view `X` of `test_scores` at `cols`, or the view of each matrix under [`PerCandidate`](@ref), and call [`candidate_values`](@ref) with `r_sca`, `s_sca` and `scorer` on it, giving `vals`.
- 4. If `vals` is a vector: check it through [`assert_candidate_scores`](@ref), and leave out the positions of `vals` that hold `NaN`, which belong to candidates with an infinite score. Then take the first `n_best` of the other positions, or all of them when they are fewer, in the descending order of `vals` through a partial sort, which breaks a tie by the position, and so gives the order of a stable sort. Return the columns of `cols` at those positions and their values.
+ 4. If `vals` is a vector: check it through [`assert_candidate_scores`](@ref), and leave out the positions of `vals` that hold `NaN`, which belong to candidates with an infinite score. Then take the first `n_best` of the other positions, or all of them when they are fewer, in the descending order of `vals`. The partial sort breaks a tie by the position, which gives the order of a stable sort. Return the columns of `cols` at those positions and their values.
  5. If `vals` is an integer, the index of one winner: refuse `n_best > 1`, refuse a winner with an infinite score, and return its column of `cols` and `nothing`.
  6. Refuse a `vals` of any other type with an `ArgumentError`.
 
