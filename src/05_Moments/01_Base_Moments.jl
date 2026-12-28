@@ -63,6 +63,12 @@ To implement a new covariance estimator, subtype `AbstractCovarianceEstimator`. 
 
   - $(ret_dict[:ce])
 
+## `forecast_location` (optional)
+
+  - `PortfolioOptimisers.forecast_location(ce::AbstractCovarianceEstimator, X::MatNum; dims::Int = 1, kwargs...) -> VecNum`: Returns the location that the estimate is about, one entry for each asset.
+
+The fallback returns the sample mean, so an estimator that centres on another vector adds the method. A covariance forecast evaluation reads the location. [`forecast_location`](@ref) states the full contract. A wrapper around another estimator also adds a method of [`robust_fit_keywords`](@ref).
+
 # Examples
 
 This example defines a minimal covariance estimator.
@@ -126,6 +132,8 @@ MyCovarianceEstimator
 
   - [`StatsBase.CovarianceEstimator`](https://juliastats.org/StatsBase.jl/stable/cov/)
   - [`AbstractMomentAlgorithm`](@ref)
+  - [`forecast_location`](@ref)
+  - [`robust_fit_keywords`](@ref)
 """
 abstract type AbstractCovarianceEstimator <: StatsBase.CovarianceEstimator end
 """
@@ -185,6 +193,12 @@ A slot of the library that calls `cov` or `cor` refuses a variance estimator in 
 ### Returns
 
   - $(ret_dict[:ve])
+
+## `forecast_location` (optional)
+
+  - `PortfolioOptimisers.forecast_location(ve::AbstractVarianceEstimator, X::MatNum; dims::Int = 1, kwargs...) -> VecNum`: Returns the location that the estimate is about, one entry for each asset.
+
+The fallback returns the sample mean, so an estimator that centres on another vector adds the method. A covariance forecast evaluation reads the location. [`forecast_location`](@ref) states the full contract. A wrapper around another estimator also adds a method of [`robust_fit_keywords`](@ref).
 
 # Examples
 
@@ -266,6 +280,8 @@ MyVarianceEstimator
   - [`AbstractCovarianceEstimator`](@ref)
   - [`Statistics.cov(ve::AbstractVarianceEstimator, X::MatNum; dims::Int = 1, kwargs...)`](@ref)
   - [`Statistics.cor(ve::AbstractVarianceEstimator, X::MatNum; dims::Int = 1, kwargs...)`](@ref)
+  - [`forecast_location`](@ref)
+  - [`robust_fit_keywords`](@ref)
 """
 abstract type AbstractVarianceEstimator <: AbstractCovarianceEstimator end
 """
