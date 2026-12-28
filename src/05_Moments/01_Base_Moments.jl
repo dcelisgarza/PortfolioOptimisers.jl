@@ -1065,9 +1065,9 @@ end
 """
     asset_axis_moment(val::Option{<:Num_ArrNum}, dims::Int) -> Option{<:Num_ArrNum}
 
-Shape a moment that is a vector, one value for each asset, along the axis of the assets, so that a broadcast pairs it with the returns by asset.
+Shape a moment that is a vector along the axis of the assets, so that a broadcast pairs it with the returns by asset.
 
-Each estimator of the library returns its mean, its variance and its standard deviation as a matrix with one row or one column, as `Statistics.mean(X; dims = dims)` and `Statistics.var(X; dims = dims)` do. The estimators that compute a vector shape it with this function. An estimator of a user and the `mean` keyword of a caller can still give a vector.
+Each mean, variance and standard deviation of an estimator of the library is a matrix with one row or one column. `Statistics.mean(X; dims = dims)` and `Statistics.var(X; dims = dims)` give the same shape. The estimators that compute a vector shape it with this function. An estimator of a user and the `mean` keyword of a caller can still give a vector.
 
 A broadcast reads a vector as a column. Under `dims = 1`, it then pairs the value of one asset with one observation of every asset. The sizes agree when the sample has as many observations as assets, so the result is wrong with no error.
 

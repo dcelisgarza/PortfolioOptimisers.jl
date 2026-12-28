@@ -338,7 +338,7 @@ end
 
 Compute the exponentially weighted variance of each asset.
 
-Runs the recursion over the observations of `X` in one forward pass. Then it applies the cold-start bias correction, sets every asset that is not ready to `NaN`, and shapes the vector of the variances along the axis of the assets with [`asset_axis_moment`](@ref).
+Runs the recursion over the observations of `X` in one forward pass. Then it applies the cold-start bias correction and sets every asset that is not ready to `NaN`. [`asset_axis_moment`](@ref) shapes the vector of the variances along the axis of the assets.
 
 # Arguments
 

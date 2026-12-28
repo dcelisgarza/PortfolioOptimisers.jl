@@ -13,7 +13,7 @@ A refit with `min_obs = 1` is not the same number under a regime adjustment. The
 
 The method that Julia selects is the algorithm.
 
- 1. [`ExpWeightedVariance`](@ref) or [`RegimeAdjustedExpWeightedVariance`](@ref) that holds the state of its own recursion: read the state at a count of one observation, and shape the vector as one row with [`asset_axis_moment`](@ref). The published `var` reads the same state at `min_obs`.
+ 1. [`ExpWeightedVariance`](@ref) or [`RegimeAdjustedExpWeightedVariance`](@ref) that holds the state of its own recursion: read the state at a count of one observation. Shape the vector as one row with [`asset_axis_moment`](@ref). The published `var` reads the same state at `min_obs`.
  2. Any other estimator: return the published variance.
 
 # Arguments
