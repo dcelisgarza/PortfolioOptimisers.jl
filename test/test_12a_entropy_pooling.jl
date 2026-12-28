@@ -987,6 +987,28 @@ end
         @test states("-2*A >= -0.04", upper(0.02))
         @test states("0.5*A >= 0.01", lower(0.02))
     end
+    # The division by the coefficient can round the target off an observed loss: `(3v) / 3` is
+    # not `v` for one loss in five. The row of the reference is the row with no coefficient.
+    @testset "A coefficient keeps the loss at the target" begin
+        function row_at(s, a)
+            epc = Dict{Symbol, Tuple{<:PO.MatNum, <:PO.VecNum}}()
+            view = ValueatRiskView(; views = LinearConstraintEstimator(; val = s),
+                                   alpha = a)
+            PO.ep_var_views!(view, epc, pr0, s3)
+            return only(epc)
+        end
+        levels = 0.02:0.005:0.4
+        # The levels hold a loss that the division loses, so the rows below test the repair.
+        @test any(levels) do a
+            v = PO.get_pr_value(pr0, 1, Val(:var), a)
+            return any(c -> (c * v) / c > v, (3, 0.1))
+        end
+        for a in levels, c in (3, 1.5, 0.1)
+            @test row_at("$c*A >= $c*prior(A)", a) == row_at("A >= prior(A)", a)
+            @test row_at("$c*A == $c*prior(A)", a) == row_at("A == prior(A)", a)
+            @test row_at("$c*prior(A) >= $c*A", a) == row_at("prior(A) >= A", a)
+        end
+    end
     @testset "An equality with a coefficient other than one" begin
         row = normalised(permutedims(float.(xa .<= -0.02)), [alpha])
         for s in ("A == 0.02", "2*A == 0.04", "-2*A == -0.04")
