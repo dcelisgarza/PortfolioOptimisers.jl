@@ -1443,12 +1443,13 @@ end
     @test PortfolioOptimisers.posdef_accepts(PositiveDefinite().alg, p1412_in("Borderline"))
     @test !PortfolioOptimisers.posdef_accepts(pdm.alg, p1412_in("Borderline"))
     # ADR 0186: Newton stays the default repair, also in `f_mp` and `mp` of the cross-sectional
-    # prior. Only the prior's idiosyncratic block takes the clip by default, in `pdm` (#1603).
+    # prior. Only `ThresholdedCovariance`, the rule of its idiosyncratic block, takes the clip
+    # by default (#1603, #3006).
     newton = PortfolioOptimisers.NearestCorrelationMatrix.Newton
     csp = CrossSectionalFactorPrior(; factors = ["market" => ConstantExposure()])
     @test PositiveDefinite().alg === newton
     @test csp.f_mp.pdm.alg === newton && csp.mp.pdm.alg === newton
-    @test csp.pdm.alg isa ClippedNearestCorrelation
+    @test ThresholdedCovariance().pdm.alg isa ClippedNearestCorrelation
     # A zero variance is left to the zero-row rule of `posdef!`.
     @test !PortfolioOptimisers.posdef_accepts(pdm.alg, p1412_in("ZeroVariance"))
     # An eigenvalue floor this far below the round-off of an 80 x 80 rebuild cannot hold, so
