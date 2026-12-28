@@ -83,7 +83,9 @@ end
 
 Refuse a repeated timestamp in the series of a [`PricesResult`](@ref).
 
-A timestamp keys one observation. The join of [`price_ingestion`](@ref), [`align_series`](@ref) and [`port_opt_view`](@ref) find a row by its timestamp. Of two rows at one timestamp they read the first, and drop the other with no message. The caller must choose which row to keep. The first form checks each series of a `PricesResult` by the second form. [`price_ingestion`](@ref) calls it before the join, and the constructor of [`PricesResult`](@ref) calls it on the series that it receives.
+A timestamp keys one observation. The join of [`price_ingestion`](@ref), [`align_series`](@ref) and [`port_opt_view`](@ref) find a row by its timestamp. Of two rows at one timestamp they read the first, and drop the other with no message. The caller must choose which row to keep.
+
+The first form checks each series of a `PricesResult` by the second form. [`price_ingestion`](@ref) calls it before the join, and the constructor of [`PricesResult`](@ref) calls it on the series that it receives. [`brinson_attribution`](@ref) calls the second form on its prices.
 
 # Arguments
 
@@ -103,6 +105,7 @@ A timestamp keys one observation. The join of [`price_ingestion`](@ref), [`align
 
   - [`PricesResult`](@ref)
   - [`price_ingestion`](@ref)
+  - [`brinson_attribution`](@ref)
   - [`first_duplicate`](@ref)
 """
 function assert_unique_timestamps(X::TimeSeries.TimeArray,
@@ -124,7 +127,7 @@ function assert_unique_timestamps(A::Option{<:TimeSeries.TimeArray},
     end
     ts = TimeSeries.timestamp(A)
     @argcheck(allunique(ts),
-              ArgumentError("the timestamps of the $what must be unique, because they key the observation axis. A join and `port_opt_view` find a row by its timestamp, so a repeated timestamp selects the row of its first occurrence and drops the other rows. Keep one row for each timestamp. Got $(length(ts) - length(unique(ts))) repeated timestamp(s), and the first is $(first_duplicate(ts))"))
+              ArgumentError("the timestamps of the $what must be unique, because they key the observation axis. A row is found by its timestamp, so of the rows at a repeated timestamp only one is read. Keep one row for each timestamp. Got $(length(ts) - length(unique(ts))) repeated timestamp(s), and the first is $(first_duplicate(ts))"))
     return nothing
 end
 """
