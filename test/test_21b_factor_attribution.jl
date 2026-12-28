@@ -1292,6 +1292,57 @@ end
         @test_throws ArgumentError factor_attribution(W, pr, ret; strict = true)
         @test_throws ArgumentError factor_attribution(W, pr, ret, 30; strict = true)
     end
+    @testset "A method on a result names an asset by its position in the universe of the caller" begin
+        # The result left one asset out, and the prior or the returns have a gap at a later one.
+        # The view of the result moves the later asset, and the message states its position in
+        # the weights of the result.
+        PO = PortfolioOptimisers
+        keep = trues(length(w))
+        keep[findfirst(iszero, w)] = false
+        out = findfirst(!, keep)
+        j = findlast(!iszero, w)
+        @test out < j
+        # A result holds the prior and the weights of the kept assets. The constructor expands
+        # the weights.
+        prk = PO.port_opt_view(pr, findall(keep))
+        res = NaiveOptimisationResult(; pr = prk, wb = nothing, imsk = keep,
+                                      retcode = OptimisationSuccess(), w = w[keep],
+                                      fb = nothing)
+        @test res.w == w
+        text(f) = join((l.message for l in Test.collect_test_logs(f)[1]), "\n")
+        # A gap of the returns, at an asset that the weights hold.
+        X = copy(rd.X)
+        X[7, j] = NaN
+        rdx = ReturnsResult(; nx = rd.nx, X = X)
+        gap = Regex("Assets \\[$(j)\\]")
+        for f in ((; kw...) -> factor_attribution(res, pr, rdx; kw...),
+                  (; kw...) -> factor_attribution(res, pr, rdx, 30; kw...))
+            @test occursin(gap, text(f))
+            @test_throws gap f(; strict = true)
+        end
+        # A holding that the prior could not estimate.
+        k = findlast(!, PO.investable_mask(pr))
+        @test out < k
+        bad = copy(w)
+        bad[k] = 0.1
+        held = NaiveOptimisationResult(; pr = prk, wb = nothing, imsk = keep,
+                                       retcode = OptimisationSuccess(), w = bad[keep],
+                                       fb = nothing)
+        rdr = ReturnsResult(; nx = rd.nx, X = rd.X)
+        named = Regex("Assets \\[$(k)\\] are not investable")
+        for f in ((; kw...) -> factor_attribution(held, pr; kw...),
+                  (; kw...) -> factor_attribution(held, pr, rdr; kw...),
+                  (; kw...) -> factor_attribution(held, pr, rdr, 30; kw...))
+            @test occursin(named, text(f))
+            # The refusal of the net returns can come before the one of the prior.
+            @test_throws Regex("Assets \\[$(k)\\]") f(; strict = true)
+        end
+        # A method on weights names the position in the weights, or the entry of `nx`.
+        @test occursin(named, text(() -> factor_attribution(bad, pr)))
+        ticker = Regex("Assets \\[\"$(rd.nx[k])\"\\] are not investable")
+        @test occursin(ticker, text(() -> factor_attribution(bad, pr; nx = rd.nx)))
+        @test occursin(ticker, text(() -> factor_attribution(bad, pr, rd.X; nx = rd.nx)))
+    end
     @testset "Weights over another universe are refused before any read of them" begin
         # Eight weights against a prior of twenty assets: each prior route refuses with the
         # two counts, rather than failing on an index of the mask or of the returns.

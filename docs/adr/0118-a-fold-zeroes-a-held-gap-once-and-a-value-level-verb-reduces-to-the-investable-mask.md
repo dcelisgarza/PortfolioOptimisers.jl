@@ -508,3 +508,69 @@ gave a `NaN` p-value at every factor. The search then pushed the index `0` and r
   finite at every row, so a row of one asset is not a row of another. A refusal discards the
   history of a late listing that a fit can use. `FactorPrior` keeps the Coverage Universe, because
   its lift reads the residual of each asset over the whole window.
+
+## Amendment (2026-12-25)
+
+([#3116](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/3116)). The body says that
+`CrossSectionalFactorPrior` makes its own scenarios, so it never needs the Scenario Fill, and that
+every consumer reads finite investable columns. The second statement was wrong for that prior. An
+asset that lists inside the window, or that leaves and comes back, is investable, and its scenarios
+were `NaN` at each observation at which it was not listed. An asset view of an entropy pooling
+prior raised a `DomainError`, a solve with a scenario measure failed, and
+`expected_risk(ConditionalValueatRisk(), w, pr)` gave `0.01183` in place of `0.01398` on the parity
+panel, with no message.
+
+- A scenario of the prior is `B_T f_t + sqrt(v_T) z_t`. The factor part is known at every
+  observation. Only the standardised residual `z_t` is missing before a listing. The new field
+  `residual_fill` holds the rule that states it. `MeanResidualFill()`, the default, is the mean of
+  the standardised residuals of the other assets at that observation. The prior already gave this
+  value to an active asset with no finite residual, so one rule covers an active asset and an asset
+  that is not listed. `ZeroResidualFill()` is zero.
+- The rule changes no finite cell and no moment. The idiosyncratic correlation reads the residuals
+  with no fill, because the mean of the other assets correlates the asset with each of them (#1384).
+- The prior emits no notice. The Scenario Fill needs one, because it writes a whole row of zero and
+  pulls the risk of the asset down. A stated residual keeps the factor risk of the asset.
+- A gap of a factor return in the scenarios of the factor prior adds nothing to the scenarios of an
+  asset with a loading of zero on the factor. The gap is left only in a factor for which the factor
+  prior states no mean and no variance. An asset that loads on such a factor is not investable, and
+  its scenario stays `NaN` at the gap. `support_product` gives both, as it does for the moments
+  (#1510).
+- **A value-level verb filters the scenarios of a prior as it filters a `ReturnsResult`.** A caller
+  can still build a prior result with a gap at an investable asset. `investable_reduction` calls
+  `filter_held_gaps` on the scenarios of the reduced prior: one scan for each call, a warning that
+  names the assets, an error under `strict = true`, and the same object back when the matrix is
+  finite. `expected_risk`, `risk_contribution`, `risk_gradient`, `factor_risk_contribution`,
+  `expected_return`, `expected_ratio`, `expected_risk_ret_ratio`, `expected_sric` and
+  `expected_risk_ret_sric` reach it, and so do the plots that reduce a prior. A verb made of
+  other verbs reduces once and then calls a kernel that reduces nothing.
+- An optimiser runs no scan. It reads its own reduced prior, and `MeanRisk` and
+  `NearOptimalCentering` compute the return of a corner with `resolved_expected_return`.
+
+| Refused option | Why it was refused |
+| --- | --- |
+| The whole scenario is zero, as the Scenario Fill writes it | It discards the factor part, which is known, and it pulls the risk of a late listing down. |
+| The correlation reads the filled residuals | The mean of the other assets is not an observation of the pair. |
+| The filter runs before the reduction | It scans the columns of the assets that the mask removes, and it names them for no reason. |
+
+## Amendment (2026-12-26)
+
+([#3146](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/3146)). The body says that a
+series the caller holds is documented and not checked, because every internal caller gives a finite
+series. That was wrong for the path of a prediction. A fold that failed to solve has `NaN` weights,
+so its returns are `NaN`, and the series of the path keeps them. `expected_risk` of the path gave
+`NaN` for a moment measure and a finite wrong number for a tail measure.
+
+- **The risk of a realised series with a gap is `NaN`, for every measure.** A figure over fewer
+  observations does not compare with the figure of a full path, and the caller sees no difference
+  between the two. The maintainer ruled this on 2026-12-26.
+- The rule is at the entry of a realised series, in `realised_risk`, and not in each functor. The
+  callers are `expected_risk` of a fold, of a path and of a population, the score of a vector of
+  measures over a prediction, and the tail figure and the extra measures of `performance_summary`.
+- `rolling_window_measure` of a series applies the rule to each window. One scan of the series
+  decides, so a series with no gap scores its windows with no other work.
+- `expected_risk` of a weight path applies the rule to the series of the path, because a caller can
+  build such a path from the weights of the folds.
+- `expected_risk_from_returns` stays the plain call of the functor, and it takes no check. The three
+  ratio kernels call it for each half at every evaluation.
+- The drawdown and histogram figures of a path read the finite returns alone, as their docstrings
+  state. Their lines describe the returns that the figure draws.

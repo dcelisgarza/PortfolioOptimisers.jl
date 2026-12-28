@@ -871,15 +871,19 @@ function attribution_finite(::Nothing)::Nothing
 end
 """
     attribution_investable_diagnostic(w::VecNum_MatNum, pr::AbstractPriorResult,
-                                      strict::Bool)
+                                      strict::Bool;
+                                      nx::Option{<:Union{VecStr, VecInt}} = nothing)
     attribution_investable_diagnostic(w::VecNum_MatNum, imsk::Option{BitVector},
-                                      strict::Bool, note::AbstractString)
+                                      strict::Bool, note::AbstractString;
+                                      nx::Option{<:Union{VecStr, VecInt}} = nothing)
 
 Report a portfolio that holds an asset the prior could not estimate.
 
 A non-investable asset carries `NaN` at least on the diagonal of `sigma`, so its variance is unknown, and with it the variance of any portfolio that holds it. A holding in it takes the library's strictness policy through [`strict_diagnostic`](@ref). A warning names the assets and the decomposition proceeds, or, under `strict`, an `ArgumentError` names them.
 
 The warning states what the decomposition does with the holding, in the sentence `note`. On the predicted side the sentence comes from the rule for an unknown entry, through [`attribution_unknown_note`](@ref). On the realised side the first method states it: a pair the block does not decompose adds nothing to any component, so the return the holding earned there lands in the unattributed remainder, which is where the reader looks for what the model does not explain.
+
+The message names an asset by its position in the weights, or by its entry of `nx`. A method of [`factor_attribution`](@ref) on an optimisation result views the weights at the Investable Mask of the result. It gives the positions that the mask keeps as `nx`. The message then names the assets of the caller.
 
 A walk-forward produces a weight history that holds a non-investable asset. A prior fit on the whole history marks every asset that delisted inside it non-investable, and an early fold held that asset while it was listed. That is why the default is to warn.
 
@@ -888,7 +892,7 @@ A walk-forward produces a weight history that holds a non-investable asset. A pr
  1. Refuse weights that do not hold one entry for each asset of `pr` through [`assert_attribution_assets`](@ref), so the mask is never read at an index it lacks.
  2. Read the investable mask `imsk` off `pr`. An absent mask means that every asset is investable, and the verb returns.
  3. Find the non-investable assets that carry a non-zero weight, in the vector or at any observation of the history, giving `held`.
- 4. When `held` is not empty, warn naming it and stating `note`, or raise under `strict`, through [`strict_diagnostic`](@ref).
+ 4. When `held` is not empty, warn naming the assets and stating `note`, or raise under `strict`, through [`strict_diagnostic`](@ref). The names are the entries of `nx` at `held`, or `held` itself with no `nx`.
 
 # Arguments
 
@@ -897,6 +901,7 @@ A walk-forward produces a weight history that holds a non-investable asset. A pr
   - `imsk`: The assets the model states, or `nothing` when it states every asset.
   - `strict`: Whether a held non-investable asset raises rather than warns.
   - `note`: The sentence that states what the decomposition does with the holding.
+  - `nx`: The names of the assets in the message, strings or positions, or `nothing` for the positions in the weights.
 
 # Validation
 
@@ -916,33 +921,41 @@ A walk-forward produces a weight history that holds a non-investable asset. A pr
   - [`attribution_unknown_note`](@ref)
 """
 function attribution_investable_diagnostic(w::VecNum_MatNum, pr::AbstractPriorResult,
-                                           strict::Bool)::Nothing
+                                           strict::Bool;
+                                           nx::Option{<:Union{VecStr, VecInt}} = nothing)::Nothing
     assert_attribution_assets(w, length(pr.mu))
     return attribution_investable_diagnostic(w, investable_mask(pr), strict,
-                                             "A pair the block does not decompose adds nothing to any component, so the return they earned there lands in the unattributed remainder")
+                                             "A pair the block does not decompose adds nothing to any component, so the return they earned there lands in the unattributed remainder";
+                                             nx = nx)
 end
 function attribution_investable_diagnostic(::VecNum_MatNum, ::Nothing, ::Bool,
-                                           ::AbstractString)::Nothing
+                                           ::AbstractString;
+                                           nx::Option{<:Union{VecStr, VecInt}} = nothing)::Nothing
     return nothing
 end
 function attribution_investable_diagnostic(w::VecNum, imsk::BitVector, strict::Bool,
-                                           note::AbstractString)::Nothing
+                                           note::AbstractString;
+                                           nx::Option{<:Union{VecStr, VecInt}} = nothing)::Nothing
     held = held_non_investable(imsk, w)
-    return attribution_investable_diagnostic(held, "the portfolio holds them", strict, note)
+    return attribution_investable_diagnostic(held, "the portfolio holds them", strict, note;
+                                             nx = nx)
 end
 function attribution_investable_diagnostic(W::MatNum, imsk::BitVector, strict::Bool,
-                                           note::AbstractString)::Nothing
+                                           note::AbstractString;
+                                           nx::Option{<:Union{VecStr, VecInt}} = nothing)::Nothing
     held = held_non_investable(imsk, W)
     return attribution_investable_diagnostic(held, "the weight history holds them", strict,
-                                             note)
+                                             note; nx = nx)
 end
 function attribution_investable_diagnostic(held::AbstractVector{<:Integer},
                                            holder::AbstractString, strict::Bool,
-                                           note::AbstractString)::Nothing
+                                           note::AbstractString;
+                                           nx::Option{<:Union{VecStr, VecInt}} = nothing)::Nothing
     if isempty(held)
         return nothing
     end
-    strict_diagnostic("a factor attribution cannot decompose a holding in an asset the prior could not estimate. Assets $(held) are not investable, and $(holder). $(note). Pass `strict = true` to refuse instead, reduce the weights to the investable universe, or refit the prior over a history that covers these assets.",
+    assets = isnothing(nx) ? held : nx[held]
+    strict_diagnostic("a factor attribution cannot decompose a holding in an asset the prior could not estimate. Assets $(assets) are not investable, and $(holder). $(note). Pass `strict = true` to refuse instead, reduce the weights to the investable universe, or refit the prior over a history that covers these assets.",
                       strict; id = @log_id(holder, note))
     return nothing
 end
@@ -1256,7 +1269,8 @@ end
 """
     factor_attribution(w::VecNum, pr::AbstractPriorResult; assets::Bool = false,
                        ppy::Number = 1, strict::Bool = false,
-                       unknown::AbstractUnknownEntryRule = EntrywiseUnknown())
+                       unknown::AbstractUnknownEntryRule = EntrywiseUnknown(),
+                       nx::Option{<:Union{VecStr, VecInt}} = nothing)
         -> FactorAttributionResult
     factor_attribution(res::OptimisationResult, pr::Option{<:Pr_RR} = nothing;
                        kwargs...) -> FactorAttributionResult
@@ -1265,7 +1279,8 @@ end
                        se::Bool = false, ppy::Number = 1, strict::Bool = false,
                        ddof::Integer = 1,
                        unknown::AbstractUnknownEntryRule = EntrywiseUnknown(),
-                       constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
+                       constant::AbstractConstantSeriesRule = PriceRatioRoundOff(),
+                       nx::Option{<:Union{VecStr, VecInt}} = nothing)
         -> FactorAttributionResult
     factor_attribution(w::VecNum, pr::AbstractPriorResult, rd::ReturnsResult,
                        fees::Option{<:Fees} = nothing; kwargs...) -> FactorAttributionResult
@@ -1283,7 +1298,8 @@ end
                        fam::Option{<:VecStr} = nothing,
                        lev::Option{<:AbstractVector{Bool}} = nothing, assets::Bool = false,
                        ppy::Number = 1, strict::Bool = false,
-                       unknown::AbstractUnknownEntryRule = EntrywiseUnknown())
+                       unknown::AbstractUnknownEntryRule = EntrywiseUnknown(),
+                       nx::Option{<:Union{VecStr, VecInt}} = nothing)
         -> FactorAttributionResult
     factor_attribution(W::VecNum_MatNum, B::MatNum_Arr3Num, f::MatNum, eps::MatNum,
                        ret::VecNum; lag::Integer = B isa Arr3Num ? 1 : 0,
@@ -1314,6 +1330,8 @@ The verb reads the weights and the factor model block, and returns one [`FactorA
 **Every source of unexplained return lands in the remainder, and no guard reports it.** On the realised side the identity per observation is `portfolio return = systematic + idiosyncratic + unattributed`, and the remainder holds the per-observation intercept share `b_t * sum(w)`, the fees, the cash, the weight drift inside a period and the exposure lag. A large `pct_var` on the remainder means the model does not explain the portfolio, and the reader draws that conclusion.
 
 **A holding the prior could not estimate gets a warning, `strict` turns the warning into a refusal, and `unknown` states what the numbers do with it.** A non-investable asset carries `NaN` at least on the diagonal of `sigma`, so its variance is unknown, and with it the variance of any portfolio that holds it. A portfolio that holds one takes the library's strictness policy through [`attribution_investable_diagnostic`](@ref). Under `strict = true` an `ArgumentError` names the assets. Under the default `strict = false` a warning names them, and the rule `unknown` decides the numbers, entry by entry. The default [`EntrywiseUnknown`](@ref) keeps every entry the prior states, so the finite loadings of a held asset in the warm-up of its variance give exact exposures, an exact systematic variance and an exact systematic mean. Every number that reads an entry the prior does not state is `NaN`: the idiosyncratic part, the total, the remainder and every share divided by the portfolio volatility. [`ZeroUnknown`](@ref) reads every such entry as zero, which understates the portfolio variance, and on the realised side it reads an absent return as zero in the standalone moments of the asset axis.
+
+A message names the assets of the caller. It gives the position of an asset in the weights, or its entry of `nx`. A method on an optimisation result reads its data at the Investable Mask of the result. It gives the positions that the mask keeps as `nx`. The position in the message is then the position in `res.w`, in the `pr` of the caller and in `rd`.
 
 **A held pair with no return is a holiday when the asset is active, and an unknown otherwise.** A returns result whose Asset Panel carries an active mask separates the two through [`attribution_net_returns`](@ref). An active pair is a holiday, its price does not move, and it fills zero with no message. An inactive pair, after a delisting for example, takes the strictness policy: a warning names the observations and the assets and the pair contributes zero, or `strict = true` refuses. A bare matrix carries no mask, so every held pair with no return takes the policy. A pair the block cannot decompose, with no idiosyncratic return or no exposure, is zero in the systematic and the idiosyncratic series too, through [`attribution_zero_inactive`](@ref), so a pair that adds nothing to the total adds nothing to any component. A weight history from a walk-forward holds exactly this shape whenever an asset delisted inside the history, which is why the default warns rather than refuses.
 
@@ -1439,6 +1457,7 @@ The method on a net series `ret` is the canonical form of the realised side. It 
   - $(arg_dict[:ddof]) It sets the divisor `T - ddof` of the weight spread of the realised asset axis.
   - $(arg_dict[:unknown_att])
   - $(arg_dict[:constant_series]) The realised methods read it, and the predicted methods take no such keyword.
+  - `nx`: The names of the assets in a message, strings or positions, or `nothing` for the positions in the weights. Only a method that reports a holding takes it: the predicted methods on weights, and the realised methods on weights and a prior. A method on a result sets it.
 
 # Validation
 
@@ -1475,10 +1494,11 @@ The method on a net series `ret` is the canonical form of the realised side. It 
 function factor_attribution(w::VecNum, B::MatNum, F::MatNum, d::VecNum_MatNum;
                             assets::Bool = false, ppy::Number = 1, strict::Bool = false,
                             unknown::AbstractUnknownEntryRule = EntrywiseUnknown(),
+                            nx::Option{<:Union{VecStr, VecInt}} = nothing,
                             kwargs...)::FactorAttributionResult
     return predicted_attribution(w, attribution_array_model(B, F, d; kwargs...);
                                  assets = assets, ppy = ppy, strict = strict,
-                                 unknown = unknown)
+                                 unknown = unknown, nx = nx)
 end
 function factor_attribution(w::VecNum, pr::AbstractPriorResult;
                             kwargs...)::FactorAttributionResult
@@ -1491,8 +1511,10 @@ function factor_attribution(w::VecNum, pr::AbstractPriorResult;
 end
 function factor_attribution(res::OptimisationResult, pr::Option{<:Pr_RR} = nothing;
                             kwargs...)::FactorAttributionResult
-    _, w, pr = result_investable_view(res, pr)
-    return factor_attribution(w, pr; kwargs...)
+    imsk, w, pr = result_investable_view(res, pr)
+    # The view moved each asset, so a message takes the positions of the caller as the names.
+    return factor_attribution(w, pr; nx = isnothing(imsk) ? nothing : findall(imsk),
+                              kwargs...)
 end
 function factor_attribution(ppred::PopulationPredictionResult, pr::AbstractPriorResult,
                             args...; kwargs...)
@@ -1855,7 +1877,8 @@ end
 """
     predicted_attribution(w::VecNum, mdl::AttributionModel; assets::Bool = false,
                           ppy::Number = 1, strict::Bool = false,
-                          unknown::AbstractUnknownEntryRule = EntrywiseUnknown())
+                          unknown::AbstractUnknownEntryRule = EntrywiseUnknown(),
+                          nx::Option{<:Union{VecStr, VecInt}} = nothing)
         -> FactorAttributionResult
 
 Decompose the predicted moments of a portfolio over the factors of a factor model.
@@ -1878,6 +1901,7 @@ Every predicted method of [`factor_attribution`](@ref) calls this function, the 
   - `ppy`: Periods per year the numbers are scaled to.
   - `strict`: Whether a holding in an asset the model does not state raises rather than warns.
   - $(arg_dict[:unknown_att])
+  - `nx`: The name that a message gives to each asset of `w`, or `nothing` for its position in `w`.
 
 # Validation
 
@@ -1898,7 +1922,8 @@ Every predicted method of [`factor_attribution`](@ref) calls this function, the 
 """
 function predicted_attribution(w::VecNum, mdl::AttributionModel; assets::Bool = false,
                                ppy::Number = 1, strict::Bool = false,
-                               unknown::AbstractUnknownEntryRule = EntrywiseUnknown())::FactorAttributionResult
+                               unknown::AbstractUnknownEntryRule = EntrywiseUnknown(),
+                               nx::Option{<:Union{VecStr, VecInt}} = nothing)::FactorAttributionResult
     F, mu_f = mdl.F, mdl.mu_f
     @argcheck(all(isfinite, F) & all(isfinite, mu_f),
               IsNonFiniteError("the factor covariance and the expected factor returns describe every factor of the model, so every entry of them must be finite."))
@@ -1906,7 +1931,7 @@ function predicted_attribution(w::VecNum, mdl::AttributionModel; assets::Bool = 
     kinds = attribution_unknown_kinds(unknown)
     ust = kinds.unstated
     attribution_investable_diagnostic(w, attribution_array_mask(mdl), strict,
-                                      attribution_unknown_note(ust))
+                                      attribution_unknown_note(ust); nx = nx)
     keep = attribution_unknown_keep(ust, w)
     lv = attribution_leverage_split(kinds.leverage, mdl.lev, w, mdl.M)
     M = attribution_unknown_rows(mdl.M, keep)

@@ -3804,3 +3804,155 @@ partial_fit!(pe, X; dims = 2, active_mask = permutedims(amsk))
 ```
 
 **The co-moments of a capped prior read its window.** This applies to `HighOrderPriorEstimator(; pe = Online(pe; max_history = n))`. The mean, the covariance and the scenarios read the last `n` observations. A co-moment that folds, such as the default [`Coskewness`](@ref) and [`Cokurtosis`](@ref), read every observation since the first step. It now reads the last `n` too, so `sk`, `V` and `kt` move, and each equals the batch fit of the window. Each call with no data then fits both co-moments over the window. A prior with no `max_history` keeps its numbers. No setting gives the old numbers back.
+
+## From v0.78.0 to v0.78.1
+
+### [An asset that is alone in its industry and the inverse variance metric](@id migration-next-leverage-one-weights)
+
+An asset that is alone in a level of a one-hot factor, such as the only member of an industry, has a leverage of one. The fit of a [`CrossSectionalFactorPrior`](@ref) reproduces its return, so its residual is zero and its idiosyncratic variance states nothing about the asset. [`InverseIdiosyncraticVarianceMetric`](@ref) inverted that variance. It now reads the mark that the fit gives the asset.
+
+**An [`OrthogonalUncertaintySet`](@ref) with its default metric now fits.** Before, [`ucs`](@ref), [`mu_ucs`](@ref) and [`sigma_ucs`](@ref) threw a `DomainError` when such an asset was in the universe, and so did [`optimise`](@ref). A variance of zero at any other asset still throws.
+
+**The new field `leverage_one_variance` states the variance that the set reads for such an asset.** The metric, an [`IdiosyncraticVarianceScaling`](@ref) and a [`ResidualInflation`](@ref) all read the value of the rule.
+
+| Rule | Variance of the asset | When the latest loadings hold another asset of the same level |
+| --- | --- | --- |
+| [`MeanLeverageOneVariance`](@ref), the default | the mean variance of the other assets | the two assets share the penalty of the pair |
+| [`ZeroLeverageOneVariance`](@ref) | zero, so its weight is infinite | the other asset pays the penalty alone |
+
+```julia
+OrthogonalUncertaintySet(; leverage_one_variance = ZeroLeverageOneVariance())
+```
+
+The two rules give the same sets when the latest loadings hold no other asset of the same level, because the asset then has a direction of the factor span of its own. They can differ when another asset of the industry is outside the estimation universe. They can also differ when an asset enters the industry at the latest observation, because the last fit reads earlier exposures. To write a rule of your own, subtype [`AbstractLeverageOneVariance`](@ref) and add a method to [`leverage_one_variance_value`](@ref).
+
+The sets of an asset that lost its last sibling keep their values to round-off, although its variance is positive. They move only when the loadings of the latest observation hold another asset of the same level. The sets then read the mean variance, and not the variance that decayed.
+
+**A positional call of the constructor takes a seventh argument.** The keyword form does not change.
+
+| Before | Now |
+| --- | --- |
+| `OrthogonalUncertaintySet(q, method, scaling, kappa, metric, mtx_sqrt)` | `OrthogonalUncertaintySet(q, method, scaling, kappa, metric, mtx_sqrt, MeanLeverageOneVariance())` |
+
+The type of the estimator has a seventh parameter, the last one. The order of the first six does not change.
+
+**The diagnostics that this metric weighs now leave the asset out.** Before, the result depended on the history of the asset:
+
+| History of the asset | Its variance | Weight before | Weight now |
+| --- | --- | --- | --- |
+| Alone from its first observation | zero | `Inf`, so the asset was left out | `NaN`, so the asset is left out |
+| Alone after it had a sibling | positive, and it decays | positive, and it grew | `NaN`, so the asset is left out |
+
+The results of the second row move when you pass `weighting = InverseIdiosyncraticVarianceMetric()` to one of these functions:
+
+- [`exposure_correlation`](@ref), [`exposure_stability`](@ref), [`exposure_dispersion`](@ref), [`exposure_coverage`](@ref) and [`factor_model_summary`](@ref),
+- [`forecast_ic`](@ref), [`forecast_coverage`](@ref), [`forecast_calibration`](@ref), [`forecast_holding_period`](@ref), [`forecast_decay`](@ref) and the other diagnostics of a forecast that take `weighting`.
+
+In a panel of 40 assets, an asset that was alone for its last 119 observations held 12.4 % of the weight of the last one. The correlation of the two style exposures there was 0.160 and is now 0.139. The dispersion of the first style was 1.043 and is now 1.071.
+
+**An asset with no return at an observation keeps the mark of its last residual.** Its variance there still comes from the residuals before the gap. When the asset was alone in its industry at the last of them, the fit of a return forecast and the idiosyncratic diagnostics now leave it out too, in a batch fit and in an online step. Before, a variance of zero there threw a `DomainError` in the fit of an [`ExpWeightedReturnForecast`](@ref), and a positive one entered the result.
+
+**The factor returns under [`BlendedInverseVarianceWeights`](@ref) move when an asset is alone in its industry.** The second pass read the variance of the asset as it stood. The asset then took a share of the inverse variance part, and this share grew as the variance decayed. The weights of the other assets changed with it. Now the asset takes its capitalisation weight. The other assets share the rest of the total in the ratios that they have in a universe without it. A fit with one pass keeps its results, and so does a fit where no asset is alone in its industry.
+
+The rule starts one observation after the asset lost its last sibling. At the first observation where the asset is alone, its variance last read a true residual, so the blend still reads that variance.
+
+In a cross-section of 40 assets with `lambda = 0.5`, asset 40 was alone in its industry. Only its variance changes over the rows of this table:
+
+| Variance of asset 40 | Return of the first style before | Now |
+| --- | --- | --- |
+| 0 | 0.000896 | 0.000805 |
+| 1e-9 | 0.000896 | 0.000805 |
+| 1e-6 | 0.000829 | 0.000805 |
+| 1e-4 | 0.000807 | 0.000805 |
+| a universe without asset 40 | 0.000805 | 0.000805 |
+
+The industry keeps its return at each `lambda`. This holds too at the first observation of an asset that lists alone in its industry. Before, `lambda = 1` gave the industry no weight there, because the asset had no variance.
+
+When another asset of the industry lists or comes back, the asset keeps its capitalisation weight for one more observation. The two then share the industry, and at `lambda = 0` their weights are the capitalisation weights. A delisting ends the mark when the variance estimator `ve` drops the history of the asset, as the exponentially weighted estimators do. The asset then lists again as a new asset. A [`SimpleVariance`](@ref) or a [`Covariance`](@ref) with `cvg = CoveragePolicy()` keeps the history. The variance after the new listing then comes from the residuals before the delisting, and the asset keeps its mark until its next residual. The asset can have a finite return while it is inactive, such as that of the day of the delisting. No variance reads that return, so it ends no mark.
+
+The mark comes from the leverage check of the regression, so `CrossSectionalLinearRegression(; leverage = false)` keeps the results of before.
+
+**The block of a [`CrossSectionalFactorPrior`](@ref) holds the active mask of its observations on every fit.** The field `amr` of the [`CrossSectionalFactorModel`](@ref) was `nothing` unless you passed `cache_reg = true`. The keyword now adds the history of the return forecast alone. When you build a block yourself and an inactive asset has a finite residual, pass `amr` too. Without it, each asset counts as active.
+
+**A weight policy of your own that needs a second pass takes one more keyword.** The prior now gives the mask of the first pass to [`cs_weights_refine`](@ref) as `h1`. A method that passes its `kwargs...` to [`variance_series`](@ref) must name `h1`:
+
+```julia
+function PortfolioOptimisers.cs_weights_refine(alg::MyWeights, W0, eps, ve, mask;
+                                               h1 = nothing, kwargs...)
+    V = PortfolioOptimisers.variance_series(ve, eps; dims = 1, kwargs...)
+    return my_weights(alg, W0, V, mask, h1)
+end
+```
+
+## From v0.78.1 to v0.78.2
+
+### [An asset exactly at the coverage floor is admitted](@id migration-next-coverage-floor)
+
+A [`CoveragePolicy`](@ref) admits an asset whose share of observations is at least `min_coverage`. Before, the share was a `Float64` for every type of the floor. `6 / 10` is less than `0.6f0`, so a `Float32` floor of `0.6f0` refused an asset with 6 observations of 10. Now the share has the number type of the floor, and the asset is in the universe.
+
+**These results move, for a `min_coverage` that is not a `Float64` and an asset exactly at the floor.** Its mean and its variance were `NaN`, and are now a number. An optimiser left the asset out, and can now give it a weight, so the weights of the other assets can move too. With a `Float32` floor of two decimals, 46 of the 99 floors had this error. A `Float64` floor admits the same assets as before.
+
+An [`EmpiricalPrior`](@ref) also accepts a `fill_limit` equal to `1 - min_coverage`, such as `fill_limit = 0.2` with `min_coverage = 0.8`. Before, rounding refused it with a `DomainError`.
+
+### [A measure of a path with a failed fold is `NaN`](@id migration-next-failed-fold-measures)
+
+A fold that failed to solve has `NaN` returns, and the series of its path keeps them. Before, a moment measure of the path gave `NaN`, and a tail measure such as [`ConditionalValueatRisk`](@ref) gave a finite number. That number was wrong, because it counted the rows of the failed fold as observations. Now every measure of such a path is `NaN`.
+
+**These results move, for a return series with a `NaN`.** A path in which a fold failed is such a series. So is a series of your own with a gap, and a weight path over a matrix with a gap, also at an asset that the path does not hold.
+
+- [`expected_risk`](@ref) of a prediction, for a tail measure, was a finite number and is now `NaN`.
+- [`expected_risk`](@ref) of a weight path that holds the `NaN` weights of a failed fold, for a tail measure, moves in the same way.
+- [`rolling_window_measure`](@ref) of a series, and [`plot_rolling_measure`](@ref), give `NaN` at each window that holds a `NaN`, such as a row of a failed fold. The other windows keep their values. A population draws a gap only where no member has a return.
+- A search over a [`CombinatorialCrossValidation`](@ref) scores a whole path. A candidate with a failed fold had a finite score under a tail measure, and it could win the search. Its score is now `NaN`, so it cannot win. A search in which every candidate has a failed path now raises an error that names the failure, as it did for a moment measure.
+- `cvar` and the measures of `measures` in a [`performance_summary`](@ref) are `NaN`, as the other figures of the returns were.
+
+**The figures of a population keep every observation.** [`plot_drawdowns`](@ref), [`plot_histogram`](@ref) and [`plot_rolling_measure`](@ref) of a [`PopulationPredictionResult`](@ref) draw the mean return of the members at each observation. Before, one failed fold of one member removed its observations from the figure of the whole population. Now the mean at an observation is over the members that have a finite return there. So these three figures move for a population in which a fold of a member failed, and for no other population.
+
+To read a measure over the folds that solved, give it their returns:
+
+```julia
+x = mpred.mrd.X
+r = ConditionalValueatRisk()
+r(x[isfinite.(x)])
+```
+
+### [The scenarios of a late listing are complete](@id migration-next-residual-fill)
+
+An asset can list inside the window of a [`CrossSectionalFactorPrior`](@ref), or leave and come back. Before, its scenarios in `pr.X` were `NaN` at the observations at which it was not listed, although the prior gave it a mean and a variance. An asset view of an [`EntropyPoolingPrior`](@ref) raised a `DomainError`, a solve with [`ConditionalValueatRisk`](@ref) failed, and `expected_risk` gave `NaN` or a finite wrong number. Now every asset with a finite mean and variance has finite scenarios.
+
+A scenario is the factor part plus a standardised residual at the latest volatility of the asset. The factor part is known before the listing, and the new field `residual_fill` states the residual:
+
+| Rule | The missing standardised residual is |
+| --- | --- |
+| [`MeanResidualFill`](@ref), the default | the mean of the standardised residuals of the other assets at that observation |
+| [`ZeroResidualFill`](@ref) | zero, so the scenario is the factor part alone |
+
+```julia
+CrossSectionalFactorPrior(; residual_fill = ZeroResidualFill(), kwargs...)
+```
+
+The factor returns can have a gap too. The factor prior can state no moments for a factor and keep the gaps of its returns. Before, such a gap made the scenarios of that observation `NaN` for every asset, also for an asset with a loading of zero on the factor. Now the gap reaches only the assets that load on the factor. An asset with a loading of zero on it has finite scenarios. An asset that loads on it keeps its `NaN` at the gap, and the prior gives it no variance, so it is not investable.
+
+**These results move, for a panel with an asset that lists late or comes back, or with a factor that has a gap and no moments.** On any other panel, no result moves.
+
+- `pr.X` holds a number at each cell that was `NaN` at an investable asset. No cell that was finite changes, and neither do `mu` and the factor block.
+- `sigma` does not change, with one exception. The matrix processing `mp` of the prior gets the scenarios, and a [`LoGo`](@ref) under a [`VariationOfInformationDistance`](@ref) reads their values. `sigma` can then differ, or a fit that failed now gives a result.
+- With a factor gap, a solve or a risk measure that gave `NaN` or failed because of it now gives a number.
+- A risk measure of the scenarios reads the full sample. On a panel of 40 assets, of which two have 61 and 42 such rows out of 249, equal weights moved so:
+
+| Measure | Before | Now |
+| --- | --- | --- |
+| [`ValueatRisk`](@ref) | 0.009807 | 0.011375 |
+| [`ConditionalValueatRisk`](@ref) | 0.011825 | 0.013981 |
+| [`ValueatRiskRange`](@ref) | 0.020247 | 0.022332 |
+| [`ConditionalValueatRiskRange`](@ref) and [`GenericValueatRiskRange`](@ref) | 0.025087 | 0.028118 |
+| [`RiskRatio`](@ref) and [`NonOptimisationRiskRatio`](@ref) | 0.004768 | 0.004033 |
+
+- `risk_contribution` moves for the same measures. Most other measures of the scenarios were `NaN`, and are now a number.
+- A solve that failed on such a panel now gives weights. A hierarchical optimiser that clusters on the scenarios of the prior now holds the asset. Before, it left the asset out.
+
+**A positional call of the constructor takes one more argument.** `residual_fill` comes after `l1mask`, so the constructor takes 35 arguments and not 34. The keyword constructor keeps every call.
+
+**The factor co-moments of a [`HighOrderFactorPriorEstimator`](@ref) read no keyword of the assets.** `iv` and `ivpa` describe the assets. Before, a mean of `ske` or `kte` that reads an [`ImpliedVolatility`](@ref) took them for the factors when the sizes agreed. Now such a fit raises an `IsNothingError`, also when you gave the implied volatilities of the factors.
+
+**A value-level verb names a gap in the scenarios of a prior result.** A prior result that you build by hand can still hold a `NaN` at an asset with a finite mean and variance. Before, `expected_risk(r, w, pr)` read it, and gave `NaN` or a finite wrong number. Now the verb sets the gap to zero, as it does for a [`ReturnsResult`](@ref). It names the asset in a warning when the weights hold it, and it raises an `ArgumentError` under `strict = true`. The verbs are [`expected_risk`](@ref), [`risk_contribution`](@ref), [`risk_gradient`](@ref), [`factor_risk_contribution`](@ref), [`expected_return`](@ref), [`expected_ratio`](@ref), [`expected_risk_ret_ratio`](@ref), [`expected_sric`](@ref) and [`expected_risk_ret_sric`](@ref), and the plots that read a prior result. [`plot_efficient_frontier`](@ref) takes `strict` with a vector of results and a [`ReturnsResult`](@ref) too.
