@@ -187,7 +187,7 @@ Moves long-only weights into their bounds by the exact entropic projection, whic
 
 The projection scales every free weight by the same factor, so their ratios hold. For positive weights under zero lower bounds, the loop of [`IterativeWeightFinaliser`](@ref) converges to the same point. Under two-sided bounds the loop can stop at a different point. Under `lb = 0.3` and `ub = 0.45`, the weights `[0.5, 0.4, 0.1]` become `[0.4, 0.3, 0.3]` there and `[0.389, 0.311, 0.3]` here. The second point is nearer to the input in relative entropy.
 
-The projection is defined only when the weights and the lower bounds are non-negative, the budget is positive, and a scaled vector can meet the bounds. Outside this domain, the finaliser returns the Euclidean projection of [`EuclideanWeightFinaliser`](@ref) instead.
+The projection is defined only when the weights and the lower bounds are non-negative, the budget is positive, and a scaled vector can meet the bounds. An absent lower bound is zero. Outside this domain, the finaliser returns the Euclidean projection of [`EuclideanWeightFinaliser`](@ref) instead.
 
 # Mathematical definition
 
@@ -258,7 +258,7 @@ Projects `w` in relative entropy onto the weights that lie in the bounds `wb` an
 # Algorithm
 
  1. Read the budget `s` as `sum(w)`.
- 2. Spread the bounds over the assets as `lb` and `ub`. An absent lower bound is zero, which changes no clip of a non-negative weight. An absent upper bound is the infinity of the element type of `w`, which [`absent_weight_bound`](@ref) reads.
+ 2. Spread the bounds over the assets as `lb` and `ub`. An absent lower bound, `nothing` or `-Inf`, is zero, see [`geometry_weight_bounds`](@ref). That changes no clip of a non-negative weight. Beside a negative upper bound it stays `-Inf`. An absent upper bound is the infinity of the element type of `w`, which [`absent_weight_bound`](@ref) reads.
  3. When the entropic projection is not defined, return the projection from [`euclidean_weight_projection`](@ref). The projection is not defined when a weight or a lower bound is negative, or when `s` is not positive. It is also not defined when `s` is at most `sum(lb)`, or above the sum of `ub` over the positive weights and `lb` over the zero weights by more than the rounding of that sum, [`budget_rounding`](@ref). At `s = sum(lb)`, the only feasible vector is `lb`, and the Euclidean projection returns it.
  4. Collect the kinks `lb ./ w` and `ub ./ w`. At a kink, one weight reaches one of its bounds. Between two neighbouring kinks, the sum of `clamp.(t .* w, lb, ub)` is linear in the scale `t` and does not decrease.
  5. Find the scale `t` at which that sum equals `s`, with [`breakpoint_root`](@ref) over the negated kinks. [`breakpoint_root`](@ref) needs a sum that does not increase, so it searches in `-t`.
@@ -277,13 +277,15 @@ Projects `w` in relative entropy onto the weights that lie in the bounds `wb` an
 
   - [`EntropicWeightFinaliser`](@ref)
   - [`euclidean_weight_projection`](@ref)
+  - [`geometry_weight_bounds`](@ref)
   - [`breakpoint_root`](@ref)
 """
 function entropic_weight_projection(w::VecNum, wb::WeightBounds)
     s = sum(w)
     # `zero(w) .+ b` spreads a scalar bound over the assets.
     T = eltype(w)
-    lb = isnothing(wb.lb) ? zero(w) : zero(w) .+ wb.lb
+    lo = geometry_weight_bounds(EntropicProjection(), wb).lb
+    lb = isnothing(lo) ? zero(w) : zero(w) .+ lo
     ub = isnothing(wb.ub) ? zero(w) .+ absent_weight_bound(typemax, T) : zero(w) .+ wb.ub
     # A zero weight stays at its lower bound, so the positive weights must reach `s` at their caps.
     c = sum(i -> ifelse(iszero(w[i]), lb[i], ub[i]), eachindex(w, lb, ub))
@@ -404,13 +406,15 @@ end
 function level_weights(::EntropicWeightFinaliser, wb::WeightBounds, w::VecNum,
                        wl::WeightLevels)
     # Under a negative lower bound the finaliser gives the Euclidean projection.
-    entropic = isnothing(wb.lb) || all(x -> x >= zero(x), wb.lb)
+    lb = geometry_weight_bounds(EntropicProjection(), wb).lb
+    entropic = isnothing(lb) || all(x -> x >= zero(x), lb)
     return entropic ? active_level_weights(wb, w, wl) : w
 end
 function moved_weight_levels(::EntropicWeightFinaliser, wb::WeightBounds, w0::VecNum,
                              w::VecNum, wl::WeightLevels)
     # Under a negative lower bound the finaliser gives the Euclidean projection.
-    entropic = isnothing(wb.lb) || all(x -> x >= zero(x), wb.lb)
+    lb = geometry_weight_bounds(EntropicProjection(), wb).lb
+    entropic = isnothing(lb) || all(x -> x >= zero(x), lb)
     return entropic ? bounded_weight_levels(wb, w0, w, wl) : nothing
 end
 function opt_weight_bounds(wf::IterativeWeightFinaliser, wb::WeightBounds, w::VecNum,

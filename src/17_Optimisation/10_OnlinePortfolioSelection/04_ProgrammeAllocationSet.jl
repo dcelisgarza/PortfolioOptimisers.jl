@@ -1111,7 +1111,7 @@ Neither potential has a closed-form projection onto the simplex, so the arms use
 
 # Algorithm
 
- 1. Refuse a negative or non-finite entry of `q` and a negative floor, with [`assert_barrier_raw_step`](@ref).
+ 1. Read an absent floor as zero with [`geometry_weight_bounds`](@ref). Refuse a negative or non-finite entry of `q` and a negative floor, with [`assert_barrier_raw_step`](@ref).
  2. Map `q` to its mirror image `b`, `q .^ (alpha - 1)` under the Tsallis geometry and `inv.(q)` under the log barrier. A zero entry maps to `Inf`.
  3. Find the allocation `wn` with [`barrier_projection`](@ref), on `b`, the inverse mirror map and the bounds of `set`, and return it.
 
@@ -1141,21 +1141,23 @@ Neither potential has a closed-form projection onto the simplex, so the arms use
 """
 function project(proj::TsallisProjection, set::BoundedAllocationSet, q::AbstractVector,
                  w::AbstractVector)
-    assert_barrier_raw_step(q, set.wb)
+    wb = geometry_weight_bounds(proj, set.wb)
+    assert_barrier_raw_step(q, wb)
     a = proj.alpha
-    return barrier_projection(q .^ (a - 1), m -> m^inv(a - 1), set.wb)
+    return barrier_projection(q .^ (a - 1), m -> m^inv(a - 1), wb)
 end
 function project(proj::LogBarrierProjection, set::BoundedAllocationSet, q::AbstractVector,
                  w::AbstractVector)
-    assert_barrier_raw_step(q, set.wb)
-    return barrier_projection(inv.(q), inv, set.wb)
+    wb = geometry_weight_bounds(proj, set.wb)
+    assert_barrier_raw_step(q, wb)
+    return barrier_projection(inv.(q), inv, wb)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
 Refuses, for a barrier geometry, a raw step with a negative or non-finite entry, and a bound with a negative floor.
 
-The potential of a barrier geometry is undefined below zero.
+The potential of a barrier geometry is undefined below zero. The caller gives the bounds of [`geometry_weight_bounds`](@ref), in which an absent floor is zero.
 
 # Validation
 
@@ -1186,11 +1188,11 @@ end
 
 Refuses a negative lower bound under a geometry whose potential is undefined below zero.
 
-The head calls this function at its construction, with the geometry of its rule and its set. The entropic, Tsallis and log-barrier geometries refuse a negative bound. This function refuses a bound that is a value, through [`assert_geometry_admits_bounds`](@ref). The projection refuses a bound that an estimator resolves. The Euclidean, Gram and diagonal geometries admit a negative bound, so a long-short rule needs no other set.
+The head calls this function at its construction, with the geometry of its rule and its set. The entropic, Tsallis and log-barrier geometries refuse a negative bound. An absent lower bound is no negative bound, and [`geometry_weight_bounds`](@ref) reads it as zero. This function refuses a bound that is a value, through [`assert_geometry_admits_bounds`](@ref). The projection refuses a bound that an estimator resolves. The Euclidean, Gram and diagonal geometries admit a negative bound, so a long-short rule needs no other set.
 
 # Validation
 
-  - With a [`WeightBounds`](@ref) in `set.wb`: the rules of [`assert_geometry_admits_bounds`](@ref).
+  - With a [`WeightBounds`](@ref) in `set.wb`: the rules of [`assert_geometry_admits_bounds`](@ref), on the bounds of [`geometry_weight_bounds`](@ref).
 
 # Returns
 
@@ -1206,8 +1208,80 @@ function assert_geometry_admits_set(proj::AbstractProjectionGeometry,
                                     set::AbstractAllocationSet)::Nothing
     wb = set.wb
     if isa(wb, WeightBounds)
-        assert_geometry_admits_bounds(proj, wb)
+        assert_geometry_admits_bounds(proj, geometry_weight_bounds(proj, wb))
     end
+    return nothing
+end
+"""
+    geometry_weight_bounds(proj::WfF_ProjG, wb::WeightBounds)
+    geometry_weight_bounds(proj::Union{EntropicProjection, TsallisProjection,
+                                       LogBarrierProjection}, wb::WeightBounds)
+    geometry_weight_bounds(proj::WfF_ProjG, cbr::ResolvedConstraintBlock)
+    geometry_weight_bounds(proj::WfF_ProjG, cbr::Nothing)
+
+Gives the weight bounds that a projection reads, with an absent lower bound at zero under a geometry whose potential is undefined below zero.
+
+A lower bound of `nothing` or `-Inf` is absent. A geometry with the domain ``w_{i} \\geq 0`` gives no negative weight, so a lower bound of zero in its place removes no answer. A head resolves `nothing` to one `-Inf` for each asset. [`assert_geometry_admits_bounds`](@ref) refuses a `-Inf`, so its callers call this function first.
+
+# Mathematical definition
+
+```math
+l'_{i} = \\begin{cases}
+0 & l_{i} = -\\infty,\\, u_{i} \\geq 0\\,,\\\\
+l_{i} & \\textrm{otherwise}\\,.
+\\end{cases}
+```
+
+Where:
+
+  - ``l_{i}``, ``u_{i}``: The lower and the upper bound of asset ``i``.
+  - ``l'_{i}``: The lower bound of asset ``i`` that the projection reads.
+
+An asset with a negative upper bound has no weight in the domain. Its lower bound stays absent, so [`assert_geometry_admits_bounds`](@ref) refuses it.
+
+# Algorithm
+
+ 1. `proj` is any other geometry or a [`JuMPWeightFinaliserFormulation`](@ref): return `wb` itself.
+ 2. Return `wb` itself when no entry of `wb.lb` is `-Inf`. When `wb.lb` is `nothing`, return `wb` itself unless an entry of `wb.ub` is negative.
+ 3. Otherwise return new bounds with the lower bounds ``l'_{i}``.
+ 4. For the block of a [`ProgrammeAllocationSet`](@ref), return the block with these bounds in its slot `wb`. When the bounds do not change, return `cbr` itself. A bounded set has no block, and `nothing` comes back.
+
+# Arguments
+
+  - `proj`: The geometry, or the formulation of a [`JuMPWeightFinaliser`](@ref).
+  - `wb`: The weight bounds. Either bound can be `nothing`.
+  - `cbr`: The [`ResolvedConstraintBlock`](@ref) of the set at the step, or `nothing`.
+
+# Returns
+
+  - `wb::WeightBounds`: The bounds that the projection reads.
+  - `cbr::Option{ResolvedConstraintBlock}`: The block with these bounds, in the methods for a block.
+
+# Related
+
+  - [`assert_geometry_admits_bounds`](@ref)
+  - [`entropic_weight_projection`](@ref)
+  - [`programme_finalised_weights`](@ref)
+  - [`project`](@ref)
+"""
+function geometry_weight_bounds(::WfF_ProjG, wb::WeightBounds)::WeightBounds
+    return wb
+end
+function geometry_weight_bounds(::Union{EntropicProjection, TsallisProjection,
+                                        LogBarrierProjection},
+                                wb::WeightBounds)::WeightBounds
+    lb, ub = something(wb.lb, -Inf), something(wb.ub, Inf)
+    if isnothing(wb.lb) ? all(x -> x >= zero(x), ub) : !any(==(-Inf), lb)
+        return wb
+    end
+    floor0 = (l, u) -> l == -Inf && u >= zero(u) ? zero(l) : l
+    return WeightBounds(; lb = floor0.(lb, ub), ub = wb.ub)
+end
+function geometry_weight_bounds(proj::WfF_ProjG, cbr::ResolvedConstraintBlock)
+    wb = geometry_weight_bounds(proj, cbr.wb)
+    return wb === cbr.wb ? cbr : rebuild_struct(cbr, (; wb = wb))
+end
+function geometry_weight_bounds(::WfF_ProjG, ::Nothing)::Nothing
     return nothing
 end
 """
@@ -1215,7 +1289,7 @@ end
 
 Refuses a resolved bound with a negative floor under a geometry whose potential is undefined below zero.
 
-[`assert_geometry_admits_set`](@ref) calls it at the construction of the head, on a bound that is a value. The projection programme of [`project`](@ref) calls it at each step, on the bound that the step resolves, before the solve. The entropic, Tsallis and log-barrier geometries refuse a negative floor, and every other geometry admits it.
+[`assert_geometry_admits_set`](@ref) calls it at the construction of the head, on a bound that is a value. The projection programme of [`project`](@ref) calls it at each step, on the bound that the step resolves, before the solve. The entropic, Tsallis and log-barrier geometries refuse a negative floor, and every other geometry admits it. The caller gives the bounds of [`geometry_weight_bounds`](@ref), in which an absent floor is zero, except beside a negative cap.
 
 # Validation
 
@@ -1228,6 +1302,7 @@ Refuses a resolved bound with a negative floor under a geometry whose potential 
 # Related
 
   - [`assert_geometry_admits_set`](@ref)
+  - [`geometry_weight_bounds`](@ref)
   - [`project`](@ref)
   - [`EntropicProjection`](@ref)
   - [`TsallisProjection`](@ref)

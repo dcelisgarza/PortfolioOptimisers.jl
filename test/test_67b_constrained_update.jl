@@ -130,6 +130,19 @@ end
                                                                   wb = WeightBounds(;
                                                                                     lb = -0.1,
                                                                                     ub = 1)))
+        # An absent lower bound is zero there, so a bound of `-Inf` is no negative bound, and
+        # an asset that the upper bound shorts is still refused (#3101).
+        for lb in (nothing, -Inf, [-Inf, 0.1, -Inf]),
+            f in
+            (BoundedAllocationSet, (; kw...) -> ProgrammeAllocationSet(; slv = slv, kw...))
+
+            @test isa(OPS(; alg = ExponentiatedGradient(),
+                          set = f(; wb = WeightBounds(; lb = lb, ub = 1))), OPS)
+            @test_throws DomainError OPS(; alg = ExponentiatedGradient(),
+                                         set = f(;
+                                                 wb = WeightBounds(; lb = nothing,
+                                                                   ub = [-0.1, 1, 1])))
+        end
         @test isa(OPS(; alg = PassiveAggressiveMeanReversion(),
                       set = ProgrammeAllocationSet(; slv = slv,
                                                    wb = WeightBounds(; lb = -0.1, ub = 1))),
@@ -397,6 +410,30 @@ end
                                                                                              lb = -0.1,
                                                                                              ub = 1)),
                                                     3), q, wh)
+        # An absent lower bound is zero under each geometry with no negative weight, in the
+        # closed form and in the programme (#3101).
+        for proj in (EntropicProjection(), TsallisProjection(), LogBarrierProjection()),
+            (lb, l0) in ((nothing, 0), ([-Inf, 0.35, -Inf], [0, 0.35, 0])),
+            ub in (nothing, 0.4)
+
+            free, floor0 = WeightBounds(; lb = lb, ub = ub),
+                           WeightBounds(; lb = l0, ub = ub)
+            w0 = po.project(proj, resolve(BoundedAllocationSet(; wb = floor0), 3), qq, wh)
+            @test po.project(proj, resolve(BoundedAllocationSet(; wb = free), 3), qq, wh) ==
+                  w0
+            @test isapprox(po.project(proj,
+                                      resolve(ProgrammeAllocationSet(; slv = slv,
+                                                                     wb = free), 3), qq,
+                                      wh), w0; atol = 1e-5)
+        end
+        # A row of the block that needs a finite bound reads the zero.
+        two(lb) = po.project(EntropicProjection(),
+                             resolve(ProgrammeAllocationSet(; slv = mip, card = 2,
+                                                            wb = WeightBounds(; lb = lb,
+                                                                              ub = 0.7)),
+                                     3), qq, wh)
+        @test count(>(1e-6), two(nothing)) == 2
+        @test isapprox(two(nothing), two(0); atol = 1e-6)
         # A negative lower bound under the Euclidean programme: a long-short answer.
         ls = resolve(ProgrammeAllocationSet(; slv = slv,
                                             wb = WeightBounds(; lb = -0.2, ub = 1)), 3)
@@ -799,6 +836,7 @@ end
                                                       wb = WeightBounds(; lb = 0,
                                                                         ub = nothing)), 4),
                          v, book) ≈ v ./ sum(v)
+        @test po.project(EntropicProjection(), free, v, book) ≈ v ./ sum(v)
         @test po.project(EuclideanProjection(),
                          resolve(BoundedAllocationSet(;
                                                       wb = WeightBounds(; lb = -0.2,
@@ -2012,7 +2050,20 @@ end
         end
         for p in (EntropicProjection(), TsallisProjection(), LogBarrierProjection())
             @test_throws DomainError po.assert_geometry_admits_set(p, neg)
+            # Bounds with no absent lower bound come back as they are (#3101).
+            for wb in
+                (WeightBounds(; lb = 0.0, ub = 1.0), WeightBounds(; lb = -0.1, ub = 1.0),
+                 WeightBounds(; lb = nothing, ub = ones(3)),
+                 WeightBounds(; lb = nothing, ub = nothing))
+                @test po.geometry_weight_bounds(p, wb) === wb
+            end
+            wb = WeightBounds(; lb = Float32[-Inf, -Inf, 0.1], ub = Float32[1, -0.1, 1])
+            gb = po.geometry_weight_bounds(p, wb)
+            @test gb.lb == Float32[0, -Inf, 0.1] && eltype(gb.lb) == Float32
+            @test gb.ub === wb.ub
         end
+        @test po.geometry_weight_bounds(EuclideanProjection(), WeightBounds(-Inf, 1.0)).lb ==
+              -Inf
         @test_throws po.IsEmptyError ProgrammeAllocationSet(; slv = slv,
                                                             ret = po.JuMPReturnsEstimator[])
     end
@@ -3145,6 +3196,18 @@ end
     @test isempty(step.held)
     @test wn ≈ [0; caps] rtol = 1e-12
     @test iszero(wn[1])
+    # An absent floor is zero in a geometry with no negative weight, so the caps are again the
+    # allocation, with a mask and without one (#3101).
+    aset = bset(fill(-Inf32, 42), fill(Float32(1 / 41), 42))
+    for proj in (EntropicProjection(), TsallisProjection(), LogBarrierProjection()),
+        imsk in (nothing, trues(42))
+
+        step = po.ProjectionStep(; ts = 1)
+        wn = po.project(proj, aset, q, q, imsk, step)
+        @test isempty(step.held)
+        @test wn ≈ [0; caps] rtol = 1e-12
+        @test iszero(wn[1])
+    end
     # An allocation with some caps reached has one element type, that of the step.
     wide = bset(zeros(Float32, 3), fill(0.5f0, 3))
     for proj in projs
@@ -3161,14 +3224,15 @@ end
     @test r.w ≈ caps rtol = 1e-12
     # The same miss is an error of the projection when the bounds leave room for the budget.
     wide = bset(zeros(Float32, 41), ones(Float32, 41))
-    @test !po.meets_budget(Float64.(caps), wide)
-    @test po.meets_budget(Float64.(caps), sets[1])
+    eu = EuclideanProjection()
+    @test !po.meets_budget(Float64.(caps), eu, wide)
+    @test po.meets_budget(Float64.(caps), eu, sets[1])
     # A gap above rounding is not met, and a sum that the caps do not explain is not met.
-    @test !po.meets_budget(Float64.(caps) .- 1e-6, sets[1])
-    @test !po.meets_budget(fill(0.9 / 41, 41), bset(zeros(41), fill(0.9 / 41, 41)))
+    @test !po.meets_budget(Float64.(caps) .- 1e-6, eu, sets[1])
+    @test !po.meets_budget(fill(0.9 / 41, 41), eu, bset(zeros(41), fill(0.9 / 41, 41)))
     # Any other set reads the sum alone.
     slv = Solver(; name = :clarabel, solver = Clarabel.Optimizer)
-    @test po.meets_budget([0.5, 0.5], ProgrammeAllocationSet(; slv = slv))
+    @test po.meets_budget([0.5, 0.5], eu, ProgrammeAllocationSet(; slv = slv))
 end
 
 @testset "A barrier projection onto floors that sum to one always ends (#3140)" begin
