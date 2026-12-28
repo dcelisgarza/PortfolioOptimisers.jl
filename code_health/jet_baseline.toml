@@ -8,7 +8,7 @@ jet = "0.13.7"
 filter = "AnyFrameModule"
 attribution = "deepest_repository_frame"
 load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
-commit = "73c8d4a68b"
+commit = "35779b1b1f"
 
 [run.main]
 load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
@@ -500,6 +500,7 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/18_ExpectedReturns/02_BrinsonAttribution.jl" = { raw = 1, reviewed = 1 }
 "src/18_ExpectedReturns/03_PerformanceSummary.jl" = { raw = 0, reviewed = 0 }
 "src/18_ExpectedReturns/04_SharpeRatioInference.jl" = { raw = 0, reviewed = 0 }
+"src/18_ExpectedReturns/05_EffectiveTrials.jl" = { raw = 0, reviewed = 0 }
 "src/18_ExpectedReturns/06_DoubleBootstrap.jl" = { raw = 0, reviewed = 0 }
 "src/19_FactorAttribution/01_FactorAttribution_a.jl" = { raw = 0, reviewed = 0 }
 "src/19_FactorAttribution/01_FactorAttribution_b.jl" = { raw = 0, reviewed = 0 }
@@ -1022,6 +1023,7 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/18_ExpectedReturns/02_BrinsonAttribution.jl" = { raw = 0, reviewed = 0 }
 "src/18_ExpectedReturns/03_PerformanceSummary.jl" = { raw = 0, reviewed = 0 }
 "src/18_ExpectedReturns/04_SharpeRatioInference.jl" = { raw = 0, reviewed = 0 }
+"src/18_ExpectedReturns/05_EffectiveTrials.jl" = { raw = 0, reviewed = 0 }
 "src/18_ExpectedReturns/06_DoubleBootstrap.jl" = { raw = 0, reviewed = 0 }
 "src/19_FactorAttribution/01_FactorAttribution_a.jl" = { raw = 0, reviewed = 0 }
 "src/19_FactorAttribution/01_FactorAttribution_b.jl" = { raw = 0, reviewed = 0 }
@@ -1544,6 +1546,7 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/18_ExpectedReturns/02_BrinsonAttribution.jl" = { raw = 0, reviewed = 0 }
 "src/18_ExpectedReturns/03_PerformanceSummary.jl" = { raw = 0, reviewed = 0 }
 "src/18_ExpectedReturns/04_SharpeRatioInference.jl" = { raw = 0, reviewed = 0 }
+"src/18_ExpectedReturns/05_EffectiveTrials.jl" = { raw = 0, reviewed = 0 }
 "src/18_ExpectedReturns/06_DoubleBootstrap.jl" = { raw = 0, reviewed = 0 }
 "src/19_FactorAttribution/01_FactorAttribution_a.jl" = { raw = 0, reviewed = 0 }
 "src/19_FactorAttribution/01_FactorAttribution_b.jl" = { raw = 0, reviewed = 0 }
@@ -2066,6 +2069,7 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/18_ExpectedReturns/02_BrinsonAttribution.jl" = { raw = 0, reviewed = 0 }
 "src/18_ExpectedReturns/03_PerformanceSummary.jl" = { raw = 0, reviewed = 0 }
 "src/18_ExpectedReturns/04_SharpeRatioInference.jl" = { raw = 0, reviewed = 0 }
+"src/18_ExpectedReturns/05_EffectiveTrials.jl" = { raw = 0, reviewed = 0 }
 "src/18_ExpectedReturns/06_DoubleBootstrap.jl" = { raw = 0, reviewed = 0 }
 "src/19_FactorAttribution/01_FactorAttribution_a.jl" = { raw = 0, reviewed = 0 }
 "src/19_FactorAttribution/01_FactorAttribution_b.jl" = { raw = 0, reviewed = 0 }
