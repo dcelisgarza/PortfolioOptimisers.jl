@@ -2943,8 +2943,9 @@ end
         # One outlier of any size keeps the scale of the other values.
         x = [randn(StableRNG(1), 23); 1e15] .- 0.3
         @test POR.robust_column_scale(x, 0.3) == POR.qn_scale(x)
-        # An account that accrues one rate on most days, with the last digit of a computation. The
-        # start shape gave it a variance of about `1e-32`, and the shape moved by up to 28 %.
+        # An asset with one value on most days, up to the rounding of the value itself. The start
+        # shape gave it a variance of about `1e-32`, and the shape moved by up to 28 %. Returns
+        # that come from prices carry a larger rounding, which the limit does not hold.
         for seed in (4, 5, 7), centre in (nothing, zeros(4))
             X0 = 0.01 .* randn(StableRNG(seed), 60, 4)
             X0[1:36, 1] .= 0.0002
