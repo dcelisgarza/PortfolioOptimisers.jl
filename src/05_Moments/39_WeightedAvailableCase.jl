@@ -611,6 +611,17 @@ function coverage_covariance(f::F,
                                      coverage_frame(sigma, nu, cmsk), V, nu)
     return coverage_correlation(f, sigma)
 end
+# A weighted fit does not fold, so the location is not in a state. It is the weighted mean of each
+# asset over its own valid observations, the diagonal of the centres of the pairs.
+# `forecast_location` documents every method.
+function forecast_location(ce::Covariance{<:Any, <:Any, <:Any, <:ObsWeights},
+                           cvg::CoveragePolicy, X::MatNum; dims::Int = 1,
+                           active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
+                           kwargs...)
+    Xo, msk = coverage_valid_block(X, active_mask, cvg.alg; dims = dims)
+    assert_weighted_assets(Xo, msk, ce.w)
+    return weighted_coverage_centres(Xo, msk, ce.w)
+end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 

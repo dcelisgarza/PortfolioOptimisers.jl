@@ -708,7 +708,7 @@ Where:
 
 # Algorithm
 
- 1. Orient `X` and `F` to `observations × variables` with [`dims_oriented`](@ref).
+ 1. Orient `X` and `F` to `observations × variables` with [`dims_oriented`](@ref). Orient the keywords with [`dims_oriented_keywords`](@ref).
  2. Compute the low order block `pr` with `pe.pe`. When `pr` prices no asset, see [`prices_no_asset`](@ref), return a [`HighOrderPrior`](@ref) over `pr` with no co-moment, the `NaN` estimate of the low order block. A wrapped [`FactorPrior`](@ref) over a factor prior in its warm-up prices no asset. Otherwise, check that `pr` holds a regression result, and derive the Investable Mask from it with [`investable_mask`](@ref). Cut the whole prior result to the investable universe with [`port_opt_view`](@ref), and call the result `rpr`. `X` is an argument and not a block of the prior result, so cut it in the same way, and call it `Xr`. Take the reconstructed returns `posterior_X = rpr.X` and the loadings `M = rpr.rr.M`. When every asset is investable, the mask is `nothing`, the method cuts nothing, and the steps below run on `pr`. The cut comes **before** the lift, because the lift spreads a non-investable asset much further. One `NaN` row of loadings makes a full `NaN` band of `kron(M, M)`, and the projection spreads it over most of the cokurtosis. [`posdef!`](@ref) then refuses the matrix with a LAPACK error that does not name the asset.
  3. Read the probabilities `w = pr.w` of the scenarios. Cut `F` to the rows `Fw` that `w` weighs, with [`scenario_rows`](@ref). The mean estimator of `pe.kte` or `pe.ske` can need more observations than `Fw` holds. Under `pe.rsd`, the mean estimator of the residuals of step 6 can need more than the rows of `Xr`. In both cases, return the `NaN` estimate with a warning that names the cause, see [`factor_comoment_rows_message`](@ref). Read the counts `T_sk` and `T_kt` of `factory(pe.ske, w)` and `factory(pe.kte, w)` over `Fw` with [`high_order_observation_count`](@ref). Compute the factor square cokurtosis `f_kt` with `factory(pe.kte, w)`, and the factor coskewness `f_sk` and its negative spectral form `f_V` with `factory(pe.ske, w)`, both on `Fw`. The factor co-moments get the keyword `strict` alone. The other keywords, such as `active_mask`, `estimation_mask`, `iv`, `ivpa` and `nx`, are keyed by asset. A factor co-moment whose mean estimator gives no finite value has no finite entry. When the factor co-moments price no factor, return the `NaN` estimate with a warning that names the cause, see [`comoment_no_asset_message`](@ref). When `f_kt` is not `nothing`, build `kM = kron(M, M)`, and project `posterior_kt = kM * f_kt * transpose(kM)`. Process `posterior_kt` with the estimator that [`cokurtosis_processor`](@ref)`(pe.kte)` gives, through [`sample_matrix_processing!`](@ref) at the count `T_kt`.
  4. When `f_sk` is not `nothing`, build `kM` if step 3 did not, and project `posterior_sk = M * f_sk * transpose(kM)`.
@@ -733,7 +733,7 @@ The order of steps 9 and 10 is necessary. [`cokurtosis_residuals`](@ref) reads t
   - `F`: Factor returns matrix (observations × factors).
   - $(arg_dict[:pnl_prior])
   - $(arg_dict[:dims])
-  - `kwargs...`: Additional keyword arguments, passed to the estimators that `pe` holds.
+  - `kwargs...`: Additional keyword arguments, for `pe.pe` and for the matrix processing of the asset cokurtosis. They describe the asset axis, for example an active mask or implied volatilities, and they do not reach the factor co-moments.
 
 # Validation
 
@@ -765,6 +765,7 @@ The order of steps 9 and 10 is necessary. [`cokurtosis_residuals`](@ref) reads t
 function prior(pe::HighOrderFactorPriorEstimator, X::MatNum, F::MatNum,
                pnl::Option{<:AssetPanel} = nothing; dims::Int = 1, kwargs...)
     X, F = dims_oriented(dims, X, F)
+    kwargs = dims_oriented_keywords(dims; kwargs...)
     kM = nothing
     D2 = nothing
     L2 = nothing

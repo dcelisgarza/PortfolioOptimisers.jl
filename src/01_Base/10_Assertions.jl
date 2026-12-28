@@ -898,4 +898,27 @@ A fit with `dims = 1` reads a centre of `1 × assets`. A caller with `dims = 2` 
 function dims_oriented_mean(dims::Integer, mean)
     return isone(dims) || !isa(mean, AbstractArray) ? mean : reshape(mean, 1, :)
 end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Return a universe mask that excludes a cell, and `nothing` in place of one that excludes none.
+
+An Asset Panel with no gap carries a mask that is `true` at every cell. A mask-aware fit gives the same result for that mask and for `nothing`, and `nothing` costs no pass over the mask at each observation. A fit over such a panel then costs what the fit over the matrix alone costs. The caller checks the size of the mask first, because `nothing` has no size to check.
+
+# Arguments
+
+  - `mask`: A universe mask, or `nothing`.
+
+# Returns
+
+  - `mask::Option{<:AbstractArray{<:Bool}}`: The mask itself, or `nothing`.
+
+# Related
+
+  - [`dims_oriented`](@ref)
+  - [`panel_moment_masks`](@ref)
+"""
+function excluding_mask(mask::Option{<:AbstractArray{<:Bool}})
+    return isnothing(mask) || all(mask) ? nothing : mask
+end
 public resolve_rng

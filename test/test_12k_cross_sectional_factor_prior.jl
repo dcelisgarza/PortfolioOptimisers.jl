@@ -736,6 +736,10 @@ Neither wrapper here reweights observations. The testset below covers the three 
     @testset "The returns-matrix method fits from the panel alone" begin
         @test all(isfinite, pr.mu)
         prm = prior(pe, rd.X, nothing, rd.pnl)
+        # The implied volatilities have the axes of the returns, so they turn with them.
+        iv = fill(0.2, size(rd.X))
+        prt = prior(pe, permutedims(rd.X), nothing, rd.pnl; dims = 2, iv = permutedims(iv))
+        @test isapprox(prt.sigma, prm.sigma; nans = true)
         @test prm.mu == pr.mu
         @test prm.sigma == pr.sigma
         @test prm.X == pr.X
@@ -1357,6 +1361,17 @@ end
                                                                    PortfolioOptimisers.DiagonalCompletion(),
                                                                    FractionOf(0.5), S, ev,
                                                                    amsk), Dg)
+        # A window over the gap-aware estimator keeps the gap too, and it cuts the mask.
+        for window in (T, 40)
+            w = WindowedCovariance(; ce = ce, window = window)
+            Dw = PO.cross_sectional_idiosyncratic_covariance(t, w, nothing,
+                                                             PortfolioOptimisers.DiagonalCompletion(),
+                                                             FractionOf(0.5), S, ev, amsk)
+            r = (T - window + 1):T
+            @test isapprox(Dw,
+                           overlay_tail(Statistics.cov(ce, S[r, :]; dims = 1,
+                                                       active_mask = amsk[r, :])))
+        end
     end
     @testset "The overlay block is exactly symmetric, so the clip keeps a square root (#1604)" begin
         # `R .* se .* se'` multiplies the two triangles in a different order. On this block the

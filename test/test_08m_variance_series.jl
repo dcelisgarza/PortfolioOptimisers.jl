@@ -472,7 +472,8 @@ panel method of `var` on the rows 1 to t, with each keyword cut to them.
              poc(Covariance(; cvg = pol)), poc(poc(Covariance(; cvg = pol))),
              poc(ExpWeightedCovariance(; min_obs = 2)),
              poc(RegimeAdjustedExpWeightedCovariance(; min_obs = 2)),
-             poc(Covariance(; cvg = pol, w = w)), lasso(Covariance(; cvg = pol)))
+             poc(Covariance(; cvg = pol, w = w)), lasso(Covariance(; cvg = pol)),
+             GeodesicShrinkageCovariance(; ce = Covariance(; cvg = pol)))
     plain = (SumEcho(), SimpleVariance(), Covariance(), Covariance(; w = w),
              poc(Covariance()), lasso(Covariance()), WindowedVariance(; window = 4))
     turn(k) = map(v -> isa(v, AbstractMatrix) ? permutedims(v) : v, k)
@@ -492,11 +493,9 @@ panel method of `var` on the rows 1 to t, with each keyword cut to them.
             end
         end
         # A mask with more rows than the returns is refused, as one fit refuses it. A window cuts
-        # the mask before the fit, so its fit does not see the extra row.
-        if !isa(ce, WindowedVariance)
-            @test_throws DimensionMismatch PO.variance_series(ce, R, pnl;
-                                                              active_mask = trues(T + 1, T))
-        end
+        # the mask before the fit, so it checks the rows before the cut (#3154).
+        @test_throws DimensionMismatch PO.variance_series(ce, R, pnl;
+                                                          active_mask = trues(T + 1, T))
     end
     @test_throws DimensionMismatch PO.variance_series(poc(RegimeAdjustedExpWeightedCovariance()),
                                                       R; estimation_mask = trues(T + 1, T))

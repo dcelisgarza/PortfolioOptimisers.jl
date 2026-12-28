@@ -970,7 +970,7 @@ The fallback value is zero. A plain moment estimator refuses a gapped sample, an
 
 A covariance estimator can hold another covariance estimator, so the value is recursive:
 
-  - An estimator that gives the sample and its keywords to its inner estimator with no change returns the value of its inner estimator. [`PortfolioOptimisersCovariance`](@ref) and [`CorrelationCovariance`](@ref) are two of them. So a wrapper around an estimator that accepts gaps keeps the gaps.
+  - An estimator that gives the sample and its keywords to its inner estimator with no change returns the value of its inner estimator. [`PortfolioOptimisersCovariance`](@ref), [`CorrelationCovariance`](@ref), [`GeodesicShrinkageCovariance`](@ref), [`GraphicalLassoCovariance`](@ref) and [`BlockDiagonalCovariance`](@ref) are such estimators. A [`WindowedCovariance`](@ref) selects the observations of its window and reads no cell of them, so it is one too. So a wrapper around an estimator that accepts gaps keeps the gaps.
   - An estimator that reads the sample before it calls its inner estimator keeps the fallback. [`Covariance`](@ref) is one of them, because its expected returns estimator reads the sample. It refuses the gap itself, whatever its inner estimator returns.
   - A [`Covariance`](@ref) with a [`CoveragePolicy`](@ref) reads the gaps itself, over the observations of each pair, so it returns `NaN`. A wrapper around it keeps the gaps.
 
@@ -1870,7 +1870,7 @@ function windowed_method_def(gen, field::Symbol, name::Symbol, input::Symbol,
     args, cargs, cut, pre = if input === :AssetPanel
         push!(kws, :(kwargs...))
         Any[self, :(X::MatNum), :(pnl::Option{<:AssetPanel})], Any[:inner, :X, :pnl],
-        :(pnl = windowed_panel(pnl, get_window($window, X, dims))),
+        :(pnl = windowed_panel(pnl, get_window($window, X, dims), X, dims)),
         :(windowed_preamble($inner, $w, $window, X; dims = dims, kwargs...))
     else
         push!(kws, Expr(:kw, :(iv::Option{<:MatNum}), nothing), :(kwargs...))

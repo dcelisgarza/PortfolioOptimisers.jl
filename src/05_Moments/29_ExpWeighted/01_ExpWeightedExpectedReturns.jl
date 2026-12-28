@@ -421,13 +421,13 @@ function exp_weighted_pass!(f, est::ExpWeightedExpectedReturns, X::MatNum, dims:
                             active_mask::Option{<:AbstractMatrix{<:Bool}},
                             state::Option{<:ExpWeightedExpectedReturnsState} = nothing)
     assert_dims(dims)
-    act_flag = !isnothing(active_mask)
     itr, v = ifelse(isone(dims), (eachrow, (x, y) -> view(x, y, :)),
                     (eachcol, (x, y) -> view(x, :, y)))
-    if act_flag
+    if !isnothing(active_mask)
         @argcheck(size(X) == size(active_mask),
                   DimensionMismatch("size(X) ($(size(X))) must match size(active_mask) ($(size(active_mask)))"))
     end
+    amsk = excluding_mask(active_mask)
     N = size(X, setdiff((1, 2), (dims,))[1])
 
     cache = if isnothing(state)
@@ -439,7 +439,7 @@ function exp_weighted_pass!(f, est::ExpWeightedExpectedReturns, X::MatNum, dims:
         state
     end
     for (i, Xi) in enumerate(itr(X))
-        ami = act_flag ? v(active_mask, i) : nothing
+        ami = isnothing(amsk) ? nothing : v(amsk, i)
         cache = process_observation!(cache, est, Xi, ami)
         f(i, cache)
     end
