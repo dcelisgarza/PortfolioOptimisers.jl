@@ -287,10 +287,11 @@ function set_owa_pairs!(model::JuMP.Model, i::Any, x::VecNum, idx::AbstractVecto
         return zero(JuMP.AffExpr)
     end
     I, J = observation_pairs(eachindex(p))
+    P = length(I)
     c = abs(q) * p[I] .* p[J]
     parts = share_risk_rows!(model, :owa_pairs, idx, term; prefix = prefix) do
         sc = get_constraint_scale(model)
-        d = JuMP.@variable(model, [1:length(I)])
+        d = JuMP.@variable(model, [1:P])
         delta = JuMP.@expression(model, x[I] - x[J])
         pos = JuMP.@constraint(model, sc * (d - delta) in JuMP.Nonnegatives())
         neg = JuMP.@constraint(model, sc * (d + delta) in JuMP.Nonnegatives())

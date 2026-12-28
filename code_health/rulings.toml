@@ -1355,7 +1355,7 @@ count = 2
 rationale = "a-form-its-package-recommends"
 
 # The pair formulations of #2353 register `Dx` and `cbdvariance_noc` as two JuMP containers
-# in `do` blocks: `[p = 1:length(I)]` in `set_brownian_distance_pairs!` and `[p = 1:length(Dt)]` in
+# `[p = 1:P]` in `do` blocks, one in `set_brownian_distance_pairs!` and one in
 # `set_brownian_distance_mean!`. Measured on 2026-11-26 with Julia 1.13.4, before #3045 moved them
 # into the blocks: the four reports are the only four of the file, two on each container line.
 [[dismissal]]

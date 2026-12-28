@@ -60,10 +60,11 @@ function set_brownian_distance_pairs!(build, model::JuMP.Model, i::Any,
     # A pair of weight zero has no effect, and its variable would be free.
     rows = isnothing(w) ? eachindex(net_X) : findall(!iszero, w)
     I, J = observation_pairs(rows)
+    P = length(I)
     parts = share_risk_rows!(model, :bdvariance_pairs, (alg, rows), term; prefix = prefix
                              ) do
-        d = JuMP.@variable(model, [1:length(I)])
-        delta = JuMP.@expression(model, [p = 1:length(I)], net_X[I[p]] - net_X[J[p]])
+        d = JuMP.@variable(model, [1:P])
+        delta = JuMP.@expression(model, [p = 1:P], net_X[I[p]] - net_X[J[p]])
         return PairDistanceParts(d, delta, build(d, delta))
     end
     Dt = state_set!(model, prefix, :Dt_, i, parts.d)
@@ -172,7 +173,8 @@ function set_brownian_distance_mean!(model::JuMP.Model, i::Any,
     sc = get_constraint_scale(model)
     noc, md_ub = set_brownian_distance_pairs!(model, i, alg, net_X, w; term = term,
                                               prefix = prefix) do Dt, Dx
-        return JuMP.@constraint(model, [p = 1:length(Dt)],
+        P = length(Dt)
+        return JuMP.@constraint(model, [p = 1:P],
                                 [sc * Dt[p]; sc * Dx[p]] in JuMP.MOI.NormOneCone(2))
     end
     state_set!(model, prefix, :cbdvariance_noc_, i, noc)
