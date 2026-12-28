@@ -522,7 +522,7 @@ function cross_sectional_fold_variance(ve, E::MatNum, em::AbstractMatrix{Bool},
     for t in q
         ve = partial_fit!(ve, E[t:t, :]; dims = 1,
                           fold_mask_keywords(ve, view(am, t:t, :), view(em, t:t, :))...)
-        push!(rows, permutedims(Statistics.var(ve)))
+        push!(rows, asset_axis_moment(Statistics.var(ve), 1))
     end
     return reduce(vcat, rows), ve
 end
@@ -732,7 +732,7 @@ end
 
 Reads the variance of the observation before a block out of the folded first-pass variance estimator.
 
-A first fit holds no folded estimator, and its first observation reads no earlier variance, so the method over `nothing` answers `nothing`. A step reads the variance of its folded estimator, and copies it, because the fold of the block writes into the state.
+A first fit holds no folded estimator, and its first observation reads no earlier variance, so the method over `nothing` answers `nothing`. A step reads the variance of its folded estimator as a vector, and copies it, because the fold of the block writes into the state.
 
 # Arguments
 
@@ -751,7 +751,7 @@ function cross_sectional_previous_variance(::Nothing)
     return nothing
 end
 function cross_sectional_previous_variance(ve::AbstractCovarianceEstimator)
-    return copy(Statistics.var(ve))
+    return copy(vec(Statistics.var(ve)))
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)

@@ -113,7 +113,7 @@ Where:
 
 # Returns
 
-  - `mu::Matrix{<:Number}`: The standard deviations, a `(1, N)` matrix if `dims == 1` or an `(N, 1)` matrix if `dims == 2`. The method shapes a vector of `me.ce` along the axis of the assets with [`asset_axis_mean`](@ref).
+  - `mu::Matrix{<:Number}`: The standard deviations, a `(1, N)` matrix if `dims == 1` or an `(N, 1)` matrix if `dims == 2`.
 
 # Related
 
@@ -124,8 +124,7 @@ Where:
 function Statistics.mean(me::StandardDeviationExpectedReturns, X::MatNum; dims::Int = 1,
                          kwargs...)
     assert_dims(dims)
-    return asset_axis_mean(Statistics.std(library_covariance_estimator(me.ce), X;
-                                          dims = dims, kwargs...), dims)
+    return Statistics.std(library_covariance_estimator(me.ce), X; dims = dims, kwargs...)
 end
 # The mean is read off the diagonal of the covariance of `me.ce`, so it is worth the count of
 # that covariance.
@@ -248,7 +247,7 @@ Where:
 
 # Returns
 
-  - `mu::Matrix{<:Number}`: The variances, a `(1, N)` matrix if `dims == 1` or an `(N, 1)` matrix if `dims == 2`. The method shapes a vector of `me.ce` along the axis of the assets with [`asset_axis_mean`](@ref).
+  - `mu::Matrix{<:Number}`: The variances, a `(1, N)` matrix if `dims == 1` or an `(N, 1)` matrix if `dims == 2`.
 
 # Related
 
@@ -258,8 +257,7 @@ Where:
 """
 function Statistics.mean(me::VarianceExpectedReturns, X::MatNum; dims::Int = 1, kwargs...)
     assert_dims(dims)
-    return asset_axis_mean(Statistics.var(library_covariance_estimator(me.ce), X;
-                                          dims = dims, kwargs...), dims)
+    return Statistics.var(library_covariance_estimator(me.ce), X; dims = dims, kwargs...)
 end
 # The mean is the diagonal of the covariance of `me.ce`, so it is worth the count of that
 # covariance.
