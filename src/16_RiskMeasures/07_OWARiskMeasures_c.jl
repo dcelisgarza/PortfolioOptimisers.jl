@@ -479,7 +479,7 @@ The weights of a function depend on the number of observations. A function that 
 | Another function or builder                                                             | [`owa_count_distortion`](@ref) at the count of [`replicated_observation_count`](@ref) |
 | A vector                                                                                | [`owa_interpolant`](@ref)                                                             |
 
-At equal weights each distortion gives the vector of [`owa_equal_weights`](@ref).
+At equal weights each distortion gives the vector of [`owa_equal_weights`](@ref). At `alpha = 0` the distortion of the CVaR and of the tail Gini is that of [`owa_wr`](@ref).
 
 # Arguments
 
@@ -579,7 +579,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Compute the distortion of a weighted sum of conditional values at risk.
 
-The step function of the CVaR at level ``\\alpha`` is ``-1 / \\alpha`` up to ``\\alpha`` and zero above it. The value of the sum on a segment is the sum over the levels at or above its end.
+The step function of the CVaR at level ``\\alpha`` is ``-1 / \\alpha`` up to ``\\alpha`` and zero above it. The value of the sum on a segment is the sum over the levels at or above its end. At level zero the CVaR is the largest loss, and its distortion is a jump of ``-1`` at zero. The jump `lo` thus takes the weights of the levels that are zero.
 
 # Arguments
 
@@ -596,15 +596,18 @@ The step function of the CVaR at level ``\\alpha`` is ``-1 / \\alpha`` up to ``\
   - [`owa_wcvar`](@ref)
 """
 function owa_cvar_distortion(alphas::VecNum, weights::VecNum)
-    s = reverse!(cumsum(reverse!(-weights ./ alphas)))
+    # The levels ascend, so the levels zero come first.
+    n0 = searchsortedlast(alphas, zero(eltype(alphas)))
+    a = view(alphas, (n0 + 1):length(alphas))
+    s = reverse!(cumsum(reverse!(-view(weights, (n0 + 1):length(weights)) ./ a)))
+    lo = zero(eltype(s)) - sum(view(weights, 1:n0); init = zero(eltype(s)))
     # A level of one can be an integer, so the ends take the type of the quotient.
-    u = copyto!(similar(s), alphas)
-    if u[end] < one(eltype(u))
+    u = copyto!(similar(s), a)
+    if isempty(u) || u[end] < one(eltype(u))
         push!(u, one(eltype(u)))
         push!(s, zero(eltype(s)))
     end
-    return OrderedWeightsArrayDistortion(zero(eltype(s)), u, s, zero(eltype(s)),
-                                         zero(eltype(s)))
+    return OrderedWeightsArrayDistortion(zero(eltype(s)), u, s, lo, zero(eltype(s)))
 end
 """
     owa_form(owa::OWA_Func_VecNum, ::Nothing, T::Integer, sym::Symbol)

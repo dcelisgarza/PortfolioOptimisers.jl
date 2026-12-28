@@ -347,14 +347,14 @@ commit = "391be5e"
 "src/16_RiskMeasures/04_Kurtosis.jl" = { lines = 32, misses = 0 }
 "src/16_RiskMeasures/05_NegativeSkewness.jl" = { lines = 45, misses = 0 }
 "src/16_RiskMeasures/06_XatRisk/01_XatRisk.jl" = { lines = 186, misses = 0 }
-"src/16_RiskMeasures/06_XatRisk/02_ConditionalXatRisk.jl" = { lines = 214, misses = 0 }
+"src/16_RiskMeasures/06_XatRisk/02_ConditionalXatRisk.jl" = { lines = 192, misses = 0 }
 "src/16_RiskMeasures/06_XatRisk/03_EntropicXatRisk.jl" = { lines = 106, misses = 0 }
 "src/16_RiskMeasures/06_XatRisk/04_RelativisticXatRisk.jl" = { lines = 167, misses = 0 }
 "src/16_RiskMeasures/06_XatRisk/05_PowerNormXatRisk.jl" = { lines = 117, misses = 0 }
 "src/16_RiskMeasures/06_XatRisk/06_RobustConditionalXatRisk.jl" = { lines = 90, misses = 0 }
-"src/16_RiskMeasures/07_OWARiskMeasures_a.jl" = { lines = 246, misses = 0 }
-"src/16_RiskMeasures/07_OWARiskMeasures_b.jl" = { lines = 89, misses = 0 }
-"src/16_RiskMeasures/07_OWARiskMeasures_c.jl" = { lines = 128, misses = 0 }
+"src/16_RiskMeasures/07_OWARiskMeasures_a.jl" = { lines = 255, misses = 0 }
+"src/16_RiskMeasures/07_OWARiskMeasures_b.jl" = { lines = 125, misses = 0 }
+"src/16_RiskMeasures/07_OWARiskMeasures_c.jl" = { lines = 214, misses = 0 }
 "src/16_RiskMeasures/08_AverageDrawdown.jl" = { lines = 18, misses = 0 }
 "src/16_RiskMeasures/09_UlcerIndex.jl" = { lines = 18, misses = 0 }
 "src/16_RiskMeasures/10_MaximumDrawdown.jl" = { lines = 14, misses = 0 }
@@ -440,7 +440,7 @@ commit = "391be5e"
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/03_MomentRiskMeasureConstraints.jl" = { lines = 150, misses = 8 }
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/04_KurtosisConstraints.jl" = { lines = 77, misses = 0 }
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/05_NegativeSkewnessConstraints.jl" = { lines = 34, misses = 0 }
-"src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/06_XatRisk/01_XatRiskConstraints.jl" = { lines = 84, misses = 0 }
+"src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/06_XatRisk/01_XatRiskConstraints.jl" = { lines = 90, misses = 0 }
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/06_XatRisk/02_ConditionalXatRiskConstraints.jl" = { lines = 94, misses = 0 }
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/06_XatRisk/03_EntropicXatRiskConstraints.jl" = { lines = 34, misses = 0 }
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/06_XatRisk/04_RelativisticXatRiskConstraints.jl" = { lines = 49, misses = 0 }
