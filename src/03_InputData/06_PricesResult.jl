@@ -75,6 +75,59 @@ function assert_nonneg_where_present(val::AbstractArray, sym::Sym_Str = :val)::N
     return nothing
 end
 """
+    assert_unique_timestamps(X::TimeSeries.TimeArray, F::Option{<:TimeSeries.TimeArray},
+                             B::Option{<:TimeSeries.TimeArray},
+                             E::Option{<:TimeSeries.TimeArray},
+                             iv::Option{<:TimeSeries.TimeArray}) -> Nothing
+    assert_unique_timestamps(A::Option{<:TimeSeries.TimeArray}, what::AbstractString) -> Nothing
+
+Refuse a repeated timestamp in the series of a [`PricesResult`](@ref).
+
+A timestamp keys one observation. The join of [`price_ingestion`](@ref), [`align_series`](@ref) and [`port_opt_view`](@ref) find a row by its timestamp, so of two rows at one timestamp they read the first and drop the other with no message. The caller must choose which row to keep. The first form checks each series of a `PricesResult` by the second form. [`price_ingestion`](@ref) calls it before the join, and the constructor of [`PricesResult`](@ref) calls it on the series that it receives.
+
+# Arguments
+
+  - `X`, `F`, `B`, `E`, `iv`: The series of a [`PricesResult`](@ref). `nothing` is a series that the caller does not give, and it passes.
+  - `A`: One series, or `nothing`.
+  - `what`: The text that names the series in the message.
+
+# Validation
+
+  - The timestamps of each series are unique. Raises an `ArgumentError` that names the series, the count of the repeated timestamps and the first of them.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`PricesResult`](@ref)
+  - [`price_ingestion`](@ref)
+  - [`first_duplicate`](@ref)
+"""
+function assert_unique_timestamps(X::TimeSeries.TimeArray,
+                                  F::Option{<:TimeSeries.TimeArray},
+                                  B::Option{<:TimeSeries.TimeArray},
+                                  E::Option{<:TimeSeries.TimeArray},
+                                  iv::Option{<:TimeSeries.TimeArray})::Nothing
+    assert_unique_timestamps(X, "asset prices (X)")
+    assert_unique_timestamps(F, "factor prices (F)")
+    assert_unique_timestamps(B, "benchmark prices (B)")
+    assert_unique_timestamps(E, "Exogenous Series (E)")
+    assert_unique_timestamps(iv, "implied volatilities (iv)")
+    return nothing
+end
+function assert_unique_timestamps(A::Option{<:TimeSeries.TimeArray},
+                                  what::AbstractString)::Nothing
+    if isnothing(A)
+        return nothing
+    end
+    ts = TimeSeries.timestamp(A)
+    @argcheck(allunique(ts),
+              ArgumentError("the timestamps of the $what must be unique, because they key the observation axis. A join and `port_opt_view` find a row by its timestamp, so a repeated timestamp selects the row of its first occurrence and drops the other rows. Keep one row for each timestamp. Got $(length(ts) - length(unique(ts))) repeated timestamp(s), and the first is $(first_duplicate(ts))"))
+    return nothing
+end
+"""
 $(DocStringExtensions.TYPEDEF)
 
 Holds asset prices with optional factor, benchmark, Exogenous Series and implied volatility series, each a `TimeSeries.TimeArray`.
@@ -114,7 +167,8 @@ Keywords correspond to the struct's fields.
 
 ## Validation
 
-  - `!isempty(X)`, and `allunique(TimeSeries.timestamp(X))`.
+  - `!isempty(X)`.
+  - The timestamps of each of `X`, `F`, `B`, `E` and `iv` that is given are unique. See [`assert_unique_timestamps`](@ref).
   - If `F` is not `nothing`: `!isempty(F)`.
   - If `B` is not `nothing`: `!isempty(B)`, and `size(values(B), 2) in (1, size(values(X), 2))`.
   - If `E` is not `nothing`: `!isempty(E)`.
@@ -149,6 +203,7 @@ julia> size(values(pr.X))
   - [`check_asset_panel`](@ref)
   - [`AssetPanel`](@ref)
   - [`PortfolioOptimisers.ListingSpan`](@ref)
+  - [`assert_unique_timestamps`](@ref)
 """
 @concrete struct PricesResult <: AbstractPricesResult
     """
@@ -204,9 +259,8 @@ julia> size(values(pr.X))
         E = float_if_integer(E)
         iv = float_if_integer(iv)
         @argcheck(!isempty(X), IsEmptyError)
+        assert_unique_timestamps(X, F, B, E, iv)
         ts = TimeSeries.timestamp(X)
-        @argcheck(allunique(ts),
-                  ArgumentError("the timestamps of the asset prices (X) must be unique, because they key the observation axis. `port_opt_view` selects the rows of each series and of a time-varying Asset Panel by timestamp, so a repeated timestamp selects the row of its first occurrence. Got $(length(ts) - length(unique(ts))) repeated timestamp(s), and the first is $(ts[findfirst(i -> ts[i] in view(ts, 1:(i - 1)), eachindex(ts))])"))
         if !isnothing(F)
             @argcheck(!isempty(F), IsEmptyError)
         end

@@ -529,7 +529,7 @@ The caller does not name the value type of the `PricesResult`. The layer promote
 
 # Algorithm
 
- 1. Check with [`assert_distinct_series_names`](@ref) that the asset, factor and benchmark series keep their names through the join, and that no Exogenous Series takes the name of one of them. The join renames a name that two tables share, and a block would then take another block's column. Check the Exogenous Graphs against the clock of `X` with [`check_exogenous_graphs`](@ref).
+ 1. Check with [`assert_unique_timestamps`](@ref) that no series holds two rows at one timestamp, because the join and the alignment would keep the first and drop the other. Check with [`assert_distinct_series_names`](@ref) that the asset, factor and benchmark series keep their names through the join, and that no Exogenous Series takes the name of one of them. The join renames a name that two tables share, and a block would then take another block's column. Check the Exogenous Graphs against the clock of `X` with [`check_exogenous_graphs`](@ref).
  2. Promote the value types that the three price tables contribute through [`series_value_type`](@ref), and widen the result with [`absence_type`](@ref), giving the target type. Unify the absent-price spelling of the three tables in that type with [`unify_gaps`](@ref), so a gap means one thing from here on.
  3. Join the factor and the benchmark series onto the asset clock under `join_method`. A left join keeps the asset clock and pads the others where they are silent. An outer join adds the rows that one series has and another does not, and can pad every table. An inner join keeps the rows that every table has. Before a join that can pad, ask [`assert_pad_spellable`](@ref), which throws an error that names a type that cannot spell the pad.
  4. Write the padding report lines of the asset, factor and benchmark tables against the joined clock with [`padding_report_line`](@ref), before the collapse renumbers it.
@@ -560,6 +560,7 @@ Under the default join the emitted clock is the asset table's, so `timestamp(pr.
 # Validation
 
   - `!isempty(X)`. Raises an [`IsEmptyError`](@ref).
+  - The timestamps of each of `X`, `F`, `B`, `E` and `iv` that is given are unique, also when `collapse_args` puts the two rows into one period. Raises an `ArgumentError` that names the series and the timestamp, from [`assert_unique_timestamps`](@ref).
   - The asset, factor and benchmark column names are pairwise disjoint, and none of them is `timestamp`. Raises a [`ConflictingArgumentError`](@ref) naming the offending columns.
   - At least one of `X`, `F` and `B` has an element type that is not `Missing` alone. Raises a `DomainError`, from [`absence_type`](@ref).
   - A declared `span` has the size of the asset block after the join and the collapse. Raises a `DimensionMismatch`.
@@ -611,6 +612,7 @@ julia> Matrix(pr.span)
   - [`project_ingestion_clock`](@ref)
   - [`ingestion_row_clock`](@ref)
   - [`graphs_ingestion_view`](@ref)
+  - [`assert_unique_timestamps`](@ref)
   - [`LastObservation`](@ref)
 """
 function price_ingestion(est::PriceIngestion, X::TimeSeries.TimeArray;
@@ -624,6 +626,7 @@ function price_ingestion(est::PriceIngestion, X::TimeSeries.TimeArray;
                          G::Option{<:AbstractVector{<:AbstractExogenousGraph}} = nothing)::PricesResult
     @argcheck(!isempty(X),
               IsEmptyError("`X` cannot be empty: the ingestion layer states a universe from a price panel"))
+    assert_unique_timestamps(X, F, B, E, iv)
     assert_distinct_series_names(X, F, B, E)
     ts_old = TimeSeries.timestamp(X)
     check_exogenous_graphs(ng, G, length(ts_old), ts_old)
