@@ -361,7 +361,7 @@ The last row of block ``c`` is ``o + c w_s``. [`implied_vol`](@ref) samples the 
  2. Set `offset` to `T - chunk * ws`, the number of rows at the start of `X` that no block covers.
  3. For each block `c` in `1:chunk`, set `rows` to the `ws` row indices of that block.
  4. Slice `ce` to `rows` with [`obs_weights_view`](@ref). The result is the estimator for this block. [`obs_weights_view`](@ref) indexes each weights field on its own. So an estimator with a weighted mean and an unweighted dispersion keeps that shape, and an unweighted `ce` stays unchanged.
- 5. Call `Statistics.std` with that estimator, through [`library_covariance_estimator`](@ref), on the rows of the block of `X`, with `dims = 1`. The result is one row of standard deviations. The function calls the estimator once for each block, so the estimator reads only a matrix.
+ 5. Call `Statistics.std` with that estimator, through [`library_covariance_estimator`](@ref), on the rows of the block of `X`, with `dims = 1`. The result is one row of standard deviations. [`asset_axis_moment`](@ref) shapes the vector of an estimator of a user as a row. The function calls the estimator once for each block, so the estimator reads only a matrix.
  6. Stack the `chunk` rows with `vcat` to make `rv`.
 
 # Arguments
@@ -394,6 +394,7 @@ julia> PortfolioOptimisers.realised_vol(SimpleVariance(),
   - [`ImpliedVolatilityRegression`](@ref)
   - [`implied_vol`](@ref)
   - [`obs_weights_view`](@ref)
+  - [`asset_axis_moment`](@ref)
   - [`predict_realised_vols`](@ref)
 """
 function realised_vol(ce::StatsBase.CovarianceEstimator, X::MatNum, ws::Integer,
@@ -407,7 +408,8 @@ function realised_vol(ce::StatsBase.CovarianceEstimator, X::MatNum, ws::Integer,
     ce = library_covariance_estimator(ce)
     return mapreduce(vcat, 1:chunk) do c
         rows = (offset + (c - 1) * ws + 1):(offset + c * ws)
-        return Statistics.std(obs_weights_view(ce, rows), view(X, rows, :); dims = 1)
+        return asset_axis_moment(Statistics.std(obs_weights_view(ce, rows),
+                                                view(X, rows, :); dims = 1), 1)
     end
 end
 """

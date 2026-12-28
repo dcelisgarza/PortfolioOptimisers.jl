@@ -116,9 +116,9 @@ end
     @test isequal(mean(me, Xg), mean(me, Xg; active_mask = amsk))
 
     vc = ExpWeightedVariance(; decay = EW_DECAY, min_obs = 1, centring = PreCentred())
-    @test parity_compare(var(vc, Xg; active_mask = amsk), EW_VAR_CENTRED; rtol = 1e-14,
+    @test parity_compare(vec(var(vc, Xg; active_mask = amsk)), EW_VAR_CENTRED; rtol = 1e-14,
                          name = "var").ok
-    @test parity_compare(std(vc, Xg; active_mask = amsk), sqrt.(EW_VAR_CENTRED);
+    @test parity_compare(vec(std(vc, Xg; active_mask = amsk)), sqrt.(EW_VAR_CENTRED);
                          rtol = 1e-14, name = "std").ok
 
     # The oracle's estimated location starts at zero and is not divided by its weight. It is
@@ -126,11 +126,11 @@ end
     # library is pinned against its hand reference at the end of this file.
     vu = ExpWeightedVariance(; decay = EW_DECAY, min_obs = 1,
                              centring = ZeroStartCentring())
-    @test parity_compare(var(vu, Xg; active_mask = amsk), EW_VAR_UNCENTRED; rtol = 1e-14,
-                         name = "var zero start").ok
+    @test parity_compare(vec(var(vu, Xg; active_mask = amsk)), EW_VAR_UNCENTRED;
+                         rtol = 1e-14, name = "var zero start").ok
 
-    v40 = var(ExpWeightedVariance(; decay = EW_DECAY, min_obs = 40,
-                                  centring = PreCentred()), Xg; active_mask = amsk)
+    v40 = vec(var(ExpWeightedVariance(; decay = EW_DECAY, min_obs = 40,
+                                      centring = PreCentred()), Xg; active_mask = amsk))
     @test isnan(v40[EW_N])
     @test parity_compare(view(v40, 1:(EW_N - 1)), view(EW_VAR_MIN40, 1:(EW_N - 1));
                          rtol = 1e-14, name = "var min40").ok
@@ -241,8 +241,8 @@ end
     sw = sum(w)
     @test isapprox(vec(mean(ExpWeightedExpectedReturns(; decay = EW_DECAY, min_obs = 1), X)),
                    transpose(w) * X / sw |> vec; rtol = 1e-12)
-    @test isapprox(var(ExpWeightedVariance(; decay = EW_DECAY, min_obs = 1,
-                                           centring = PreCentred()), X),
+    @test isapprox(vec(var(ExpWeightedVariance(; decay = EW_DECAY, min_obs = 1,
+                                               centring = PreCentred()), X)),
                    transpose(w) * (X .^ 2) / sw |> vec; rtol = 1e-12)
     Xw = X .* sqrt.(w)
     @test isapprox(cov(ExpWeightedCovariance(; decay = EW_DECAY, min_obs = 1,
@@ -639,7 +639,7 @@ end
 
     # `dims = 2` reads the transpose, for the variance as for its two siblings.
     @test isequal(var(vc, transpose(Xg); dims = 2, active_mask = transpose(amsk)),
-                  var(vc, Xg; active_mask = amsk))
+                  permutedims(var(vc, Xg; active_mask = amsk)))
 
     # One observation at a time, with no mask: a non-finite return reads as a holiday.
     one_at_a_time = foldl((c, i) -> partial_fit!(c, view(Xg, i, :)), axes(Xg, 1); init = me)
@@ -1048,7 +1048,7 @@ end
         vs = PortfolioOptimisers.variance_series(ce, X; active_mask = amsk)
         @test isequal(isnan.(vs), isnan.(ref))
         @test isapprox(filter(isfinite, vs), filter(isfinite, ref); rtol = 1e-12)
-        @test isequal(var(ce, X; active_mask = amsk), vs[end, :])
+        @test isequal(vec(var(ce, X; active_mask = amsk)), vs[end, :])
         @test isequal(permutedims(PortfolioOptimisers.variance_series(ce, permutedims(X);
                                                                       dims = 2,
                                                                       active_mask = if isnothing(amsk)
@@ -1061,14 +1061,14 @@ end
                             active_mask = isnothing(amsk) ? nothing : amsk[1:k, :])
         both = partial_fit!(head, X[(k + 1):end, :];
                             active_mask = isnothing(amsk) ? nothing : amsk[(k + 1):end, :])
-        @test isequal(var(both), vs[end, :])
+        @test isequal(vec(var(both)), vs[end, :])
     end
 
     # The estimated location on the oracle's fixture, against the hand reference.
     Xo, ao = oracle_returns(), oracle_active_mask()
     Xog = gapped(Xo, ao)
-    @test isapprox(var(ExpWeightedVariance(; decay = EW_DECAY, min_obs = 1), Xog;
-                       active_mask = ao),
+    @test isapprox(vec(var(ExpWeightedVariance(; decay = EW_DECAY, min_obs = 1), Xog;
+                           active_mask = ao)),
                    ewvar_reference(Xog, ao, EW_DECAY, 1, true)[end, :]; rtol = 1e-12)
 
     # The location is divided by the sum of its weights, so it is the mean of
@@ -1106,9 +1106,9 @@ end
     # element type halved the one-observation answer at `decay = prevfloat(1.0)`, and cut it
     # to 0.84 of itself on `Float32` data at `decay = 1 - 1e-7`.
     @test var(ExpWeightedVariance(; decay = prevfloat(1.0), min_obs = 1,
-                                  centring = PreCentred()), fill(0.01, 1, 1)) ≈ [1e-4]
+                                  centring = PreCentred()), fill(0.01, 1, 1)) ≈ [1e-4;;]
     @test var(ExpWeightedVariance(; decay = 1 - 1e-7, min_obs = 1, centring = PreCentred()),
-              fill(0.01f0, 1, 1)) ≈ [1.0f-4] rtol = 1e-5
+              fill(0.01f0, 1, 1)) ≈ [1.0f-4;;] rtol = 1e-5
     # Under the estimated location one return gives no term, and two give the sample variance
     # of the two, whatever the decay.
     @test isnan(only(var(ExpWeightedVariance(; decay = 0.9, min_obs = 1), fill(0.01, 1, 1))))

@@ -200,7 +200,7 @@ Where:
 
  1. Estimate the covariance matrix of `X` with `me.ce`, through [`library_covariance_estimator`](@ref). The result is `sigma`.
  2. Pass `me.l`, `sigma` and `me.w` to [`equilibrium_mu`](@ref). It selects the equal-weight fallback when `me.w` is `nothing`. Its result is a vector.
- 3. Shape the vector along the axis of the assets with [`asset_axis_mean`](@ref). The result is `mu`.
+ 3. Shape the vector along the axis of the assets with [`asset_axis_moment`](@ref). The result is `mu`.
 
 # Arguments
 
@@ -221,12 +221,12 @@ Where:
 
   - [`EquilibriumExpectedReturns`](@ref)
   - [`equilibrium_mu`](@ref)
-  - [`asset_axis_mean`](@ref)
+  - [`asset_axis_moment`](@ref)
 """
 function Statistics.mean(me::EquilibriumExpectedReturns, X::MatNum; dims::Int = 1,
                          kwargs...)
     sigma = Statistics.cov(library_covariance_estimator(me.ce), X; dims = dims, kwargs...)
-    return asset_axis_mean(equilibrium_mu(me.l, sigma, me.w), dims)
+    return asset_axis_moment(equilibrium_mu(me.l, sigma, me.w), dims)
 end
 # The mean is a linear map of the covariance of `me.ce`, so it is worth the count of that
 # covariance.
