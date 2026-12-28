@@ -6,14 +6,17 @@ Description = "A seed window in a part of an online selection head that the head
 
 An [`OnlinePortfolioSelection`](@ref) fits some of its estimators again over its rows at each step. A [`SeedWindow`](@ref) keeps the window of the first fit, and a new fit has no first fit to remember. Before, such a window rolled with each row, as a [`RollingWindow`](@ref) does, with no message. Now, the constructor raises an `ArgumentError` that names the field.
 
+This call rolled the window before, and now raises an `ArgumentError` that names `me.pe.me.rule`:
+
 ```julia
 mean_of(rule) = WindowedExpectedReturns(; me = ExpWeightedExpectedReturns(), window = 60,
                                         rule = rule)
-
-# Before: the window rolled. Now: an `ArgumentError` that names `me.pe.me.rule`.
 ForecastReversion(; me = PriorExpectedReturns(; pe = EmpiricalPrior(; me = mean_of(SeedWindow()))))
+```
 
-# The same numbers as before.
+This one gives the same numbers as before:
+
+```julia
 ForecastReversion(; me = PriorExpectedReturns(; pe = EmpiricalPrior(; me = mean_of(RollingWindow()))))
 ```
 
