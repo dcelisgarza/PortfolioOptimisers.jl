@@ -20,4 +20,5 @@ PortfolioOptimisers.partial_fit!(de::Union{ExpWeightedVolatility{<:RegimeAdjuste
 merge_states(::PortfolioOptimisers.ExpWeightedVolatilityState, ::PortfolioOptimisers.ExpWeightedVolatilityState)
 ExpWeightedDownsideVolatility
 ExpWeightedResidualDownsideVolatility
+PortfolioOptimisers.fits_correlation
 ```

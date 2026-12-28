@@ -156,6 +156,44 @@ function concrete_typed_array_if_abstract(A::AbstractArray)
     return isabstracttype(eltype(A)) ? concrete_typed_array(A) : A
 end
 """
+    promoted_entries(A::AbstractArray) -> AbstractArray
+
+Convert the numbers of `A` to one number type, when the element type of `A` does not state one.
+
+[`realised_risk`](@ref) gives a `NaN` in the type of a series with a gap. The risk of a series with no gap can have the wider type of the measure. A vector of such risks then has an abstract element type. [`concrete_typed_array`](@ref) keeps the type of each entry in a `Union`. This function converts the entries to the promotion of their types.
+
+# Algorithm
+
+ 1. `A` has no entry: return `A`.
+ 2. Otherwise take the type of [`panel_value_eltype`](@ref), and convert `A` to that element type. A concrete element type gives `A` itself, with no copy.
+
+# Arguments
+
+  - `A`: The numbers, or arrays of them.
+
+# Returns
+
+  - `A`: The same values, with one element type.
+
+# Examples
+
+```jldoctest
+julia> PortfolioOptimisers.promoted_entries(Real[NaN32, 0.5])
+2-element Vector{Float64}:
+ NaN
+   0.5
+```
+
+# Related
+
+  - [`concrete_typed_array`](@ref)
+  - [`panel_value_eltype`](@ref)
+  - [`realised_risk`](@ref)
+"""
+function promoted_entries(A::AbstractArray)
+    return isempty(A) ? A : convert(AbstractArray{panel_value_eltype(A)}, A)
+end
+"""
     narrow_mixed_vector(x, ::Type{T}, name::Symbol)
 
 Narrow a vector whose elements are each a `T`, but whose element type is not a subtype of `T`, so that a keyword constructor accepts a literal that mixes the members of `T`.

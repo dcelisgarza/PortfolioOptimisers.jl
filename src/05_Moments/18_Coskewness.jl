@@ -690,6 +690,7 @@ function coskewness(ske::Coskewness{<:Any, <:Any, <:FullMoment, <:Any, Nothing},
                     dims::Int = 1, mean = nothing,
                     active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
     X = dims_oriented(dims, X)
+    mean, kwargs = dims_oriented_mean(dims, mean), dims_oriented_keywords(dims; kwargs...)
     assert_finite_sample(X, dims_oriented(dims, active_mask))
     w = fit_observation_weights(ske.w, X; dims = 1, kwargs...)
     mu = weighted_centre(X, ske.me, ske.w; dims = 1, mean = mean, kwargs...)
@@ -700,6 +701,7 @@ function coskewness(ske::Coskewness{<:Any, <:Any, <:SemiMoment, <:Any, Nothing},
                     dims::Int = 1, mean = nothing,
                     active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
     X = dims_oriented(dims, X)
+    mean, kwargs = dims_oriented_mean(dims, mean), dims_oriented_keywords(dims; kwargs...)
     assert_finite_sample(X, dims_oriented(dims, active_mask))
     w = fit_observation_weights(ske.w, X; dims = 1, kwargs...)
     mu = weighted_centre(X, ske.me, ske.w; dims = 1, mean = mean, kwargs...)
