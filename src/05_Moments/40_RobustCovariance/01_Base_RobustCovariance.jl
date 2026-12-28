@@ -352,7 +352,7 @@ An estimator that centres on its `me` gives the answer of `me`, because a [`Robu
 
 An [`EmpiricalPrior`](@ref) gives the answer of the form with two arguments for its `me` and its `ce`. Under a `horizon` its mean reads the variances of `ce` too, see [`horizon_moments`](@ref). A prior of the `Union` above gives the answer of the prior in `pe`.
 
-Every other prior of the library gives no keyword. A [`CrossSectionalFactorPrior`](@ref) and an [`OpinionPoolingPrior`](@ref) can hold a robust part. An estimator that centres on their mean fits that part twice. The first prior passes no keyword of its caller to its factor prior. The second can fit its opinions in parallel, and a [`RobustFitRecord`](@ref) takes one writer. So it does not pass the record of its caller to an opinion.
+Every other prior of the library gives no keyword. A [`CrossSectionalFactorPrior`](@ref) and an [`OpinionPoolingPrior`](@ref) can hold a robust part. An estimator that centres on their mean fits that part twice. The first prior passes no keyword of its caller to its factor prior. The second passes no record of its caller to an opinion, because it can fit its opinions in parallel and a [`RobustFitRecord`](@ref) takes one writer.
 
 A record gives itself, so a prior passes on the record that it got. Every other estimator gives no keyword, and so does `nothing`, so their calls do not change and cost nothing.
 
