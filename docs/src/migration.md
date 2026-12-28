@@ -3967,9 +3967,9 @@ Before, these calls returned a vector of length `N`:
 
 - `mean(EquilibriumExpectedReturns(), X; dims)`
 - `mean(ExpWeightedExpectedReturns(), X; dims)`, with and without a `pnl` argument
-- `mean(VarianceExpectedReturns(; ce), X; dims)` and `mean(StandardDeviationExpectedReturns(; ce), X; dims)`, when `ce` is an [`ExpWeightedVariance`](@ref) or a [`RegimeAdjustedExpWeightedVariance`](@ref)
+- `mean(VarianceExpectedReturns(; ce), X; dims)` and `mean(StandardDeviationExpectedReturns(; ce), X; dims)`, when `ce` is an [`ExpWeightedVariance`](@ref), a [`RegimeAdjustedExpWeightedVariance`](@ref), or a [`WindowedVariance`](@ref) around one of them
 - `mean(ExcessExpectedReturns(; me), X; dims)` and `mean(WindowedExpectedReturns(; me), X; dims)` around one of these estimators
-- `mean(me)` and `mean(me, state)` of a folded [`ExpWeightedExpectedReturns`](@ref) or [`SimpleExpectedReturns`](@ref)
+- `mean(me)` and `mean(me, state)` of a folded [`ExpWeightedExpectedReturns`](@ref) or [`SimpleExpectedReturns`](@ref), and `mean(me)` of a folded [`WindowedExpectedReturns`](@ref) with a [`SeedWindow`](@ref) around one of them
 
 **These calls change.** Code that reads the mean as a vector takes `vec` of it:
 
