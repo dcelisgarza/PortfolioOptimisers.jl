@@ -425,7 +425,7 @@ Where:
   - $(math_dict[:C_trials])
   - ``\\boldsymbol{1}``: Vector of ones, ``M \\times 1``.
 
-One eigenvalue of ``\\mathbf{G}`` is zero, and the count is at most ``M - 1``. Two trials always give one, and the benchmark of [`deflated_sharpe_ratio`](@ref) is then zero. Equal trials give ``\\mathbf{G} = \\mathbf{0}``, and their count is one. [`trials_are_equal`](@ref) finds them, also when their returns come from prices.
+One eigenvalue of ``\\mathbf{G}`` is zero, and the count is at most ``M - 1``. Two trials always give one, and the benchmark of [`deflated_sharpe_ratio`](@ref) is then zero. Equal trials give ``\\mathbf{G} = \\mathbf{0}``, and their count is one. [`trials_are_equal`](@ref) finds them, also when their returns come from prices. The count is also one when the trace of ``\\mathbf{G}`` is at most ``M^{2}`` machine epsilons, the rounding of the entries of ``\\mathbf{C}``.
 
 # Constructors
 
