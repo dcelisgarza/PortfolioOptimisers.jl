@@ -738,8 +738,9 @@ refuses the fill.
 
 ### An asset with few returns under a robust estimator
 
-`t` keeps each correlation between idiosyncratic returns whose size is above the threshold, and
-`ce` estimates those correlations. A robust `ce`, such as [`MinimumCovarianceDeterminant`](@ref), needs rows with
+The field `ce` of the prior estimates the correlations between idiosyncratic returns, and its default
+`nothing` states that there are none. A [`ThresholdedCovariance`](@ref) keeps each correlation whose size is
+above its threshold `t`. A robust estimator inside it, such as [`MinimumCovarianceDeterminant`](@ref), needs rows with
 no block of filled gaps. It therefore reads a core of the assets, and two settings handle the rest.
 
   - `mincore` is the share or number of observations at which an asset must have a return to join
@@ -748,7 +749,7 @@ no block of filled gaps. It therefore reads a core of the assets, and two settin
     number of observations, and `nothing` sets no bound. An asset that is not active on every date
     stays outside the core.
   - `scomp` states the correlations of an asset outside the core. [`DiagonalCompletion`](@ref), the
-    default, gives it none. [`PairwiseCompletion`](@ref) fits `ce` on each pair over the dates that
+    default, gives it none. [`PairwiseCompletion`](@ref) fits that estimator on each pair over the dates that
     the two share, when there are at least `minobs` of them.
 
 We remove three returns in five from one asset that is listed from the start, and take the last
@@ -765,8 +766,8 @@ settings = ["mincore = FractionOf(0.5)" => (;),
             "mincore = nothing" => (; mincore = nothing),
             "mincore = CountOf(60)" => (; mincore = CountOf(60)),
             "scomp = PairwiseCompletion()" => (; scomp = PairwiseCompletion())]
-robust = [prior(variant(; t = 0.05, ce = MinimumCovarianceDeterminant(), kw...), rd_thin)
-          for (_, kw) in settings]
+robust_ce = ThresholdedCovariance(; ce = MinimumCovarianceDeterminant(), t = 0.05)
+robust = [prior(variant(; ce = robust_ce, kw...), rd_thin) for (_, kw) in settings]
 
 function partners(p, i)
     S = p.rr.esigma

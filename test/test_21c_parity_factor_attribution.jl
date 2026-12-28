@@ -1016,7 +1016,7 @@ end
         end
         # Measured: a coefficient through the zero-sum constraint gives the market factor a
         # ratio of 2.4e-3 and Utilities 0.76. A coefficient of round-off gives a style factor
-        # 2.2e-19 at most, and the holder of asset 5 a systematic ratio of zero.
+        # and the systematic return of the holder of asset 5 a ratio far below 1e-18.
         r3, r5 = ratios(w3), ratios(w5)
         @test r3.sys ≈ 1 rtol = 1e-10
         @test r3.factor[1] ≈ 2.42e-3 rtol = 1e-2

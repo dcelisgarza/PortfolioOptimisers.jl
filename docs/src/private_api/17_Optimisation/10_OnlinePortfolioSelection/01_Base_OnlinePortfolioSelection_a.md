@@ -11,6 +11,7 @@ PortfolioOptimisers.feasible_bounds
 PortfolioOptimisers.assert_feasible_bounds
 PortfolioOptimisers.assert_finite_raw_step
 PortfolioOptimisers.budget_or_held_step
+PortfolioOptimisers.meets_budget
 PortfolioOptimisers.bounded_quadratic_projection
 PortfolioOptimisers.budget_root_projection
 PortfolioOptimisers.breakpoint_root

@@ -225,10 +225,18 @@ end
                                               kw...)
     ce = semi
     @test refused(csfp(; pe = EmpiricalPrior(; ce = ce)), "pe.ce.me.rule", rd)
-    @test refused(csfp(; t = 0.1, ce = ce), "ce.me.rule", rd)
-    # At a zero threshold the prior reads no correlation, so the step takes `ce`.
-    @test partial_fit!(csfp(; ce = ce), rd) isa CrossSectionalFactorPrior
-    @test PO.folds_correlation_rows(Covariance()) && !PO.folds_correlation_rows(ce)
+    @test refused(csfp(; ce = ce), "ce.me.rule", rd)
+    @test refused(csfp(; ce = ThresholdedCovariance(; ce = ce, t = 0.1)), "ce.ce.me.rule",
+                  rd)
+    # The blocks refit over the rows, so the window of a member that folds is refused too.
+    seed_ce = WindowedCovariance(; ce = Covariance(), window = 10, rule = SeedWindow())
+    @test refused(csfp(; ce = BlockDiagonalCovariance(; ce = seed_ce)), "ce.ce.rule", rd)
+    # With no `ce` the prior reads no correlation, and a `ce` that folds keeps its window.
+    @test partial_fit!(csfp(), rd) isa CrossSectionalFactorPrior
+    @test partial_fit!(csfp(; ce = ThresholdedCovariance(; ce = seed_ce)), rd) isa
+          CrossSectionalFactorPrior
+    folds_ce = PO.cross_sectional_correlation_folds
+    @test folds_ce(nothing) && folds_ce(Covariance()) && !folds_ce(ce)
     # The regression target of a Return Forecast is fitted again over the matured samples.
     seed_ve = WindowedVariance(; window = 10, rule = SeedWindow())
     vol = ExpWeightedVolatility(; ce = seed_ve)

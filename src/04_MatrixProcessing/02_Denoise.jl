@@ -904,6 +904,7 @@ The function fits the Marčenko-Pastur density to the observed spectrum. It mini
 The fit has these limits:
 
   - The fitted variance is at most one. A spectrum whose noise variance is larger than one fits at the boundary, and the function returns the unit-variance edge. A correlation matrix has unit variance by construction, and the bound is for that case.
+  - At ``q = 1`` the lower edge is zero, and the density grows as ``\\lambda^{-1/2}`` near it. The singularity is integrable, so the value at the edge itself has no weight in the density. The function takes the value zero there, which the density has at its lower edge for each other ratio. The fitted edge is then continuous in ``q`` at one.
   - A spectrum whose eigenvalues are all equal has no fit, because its range is a single point. Such a matrix is a multiple of the identity, so it holds no signal to separate.
   - When the search does not converge, the function warns and uses a unit variance, so a caller can tell a fitted edge from a fallback edge. Only `args` and `kwargs` can make the search fail, and the defaults converge.
 
@@ -947,7 +948,7 @@ The density is the unnumbered display of Example 1 of Section 1 of [mpdist](@cit
  2. Estimate the density of `vals` with `AverageShiftedHistograms.ash`, under `kernel` and `m`, over the range of `vals` itself. When that range is a single point, span `[v, v + 1]` instead, because the estimator needs a range it can bin. The function builds the estimate once, so its support is fixed and does not depend on the trial variance. A support that moves with the trial variance makes the estimate renormalise over a smaller window, and the objective then gets a false local minimum far below the true variance.
  3. Define the objective on a trial variance `x`. Steps 4 to 7 are its body.
  4. Scale the two edge factors by `x` to get `e_min` and `e_max`. Put `n` equally spaced points over `[e_min, e_max]` into `rg`.
- 5. Evaluate the theoretical density on `rg` into column 1 of `pdf`. The function clamps the product under the square root at zero, so a round-off outside the support gives zero and not a domain error.
+ 5. Evaluate the theoretical density on `rg` into column 1 of `pdf`. The function clamps the product under the square root at zero, so a round-off outside the support gives zero and not a domain error. Set the entry of the first point, the lower edge, to zero.
  6. Read the estimate of step 2 on `rg`, the same abscissa as column 1, into column 2 of `pdf`. Replace a non-finite entry by zero.
  7. Return the sum of the squared differences of the two columns.
  8. Minimise the objective over `x` in `[0, 1]` with `Optim.optimize`, under `args` and `kwargs`.
@@ -1008,6 +1009,9 @@ function find_max_eval(vals::VecNum, q::Number,
         rg = range(e_min, e_max; length = n)
         pdf[:, 1] .= q ⊘ (2 * pi * x * rg) ⊙
                      sqrt.(clamp.((e_max .- rg) ⊙ (rg .- e_min), zero(x), typemax(x)))
+        # The first point is the lower edge. The density is zero there for each ratio but one,
+        # where the edge is zero and the formula is `Inf * 0`.
+        pdf[1, 1] = zero(eltype(pdf))
         for (i, j) in enumerate(rg)
             pdf[i, 2] = AverageShiftedHistograms.pdf(ash_res, j)
         end

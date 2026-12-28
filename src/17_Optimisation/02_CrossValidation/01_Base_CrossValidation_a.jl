@@ -176,6 +176,30 @@ Return the number of observations (rows) cross-validation folds index into.
 cv_nobs(rd::AbstractReturnsResult) = size(rd.X, 1)
 cv_nobs(pr::AbstractPricesResult) = size(TimeSeries.values(pr.X), 1)
 """
+    size_in_rows(n::Number, T::Integer) -> Integer
+
+Give a size of a cross-validation scheme in the type of the row count `T`, and at most `T + 1`.
+
+A caller can give a size in any integer type. The sums and the differences of a narrow or an unsigned type wrap, so a scheme converts each size before it computes with it. A size larger than `T` gives `T + 1`. It does not fit in the sample either, so each comparison with `T` keeps its answer. A size that the type of `T` cannot hold needs no conversion.
+
+# Arguments
+
+  - `n`: The size, in rows. It is finite and not negative.
+  - `T`: The number of rows, or of positions, that the scheme cuts into folds.
+
+# Returns
+
+  - `n`: The size, or `T + 1` when it is larger than `T`.
+
+# Related
+
+  - [`cv_nobs`](@ref)
+  - [`Base.split`](@ref)
+"""
+function size_in_rows(n::Number, T::Integer)
+    return convert(typeof(T), min(n, T + 1))
+end
+"""
 $(DocStringExtensions.TYPEDSIGNATURES)
 
 Return the positions of the assets in the Coverage Universe of a cross-validation window.
@@ -1487,9 +1511,11 @@ end
 Sort the successful paths in a [`PopulationPredictionResult`](@ref) from the best to the worst
 under `r`. A path in which any fold returned a failure code is left out.
 
-A path whose measure is not finite goes **after** every finite one, because a non-finite
-number is not a best and must not be the answer of a `first`. The finite members are sorted
-among themselves, and the non-finite ones keep their own order at the end.
+An infinite score is a true value. A ratio of return to risk is `Inf` on a path with a gain and a
+risk of exactly zero, so that path comes first. It is `-Inf` on a path with a loss and a risk
+of exactly zero, so that path comes last. A risk that is zero but for rounding is not this case.
+A path whose score is `NaN` has no place in the order, and it must not be the answer of a
+`first`, so it goes **after** every other path. The paths with a `NaN` keep their own order.
 
 The rank reads the [`oriented_score`](@ref) of each path, which orients each measure before it
 reduces a vector. So a vector of measures that disagree on orientation is admitted, and the
@@ -1501,8 +1527,8 @@ path and [`MaximumScalariser`](@ref) by the best.
  1. Check `kwargs` with [`assert_path_reduction`](@ref).
  2. Keep the successful members of `ppred` with [`successful_members`](@ref).
  3. Compute the oriented score of each member under `r` and `sca` with [`oriented_score`](@ref), giving `rks`.
- 4. Sort the members whose `rks` is finite by `rks`, in descending order.
- 5. Append the members whose `rks` is not finite, in their own order.
+ 4. Sort the members whose `rks` is not `NaN` by `rks`, in descending order.
+ 5. Append the members whose `rks` is `NaN`, in their own order.
 
 # Arguments
 
@@ -1530,9 +1556,8 @@ function sort_by_measure(sca::Option{<:Sca_VecToScaM}, ppred::PopulationPredicti
     assert_path_reduction(kwargs, "kwargs")
     pred = successful_members(ppred)
     rks = [oriented_score(sca, r, x; kwargs...) for x in pred]
-    fin = isfinite.(rks)
-    idx = findall(fin)
-    return [pred[idx[sortperm(rks[idx]; rev = true)]]; pred[findall(!, fin)]]
+    idx = findall(!isnan, rks)
+    return [pred[idx[sortperm(rks[idx]; rev = true)]]; pred[findall(isnan, rks)]]
 end
 """
     quantile_by_measure(sca::Option{<:Sca_VecToScaM}, ppred::PopulationPredictionResult,
@@ -1543,7 +1568,7 @@ Select the successful path in `ppred` whose risk under `r` is closest to the `q`
 
 The risk of a path is its negated [`oriented_score`](@ref), so a larger risk is worse whatever the orientation of `r`. `q = 0` selects the best path and `q = 1` the worst. The score orients each measure before it reduces a vector, so a vector of measures that disagree on orientation is admitted.
 
-A path whose measure is not finite takes no part. It is dropped before the quantile, so one failed path cannot make the quantile non-finite and cannot be the answer.
+A path whose measure is not finite takes no part. It is dropped before the quantile, so one failed path cannot make the quantile non-finite and cannot be the answer. An infinite measure is a true value, and [`sort_by_measure`](@ref) gives it a rank. It is dropped here because a quantile interpolates between two values, and no path is closest to an infinite number.
 
 # Algorithm
 

@@ -1862,7 +1862,7 @@ A [`ReturnsResult`](@ref) in the second position is a tag and not data. Each res
 
 Each axis takes one measure or a **vector** of them, and a vector becomes the one number that the axis plots. As in [`plot_measures`](@ref) the figure names no scalariser, so a **bare vector on an axis takes [`SumScalariser`](@ref)**, each element weighted by its own `settings.scale`. A scalariser reaches an axis only through the `sca` field of a ratio wrapper, so the figure cannot apply a [`MaximumScalariser`](@ref) to a plain vector of risks. The order of the line and the two stars read the scalarised number, so a vector `x` orders the frontier by the aggregate and not by one measure. The axis label joins the element measures with `+`, whichever scalariser formed the number.
 
-A measure of a portfolio can be `NaN` or infinite. A portfolio that failed to solve has `NaN` weights, and a ratio at zero risk is `NaN` or infinite. A number that is not finite is not a best, as [`sort_by_measure`](@ref) states, so such a portfolio takes no star. When no portfolio has the finite measures that a star reads, the figure draws no star and gives it no legend entry.
+A measure of a portfolio can be `NaN` or infinite. A portfolio that failed to solve has `NaN` weights, and a ratio at zero risk is `NaN` or infinite. A number that is not finite has no point on an axis and no place on the colour scale. Such a portfolio takes no star. [`sort_by_measure`](@ref) ranks an infinite score, because an order needs no such place. When no portfolio has the finite measures that a star reads, the figure draws no star and gives it no legend entry.
 
 # Arguments
 

@@ -688,7 +688,7 @@ end
 
 Refuse the kept fields of a [`SearchCrossValidationResult`](@ref) when they do not agree.
 
-The first form checks one ranking, the form of a search of one value. The second form checks one ranking for each value, the form of [`EachValue`](@ref). An entry of the second form can be empty: a measure under which no candidate finished every fold has no winner. Its `opt` and `idx` are then `nothing`.
+The first form checks one ranking, the form of a search of one value. The second form checks one ranking for each value, the form of [`EachValue`](@ref). An entry of the second form can be empty. A measure has no winner when no candidate finished every fold under it, or when each value is `NaN`. Its `opt` and `idx` are then `nothing`.
 
 # Arguments
 
@@ -755,7 +755,7 @@ The four methods of [`search_cross_validation`](@ref) on an optimiser and on a [
 
 # Algorithm
 
- 1. Order the finite candidates by the values of `gscv.scorer`, reduced through `gscv.s_sca` for a vector of scorers, and keep the first `gscv.n_best` through [`finite_candidate_order`](@ref), giving `rank_idx` and `rank_scores`. Under [`EachValue`](@ref), these hold one ranking for each value. Under [`PerCandidate`](@ref), `gscv.r_sca` combines the values of the measures first.
+ 1. Order the finished candidates by the values of `gscv.scorer`, reduced through `gscv.s_sca` for a vector of scorers, and keep the first `gscv.n_best` through [`finite_candidate_order`](@ref), giving `rank_idx` and `rank_scores`. Under [`EachValue`](@ref), these hold one ranking for each value. Under [`PerCandidate`](@ref), `gscv.r_sca` combines the values of the measures first. Refuse an empty order through [`assert_ranked_candidate`](@ref).
  2. Build each kept candidate `k` of `rank_idx` from `base` through [`ranked_candidates`](@ref), giving `ranked`, `opt` and `idx`.
  3. Keep the prediction of each kept candidate through [`ranked_predictions`](@ref), giving `rank_predictions`, or `nothing` when `predictions` is `nothing`.
  4. Return a [`SearchCrossValidationResult`](@ref) with `opt = ranked[1]` and `idx = rank_idx[1]`, or these for each ranking.
@@ -773,7 +773,7 @@ The four methods of [`search_cross_validation`](@ref) on an optimiser and on a [
 
 # Validation
 
-  - The checks of [`finite_candidate_order`](@ref).
+  - The checks of [`finite_candidate_order`](@ref) and of [`assert_ranked_candidate`](@ref).
 
 # Returns
 
@@ -782,6 +782,7 @@ The four methods of [`search_cross_validation`](@ref) on an optimiser and on a [
 # Related
 
   - [`finite_candidate_order`](@ref)
+  - [`assert_ranked_candidate`](@ref)
   - [`search_candidate`](@ref)
   - [`score_path_ids`](@ref)
   - [`search_cross_validation`](@ref)
@@ -793,6 +794,7 @@ function search_result(base, gscv::GridSearchCrossValidation,
                        predictions::Option{<:AbstractVector{<:AbstractPredictionResult}})
     rank_idx, rank_scores = finite_candidate_order(gscv.r_sca, gscv.s_sca, gscv.scorer,
                                                    test_scores, gscv.n_best)
+    assert_ranked_candidate(rank_idx)
     opt, idx, ranked = ranked_candidates(base, lens_grid, val_grid, rank_idx)
     return SearchCrossValidationResult(; opt = opt, test_scores = test_scores,
                                        train_scores = train_scores, lens_grid = lens_grid,
@@ -1048,7 +1050,7 @@ Every method of [`search_cross_validation`](@ref) writes through this function, 
   - **One row for a whole path.** A [`CombinatorialCrossValidation`](@ref) pools the test groups of a path into one series, so the path's test score is [`oriented_score`](@ref) of the path, at its own row. The folds of one path train on different windows, so the train scores stay one per fold, in the matrix of the path, `train_scores[row]`.
   - **A population.** Each path is written against its own entry of `rows`, by one of the two methods above. Under a [`MultipleRandomised`](@ref) scheme an entry is a vector of rows, and under a [`CombinatorialCrossValidation`](@ref) it is one row.
 
-Every score is oriented, so a higher score is always better whatever measures `r` holds, which is the orientation a [`CrossValidationSearchScorer`](@ref) relies on. `r_sca` reduces a vector of measures to one score. Under a rule of [`AbstractSearchReduction`](@ref) with a vector of measures, each measure keeps its own score, and [`store_search_score!`](@ref) writes score `k` into matrix `k`. A fold or a path that failed scores `NaN`, and [`finite_candidate_order`](@ref) keeps that column from the scorer.
+Every score is oriented, so a higher score is always better whatever measures `r` holds, which is the orientation a [`CrossValidationSearchScorer`](@ref) relies on. `r_sca` reduces a vector of measures to one score. Under a rule of [`AbstractSearchReduction`](@ref) with a vector of measures, each measure keeps its own score, and [`store_search_score!`](@ref) writes score `k` into matrix `k`. A fold or a path that failed scores `NaN`, and [`finite_candidate_order`](@ref) keeps that column from the scorer. An infinite score is a true value, see [`CrossValidationSearchScorer`](@ref). A reduction `r_sca` that adds `Inf` and `-Inf` gives `NaN` in that fold, which reads as a failed fold.
 
 # Arguments
 

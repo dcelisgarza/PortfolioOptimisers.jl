@@ -231,6 +231,7 @@ commit = "391be5e"
 "src/05_Moments/41_FittedCentre.jl" = { lines = 15, misses = 0 }
 "src/05_Moments/42_ObservationLaw.jl" = { lines = 21, misses = 0 }
 "src/05_Moments/43_WarmupVariance.jl" = { lines = 30, misses = 0 }
+"src/05_Moments/44_ThresholdedCovariance.jl" = { lines = 96, misses = 0 }
 "src/05_Moments/45_GraphicalLasso/01_GraphicalLassoSolver.jl" = { lines = 135, misses = 0 }
 "src/05_Moments/45_GraphicalLasso/02_GraphicalLassoCovariance.jl" = { lines = 191, misses = 0 }
 "src/05_Moments/45_GraphicalLasso/03_GraphicalLassoCrossValidation.jl" = { lines = 99, misses = 0 }
@@ -273,9 +274,11 @@ commit = "391be5e"
 "src/08_Phylogeny/13_Seriation.jl" = { lines = 31, misses = 0 }
 "src/08_Phylogeny/14_SpectralSeriation.jl" = { lines = 116, misses = 0 }
 "src/08_Phylogeny/15_BlockDiagonalCovariance/01_CorrelationLinks.jl" = { lines = 37, misses = 0 }
-"src/08_Phylogeny/15_BlockDiagonalCovariance/02_KnownGroups.jl" = { lines = 109, misses = 0 }
-"src/08_Phylogeny/15_BlockDiagonalCovariance/03_BlockCorrelation.jl" = { lines = 209, misses = 0 }
-"src/08_Phylogeny/15_BlockDiagonalCovariance/04_BlockDiagonalCovariance.jl" = { lines = 158, misses = 0 }
+"src/08_Phylogeny/15_BlockDiagonalCovariance/02_KnownGroups.jl" = { lines = 110, misses = 0 }
+"src/08_Phylogeny/15_BlockDiagonalCovariance/03_BlockCorrelation.jl" = { lines = 211, misses = 0 }
+"src/08_Phylogeny/15_BlockDiagonalCovariance/04_BlockDiagonalCovariance.jl" = { lines = 172, misses = 0 }
+"src/08_Phylogeny/15_BlockDiagonalCovariance/05_CommonCorrelation.jl" = { lines = 64, misses = 0 }
+"src/08_Phylogeny/15_BlockDiagonalCovariance/06_BlockAverageCorrelation.jl" = { lines = 27, misses = 0 }
 "src/09_ConstraintGeneration/01_Base_ConstraintGeneration.jl" = { lines = 26, misses = 0 }
 "src/09_ConstraintGeneration/02_LinearConstraintGeneration_a.jl" = { lines = 269, misses = 0 }
 "src/09_ConstraintGeneration/02_LinearConstraintGeneration_b.jl" = { lines = 242, misses = 0 }
@@ -299,9 +302,9 @@ commit = "391be5e"
 "src/10_Prior/05_BlackLitterman/04_FactorBlackLittermanPrior.jl" = { lines = 41, misses = 0 }
 "src/10_Prior/05_BlackLitterman/05_AugmentedBlackLittermanPrior.jl" = { lines = 62, misses = 0 }
 "src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/01_EntropyPoolingAlgorithms.jl" = { lines = 23, misses = 0 }
-"src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/02_EntropyPoolingMeanViews.jl" = { lines = 94, misses = 0 }
+"src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/02_EntropyPoolingMeanViews.jl" = { lines = 185, misses = 0 }
 "src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/03_EntropyPoolingViewTypes.jl" = { lines = 63, misses = 0 }
-"src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/04_EntropyPoolingSolvers.jl" = { lines = 144, misses = 0 }
+"src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/04_EntropyPoolingSolvers.jl" = { lines = 162, misses = 0 }
 "src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/05_EntropyPoolingMomentViews.jl" = { lines = 237, misses = 0 }
 "src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/06_EntropyPoolingTailViewSolve.jl" = { lines = 122, misses = 0 }
 "src/10_Prior/06_EntropyPooling/02_MeucciEntropyPoolingPrior.jl" = { lines = 180, misses = 0 }
@@ -493,6 +496,7 @@ commit = "391be5e"
 "src/18_ExpectedReturns/02_BrinsonAttribution.jl" = { lines = 28, misses = 0 }
 "src/18_ExpectedReturns/03_PerformanceSummary.jl" = { lines = 215, misses = 0 }
 "src/18_ExpectedReturns/04_SharpeRatioInference.jl" = { lines = 67, misses = 0 }
+"src/18_ExpectedReturns/05_EffectiveTrials.jl" = { lines = 126, misses = 0 }
 "src/18_ExpectedReturns/06_DoubleBootstrap.jl" = { lines = 169, misses = 0 }
 "src/19_FactorAttribution/01_FactorAttribution_a.jl" = { lines = 202, misses = 0 }
 "src/19_FactorAttribution/01_FactorAttribution_b.jl" = { lines = 33, misses = 0 }

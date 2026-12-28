@@ -223,6 +223,7 @@ end
         wc = WindowedCovariance(; ce = fc, rule = SeedWindow())
         msk = trues(T, N)
         @test FVS.fold_mask_keywords(wc, msk, msk) === (; active_mask = msk)
-        @test_throws r"does not fold" FVS.cross_sectional_fold_variance(wc, X, msk, msk, 40)
+        @test_throws r"does not fold" FVS.cross_sectional_fold_variance(nothing, wc, X, msk,
+                                                                        msk, 40)
     end
 end

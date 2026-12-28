@@ -10,7 +10,7 @@ gives the expected values. The testset of the formulas takes them from the data.
 
 | `me` | `ce` |
 | --- | --- |
-| folds: `SimpleExpectedReturns`, `ExpWeightedExpectedReturns`, `PriorExpectedReturns` | folds: the default, `Covariance`, `ExpWeightedCovariance`, `RegimeAdjustedExpWeightedCovariance`, `GeodesicShrinkageCovariance`, `GraphicalLassoCovariance` |
+| folds: `SimpleExpectedReturns`, `ExpWeightedExpectedReturns`, `PriorExpectedReturns` | folds: the default, `Covariance`, `ExpWeightedCovariance`, `RegimeAdjustedExpWeightedCovariance`, `GeodesicShrinkageCovariance`, `ThresholdedCovariance`, `GraphicalLassoCovariance` |
 | does not fold: `RobustExpectedReturns`, `ShrunkExpectedReturns` over it, `MedianExpectedReturns` | does not fold: a robust estimator, bare and wrapped, `Covariance` over a robust `me`, `GerberCovariance` over a robust `ve`, the semi-covariance, an estimator of StatsBase |
 =#
 using Test, PortfolioOptimisers, Statistics, LinearAlgebra, StableRNGs, StatsBase
@@ -87,9 +87,11 @@ end
     for (ce, folds) in ((Covariance(), true), (GeneralCovariance(), true),
                         (RegimeAdjustedExpWeightedCovariance(), true),
                         (GeodesicShrinkageCovariance(; ce = Covariance()), true),
+                        (ThresholdedCovariance(), true),
                         (GraphicalLassoCovariance(; strength = FixedStrength(; gamma = 0.01)), true),
                         (PortfolioOptimisersCovariance(; ce = PairRobust()), false),
                         (GeodesicShrinkageCovariance(; ce = PairRobust()), false),
+                        (ThresholdedCovariance(; ce = PairRobust()), false),
                         (PortfolioOptimisersCovariance(; ce = fp_robust_centre()), false),
                         (GerberCovariance(; ve = centred), false),
                         (Covariance(; alg = SemiMoment()), false),

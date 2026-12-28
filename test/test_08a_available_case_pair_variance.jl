@@ -425,7 +425,8 @@ end
     @test APV.own_row_estimator(plain) === plain
     # The read of a state gives the variances too, and it keeps the state.
     st = partial_fit!(shared, X; active_mask = amsk)
-    @test var(st) == diag(cov(st)) && std(st) == sqrt.(diag(cov(st)))
+    @test var(st) == permutedims(diag(cov(st))) &&
+          std(st) == permutedims(sqrt.(diag(cov(st))))
     @test isequal(APV.forecast_location(shared, X; active_mask = amsk),
                   APV.forecast_location(own, X; active_mask = amsk))
     @test isequal(APV.forecast_location(shared, X; active_mask = amsk),

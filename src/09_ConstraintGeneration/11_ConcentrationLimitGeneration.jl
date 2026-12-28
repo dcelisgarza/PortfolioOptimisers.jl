@@ -549,7 +549,8 @@ The block resolves the rule at stage 1, [`resolve_constraint_block_names`](@ref)
 # Algorithm
 
  1. Resolve `cl.set` with `asset_sets_matrix(cl.set, sets; strict = strict)`. `nothing` and a matrix stay unchanged.
- 2. Return a [`ConcentrationLimit`](@ref) with the resolved matrix and the other fields of `cl`.
+ 2. When `cl.set` is an estimator with names in `on`, drop each row that holds no asset, with [`drop_empty_rows`](@ref). Such a position is always zero, so it limits nothing, and no binary is necessary for it.
+ 3. Return a [`ConcentrationLimit`](@ref) with the resolved matrix and the other fields of `cl`.
 
 # Arguments
 
@@ -586,6 +587,7 @@ julia> concentration_limit_constraints(cl, sets).set
   - [`ConcentrationLimitEstimator`](@ref)
   - [`ConcentrationLimit`](@ref)
   - [`asset_sets_matrix`](@ref)
+  - [`drop_empty_rows`](@ref)
   - [`resolve_constraint_block_names`](@ref)
 """
 function concentration_limit_constraints(cl::Option{<:ConcentrationLimit}, args...;
@@ -597,9 +599,12 @@ function concentration_limit_constraints(cl::ConcentrationLimitEstimator,
                                          kwargs...)::ConcentrationLimit
     @argcheck(!(isnothing(sets) && name_keyed(cl)),
               IsNothingError("sets cannot be nothing when the `set` of a concentration rule is an `AssetSetsMatrixEstimator`: it names a key of `sets.dict`, and only a UniverseSets resolves it"))
-    return ConcentrationLimit(; t = cl.t, c = cl.c, s = cl.s,
-                              set = asset_sets_matrix(cl.set, sets; strict = strict),
-                              pos = cl.pos, alg = cl.alg)
+    set = asset_sets_matrix(cl.set, sets; strict = strict)
+    if name_keyed(cl) && !isnothing(cl.set.on)
+        set = drop_empty_rows(set)
+    end
+    return ConcentrationLimit(; t = cl.t, c = cl.c, s = cl.s, set = set, pos = cl.pos,
+                              alg = cl.alg)
 end
 function concentration_limit_constraints(cl::VecCnlE_Cnl, sets::Option{<:UniverseSets};
                                          kwargs...)

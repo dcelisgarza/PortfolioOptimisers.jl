@@ -1179,7 +1179,7 @@ The fixture is the online fold loop's, because the identities are structural.
         @test es.rank_scores[2] ≈ sort(byscorer[2]; rev = true)[1:3]
         @test all(es.opt[l] === es.ranked[l][1] for l in 1:2)
 
-        # ADR 0120: a candidate enters only when it is finite in every matrix.
+        # ADR 0120: a candidate enters only when it holds no `NaN` in every matrix.
         A = [0.1 0.2 0.3 NaN; 0.2 0.1 0.4 0.5]
         B = [0.3 NaN 0.1 0.2; 0.1 0.2 0.0 0.2]
         @test po.finite_candidate_order(PerCandidate(), nothing, hms, [A, B], 4)[1] ==
@@ -1412,6 +1412,231 @@ The fixture is the online fold loop's, because the identities are structural.
         @test_throws DimensionMismatch mkv(;
                                            rank_predictions = [ev.rank_predictions[1],
                                                                ev.rank_predictions[2][1:2]])
+    end
+
+    #=
+    Issue #3173, ADR 0120: a failed fold scores `NaN`, and an infinite score is a true value.
+    A ratio is `Inf` in a fold with a gain and a risk of exactly zero. The columns of `S` are:
+    1. `Inf` in one fold. 2. Finite, mean 0.625. 3. A `NaN` beside an `Inf`, a failed fold.
+    4. `-Inf` in one fold. 5. Both signs, whose mean is `NaN`. 6. `Inf` in each fold.
+    7. Finite, mean 0.25.
+    =#
+    @testset "18. An infinite score is a true value (#3173)" begin
+        hms = HighestMeanScore()
+        S = [Inf 0.5 NaN -Inf Inf Inf 0.25
+             0.125 0.75 Inf 1.0 -Inf Inf 0.25]
+        order(args...) = po.finite_candidate_order(args...)
+        err_of(f) =
+            try
+                f()
+                nothing
+            catch e
+                e
+            end
+        @test order(nothing, nothing, hms, S, 7) ==
+              ([1, 6, 2, 7, 4], [Inf, Inf, 0.625, 0.25, -Inf])
+        @test order(nothing, nothing, hms, S, 1) == ([1], [Inf])
+        @test order(nothing, nothing, hms, S[:, [4, 7]], 2) == ([2, 1], [0.25, -Inf])
+        # The index form gives the same winner, and a `NaN` mean does not win.
+        @test hms(S[:, [5, 2, 7]]) == 2
+        @test hms(S[:, [7, 1, 6]]) == 2
+
+        # A spread has no value for a column with an infinite score. The mean less the spread
+        # of columns 2 and 7 is 0.625 - 0.25 / sqrt(2) and 0.25.
+        spread = X -> vec(mean(X; dims = 1)) .- vec(std(X; dims = 1))
+        ri, rs = order(nothing, nothing, spread, S, 7)
+        @test ri == [2, 7] && rs ≈ [0.625 - 0.25 / sqrt(2), 0.25]
+        # A `NaN` for a column with finite scores is a fault of the scorer.
+        fault = X -> [isfinite(sum(x)) ? NaN : 1.0 for x in eachcol(X)]
+        @test err_of(() -> order(nothing, nothing, fault, S, 1)) isa IsNonFiniteError
+
+        # A `NaN` of one member leaves the candidate out under each reduction, also under
+        # `first`, which would hide it behind the value of the other member.
+        for sca in
+            (nothing, MaximumScalariser(), MinimumScalariser(), LogSumExpScalariser(),
+             MeanValue(), first)
+            @test order(nothing, sca, [hms, spread], S, 7)[1] == [2, 7]
+        end
+        # `Inf` times a scale of zero is `NaN`. The worst scores of columns 2 and 7 are 0.5
+        # and 0.25.
+        worst = X -> vec(minimum(X; dims = 1))
+        @test order(nothing, nothing, [HighestMeanScore(; scale = 0.0), worst], S, 7) ==
+              ([2, 7], [0.5, 0.25])
+        # Each scorer apart: the order of each one alone.
+        ri, rs = order(nothing, EachValue(), [hms, spread], S, 7)
+        @test ri == [[1, 6, 2, 7, 4], [2, 7]]
+
+        # One matrix per measure. Under the sum, column 1 adds `Inf` and `-Inf`.
+        A = [Inf 0.5 0.25 Inf; 0.5 0.5 0.25 0.5]
+        B = [-Inf 0.5 1.0 0.5; 0.5 0.5 1.0 0.5]
+        @test order(PerCandidate(), nothing, hms, [A, B], 4) ==
+              ([4, 3, 2], [Inf, 1.25, 1.0])
+        @test order(PerCandidate(MaximumScalariser()), nothing, hms, [A, B], 4) ==
+              ([1, 4, 3, 2], [Inf, Inf, 1.0, 0.5])
+        # `first` reads the finite measure of column 1, and the spread of the other measure
+        # is `NaN`.
+        @test order(PerCandidate(first), nothing, spread, [B[:, 2:3], A[:, [1, 3]]], 2)[1] ==
+              [2]
+        # An input of no valid form is refused by name. Two methods took this call, so it was
+        # ambiguous.
+        @test_throws ArgumentError order(EachValue(), [1], 1, [zeros(1, 1)], 1)
+        # The worst score has a value for a column with both signs, as the message says.
+        @test order(nothing, nothing, worst, [Inf 1.0; -Inf 0.5], 2) ==
+              ([2, 1], [0.5, -Inf])
+        # A measure whose only finished column has both signs gives an empty ranking.
+        ri, rs = order(EachValue(), nothing, hms, [S[:, [3, 5]], S[:, [2, 7]]], 2)
+        @test ri == [Int[], [1, 2]] && rs == [Float64[], [0.625, 0.25]]
+        @test isnothing(po.assert_ranked_candidate(ri))
+        @test_throws IsNonFiniteError po.assert_ranked_candidate([Int[], Int[]])
+        # Both signs in each finished column: no candidate has a place.
+        ri, rs = order(nothing, nothing, hms, S[:, [3, 5]], 1)
+        @test isempty(ri) && isempty(rs)
+        @test_throws IsNonFiniteError po.assert_ranked_candidate(ri)
+
+        #=
+        A scorer that gives an index does not receive a column with both signs, whose mean is
+        `NaN` and which `argmax` ranks first. `seen` holds the matrix of each call.
+        =#
+        seen = Matrix{Float64}[]
+        means = X -> (push!(seen, collect(X)); vec(mean(X; dims = 1)))
+        index = X -> argmax(means(X))
+        calls(args...) = (empty!(seen); (order(args...), copy(seen)))
+        # No column holds both signs: one call with each finished column. The means are
+        # 0.625, `Inf` and 0.25, and the index of the infinite one is taken.
+        @test calls(nothing, nothing, index, S[:, [2, 1, 7]], 1) ==
+              (([2], nothing), [S[:, [2, 1, 7]]])
+        @test calls(nothing, nothing, means, S[:, [2, 1, 7]], 3) ==
+              (([2, 1, 3], [Inf, 0.625, 0.25]), [S[:, [2, 1, 7]]])
+        # A failed column 1 and a column 2 with both signs: the index 2 of the three columns
+        # that are left is column 4.
+        G = S[:, [3, 5, 2, 1, 7]]
+        @test argmax(vec(mean(G[:, 2:5]; dims = 1))) == 1
+        @test calls(nothing, nothing, index, G, 1) == (([4], nothing), [G[:, 3:5]])
+        @test calls(nothing, nothing, index, S[:, [5, 4]], 1) ==
+              (([2], nothing), [S[:, 4:4]])
+        # The refusal of `n_best > 1` stays.
+        @test err_of(() -> order(nothing, nothing, index, G, 2)) isa ArgumentError
+        # A function that gives values receives column 2 too, in a second call.
+        @test calls(nothing, nothing, means, G, 4) ==
+              (([4, 3, 5], [Inf, 0.625, 0.25]), [G[:, 3:5], G[:, 2:5]])
+        @test order(nothing, nothing, worst, G, 4) ==
+              ([3, 5, 4, 2], [0.5, 0.25, 0.125, -Inf])
+        # The search takes the index as it is: `argmax` gives column 1, whose spread is `NaN`.
+        @test order(nothing, nothing, X -> argmax(spread(X)), S[:, [1, 2, 7]], 1) ==
+              ([1], nothing)
+        # Each column holds both signs. An index has no candidate, and values keep theirs.
+        M = [Inf -Inf; -Inf Inf]
+        @test calls(nothing, nothing, index, M, 1) == ((Int[], nothing), [M])
+        @test order(nothing, nothing, worst, M, 2) == ([1, 2], [-Inf, -Inf])
+        # A subtype gets one call when it gives values, and none when it gives an index and
+        # no column is left.
+        @eval struct CountedValues <: PortfolioOptimisers.CrossValidationSearchScorer
+            seen::Vector{Matrix{Float64}}
+        end
+        @eval function PortfolioOptimisers.candidate_scores(s::CountedValues,
+                                                            X::AbstractMatrix)
+            push!(s.seen, collect(X))
+            return vec(minimum(X; dims = 1))
+        end
+        @eval struct CountedIndex <: PortfolioOptimisers.CrossValidationSearchScorer
+            seen::Vector{Matrix{Float64}}
+        end
+        @eval function (s::CountedIndex)(X::AbstractMatrix)
+            push!(s.seen, collect(X))
+            return argmax(vec(sum(X; dims = 1)))
+        end
+        @test calls(nothing, nothing, CountedValues(seen), G, 4) ==
+              (([3, 5, 4, 2], [0.5, 0.25, 0.125, -Inf]), [G[:, 2:5]])
+        @test calls(nothing, nothing, CountedIndex(seen), G, 1) ==
+              (([4], nothing), [G[:, 3:5]])
+        @test calls(nothing, nothing, CountedIndex(seen), M, 1) ==
+              ((Int[], nothing), Matrix{Float64}[])
+        # One ranking for each scorer, and one for each measure.
+        @test order(nothing, EachValue(), [hms, index], G, 4) ==
+              ([[4, 3, 5], [4]], [[Inf, 0.625, 0.25], nothing])
+        @test order(EachValue(), nothing, index, [M, S[:, [2, 1]]], 1) ==
+              ([Int[], [2]], [nothing, nothing])
+        #=
+        A scorer that returns `nothing` by mistake is refused by its return, and it does not
+        read as a search with no candidate left. Columns 2 and 7 are finite.
+        =#
+        @eval struct NothingScorer <: PortfolioOptimisers.CrossValidationSearchScorer end
+        @eval (::NothingScorer)(::AbstractMatrix) = nothing
+        F = S[:, [2, 7]]
+        refused(args...) = (err = err_of(() -> order(args...));
+                            err isa ArgumentError && occursin("Nothing", err.msg))
+        for bad in (X -> nothing, NothingScorer())
+            @test refused(nothing, nothing, bad, F, 1)
+            @test refused(nothing, EachValue(), [hms, bad], F, 1)
+            @test refused(EachValue(), nothing, bad, [F, F], 1)
+            @test refused(PerCandidate(), nothing, bad, [F, F], 1)
+        end
+        # A function is called when each column holds both signs, so its `nothing` is seen.
+        @test refused(nothing, nothing, X -> nothing, M, 1)
+        # No column is left for an index, so the search has no winner.
+        ri = order(nothing, nothing, index, M, 1)[1]
+        @test err_of(() -> po.assert_ranked_candidate(ri)) isa IsNonFiniteError
+
+        # The search. Asset "gain" rises in each period, so its drawdown is exactly zero and
+        # its ratio is `Inf` in each fold.
+        Xr = [0.01 .+ 0.001 .* rand(StableRNG(1), 60) 0.0002 .+
+                                                      0.01 .* randn(StableRNG(2), 60)]
+        rdr = ReturnsResult(; nx = ["gain", "risky"], X = Xr)
+        wbs = [WeightBounds(; lb = [0.0, 1.0], ub = [0.0, 1.0]),
+               WeightBounds(; lb = [1.0, 0.0], ub = [1.0, 0.0])]
+        srch(wb; kwargs...) = search_cross_validation(EqualWeighted(),
+                                                      GridSearchCrossValidation(["wb" => wb];
+                                                                                cv = KFold(;
+                                                                                           n = 3),
+                                                                                r = MeanReturnRiskRatio(;
+                                                                                                        rk = MaximumDrawdown()),
+                                                                                kwargs...),
+                                                      rdr)
+        res = srch(wbs; n_best = 2)
+        @test all(==(Inf), res.test_scores[:, 2]) && all(isfinite, res.test_scores[:, 1])
+        @test res.idx == 2 && res.rank_idx == [2, 1]
+        @test res.opt.wb.lb == [1.0, 0.0]
+        @test res.rank_scores[1] == Inf
+        @test res.rank_scores[2] ≈ mean(res.test_scores[:, 1])
+        res = srch(wbs[2:2])
+        @test res.idx == 1 && res.rank_scores == [Inf]
+        # A spread has no value for the one candidate, so the search has no winner.
+        @test err_of(() -> srch(wbs[2:2]; scorer = spread)) isa IsNonFiniteError
+        res = srch(wbs; scorer = index)
+        @test res.idx == 2 && res.rank_idx == [2] && isnothing(res.rank_scores)
+
+        #=
+        A measure that is better when it is smaller, so the search negates it. A fold of the
+        asset has the risk `Inf` after a gain, `-Inf` after a loss and 1 after neither. The
+        scores of the four candidates over the three folds are, in the order of the grid:
+        both signs, `-Inf` once, `Inf` once, and -1 in each fold. Candidate 3 is the best.
+        =#
+        @eval struct FoldSignRisk <: PortfolioOptimisers.NonOptimisationRiskMeasure end
+        @eval function PortfolioOptimisers.risk_input_kind(::FoldSignRisk)
+            return PortfolioOptimisers.NetReturnsInput()
+        end
+        @eval function (::FoldSignRisk)(x::PortfolioOptimisers.VecNum)
+            return sum(x) > 0.05 ? Inf : sum(x) < -0.05 ? -Inf : 1.0
+        end
+        @test !po.bigger_is_better(FoldSignRisk())
+        rds = ReturnsResult(; nx = ["both", "high", "low", "flat"],
+                            X = [0.1 0.1 0.0 0.0; 0.1 0.1 0.0 0.0
+                                 -0.1 0.0 -0.1 0.0; -0.1 0.0 -0.1 0.0
+                                 0.0 0.0 0.0 0.0; 0.0 0.0 0.0 0.0])
+        wbs = [WeightBounds(; lb = 1.0 .* (1:4 .== i), ub = 1.0 .* (1:4 .== i))
+               for i in 1:4]
+        for (sc, ranks) in ((index, [3]), (means, [3, 4, 2]))
+            res = search_cross_validation(EqualWeighted(),
+                                          GridSearchCrossValidation(["wb" => wbs];
+                                                                    cv = KFold(; n = 3),
+                                                                    r = FoldSignRisk(),
+                                                                    scorer = sc,
+                                                                    n_best = length(ranks)),
+                                          rds)
+            @test res.test_scores ==
+                  [-Inf -Inf -1.0 -1.0; Inf -1.0 Inf -1.0; -1.0 -1.0 -1.0 -1.0]
+            @test res.idx == 3 && res.rank_idx == ranks
+        end
     end
 end
 #=

@@ -348,7 +348,7 @@ end
     whole = partial_fit!(ce, X)
     @test isapprox(cov(whole), cov(ce, X); rtol = 1e-10)
     @test isapprox(cor(whole), cor(ce, X); rtol = 1e-10)
-    @test isapprox(var(whole), vec(var(ce, X)); rtol = 1e-12)
+    @test isapprox(var(whole), var(ce, X); rtol = 1e-12)
     @test GLP.observation_count(whole) == 60
     @test GLP.effective_observation_count(whole) == GLP.effective_observation_count(ce, X)
     folded = foldl(partial_fit!, eachrow(X); init = ce)
@@ -488,10 +488,10 @@ end
     # An online fold gives the batch fit, for the variances too.
     folded = partial_fit!(partial_fit!(ce, X[1:20, :]), X[21:30, :])
     @test isapprox(cov(folded), fit.sigma; rtol = 1e-8)
-    @test isapprox(var(folded), v; rtol = 1e-10) &&
-          isapprox(std(folded), sqrt.(v); rtol = 1e-10)
+    @test isapprox(var(folded), v'; rtol = 1e-10) &&
+          isapprox(std(folded), sqrt.(v'); rtol = 1e-10)
     onl = partial_fit!(GLP.update_online_estimator(Online(ce)), X)
-    @test isapprox(var(onl), v; rtol = 1e-10)
+    @test isapprox(var(onl), v'; rtol = 1e-10)
     # Each row of a series fits its own strength.
     function refit(c, X, p...)
         return stack(vec(var(c, X[1:t, :], map(a -> GLP.windowed_mask_panel(a, 1:t), p)...))
@@ -717,7 +717,7 @@ end
                graphical_lasso(gl(Covariance()), X[61:100, :]))
     for wrap in
         (c -> PortfolioOptimisersCovariance(; ce = c), c -> CorrelationCovariance(; ce = c),
-         c -> GeodesicShrinkageCovariance(; ce = c),
+         c -> GeodesicShrinkageCovariance(; ce = c), c -> ThresholdedCovariance(; ce = c),
          c -> GraphicalLassoCovariance(; ce = c))
         @test same(graphical_lasso(gl(wrap(win(; window = 60))), X),
                    graphical_lasso(gl(wrap(Covariance())), X[61:T, :]))

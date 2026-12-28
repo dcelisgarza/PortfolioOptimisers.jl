@@ -1011,10 +1011,10 @@ The root is the budget multiplier `mu` at which `Σ_i clip(phi(b_i + mu), lb_i, 
 # Algorithm
 
  1. Check that `Σ lb ≤ 1 ≤ Σ ub` with [`assert_feasible_bounds`](@ref).
- 2. When the floors sum to one, return `lb`.
- 3. Collect the finite entries of `b` in `finite`, and refuse an empty `finite`.
- 4. Write the clipped budget `f(mu)`. An asset whose base `b_i + mu` is at or below zero takes `ub_i`, and every other asset takes `clamp(phi(b_i + mu), lb_i, ub_i)`.
- 5. Set the lower end `lo = -maximum(finite)`, at which every finite entry is at its cap. Refuse `f(lo) < 1`.
+ 2. Write the clipped budget `f(mu)`. An asset whose base `b_i + mu` is at or below zero takes `ub_i`, and every other asset takes `clamp(phi(b_i + mu), lb_i, ub_i)`.
+ 3. Evaluate `f` at an infinite multiplier, where every asset is at its floor. When this sum of the floors is one or more, up to its rounding, [`budget_rounding`](@ref), return the clipped allocation at this multiplier.
+ 4. Collect the finite entries of `b` in `finite`, and refuse an empty `finite`.
+ 5. Set the lower end `lo = -maximum(finite)`, at which every finite entry is at its cap. Refuse an `f(lo)` below one by more than the rounding of its sum, [`budget_rounding`](@ref).
  6. Find the upper end `hi` with [`barrier_upper_bracket`](@ref).
  7. Bisect `[lo, hi]` for `mu` with [`bounded_root`](@ref).
  8. Return the clipped allocation at `mu`.
@@ -1027,7 +1027,7 @@ The root is the budget multiplier `mu` at which `Σ_i clip(phi(b_i + mu), lb_i, 
 
 # Validation
 
-  - `Σ lb ≤ 1 ≤ Σ ub`. An `ArgumentError` is thrown otherwise.
+  - `Σ lb ≤ 1 ≤ Σ ub` up to rounding. An `ArgumentError` is thrown otherwise.
   - At least one raw entry is positive. A `DomainError` is thrown otherwise.
   - The caps of the positive entries and the floors of the zero entries reach the budget. A `DomainError` is thrown otherwise, because a zero entry stays at its floor under a barrier.
 
@@ -1045,17 +1045,24 @@ The root is the budget multiplier `mu` at which `Σ_i clip(phi(b_i + mu), lb_i, 
 function barrier_projection(b::AbstractVector, phi, wb::WeightBounds)
     assert_feasible_bounds(wb)
     lb, ub = wb.lb, wb.ub
-    if sum(lb) >= one(eltype(lb))
-        return collect(lb)
+    # Both arms give the type of the step, also beside bounds of a lower precision.
+    clipped = (m, l, u) -> m > zero(m) ? clamp(phi(m), l, u) : zero(m) + u
+    f = mu -> sum(i -> clipped(b[i] + mu, lb[i], ub[i]), eachindex(b, lb, ub))
+    top = typemax(eltype(b))
+    s = f(top)
+    # Two orders of summation differ by less than `tol`, so floors that pass this test sum to
+    # less than one in every call of `f`, and the search for the upper bracket ends.
+    tol = budget_rounding(length(b), s, lb, ub)
+    if s >= one(s) - tol
+        return clipped.(top, lb, ub)
     end
     finite = filter(isfinite, b)
     @argcheck(!isempty(finite),
               DomainError(b,
                           "a barrier projection needs a positive raw entry: a raw step of zeros has no projection, because a zero stays zero under the potential"))
-    clipped = (m, l, u) -> m > zero(m) ? clamp(phi(m), l, u) : u
-    f = mu -> sum(i -> clipped(b[i] + mu, lb[i], ub[i]), eachindex(b, lb, ub))
     lo = -maximum(finite)
-    @argcheck(f(lo) >= one(lo),
+    c = f(lo)
+    @argcheck(c >= one(c) - tol,
               DomainError(b,
                           "the zeros of the raw step stay zero under a barrier potential, and the caps of the remaining assets do not reach the budget"))
     mu = bounded_root(f, lo, barrier_upper_bracket(f, lo))
@@ -1066,7 +1073,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Finds the upper end of the bracket of a barrier root, a positive multiplier above `lo` at which the clipped budget is at most one.
 
-The loop stops, because the clipped budget tends to `Σ lb < 1` as the multiplier grows. [`barrier_projection`](@ref) returns `lb` before it calls this function when `Σ lb = 1`.
+The loop always stops. The clipped budget tends to `Σ lb` as the multiplier grows, and it is `Σ lb` at `Inf`, which the doubling reaches. [`barrier_projection`](@ref) calls this function only when the computed `Σ lb` is below `1 - b`, where `b` is the bound of [`budget_rounding`](@ref). The floors are not negative, so two orders of summation give sums that differ by less than `b`. The computed budget at `Inf` is then below one in any order. The order can change with the number of assets and with the compiler.
 
 # Algorithm
 
@@ -1104,7 +1111,7 @@ Neither potential has a closed-form projection onto the simplex, so the arms use
 
 # Algorithm
 
- 1. Refuse a negative or non-finite entry of `q` and a negative floor, with [`assert_barrier_raw_step`](@ref).
+ 1. Read an absent floor as zero with [`geometry_weight_bounds`](@ref). Refuse a negative or non-finite entry of `q` and a negative floor, with [`assert_barrier_raw_step`](@ref).
  2. Map `q` to its mirror image `b`, `q .^ (alpha - 1)` under the Tsallis geometry and `inv.(q)` under the log barrier. A zero entry maps to `Inf`.
  3. Find the allocation `wn` with [`barrier_projection`](@ref), on `b`, the inverse mirror map and the bounds of `set`, and return it.
 
@@ -1134,21 +1141,23 @@ Neither potential has a closed-form projection onto the simplex, so the arms use
 """
 function project(proj::TsallisProjection, set::BoundedAllocationSet, q::AbstractVector,
                  w::AbstractVector)
-    assert_barrier_raw_step(q, set.wb)
+    wb = geometry_weight_bounds(proj, set.wb)
+    assert_barrier_raw_step(q, wb)
     a = proj.alpha
-    return barrier_projection(q .^ (a - 1), m -> m^inv(a - 1), set.wb)
+    return barrier_projection(q .^ (a - 1), m -> m^inv(a - 1), wb)
 end
 function project(proj::LogBarrierProjection, set::BoundedAllocationSet, q::AbstractVector,
                  w::AbstractVector)
-    assert_barrier_raw_step(q, set.wb)
-    return barrier_projection(inv.(q), inv, set.wb)
+    wb = geometry_weight_bounds(proj, set.wb)
+    assert_barrier_raw_step(q, wb)
+    return barrier_projection(inv.(q), inv, wb)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
 Refuses, for a barrier geometry, a raw step with a negative or non-finite entry, and a bound with a negative floor.
 
-The potential of a barrier geometry is undefined below zero.
+The potential of a barrier geometry is undefined below zero. The caller gives the bounds of [`geometry_weight_bounds`](@ref), in which an absent floor is zero.
 
 # Validation
 
@@ -1179,11 +1188,11 @@ end
 
 Refuses a negative lower bound under a geometry whose potential is undefined below zero.
 
-The head calls this function at its construction, with the geometry of its rule and its set. The entropic, Tsallis and log-barrier geometries refuse a negative bound. This function refuses a bound that is a value, through [`assert_geometry_admits_bounds`](@ref). The projection refuses a bound that an estimator resolves. The Euclidean, Gram and diagonal geometries admit a negative bound, so a long-short rule needs no other set.
+The head calls this function at its construction, with the geometry of its rule and its set. The entropic, Tsallis and log-barrier geometries refuse a negative bound. An absent lower bound is no negative bound, and [`geometry_weight_bounds`](@ref) reads it as zero. This function refuses a bound that is a value, through [`assert_geometry_admits_bounds`](@ref). The projection refuses a bound that an estimator resolves. The Euclidean, Gram and diagonal geometries admit a negative bound, so a long-short rule needs no other set.
 
 # Validation
 
-  - With a [`WeightBounds`](@ref) in `set.wb`: the rules of [`assert_geometry_admits_bounds`](@ref).
+  - With a [`WeightBounds`](@ref) in `set.wb`: the rules of [`assert_geometry_admits_bounds`](@ref), on the bounds of [`geometry_weight_bounds`](@ref).
 
 # Returns
 
@@ -1199,8 +1208,80 @@ function assert_geometry_admits_set(proj::AbstractProjectionGeometry,
                                     set::AbstractAllocationSet)::Nothing
     wb = set.wb
     if isa(wb, WeightBounds)
-        assert_geometry_admits_bounds(proj, wb)
+        assert_geometry_admits_bounds(proj, geometry_weight_bounds(proj, wb))
     end
+    return nothing
+end
+"""
+    geometry_weight_bounds(proj::WfF_ProjG, wb::WeightBounds)
+    geometry_weight_bounds(proj::Union{EntropicProjection, TsallisProjection,
+                                       LogBarrierProjection}, wb::WeightBounds)
+    geometry_weight_bounds(proj::WfF_ProjG, cbr::ResolvedConstraintBlock)
+    geometry_weight_bounds(proj::WfF_ProjG, cbr::Nothing)
+
+Gives the weight bounds that a projection reads, with an absent lower bound at zero under a geometry whose potential is undefined below zero.
+
+A lower bound of `nothing` or `-Inf` is absent. A geometry with the domain ``w_{i} \\geq 0`` gives no negative weight, so a lower bound of zero in its place removes no answer. A head resolves `nothing` to one `-Inf` for each asset. [`assert_geometry_admits_bounds`](@ref) refuses a `-Inf`, so its callers call this function first.
+
+# Mathematical definition
+
+```math
+l'_{i} = \\begin{cases}
+0 & l_{i} = -\\infty,\\, u_{i} \\geq 0\\,,\\\\
+l_{i} & \\textrm{otherwise}\\,.
+\\end{cases}
+```
+
+Where:
+
+  - ``l_{i}``, ``u_{i}``: The lower and the upper bound of asset ``i``.
+  - ``l'_{i}``: The lower bound of asset ``i`` that the projection reads.
+
+An asset with a negative upper bound has no weight in the domain. Its lower bound stays absent, so [`assert_geometry_admits_bounds`](@ref) refuses it.
+
+# Algorithm
+
+ 1. `proj` is any other geometry or a [`JuMPWeightFinaliserFormulation`](@ref): return `wb` itself.
+ 2. Return `wb` itself when no entry of `wb.lb` is `-Inf`. When `wb.lb` is `nothing`, return `wb` itself unless an entry of `wb.ub` is negative.
+ 3. Otherwise return new bounds with the lower bounds ``l'_{i}``.
+ 4. For the block of a [`ProgrammeAllocationSet`](@ref), return the block with these bounds in its slot `wb`. When the bounds do not change, return `cbr` itself. A bounded set has no block, and `nothing` comes back.
+
+# Arguments
+
+  - `proj`: The geometry, or the formulation of a [`JuMPWeightFinaliser`](@ref).
+  - `wb`: The weight bounds. Either bound can be `nothing`.
+  - `cbr`: The [`ResolvedConstraintBlock`](@ref) of the set at the step, or `nothing`.
+
+# Returns
+
+  - `wb::WeightBounds`: The bounds that the projection reads.
+  - `cbr::Option{ResolvedConstraintBlock}`: The block with these bounds, in the methods for a block.
+
+# Related
+
+  - [`assert_geometry_admits_bounds`](@ref)
+  - [`entropic_weight_projection`](@ref)
+  - [`programme_finalised_weights`](@ref)
+  - [`project`](@ref)
+"""
+function geometry_weight_bounds(::WfF_ProjG, wb::WeightBounds)::WeightBounds
+    return wb
+end
+function geometry_weight_bounds(::Union{EntropicProjection, TsallisProjection,
+                                        LogBarrierProjection},
+                                wb::WeightBounds)::WeightBounds
+    lb, ub = something(wb.lb, -Inf), something(wb.ub, Inf)
+    if isnothing(wb.lb) ? all(x -> x >= zero(x), ub) : !any(==(-Inf), lb)
+        return wb
+    end
+    floor0 = (l, u) -> l == -Inf && u >= zero(u) ? zero(l) : l
+    return WeightBounds(; lb = floor0.(lb, ub), ub = wb.ub)
+end
+function geometry_weight_bounds(proj::WfF_ProjG, cbr::ResolvedConstraintBlock)
+    wb = geometry_weight_bounds(proj, cbr.wb)
+    return wb === cbr.wb ? cbr : rebuild_struct(cbr, (; wb = wb))
+end
+function geometry_weight_bounds(::WfF_ProjG, ::Nothing)::Nothing
     return nothing
 end
 """
@@ -1208,7 +1289,7 @@ end
 
 Refuses a resolved bound with a negative floor under a geometry whose potential is undefined below zero.
 
-[`assert_geometry_admits_set`](@ref) calls it at the construction of the head, on a bound that is a value. The projection programme of [`project`](@ref) calls it at each step, on the bound that the step resolves, before the solve. The entropic, Tsallis and log-barrier geometries refuse a negative floor, and every other geometry admits it.
+[`assert_geometry_admits_set`](@ref) calls it at the construction of the head, on a bound that is a value. The projection programme of [`project`](@ref) calls it at each step, on the bound that the step resolves, before the solve. The entropic, Tsallis and log-barrier geometries refuse a negative floor, and every other geometry admits it. The caller gives the bounds of [`geometry_weight_bounds`](@ref), in which an absent floor is zero, except beside a negative cap.
 
 # Validation
 
@@ -1221,6 +1302,7 @@ Refuses a resolved bound with a negative floor under a geometry whose potential 
 # Related
 
   - [`assert_geometry_admits_set`](@ref)
+  - [`geometry_weight_bounds`](@ref)
   - [`project`](@ref)
   - [`EntropicProjection`](@ref)
   - [`TsallisProjection`](@ref)

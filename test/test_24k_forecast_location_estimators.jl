@@ -180,7 +180,8 @@ end
     # A wrapper forwards, and a graphical lasso reads the centre of its `ce`.
     for wrapper in
         (PortfolioOptimisersCovariance(; ce = ce), GeodesicShrinkageCovariance(; ce = ce),
-         GraphicalLassoCovariance(; ce = ce), WindowedCovariance(; ce = ce))
+         ThresholdedCovariance(; ce = ce), GraphicalLassoCovariance(; ce = ce),
+         WindowedCovariance(; ce = ce))
         @test FL.forecast_location(wrapper, FL_TRAIN) == mu
     end
     pre = GraphicalLassoCovariance(; ce = ExpWeightedCovariance(; centring = PreCentred()))
@@ -240,6 +241,7 @@ end
                 ce -> FL.CorrelationCovariance(; ce = ce),
                 ce -> GeneralCovariance(; ce = ce),
                 ce -> GeodesicShrinkageCovariance(; ce = ce),
+                ce -> ThresholdedCovariance(; ce = ce),
                 ce -> GraphicalLassoCovariance(; ce = ce),
                 ce -> WindowedCovariance(; ce = ce),
                 ce -> BlockDiagonalCovariance(; ce = ce), ce -> GerberCovariance(; ve = ce),
@@ -268,7 +270,7 @@ end
         @test so ≈ sigma && mo ≈ c
     end
     # The matrix of a wrapper that forwards is about the location that comes with it.
-    for wrap in wrappers[[1, 2, 4, 7]]
+    for wrap in wrappers[[1, 2, 4, 6, 8]]
         sigma, mu = FL.covariance_and_location(wrap(drifting()), X, nothing)
         @test sigma ≈ scatter_about(X, mu)
     end
@@ -287,7 +289,8 @@ end
     @test FL.cov2cor_nan!(copy(sigma)) ≈ FL.cov2cor_nan!(scatter_about(X, c))
     # A wrapper that keeps no state reads the buffer of the estimator that it holds.
     for wrap in (ce -> PortfolioOptimisersCovariance(; ce = ce),
-                 ce -> GeodesicShrinkageCovariance(; ce = ce))
+                 ce -> GeodesicShrinkageCovariance(; ce = ce),
+                 ce -> ThresholdedCovariance(; ce = ce))
         ce = drifting()
         folded = buffered(ce, X)
         sigma, mu = FL.covariance_and_location(wrap(folded))
@@ -432,6 +435,30 @@ end
                 FactorPrior(), HighOrderPriorEstimator(), HighOrderFactorPriorEstimator())
         @test FL.robust_fit_keywords(est) === (;)
     end
+end
+
+@testset "An opinion pool gives no record to its opinions (#3187)" begin
+    # The opinions can run in parallel, and a record takes one writer. A host whose other part is
+    # robust gives its record to each part, also to a mean that comes from a pool.
+    X = FL_TRAIN
+    view = LinearConstraintEstimator(; val = "a == 0.017")
+    sets = UniverseSets(; dict = Dict("nx" => ["a", "b", "c"]))
+    ce = drifting()
+    pool = OpinionPoolingPrior(;
+                               pes = [EntropyPoolingPrior(; pe = EmpiricalPrior(; ce = ce),
+                                                          mu_views = view, sets = sets)])
+    ref = prior(pool, X)
+    n = ce.fits[]
+    @test n > 0
+    rec = FL.RobustFitRecord()
+    pr = prior(pool, X; robust_fits = rec)
+    @test isempty(rec.fits) && ce.fits[] == 2n
+    @test pr.w ≈ ref.w && pr.mu ≈ ref.mu
+    # The one fit in the record of the host is that of its `ce`.
+    host = drifting()
+    pe = EmpiricalPrior(; me = PriorExpectedReturns(; pe = pool), ce = host)
+    _, mu = FL.prior_and_location(pe, ReturnsResult(; nx = ["a", "b", "c"], X = X))
+    @test host.fits[] == 1 && mu ≈ column_medians(X) .+ FL_DRIFT
 end
 
 @testset "A robust centre in `me` is one fit too (#3187)" begin

@@ -460,3 +460,16 @@ and holds the step when the answer misses it.
 The `strict` flag left the step. It belongs to the owner of the readers that refuse an asset, as
 the field `strict` of `JuMPOptimiser` does. So `ProgrammeAllocationSet` holds a field `strict`, and
 the resolution of the set in the online head adds the flag of the head to it.
+
+## Amendment (2026-12-27): an absent lower bound is zero under a geometry with no negative weight
+
+The Decision refuses a negative lower bound under `EntropicProjection`, and the build refused it
+under `TsallisProjection` and `LogBarrierProjection` too. An absent lower bound reaches a projection
+as `-Inf`, so these geometries refused it as a negative number (#3101). They give no negative weight,
+so a bound of zero in its place removes no answer. `geometry_weight_bounds` puts the zero there,
+before the check of the bounds and before the build of the programme, so each row of the block reads
+a finite floor. Every other geometry keeps the bounds as they are.
+
+A negative bound that the caller states is still refused. An asset with an absent lower bound and a
+negative upper bound has no weight in the domain, so its lower bound stays `-Inf` and the check
+refuses it, at the construction of the head when the bounds are values.

@@ -22,7 +22,7 @@ A value at risk view is linear in the posterior probabilities, and a tail view i
 
 [meucci2008](@cite) has no value at risk view. It states a view on a quantile in Equation 11, and it writes a view on the median as a constraint on a posterior mass in Equation 66. The library applies the same mass constraint at the level `alpha`.
 
-The views of this estimator accept only `==` and `>=`, with one asset for each view, a unit coefficient and a non-negative target. [`replace_prior_views`](@ref) replaces a `prior(...)` reference inside `views` by the prior value at risk at the `alpha` of this group. A view stated against the prior therefore changes with the level.
+The views of this estimator accept only `==` and `>=`, with one asset for each view. `A >= c` is a lower bound on the value at risk of `A`, and `c >= A` is an upper bound. The view is divided by the coefficient of its asset, so `2*A >= 0.06` states `A >= 0.03`. After the division, the target is non-negative. [`replace_prior_views`](@ref) replaces a `prior(...)` reference inside `views` by the prior value at risk at the `alpha` of this group. A view stated against the prior therefore changes with the level.
 
 The level takes no end of the unit interval, because a view there states nothing. The posterior of entropy pooling is positive wherever the prior is positive. At level zero, the value at risk is the worst loss of the support. At level one, it is the smallest loss of the support. No posterior moves either value.
 

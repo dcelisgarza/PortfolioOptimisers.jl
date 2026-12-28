@@ -3,14 +3,16 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Reads a Cross-Sectional Factor Prior out of its carry fold, with no data.
 
-The call with no data builds the Prior Result with [`cross_sectional_assemble`](@ref), the code of the batch fit, from the histories that the state carries and the factor prior that it folded. The idiosyncratic correlation reads the `ce` that the state folded, or refits there from the carried rows when `ce` does not fold. The Return Forecast refits there too, unless the state carries its rows, as [`folds_forecast_rows`](@ref) answers. Then the call reads its Result off those rows with [`return_forecast_result`](@ref). The standardised idiosyncratic returns are the rows that the state carries, so the call does not standardise the history again.
+The call with no data builds the Prior Result with [`cross_sectional_assemble`](@ref), the code of the batch fit, from the histories that the state carries and the factor prior that it folded. The idiosyncratic correlation reads the estimator that the state folded. A `ce` that does not fold refits there from the carried rows. A [`BlockDiagonalCovariance`](@ref) reads its Known Groups off the carried panel rows.
+
+The Return Forecast refits there too, unless the state carries its rows, as [`folds_forecast_rows`](@ref) answers. Then the call reads its Result off those rows with [`return_forecast_result`](@ref). The standardised idiosyncratic returns are the rows that the state carries, so the call does not standardise the history again.
 
 # Algorithm
 
  1. Take a state with no first fit. Its kept rows can lie wholly inside the Descriptor warm-up, see [`cross_sectional_warmup_message`](@ref). Or its rows after the warm-up can be too few for the lag, see [`cross_sectional_lag_rows_message`](@ref). Warn and return the `NaN` estimate over the rows of the buffer with [`cross_sectional_no_asset_prior`](@ref), as the batch fit over the same rows does. Refuse a state that holds no kept row.
  2. Append the observed factors of the fitted observations to the fitted factors with [`cross_sectional_carry_append`](@ref).
  3. Read the factor prior with [`cross_sectional_factor_prior`](@ref) over the factor returns of the factors that are not empty and the observed returns, with the [`FactorFillLabels`](@ref) of the factors. Process and expand its moments with [`cross_sectional_factor_moments`](@ref). An Observed Factor is never empty.
- 4. Count the residuals of each asset with [`variance_count`](@ref) on the folded `ve`.
+ 4. Count the residuals of each asset with [`variance_count`](@ref) on the folded `ve`, over the residuals that it read under the rule `variance_l1mask` of `pe`.
  5. Take the returns data of the Return Forecast with [`cross_sectional_carry_forecast_returns`](@ref).
  6. Build the result with [`cross_sectional_assemble`](@ref), with the Return Forecast history and the standardised idiosyncratic returns that the state carries. The block records the position of each fitted row among the kept observations, and no timestamp. The state keeps the timestamps only for a Return Forecast that reads them.
  7. Record the Shared Series cut of the buffer with [`shared_series_record`](@ref), which writes the marks of the dropped observations and maps each position to its observation among the folded observations.
@@ -70,9 +72,14 @@ function prior(pe::CrossSectionalFactorPrior, st::CrossSectionalCarryState;
     # observation with its mark, so the record of the cut maps each position to its
     # observation, as it does after a batch fit.
     amr = view(st.amsk, r, :)
-    fit = (; csr = csr, W = st.W, vs = st.vs, cnt = variance_count(st.ve, csr.eps, amr),
-           amr = amr, bwr = view(st.bw, r, :), Xo = view(st.X, r, :), r = r, hist = st.hist,
-           S = st.S, Sc = st.Sc, ce = st.ce, idx = (buffer_fit_count(st.buf) - Tf) .+ r,
+    idx = (buffer_fit_count(st.buf) - Tf) .+ r
+    Ev = leverage_one_variance_residuals(pe.variance_l1mask, st.ve, csr.h1, csr.eps, 0)
+    # A state with no rows and no estimator for the correlation holds no finite standardised
+    # return, so the published variances give the same rows.
+    fit = (; csr = csr, W = st.W, vs = st.vs, vp = st.vs,
+           cnt = variance_count(st.ve, Ev, amr), amr = amr, bwr = view(st.bw, r, :),
+           Xo = view(st.X, r, :), r = r, hist = st.hist, S = st.S, Sc = st.Sc, ce = st.ce,
+           idx = idx, grp = cross_sectional_known_groups(pe.ce, st.win.pnl, idx),
            ts = nothing, rf = if folds_forecast_rows(pe.rfe)
                return_forecast_result(pe.rfe, st.fh, st.fst)
            else
