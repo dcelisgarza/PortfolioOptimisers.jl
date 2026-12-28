@@ -18,7 +18,7 @@ Two mask-aware families reach this verb. The exponentially weighted family carri
  1. Return `X` itself when every entry of `X` is finite, which is every fit over a complete window.
  2. Derive the Investable Mask from `mu` and the diagonal of `sigma`, as [`investable_mask`](@ref) does, and find the pairs to fill with [`scenario_fill_pairs`](@ref). Return `X` itself when there are none, which is a gap that belongs to a non-investable asset alone.
  3. Narrow the pairs to report with [`scenario_fill_report`](@ref), which drops the assets a carry state has already named and is the identity when nothing remembers. Under `strict` the narrowing is skipped, because `strict` refuses any fill and must not depend on how often the estimator has been read out.
- 4. Count the reported pairs per asset, take the worst column's share of its own observations, and report through [`strict_diagnostic`](@ref) when `strict` holds, when `fill_limit` is `nothing`, or when that share exceeds `fill_limit`. The message of [`scenario_fill_msg`](@ref) reads `fill_labels`, so a fill of the factor prior of a [`CrossSectionalFactorPrior`](@ref) names factors. Record the assets just named with [`scenario_fill_remember!`](@ref).
+ 4. Count the reported pairs per asset, take the worst column's share of its own observations in the type of `fill_limit` with [`count_share`](@ref), and report through [`strict_diagnostic`](@ref) when `strict` holds, when `fill_limit` is `nothing`, or when that share exceeds `fill_limit`. The message of [`scenario_fill_msg`](@ref) reads `fill_labels`, so a fill of the factor prior of a [`CrossSectionalFactorPrior`](@ref) names factors. Record the assets just named with [`scenario_fill_remember!`](@ref).
  5. Return a copy of `X` with zero written at each of the filled pairs — every one of them, not just the reported ones — and the `NaN` of every non-investable asset left where it is.
 
 # The notice fires once per asset, not once per step
@@ -51,6 +51,7 @@ Two mask-aware families reach this verb. The exponentially weighted family carri
   - [`scenario_fill_remember!`](@ref)
   - [`scenario_window`](@ref)
   - [`resolve_fill_limit`](@ref)
+  - [`count_share`](@ref)
   - [`EmpiricalPrior`](@ref)
   - [`investable_mask`](@ref)
   - [`strict_diagnostic`](@ref)
@@ -78,7 +79,8 @@ function scenario_fill(X::MatNum, mu::VecNum, sigma::MatNum, strict::Bool,
             counts[i] += 1
         end
         wi = argmax(counts)
-        worst = counts[wi] / size(X, 1)
+        # The share takes the type of the limit, so a limit that states it exactly is met.
+        worst = count_share(counts[wi], size(X, 1), something(fill_limit, 1))
         frac = length(filled) / length(X)
         if strict || isnothing(fill_limit) || worst > fill_limit
             strict_diagnostic(scenario_fill_msg(fill_labels, X, report, wi, worst, frac,
@@ -129,6 +131,78 @@ function scenario_fill_msg(labels::FactorFillLabels, X::MatNum,
         "against a limit of $(fill_limit)"
     end
     return "the factor prior of a CrossSectionalFactorPrior estimated a factor from the observations it had, and the factor returns still carry the gap. The factors $(repr(unique(nf[last.(filled)]))) carry a non-finite return at $(length(filled)) (observation, factor) pair(s), the first at observation $(first(filled)[1]).$(cause) The worst factor is $(repr(nf[wi])), $(worst) of whose own observations are invented, measured $(against); the whole matrix is $(frac) invented, which is context and trips nothing. Those entries are filled with zero, and the scenarios of every asset that loads on the factor at the latest observation read that zero, so a scenario-based measure reads no move of the factor over the filled rows. `mu` and `sigma` are untouched, because the factor prior computed them from the rows it saw. Pass `ufmask = UnmaskedUnfittedReturn()` to read the stated returns as observations of the factor, accept a share of a factor in silence with the `fill_limit` of the factor prior `pe`, pass `strict = true` to refuse any fill, or fit over a window on which every factor has data."
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Rebuild the asset return scenarios of a Cross-Sectional Factor Prior.
+
+The function maps the scenarios of the factor prior onto the assets through the latest loadings. It rescales the standardised idiosyncratic returns by the latest idiosyncratic volatilities, and adds the two. A scenario thus carries the factor risk and the idiosyncratic risk of the latest observation, whatever the risk of the observation it comes from. The two histories can differ in length, and the last rows of each pair up.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+n &= \\min(S, T)\\,, \\\\
+\\hat{x}_{si} &= \\sum_{k \\in \\mathcal{S}_{i}} B_{Tik} \\, f_{S - n + s,\\,k} + \\sqrt{v_{Ti}} \\, \\tilde{z}_{T - n + s,\\,i}\\,, \\quad s = 1, \\ldots, n\\,.
+\\end{align}
+```
+
+Where:
+
+  - ``n``: Number of asset return scenarios.
+  - ``S``: Number of factor return scenarios.
+  - ``\\hat{x}_{si}``: Return of asset ``i`` in scenario ``s``.
+  - ``f_{sk}``: Return of factor ``k`` in factor return scenario ``s``, and `NaN` where the factor prior leaves a gap.
+  - ``\\mathcal{S}_{i}``: Factors on which asset ``i`` loads, ``\\left\\{k : B_{Tik} \\neq 0\\right\\}``.
+  - ``T``: Number of observations of the standardised idiosyncratic returns.
+  - $(math_dict[:B_T_cs])
+  - $(math_dict[:v_ti_idio])
+  - $(math_dict[:ztilde_ti_idio])
+
+An asset with a non-finite latest variance or a non-finite row of ``\\mathbf{B}_{T}`` is not investable, and its column is `NaN` in every scenario. The contract of [`factor_exposure`](@ref) writes `NaN` at every inactive cell, so this also holds for an asset that is inactive at the latest observation. The column of every other asset is finite, unless the asset loads on a factor that keeps a gap.
+
+[`scenario_fill`](@ref) fills the gaps of a factor only when the factor prior states its mean and its variance. The other factors keep their gaps. [`support_product`](@ref) reads such a gap only for the assets that load on the factor. An asset with a zero loading on it is still investable, and its scenarios are finite, although ``0 \\cdot \\mathrm{NaN}`` is `NaN`. An asset that loads on it is not investable, because [`cross_sectional_lift`](@ref) states no variance for it. Its scenario is `NaN` at each gap of the factor, and no number leaves the factor out.
+
+# Arguments
+
+  - `Fs`: Factor return scenarios on the reduced axis, `scenarios × factors`.
+  - `L`: The reduced loadings of the latest observation, `assets × factors`.
+  - `S`: The standardised idiosyncratic returns, `observations × assets`.
+  - `ev`: The latest idiosyncratic variances, one per asset.
+
+# Validation
+
+  - `L` matches `Fs` on the factor axis, and `S` and `ev` match `L` on the asset axis. Raises a `DimensionMismatch`.
+
+# Returns
+
+  - `Xs::Matrix{<:Real}`: The asset return scenarios, `scenarios × assets`.
+
+# Related
+
+  - [`cross_sectional_standardised_residuals`](@ref)
+  - [`scenario_fill`](@ref)
+  - [`support_product`](@ref)
+  - [`cross_sectional_lift`](@ref)
+  - [`CrossSectionalFactorPrior`](@ref)
+"""
+function cross_sectional_scenarios(Fs::MatNum, L::MatNum, S::MatNum, ev::VecNum)
+    @argcheck(size(L, 2) == size(Fs, 2),
+              DimensionMismatch("L ($(size(L, 2)) columns) must match Fs ($(size(Fs, 2)) columns)"))
+    @argcheck(size(S, 2) == size(L, 1) == length(ev),
+              DimensionMismatch("S ($(size(S, 2)) columns), L ($(size(L, 1)) rows) and ev ($(length(ev))) must agree on the asset axis"))
+    n = min(size(Fs, 1), size(S, 1))
+    Fn = view(Fs, (size(Fs, 1) - n + 1):size(Fs, 1), :)
+    Sn = view(S, (size(S, 1) - n + 1):size(S, 1), :)
+    # `0 * NaN` is `NaN`, so the plain product takes a gap of a factor to every asset. The
+    # product on the support of the loadings takes it to the assets that load on it alone.
+    B = if all_finite(Fn)
+        Fn * transpose(L)
+    else
+        permutedims(support_product(L, transpose(Fn)))
+    end
+    return B .+ Sn .* transpose(sqrt.(ev))
 end
 """
     prior_row_count(pr::Union{AbstractPriorResult, FactorPriorMoments}) -> Real
