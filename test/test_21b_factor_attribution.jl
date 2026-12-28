@@ -1319,6 +1319,9 @@ end
                   (; kw...) -> factor_attribution(res, pr, rdx, 30; kw...))
             @test occursin(gap, text(f))
             @test_throws gap f(; strict = true)
+            # The names of the caller take the view of the result.
+            @test_throws Regex("Assets \\[\"$(rd.nx[j])\"\\]") f(; strict = true,
+                                                                 nx = rd.nx)
         end
         # A holding that the prior could not estimate.
         k = findlast(!, PO.investable_mask(pr))
@@ -1330,16 +1333,17 @@ end
                                        fb = nothing)
         rdr = ReturnsResult(; nx = rd.nx, X = rd.X)
         named = Regex("Assets \\[$(k)\\] are not investable")
+        ticker = Regex("Assets \\[\"$(rd.nx[k])\"\\] are not investable")
         for f in ((; kw...) -> factor_attribution(held, pr; kw...),
                   (; kw...) -> factor_attribution(held, pr, rdr; kw...),
                   (; kw...) -> factor_attribution(held, pr, rdr, 30; kw...))
             @test occursin(named, text(f))
+            @test occursin(ticker, text(() -> f(; nx = rd.nx)))
             # The refusal of the net returns can come before the one of the prior.
             @test_throws Regex("Assets \\[$(k)\\]") f(; strict = true)
         end
         # A method on weights names the position in the weights, or the entry of `nx`.
         @test occursin(named, text(() -> factor_attribution(bad, pr)))
-        ticker = Regex("Assets \\[\"$(rd.nx[k])\"\\] are not investable")
         @test occursin(ticker, text(() -> factor_attribution(bad, pr; nx = rd.nx)))
         @test occursin(ticker, text(() -> factor_attribution(bad, pr, rd.X; nx = rd.nx)))
     end
@@ -1873,6 +1877,11 @@ Base.isfinite(a::VarianceDual3141) = isfinite(a.v)
         @test_throws at(j) factor_attribution(res, pr, rdr, 30; se = true)
         # The prior of the result is on the kept assets already.
         @test_throws at(j) factor_attribution(res, nothing, rdr; se = true)
+        # The names of the caller take the view of the result.
+        for args in ((), (30,))
+            @test_throws at(rd.nx[j]) factor_attribution(res, pr, rdr, args...; se = true,
+                                                         nx = rd.nx)
+        end
         # A method on weights names the position in the weights, or the entry of `nx`.
         ret = fa_net_returns(w, pr, rd)
         for args in ((), (30,))

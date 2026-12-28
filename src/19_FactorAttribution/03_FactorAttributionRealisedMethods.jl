@@ -106,19 +106,23 @@ function factor_attribution(w::VecNum, pr::AbstractPriorResult, rd::ReturnsResul
     return factor_attribution(w, pr, rd, nothing, window; kwargs...)
 end
 function factor_attribution(res::OptimisationResult, pr::Option{<:Pr_RR}, rd::ReturnsResult;
+                            nx::Option{<:Union{VecStr, VecInt}} = nothing,
                             kwargs...)::FactorAttributionResult
     # The caller's `rd` is on the universe of `res.w`, as a caller's `pr` is, so it takes
-    # the same view the prior and the weights take, its Asset Panel with it. The view moved
-    # each asset, so a message takes the positions of the caller as the names.
-    imsk, w, pr, fees = result_investable_view(res, pr)
-    return factor_attribution(w, pr, investable_returns_view(imsk, rd), fees;
-                              nx = isnothing(imsk) ? nothing : findall(imsk), kwargs...)
+    # the same view the prior and the weights take, its Asset Panel with it. The view moves
+    # each asset, so the names of a message take the same view.
+    imsk, w, pr, fees, nx = result_investable_view(res, pr, nothing,
+                                                   something(nx, eachindex(res.w)))
+    return factor_attribution(w, pr, investable_returns_view(imsk, rd), fees; nx = nx,
+                              kwargs...)
 end
 function factor_attribution(res::OptimisationResult, pr::Option{<:Pr_RR}, rd::ReturnsResult,
-                            window::Integer; kwargs...)
-    imsk, w, pr, fees = result_investable_view(res, pr)
+                            window::Integer; nx::Option{<:Union{VecStr, VecInt}} = nothing,
+                            kwargs...)
+    imsk, w, pr, fees, nx = result_investable_view(res, pr, nothing,
+                                                   something(nx, eachindex(res.w)))
     return factor_attribution(w, pr, investable_returns_view(imsk, rd), fees, window;
-                              nx = isnothing(imsk) ? nothing : findall(imsk), kwargs...)
+                              nx = nx, kwargs...)
 end
 function factor_attribution(W::VecNum_MatNum, pr::AbstractPriorResult, ret::VecNum;
                             strict::Bool = false,
@@ -694,7 +698,7 @@ A variance is not negative, so such an entry is a defect of the model that state
   - `reg`: Whether each pair is in the regression: active, with a regression weight that is not zero.
   - `rw`: The aligned regression weights.
   - `rows`: The rows of the caller's return series that the aligned observations describe.
-  - `nx`: The name of each asset. A method on an optimisation result gives the positions that its Investable Mask keeps, so the message names the asset of the caller.
+  - `nx`: The name of each asset. A method on an optimisation result gives the names of the assets that its Investable Mask keeps. The message then names the asset of the caller.
 
 # Validation
 

@@ -883,7 +883,7 @@ A non-investable asset carries `NaN` at least on the diagonal of `sigma`, so its
 
 The warning states what the decomposition does with the holding, in the sentence `note`. On the predicted side the sentence comes from the rule for an unknown entry, through [`attribution_unknown_note`](@ref). On the realised side the first method states it: a pair the block does not decompose adds nothing to any component, so the return the holding earned there lands in the unattributed remainder, which is where the reader looks for what the model does not explain.
 
-The message names an asset by its position in the weights, or by its entry of `nx`. A method of [`factor_attribution`](@ref) on an optimisation result views the weights at the Investable Mask of the result. It gives the positions that the mask keeps as `nx`. The message then names the assets of the caller.
+The message names an asset by its position in the weights, or by its entry of `nx`. A method of [`factor_attribution`](@ref) on an optimisation result views the weights at the Investable Mask of the result. It gives the names of the kept assets as `nx`, through [`result_investable_view`](@ref). The message then names the assets of the caller.
 
 A walk-forward produces a weight history that holds a non-investable asset. A prior fit on the whole history marks every asset that delisted inside it non-investable, and an early fold held that asset while it was listed. That is why the default is to warn.
 
@@ -919,6 +919,7 @@ A walk-forward produces a weight history that holds a non-investable asset. A pr
   - [`strict_diagnostic`](@ref)
   - [`investable_mask`](@ref)
   - [`attribution_unknown_note`](@ref)
+  - [`result_investable_view`](@ref)
 """
 function attribution_investable_diagnostic(w::VecNum_MatNum, pr::AbstractPriorResult,
                                            strict::Bool;
@@ -1331,7 +1332,7 @@ The verb reads the weights and the factor model block, and returns one [`FactorA
 
 **A holding the prior could not estimate gets a warning, `strict` turns the warning into a refusal, and `unknown` states what the numbers do with it.** A non-investable asset carries `NaN` at least on the diagonal of `sigma`, so its variance is unknown, and with it the variance of any portfolio that holds it. A portfolio that holds one takes the library's strictness policy through [`attribution_investable_diagnostic`](@ref). Under `strict = true` an `ArgumentError` names the assets. Under the default `strict = false` a warning names them, and the rule `unknown` decides the numbers, entry by entry. The default [`EntrywiseUnknown`](@ref) keeps every entry the prior states, so the finite loadings of a held asset in the warm-up of its variance give exact exposures, an exact systematic variance and an exact systematic mean. Every number that reads an entry the prior does not state is `NaN`: the idiosyncratic part, the total, the remainder and every share divided by the portfolio volatility. [`ZeroUnknown`](@ref) reads every such entry as zero, which understates the portfolio variance, and on the realised side it reads an absent return as zero in the standalone moments of the asset axis.
 
-A message names the assets of the caller. It gives the position of an asset in the weights, or its entry of `nx`. A method on an optimisation result reads its data at the Investable Mask of the result. It gives the positions that the mask keeps as `nx`. The position in the message is then the position in `res.w`, in the `pr` of the caller and in `rd`.
+A message names the assets of the caller. It gives the position of an asset in the weights, or its entry of `nx`. A method on an optimisation result reads its data at the Investable Mask of the result, and `nx` too. The position in the message is the position in `res.w`, in the `pr` of the caller and in `rd`. The prior that the result holds has the kept assets alone, so its positions can differ.
 
 **A held pair with no return is a holiday when the asset is active, and an unknown otherwise.** A returns result whose Asset Panel carries an active mask separates the two through [`attribution_net_returns`](@ref). An active pair is a holiday, its price does not move, and it fills zero with no message. An inactive pair, after a delisting for example, takes the strictness policy: a warning names the observations and the assets and the pair contributes zero, or `strict = true` refuses. A bare matrix carries no mask, so every held pair with no return takes the policy. A pair the block cannot decompose, with no idiosyncratic return or no exposure, is zero in the systematic and the idiosyncratic series too, through [`attribution_zero_inactive`](@ref), so a pair that adds nothing to the total adds nothing to any component. A weight history from a walk-forward holds exactly this shape whenever an asset delisted inside the history, which is why the default warns rather than refuses.
 
@@ -1457,7 +1458,7 @@ The method on a net series `ret` is the canonical form of the realised side. It 
   - $(arg_dict[:ddof]) It sets the divisor `T - ddof` of the weight spread of the realised asset axis.
   - $(arg_dict[:unknown_att])
   - $(arg_dict[:constant_series]) The realised methods read it, and the predicted methods take no such keyword.
-  - `nx`: The names of the assets in a message, strings or positions, or `nothing` for the positions in the weights. Only a method that reports a holding takes it: the predicted methods on weights, and the realised methods on weights and a prior. A method on a result sets it.
+  - `nx`: The names of the assets in a message, strings or positions, or `nothing` for the positions in the weights. It holds one name for each entry of the weights of the caller. The warning about a holding and the refusal of a negative variance read it. The predicted methods on weights take it, and so do the realised methods on weights and a prior. A method on an optimisation result takes it too.
 
 # Validation
 
@@ -1510,11 +1511,12 @@ function factor_attribution(w::VecNum, pr::AbstractPriorResult;
                               kwargs...)
 end
 function factor_attribution(res::OptimisationResult, pr::Option{<:Pr_RR} = nothing;
+                            nx::Option{<:Union{VecStr, VecInt}} = nothing,
                             kwargs...)::FactorAttributionResult
-    imsk, w, pr = result_investable_view(res, pr)
-    # The view moved each asset, so a message takes the positions of the caller as the names.
-    return factor_attribution(w, pr; nx = isnothing(imsk) ? nothing : findall(imsk),
-                              kwargs...)
+    # The view moves each asset, so the names of a message take the same view.
+    _, w, pr, _, nx = result_investable_view(res, pr, nothing,
+                                             something(nx, eachindex(res.w)))
+    return factor_attribution(w, pr; nx = nx, kwargs...)
 end
 function factor_attribution(ppred::PopulationPredictionResult, pr::AbstractPriorResult,
                             args...; kwargs...)

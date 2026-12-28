@@ -12,6 +12,8 @@ Description = "A realised factor attribution with standard errors refuses a nega
 vs[7, 3] = NaN
 ```
 
+For a method on an optimisation result, the message gives the position of the asset in `res.w`, or its entry of the keyword `nx`. The prior that the result holds keeps the investable assets alone, so its `vs` can hold that asset in an earlier column.
+
 An unknown variance makes the standard errors `NaN` under the default rule. `unknown = ZeroUnknown()` reads it as zero.
 
 A negative entry that no standard error reads, and a call without `se = true`, give the result of before.
