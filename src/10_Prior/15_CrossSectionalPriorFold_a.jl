@@ -138,7 +138,7 @@ Keywords correspond to the struct's fields, and every field but `buf` and `tip` 
     """
     ve1
     """
-    One entry per asset: `true` when the asset was a Leverage-One Pair and `ve1` has given it no variance since. It is the last row of [`leverage_one_lagged_mask`](@ref). It is `nothing` when `ve1` is `nothing` or the regression states no mask.
+    One entry per asset: `true` when the asset was a Leverage-One Pair since its last listing. It is the last row of [`leverage_one_lagged_mask`](@ref). It is `nothing` when `ve1` is `nothing` or the regression states no mask.
     """
     mark1
     """
@@ -657,7 +657,7 @@ $(DocStringExtensions.FIELDS)
     """
     ve1
     """
-    `mark1`: One entry per asset, `true` when the asset was a Leverage-One Pair and `ve1` has given it no variance since. It is `nothing` with one pass or no leverage-one mask.
+    `mark1`: One entry per asset, `true` when the asset was a Leverage-One Pair since its last listing. It is `nothing` with one pass or no leverage-one mask.
     """
     mark1
 end
@@ -672,13 +672,13 @@ The batch fit runs the same passes over every observation. Each observation is f
 
  1. Take the eligibility mask `msk` with [`cross_sectional_eligible`](@ref), drop every pair whose lagged market capitalisation is not finite, and refuse an observation below [`cross_sectional_minra`](@ref).
  2. Take the first-pass weights with [`cs_weights_initial`](@ref), and run the first pass with [`cross_sectional_fold_pass`](@ref).
- 3. When [`needs_second_pass`](@ref) answers `true`, fold `ve1` over the first-pass residuals, with a gap at each Leverage-One Pair, with [`leverage_one_variance_residuals`](@ref) and [`cross_sectional_fold_variance`](@ref). Invert the variance of the row before each observation with [`cross_sectional_lagged_inverse`](@ref), and take the assets whose variance rests on no true residual with [`leverage_one_lagged_mask`](@ref). Blend the weights with [`cs_weights_blend`](@ref), and run the second pass with [`cross_sectional_fold_pass`](@ref).
+ 3. When [`needs_second_pass`](@ref) answers `true`, fold `ve1` over the first-pass residuals, with a gap at each Leverage-One Pair, with [`leverage_one_variance_residuals`](@ref) and [`cross_sectional_fold_variance`](@ref). Invert the variance of the row before each observation with [`cross_sectional_lagged_inverse`](@ref). Take the assets that are or were alone and have no variance with [`leverage_one_lagged_mask`](@ref). Blend the weights with [`cs_weights_blend`](@ref), and run the second pass with [`cross_sectional_fold_pass`](@ref).
 
 # Arguments
 
   - `pe`: Cross-Sectional Factor Prior estimator.
   - `blk`: The observations: `Zl`, the lagged reduced exposures; `Xr`, the returns; `em` and `am`, the masks; `mcl`, the lagged market capitalisation or `nothing`; `cb`, the observed factors of the block or `nothing`; `fcb`, the Factor Family Basis of the lagged exposures or `nothing`; `B`, the lagged exposures on the raw axis; and `t0`, the number of fitted observations before the block, which a refusal adds to the row of the block it names.
-  - `prev`: The marks `lv1` and `lv`, the folded estimator `ve1` and the marks `mark1` of the assets that wait for a variance of it. Its `seed` is the number of rows to fold as one block.
+  - `prev`: The marks `lv1` and `lv`, the folded estimator `ve1` and the marks `mark1` of the assets that were alone since their last listing. Its `seed` is the number of rows to fold as one block.
 
 # Validation
 
@@ -686,7 +686,7 @@ The batch fit runs the same passes over every observation. Each observation is f
 
 # Returns
 
-  - `fit::Option{<:FoldRegression}`: The regression `csr`, its weights `W`, the marks `lv1` and `lv` of the two passes, the folded first-pass estimator `ve1` and the marks `mark1`. A mark of `mark1` is that of an asset that waits for a variance of `ve1`. It is `nothing` when a factor comes alive and the regression estimator does not fold it.
+  - `fit::Option{<:FoldRegression}`: The regression `csr`, its weights `W`, the marks `lv1` and `lv` of the two passes, the folded first-pass estimator `ve1` and the marks `mark1`. A mark of `mark1` is that of an asset that was alone since its last listing. It is `nothing` when a factor comes alive and the regression estimator does not fold it.
 
 # Related
 
@@ -699,9 +699,8 @@ function cross_sectional_fold_regression(pe::CrossSectionalFactorPrior, blk::Nam
     (; Zl, Xr, em, am, mcl, cb, t0) = blk
     msk = cross_sectional_eligible(Xr, Zl, em)
     cross_sectional_cap_finite!(msk, mcl)
-    assert_cross_sectional_coverage(msk,
-                                    cross_sectional_minra(pe, size(Zl, 2), size(msk, 2)),
-                                    cb)
+    minra = cross_sectional_minra(pe, size(Zl, 2), size(msk, 2))
+    assert_cross_sectional_coverage(msk, minra, cb)
     W = cs_weights_initial(pe.wa, mcl, msk)
     p1 = cross_sectional_fold_pass(pe, blk, W, prev.lv1)
     if isnothing(p1)
@@ -715,14 +714,15 @@ function cross_sectional_fold_regression(pe::CrossSectionalFactorPrior, blk::Nam
     h1 = p1.csr.h1
     E1 = leverage_one_variance_residuals(MaskedLeverageOne(), ve, h1, p1.csr.eps, t0)
     V1, ve1 = cross_sectional_fold_variance(ve, E1, em, am, prev.seed)
-    # The last row marks the assets that wait for a variance, which the next step reads.
-    marks = leverage_one_lagged_mask(h1, V1, prev.mark1)
+    # The last row marks the assets that were alone, which the next step reads.
+    marks = leverage_one_lagged_mask(h1, V1, am, prev.mark1, v0)
     W = cs_weights_blend(pe.wa, W, cross_sectional_lagged_inverse(V1, msk, v0), msk, marks)
     p2 = cross_sectional_fold_pass(pe, blk, W, prev.lv)
-    if isnothing(p2)
-        return nothing
+    return if isnothing(p2)
+        nothing
+    else
+        FoldRegression(p2.csr, W, p1.lv, p2.lv, ve1, leverage_one_last_mark(h1, marks))
     end
-    return FoldRegression(p2.csr, W, p1.lv, p2.lv, ve1, leverage_one_last_mark(h1, marks))
 end
 """
     cross_sectional_previous_variance(ve::Nothing) -> nothing

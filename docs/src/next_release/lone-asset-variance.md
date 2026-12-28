@@ -4,7 +4,7 @@ Description = "The variance of an asset that was alone in its industry rests on 
 
 # [The variance of an asset that was alone in its industry](@id migration-next-lone-asset-variance)
 
-A cross-sectional regression reproduces the return of an asset that is the only member of its industry, so its residual is zero by construction. The second pass of [`BlendedInverseVarianceWeights`](@ref) read those zeros as observations of the variance. When a second asset joined the industry, the variance of the first one was far too small, and its weight was far too large. The second pass now reads each such residual as a gap.
+A cross-sectional regression reproduces the return of an asset that is the only member of its industry, so the residual of that asset is zero. The second pass of [`BlendedInverseVarianceWeights`](@ref) read those zeros as observations of the variance. When a second asset joined the industry, the variance of the first one was far too small, and its weight was far too large. The second pass now reads each such residual as a gap.
 
 **Weights and factor returns that move.** They move in a [`CrossSectionalFactorPrior`](@ref) with [`BlendedInverseVarianceWeights`](@ref), when an asset was alone in a level of a factor at one observation or more. The weights of an asset with a capitalisation share of 2.66 %, which was alone from the first observation:
 
@@ -14,21 +14,17 @@ A cross-sectional regression reproduces the return of an asset that is the only 
 | 0.5 | 20 | 5.83 % | 2.66 % |
 | 1 | 1 | 25.51 % | 2.66 % |
 
-The asset keeps its capitalisation share until the variance estimator `ve` has enough true residuals. After that the blend weighs it as each other asset. A new listing that was never alone does not change: it has the share `1 - lambda` of its capitalisation weight until it has a variance.
+The asset keeps its capitalisation share until the variance estimator `ve` has enough true residuals. After that the blend weighs it as each other asset. An asset that was alone and loses its variance again, for example in a short window with missing returns, has its capitalisation share too. Before, it had the share `1 - lambda` of it.
 
-An asset that was alone, was delisted before it had a variance, and lists again beside another asset takes its capitalisation share too. Before, it had the share `1 - lambda` of it.
+The weight of a new listing does not change. It has the share `1 - lambda` of its capitalisation weight until it has a variance. An asset that lists again after a delisting, with no variance, is as a new listing under each `ve`. Before, a [`SimpleVariance`](@ref) or a [`Covariance`](@ref) with `cvg = CoveragePolicy()` kept the zeros of the asset through the delisting, and the asset kept its capitalisation share until its next residual.
 
 [`MarketCapWeights`](@ref), the default, has one pass, so its weights and factor returns do not move.
 
 **A window of indices.** A [`WindowedVariance`](@ref) with a vector of indices as its window can read only observations at which the asset was alone. With an inner estimator that reads a gap, such as `SimpleVariance(; cvg = CoveragePolicy())`, the asset then keeps its capitalisation share. The blend gave it a weight that no residual supported. [`forecast_idiosyncratic_variances`](@ref) and the idiosyncratic diagnostics leave out the zero variance of such an asset, where they raised a `DomainError`.
 
-**A variance estimator that reads no gap now raises.** A plain [`SimpleVariance`](@ref) as `ve`, with [`BlendedInverseVarianceWeights`](@ref) and an asset that is alone in a level, raises an [`IsNonFiniteError`](@ref) that names the asset and the observation. The same holds for a [`WindowedVariance`](@ref) around it. A fit on a part of the assets can leave an asset alone, so a model that fits on every asset can raise there. Give the estimator a coverage policy:
+**A variance estimator that reads no gap now raises.** A plain [`SimpleVariance`](@ref) as `ve`, with [`BlendedInverseVarianceWeights`](@ref) and an asset that is alone in a level, raises an [`IsNonFiniteError`](@ref) that names the asset and the observation. The same holds for a [`WindowedVariance`](@ref) around it. A fit on a part of the assets can leave an asset alone, so a model that fits on every asset can raise there. Give the estimator a coverage policy, for example in place of `ve = SimpleVariance()`:
 
 ```julia
-# Before
-CrossSectionalFactorPrior(; factors, wa = BlendedInverseVarianceWeights(; lambda = 0.5),
-                          ve = SimpleVariance())
-# Now
 CrossSectionalFactorPrior(; factors, wa = BlendedInverseVarianceWeights(; lambda = 0.5),
                           ve = SimpleVariance(; cvg = CoveragePolicy()))
 ```

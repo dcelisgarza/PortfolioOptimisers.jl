@@ -4033,8 +4033,10 @@ end
         st = partial_fit!(pe, PO.port_opt_view(ld, 1:90, :))
         @test_throws msg partial_fit!(st, PO.port_opt_view(ld, 91:110, :))
     end
-    # A rule that writes no gap gives the residuals themselves, so the check scans nothing.
+    # A rule that writes no gap gives the residuals themselves, and the check reads none of
+    # them. A scan of the marked pairs finds the entry that is not finite here, and raises.
     E = randn(rng, 3, 2)
+    E[2, 1] = NaN
     for (rule, h1) in
         ((MaskedLeverageOne(), falses(3, 2)), (UnmaskedLeverageOne(), trues(3, 2)),
          (MaskedLeverageOne(), nothing))
@@ -4044,7 +4046,8 @@ end
     a, b = (prior(est(blend(0.5), plain; variance_l1mask = rule), data(full))
             for rule in (UnmaskedLeverageOne(), MaskedLeverageOne()))
     @test !any(a.rr.csr.h1)
-    @test a.sigma == b.sigma && a.rr.vs == b.rr.vs && a.rr.rw == b.rr.rw
+    # The variance of one residual is `NaN`, so the first row needs `isequal`.
+    @test a.sigma == b.sigma && isequal(a.rr.vs, b.rr.vs) && a.rr.rw == b.rr.rw
 end
 
 @testset "A window of indices that reads a lone asset alone gives no weight and no error (#3166)" begin

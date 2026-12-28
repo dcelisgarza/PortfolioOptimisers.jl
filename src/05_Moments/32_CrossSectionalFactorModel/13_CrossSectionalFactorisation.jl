@@ -358,12 +358,11 @@ function leverage_one_variance_residuals(rule::AbstractLeverageOneMask,
                                          t0::Integer)::MatNum
     E = leverage_one_residuals(rule, h1, eps)
     # The rule gives `eps` itself when it writes no gap, so a panel with no pair pays no scan.
-    if isnothing(h1) || E === eps || reads_active_mask(ve)
-        return E
-    end
-    k = findfirst(h1 .& .!isfinite.(E))
-    if !isnothing(k)
-        throw(IsNonFiniteError("the variance estimator `ve` reads no gap, and asset $(k[2]) is alone in a level of a factor at observation $(t0 + k[1]) of the fit. The fit reproduces the return of such an asset, so its residual is zero by construction, and the variance reads it as a gap. Give the prior a `ve` that reads a gap, for example SimpleVariance(; cvg = CoveragePolicy()) or ExpWeightedVariance()."))
+    if !(isnothing(h1) || E === eps || reads_active_mask(ve))
+        k = findfirst(h1 .& .!isfinite.(E))
+        if !isnothing(k)
+            throw(IsNonFiniteError("the variance estimator `ve` reads no gap, and asset $(k[2]) is alone in a level of a factor at observation $(t0 + k[1]) of the fit. The fit reproduces the return of such an asset, so its residual is zero by construction, and the variance reads it as a gap. Give the prior a `ve` that reads a gap, for example SimpleVariance(; cvg = CoveragePolicy()) or ExpWeightedVariance()."))
+        end
     end
     return E
 end
@@ -539,37 +538,46 @@ function leverage_one_variance_mask(h1::AbstractMatrix{Bool}, eps::MatNum, vs::M
     return mask
 end
 """
-    leverage_one_lagged_mask(h1::Nothing, V::MatNum, m0) -> Nothing
+    leverage_one_lagged_mask(h1::Nothing, V::MatNum, am::Option{<:AbstractMatrix{Bool}},
+                             m0::Option{<:AbstractVector{Bool}}, v0::Option{<:VecNum})
+        -> Nothing
     leverage_one_lagged_mask(h1::AbstractMatrix{Bool}, V::MatNum,
-                             m0::Option{<:AbstractVector{Bool}}) -> Option{<:BitMatrix}
+                             am::Option{<:AbstractMatrix{Bool}},
+                             m0::Option{<:AbstractVector{Bool}}, v0::Option{<:VecNum})
+        -> Option{<:BitMatrix}
 
-Return the assets that take their capitalisation weight at each observation, because their variance rests on no true residual.
+Return the assets that take their capitalisation weight at each observation, because they are or were alone and have no variance.
 
-The second pass of [`BlendedInverseVarianceWeights`](@ref) weighs observation `t` with the variance after observation `t - 1`. The variance series reads the residual of a Leverage-One Pair as a gap, so each finite variance rests on true residuals alone. An asset takes a mark at an observation where it is a Leverage-One Pair. It keeps the mark at the observations after that until it has a finite variance.
+The second pass of [`BlendedInverseVarianceWeights`](@ref) weighs observation `t` with the variance after observation `t - 1`. The variance series reads the residual of a Leverage-One Pair as a gap, so each finite variance rests on true residuals alone. An asset has a mark at an observation in two cases:
 
-The rule needs no knowledge of the variance estimator. It holds for a recursion, for a variance that expands and for each window. A [`WindowedVariance`](@ref) with a vector of indices as its window can read no true residual at all. Its variance is then never finite, so the mark never ends.
+  - It is a Leverage-One Pair there. It can have a finite variance of true residuals from before. Its level has no other weight at that observation, and with the mark the weights of the other assets do not depend on that variance.
+  - It was a Leverage-One Pair before, since its last listing, and it has no variance.
 
-An asset that is alone in its level now and had a sibling before has a finite variance of true residuals. It takes the mark too. Its level has no other weight at that observation, and with the mark the weights of the other assets do not depend on that variance.
+The history of the asset decides whether it was alone, and the variance estimator does not. Two estimators that give the asset no variance at an observation thus give it the same weight there. A [`WindowedVariance`](@ref) with a vector of indices as its window can read no true residual at all. Its variance is then never finite, so the mark never ends.
 
-An asset that lists beside a sibling has no mark and no variance. It keeps the share `1 - lambda` of its capitalisation weight.
+A delisting ends the history of an asset. An asset that lists again beside a sibling, with no variance, is as a new listing. An asset with no mark and no variance keeps the share `1 - lambda` of its capitalisation weight.
 
-The last row of the answer is the mark after the last observation. The carry fold of a [`CrossSectionalFactorPrior`](@ref) gives it to its next step as `m0`.
+The last row of the answer is the history after the last observation: whether the asset was a Leverage-One Pair since its last listing. The carry fold of a [`CrossSectionalFactorPrior`](@ref) gives it to its next step as `m0`.
 
 # Algorithm
 
  1. On a `nothing` mask, return `nothing`. Return `nothing` too when neither `h1` nor `m0` holds a mark, so a panel with no Leverage-One Pair pays for no row.
- 2. Write `m0` in row `1`, or no mark when `m0` is `nothing`.
- 3. For each observation `t`, add the marks of `h1` to row `t`. Then copy to row `t + 1` each mark of row `t` whose asset has no finite variance in row `t` of `V`.
+ 2. Start the history from `m0`, or from no mark when `m0` is `nothing`.
+ 3. For each observation `t`, mark the assets of the history that have no variance after observation `t - 1`, and those that `h1` marks. The variance is row `t - 1` of `V`, and `v0` at the first observation.
+ 4. Add the marks of `h1` at `t` to the history, and drop each asset that `am` states as inactive at `t`.
+ 5. Write the history after the last observation in the last row.
 
 # Arguments
 
   - `h1`: The leverage-one mask of [`CrossSectionalRegression`](@ref), `observations × assets`, or `nothing`.
   - `V`: The variance series of the residuals with a gap at each marked pair, `observations × assets`. Row `t` is the variance after observation `t`.
-  - `m0`: The mark of each asset before the first observation, or `nothing`.
+  - `am`: The active mask of the same observations, `observations × assets`, or `nothing` when every asset is active.
+  - `m0`: The history of each asset before the first observation, or `nothing`.
+  - `v0`: The variance of each asset before the first observation, or `nothing` when there is none.
 
 # Validation
 
-  - `size(h1) == size(V)`. Raises a `DimensionMismatch`.
+  - `size(h1) == size(V)`, and `size(am) == size(V)` when `am` is given. Raises a `DimensionMismatch`.
 
 # Returns
 
@@ -579,12 +587,13 @@ The last row of the answer is the mark after the last observation. The carry fol
 
 ```jldoctest
 julia> PortfolioOptimisers.leverage_one_lagged_mask(BitMatrix([1 0; 0 0; 0 1]),
-                                                    [NaN 0.4; NaN 0.3; 0.1 0.3], nothing)
+                                                    [NaN 0.4; 0.1 0.3; 0.1 0.3], nothing, nothing,
+                                                    nothing)
 4×2 BitMatrix:
  1  0
  1  0
+ 0  1
  1  1
- 0  0
 ```
 
 # Related
@@ -594,23 +603,32 @@ julia> PortfolioOptimisers.leverage_one_lagged_mask(BitMatrix([1 0; 0 0; 0 1]),
   - [`cs_weights_blend`](@ref)
   - [`cross_sectional_fold_regression`](@ref)
 """
-function leverage_one_lagged_mask(::Nothing, ::MatNum,
-                                  ::Option{<:AbstractVector{Bool}})::Nothing
+function leverage_one_lagged_mask(::Nothing, ::MatNum, ::Option{<:AbstractMatrix{Bool}},
+                                  ::Option{<:AbstractVector{Bool}},
+                                  ::Option{<:VecNum})::Nothing
     return nothing
 end
 function leverage_one_lagged_mask(h1::AbstractMatrix{Bool}, V::MatNum,
-                                  m0::Option{<:AbstractVector{Bool}})::Option{BitMatrix}
-    @argcheck(size(h1) == size(V),
-              DimensionMismatch("h1 ($(size(h1, 1))×$(size(h1, 2))) and V ($(size(V, 1))×$(size(V, 2))) must have the same size"))
+                                  am::Option{<:AbstractMatrix{Bool}},
+                                  m0::Option{<:AbstractVector{Bool}},
+                                  v0::Option{<:VecNum})::Option{BitMatrix}
+    @argcheck(size(h1) == size(V) == size(something(am, V)),
+              DimensionMismatch("h1 ($(size(h1, 1))×$(size(h1, 2))), V ($(size(V, 1))×$(size(V, 2))) and am ($(join(size(something(am, V)), "×"))) must have the same size"))
     if !any(h1) && !any(something(m0, false))
         return nothing
     end
-    marks = falses(size(h1, 1) + 1, size(h1, 2))
-    marks[1, :] .= something(m0, false)
-    for t in axes(h1, 1)
-        marks[t, :] .|= view(h1, t, :)
-        marks[t + 1, :] .= view(marks, t, :) .& .!isfinite.(view(V, t, :))
+    T, N = size(h1)
+    marks = falses(T + 1, N)
+    active = something(am, trues(T, N))
+    was = falses(N) .| something(m0, false)
+    known = falses(N) .| isfinite.(something(v0, NaN))
+    for t in 1:T
+        alone = view(h1, t, :)
+        marks[t, :] .= alone .| (was .& .!known)
+        was .= (was .| alone) .& view(active, t, :)
+        known .= isfinite.(view(V, t, :))
     end
+    marks[end, :] .= was
     return marks
 end
 """

@@ -149,13 +149,21 @@ end
         @test W1 ≈ share(W0) rtol = 1e-14
         # A mask with no mark keeps every bit.
         @test refine(alg, W0, eps, ve, mask; h1 = falses(T, N)) == plain
-        # The mark before the first observation holds until the first finite variance.
+        # An asset that was alone before the block has a mark at each row with no variance
+        # before it. The last row is the history, which a finite variance does not end.
         m0 = [true, true]
-        lagged = PO.leverage_one_lagged_mask
+        lagged(h1, V, m, v0 = nothing, am = nothing) = PO.leverage_one_lagged_mask(h1, V,
+                                                                                   am, m,
+                                                                                   v0)
         V = [NaN 0.1; 0.2 0.3]
-        @test lagged(falses(2, 2), V, m0) == [1 1; 1 0; 0 0]
-        @test lagged(BitMatrix([0 0; 0 1]), V, m0) == [1 1; 1 1; 0 0]
+        @test lagged(falses(2, 2), V, m0) == [1 1; 1 0; 1 1]
+        @test lagged(falses(2, 2), V, m0, [0.1, NaN]) == [0 1; 1 0; 1 1]
+        @test lagged(BitMatrix([0 0; 0 1]), V, m0) == [1 1; 1 1; 1 1]
         @test lagged(BitMatrix([0 0; 0 1]), fill(NaN, 2, 2), nothing) == [0 0; 0 1; 0 1]
+        # A delisting ends the history.
+        am = BitMatrix([0 1; 1 1])
+        @test lagged(falses(2, 2), fill(NaN, 2, 2), m0, nothing, am) == [1 1; 0 1; 0 1]
+        @test_throws DimensionMismatch lagged(falses(2, 2), V, m0, nothing, trues(1, 2))
         @test isnothing(lagged(nothing, ones(2, 2), nothing))
         # No mark in the block and none before it: no row to pay for, and a state of one type.
         for m in (nothing, falses(2))
@@ -238,6 +246,43 @@ end
         end
     end
 
+    @testset "Two variance estimators with no variance give one weight (#3165)" begin
+        # Asset 7 is alone at row 1 and never delisted. It has true residuals at rows 2 and 3 and
+        # no return at rows 4 to 7, and it is fitted again at row 8. A window of two rows has a
+        # variance after row 3 and none after row 7. An exponentially weighted variance that
+        # needs four residuals never has one. Neither has a variance at row 8, so each gives the
+        # asset its capitalisation weight there. The same history with a delisting at row 5 is
+        # that of a new listing, so each gives the share `1 - lambda`.
+        T, N = size(CSWS_EPS)
+        i = 7
+        mask, eps = copy(CSWS_MASK), copy(CSWS_EPS)
+        mask[:, i] .= true
+        mask[4:7, i] .= false
+        eps[1, i] = 0
+        eps[4:7, i] .= NaN
+        h1 = falses(T, N)
+        h1[1, i] = true
+        short = WindowedVariance(; ve = SimpleVariance(; cvg = CoveragePolicy()),
+                                 window = 2)
+        slow = ExpWeightedVariance(; decay = 0.9, min_obs = 4)
+        gaps = copy(eps)
+        gaps[1, i] = NaN
+        for (ve, first) in ((short, true), (slow, false))
+            v = PO.variance_series(ve, gaps)[:, i]
+            @test isfinite(v[3]) == first && isnan(v[7])
+        end
+        for ve in (short, slow), lambda in (0.0, 0.5, 1.0), listed in (true, false)
+            active = trues(T, N)
+            active[5, i] = listed
+            alg = BlendedInverseVarianceWeights(; lambda = lambda)
+            W0 = PO.cs_weights_initial(alg, CSWS_MCAP, mask)
+            g = W0[8, i] / sum(W0[8, :])
+            W1 = PO.cs_weights_refine(alg, W0, eps, ve, mask; h1 = h1, active_mask = active)
+            @test W1[8, i] ≈ (listed ? 1 : 1 - lambda) * g atol = 1e-15
+            @test sum(W1[8, :]) ≈ 1 rtol = 1e-13
+        end
+    end
+
     @testset "A mark ends with the variance that it marks (#3128)" begin
         # Asset 7 is a Leverage-One Pair at rows 4 and 5, and it is delisted at rows 6 and 7. The
         # variance reads the active mask, so it is `NaN` after the delisting.
@@ -288,8 +333,10 @@ end
         # 7, active with no residual at row 8, and fitted again at row 9. An estimator that keeps
         # the history has a variance after row 8 that rests on the true residuals of rows 1 to 3,
         # so row 9 reads it unless the asset is alone there. An estimator that drops the history
-        # has none. The return of the day of the delisting can be
-        # finite, and a feed can write zeros after it. No estimator reads such a residual.
+        # has none. The delisting ended the mark too, so the asset is as a new listing, and each
+        # of those estimators gives it the share `1 - lambda` of its capitalisation weight. The
+        # return of the day of the delisting can be finite, and a feed can write zeros after it.
+        # No estimator reads such a residual.
         T, N = size(CSWS_EPS)
         i, o = 7, setdiff(1:N, 7)
         mask, active = copy(CSWS_MASK), trues(T, N)

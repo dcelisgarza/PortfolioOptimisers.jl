@@ -259,7 +259,8 @@ capitalisation share of 2.66 % had a weight of 14.09 % one observation after a s
 `lambda = 0.5`. With a gap at each marked pair, each finite variance rests on true residuals.
 
 **The mark of the weights.** An asset has a mark at each observation where it is a Leverage-One Pair.
-It keeps the mark until the lagged variance is finite. This replaces the paragraphs on the start of a
+It also has one at each later observation where the lagged variance is not finite, until it is delisted.
+This replaces the paragraphs on the start of a
 mark, on its end, and on a window of indices in the amendment of 2026-12-25:
 
 - The mark starts at the first observation where the asset is alone, not one observation after. The
@@ -268,6 +269,13 @@ mark, on its end, and on a window of indices in the amendment of 2026-12-25:
   warm-up of the variance, at each `lambda`. The other choice ends the mark at the first true
   residual. The asset then has the share `1 - lambda` of its capitalisation weight, and at
   `lambda = 1` it has none.
+- The history of the asset states whether it was alone, and the estimator states only whether there is
+  a variance. Two estimators that give the asset no variance at an observation then give it one weight.
+  A rule that ends the mark at the first finite variance does not: a window can lose the variance
+  again, and its asset had another weight than under an estimator that never had one.
+- A delisting ends the history. With no variance, the asset is then as one that lists for the first
+  time, under each estimator. The amendment of 2026-12-25 kept the mark under an estimator that keeps
+  its history through a delisting, because its variance of zeros needed one. No such variance is left.
 - The rule reads the finite entries of the variance series and no window. A window of indices that
   reads no true residual gives no finite variance, so the asset keeps its capitalisation weight
   (#3166). No verb of a variance estimator states its rows.

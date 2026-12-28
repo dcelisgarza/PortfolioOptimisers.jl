@@ -130,7 +130,7 @@ commit = "b0bd54d7d67"
 "src/05_Moments/31_HigherMomentPartialFit.jl" = { long_sentence = 20, long_paragraph = 3, modal = 4, so_opener = 7, rationale = 6, history = 2, private_word = 4, bold_label = 2, summary_link = 2, words = 5343 }
 "src/05_Moments/32_CrossSectionalFactorModel/01_CrossSectionalRegression_a.jl" = { long_sentence = 83, long_paragraph = 3, modal = 10, so_opener = 10, history = 1, private_word = 1, filler = 2, bold_label = 1, summary_link = 3, summary_long = 6, words = 9007 }
 "src/05_Moments/32_CrossSectionalFactorModel/01_CrossSectionalRegression_b.jl" = { long_sentence = 1, modal = 2, words = 1239 }
-"src/05_Moments/32_CrossSectionalFactorModel/02_CrossSectionalWeights.jl" = { long_sentence = 7, modal = 4, so_opener = 1, filler = 1, words = 2807 }
+"src/05_Moments/32_CrossSectionalFactorModel/02_CrossSectionalWeights.jl" = { long_sentence = 7, modal = 4, so_opener = 1, filler = 1, words = 2851 }
 "src/05_Moments/32_CrossSectionalFactorModel/03_CrossSectionalFactorModel.jl" = { long_sentence = 12, long_paragraph = 2, so_opener = 5, bold_label = 1, field_prose_repeat = 1, words = 4903 }
 "src/05_Moments/32_CrossSectionalFactorModel/04_FactorExposures/01_Base_Descriptor.jl" = { long_sentence = 29, long_paragraph = 1, modal = 5, so_opener = 2, filler = 1, summary_link = 1, summary_long = 3, field_prose_repeat = 4, words = 4938 }
 "src/05_Moments/32_CrossSectionalFactorModel/04_FactorExposures/02_PanelFieldDescriptors.jl" = { long_sentence = 12, long_paragraph = 1, modal = 3, words = 3328 }
@@ -170,7 +170,7 @@ commit = "b0bd54d7d67"
 "src/05_Moments/32_CrossSectionalFactorModel/10_FactorModelSummary.jl" = { long_sentence = 14, rationale = 1, summary_long = 1, unknown_section = 2, words = 3350 }
 "src/05_Moments/32_CrossSectionalFactorModel/11_CrossSectionalIdiosyncraticDiagnostics.jl" = { long_sentence = 10, modal = 8, so_opener = 4, words = 3183 }
 "src/05_Moments/32_CrossSectionalFactorModel/12_CrossSectionalExposureIC.jl" = { long_sentence = 21, long_paragraph = 1, modal = 2, so_opener = 2, unknown_section = 1, words = 2809 }
-"src/05_Moments/32_CrossSectionalFactorModel/13_CrossSectionalFactorisation.jl" = { long_sentence = 19, modal = 1, so_opener = 2, words = 4657 }
+"src/05_Moments/32_CrossSectionalFactorModel/13_CrossSectionalFactorisation.jl" = { long_sentence = 19, modal = 1, so_opener = 2, words = 4762 }
 "src/05_Moments/33_CoverageUniverse.jl" = { long_sentence = 42, long_paragraph = 1, so_opener = 14, history = 2, private_word = 24, section_order = 1, words = 7156 }
 "src/05_Moments/34_PriceLevelExpectedReturns.jl" = { long_sentence = 23, long_paragraph = 7, so_opener = 7, notjust = 1, summary_link = 2, summary_long = 6, words = 5154 }
 "src/05_Moments/35_CompositePriceLevelStatistics.jl" = { long_sentence = 12, long_paragraph = 3, modal = 1, so_opener = 1, summary_link = 1, summary_long = 6, words = 2779 }
@@ -263,7 +263,7 @@ commit = "b0bd54d7d67"
 "src/10_Prior/12_PriorPartialFit_b.jl" = { long_sentence = 25, modal = 1, so_opener = 5, rationale = 1, words = 6447 }
 "src/10_Prior/13_PriorExpectedReturns.jl" = { long_sentence = 5, words = 3455 }
 "src/10_Prior/14_LowDimensionEnsemblePrior.jl" = { long_sentence = 2, so_opener = 1, endash = 1, summary_long = 1, words = 1205 }
-"src/10_Prior/15_CrossSectionalPriorFold_a.jl" = { long_sentence = 61, long_paragraph = 4, modal = 4, semicolon = 14, so_opener = 6, history = 1, private_word = 2, summary_link = 2, summary_long = 2, field_prose_repeat = 1, words = 7432 }
+"src/10_Prior/15_CrossSectionalPriorFold_a.jl" = { long_sentence = 61, long_paragraph = 4, modal = 4, semicolon = 14, so_opener = 6, history = 1, private_word = 2, summary_link = 2, summary_long = 2, field_prose_repeat = 1, words = 7425 }
 "src/10_Prior/15_CrossSectionalPriorFold_b.jl" = { long_sentence = 3, words = 435 }
 "src/10_Prior/16_CrossSectionalForecastHistoryCarry.jl" = { long_sentence = 36, so_opener = 3, private_word = 2, words = 5439 }
 "src/10_Prior/17_CrossSectionalCalibrationRules.jl" = { long_sentence = 34, long_paragraph = 2, modal = 1, so_opener = 6, private_word = 4, filler = 2, summary_link = 4, summary_long = 7, words = 5940 }

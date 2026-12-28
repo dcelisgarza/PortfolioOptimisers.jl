@@ -306,8 +306,8 @@ end
                 @test near(x.pr, b; tol = 1e-11)
                 @test isnothing(b.rr.csr.h1) == !leverage
                 @test isa(x.pe.cache.mark1, leverage ? BitVector : Nothing)
-                # Asset 1 never has a variance, and asset 2 has one before its first mark.
-                @test !leverage || findall(x.pe.cache.mark1) == [1]
+                # The history of asset 1 starts at the first row, and that of asset 2 at row 61.
+                @test !leverage || findall(x.pe.cache.mark1) == (k == 1 ? [1] : [1, 2])
                 @test totals_one(b.rr) && totals_one(x.pr.rr)
                 if iszero(lambda)
                     # The blend is then the capitalisation weights, so its fit is theirs.
@@ -400,7 +400,7 @@ end
         available = SimpleVariance(; cvg = CoveragePolicy())
         window = WindowedVariance(; ve = available, window = collect(1:60))
         # A window of indices needs each of its rows at the first step.
-        steps(ve) = (0, (ve === window ? () : (40,))..., 69, 70, 71, 72, 76, 77, T)
+        steps(ve) = (0, (ve === window ? () : (60,))..., 69, 70, 71, 72, 76, 77, T)
         g = mcap[1, :] .^ 0.5
         g ./= sum(g)
         for ve in (ewv, rav, available, window),
@@ -449,8 +449,9 @@ end
         # on with the history, so the variance after row 90 is the zero of the rows before the
         # delisting. The return of row 80 is that of a delisting, or a feed writes zeros at each
         # inactive row. No variance reads them, so the variance keeps its mark: the forecast fit
-        # and the metric accept the zero. The variance of the blend has no true residual at all,
-        # so the asset keeps its capitalisation weight.
+        # and the metric accept the zero. The variance of the blend has no true residual at all.
+        # The delisting ended the history of the asset, so it is as a new listing at row 90: it
+        # has the share `1 - lambda` of its capitalisation weight.
         T, n = 110, 12
         rng = StableRNG(3121)
         lvl = repeat(permutedims([a == 1 ? "A" : (a <= 3 ? "B" : "C") for a in 1:n]), T)
@@ -515,10 +516,10 @@ end
                         @test isnan(po.cs_diagnostic_weights(metric, rr)[89, 1])
                         @test isnan(po.idio_diagnostic_data(rr)[2][89, 1])
                     elseif e[k + 1] > 90
-                        # Asset 3 has the exposure of the level too, so the marked asset is not
-                        # alone, and its weight matters.
+                        # Asset 3 has the exposure of the level too, so asset 1 is not alone,
+                        # and its weight matters.
                         @test !rr.csr.h1[90, 1]
-                        @test rr.rw[90, 1] ≈ g[90, 1] rtol = 1e-12
+                        @test rr.rw[90, 1] ≈ (1 - lambda) * g[90, 1] rtol = 1e-12
                     end
                 end
             end
