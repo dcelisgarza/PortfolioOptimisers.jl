@@ -60,7 +60,7 @@ The method that Julia selects is the algorithm.
  1. `groups` holds codes: check them, and take them. The codes of the caller take the place of the Panel Field, as an `active_mask` keyword takes the place of the mask of the panel.
  2. `groups` holds resolved Known Groups: check the shape of their codes, and return them. A caller that fits a part of a panel reads the labels over the whole panel, and gives them in this form with their names.
  3. `group` names a Panel Field, and `pnl` is an Asset Panel: look the field up with [`panel_field`](@ref), and take its codes with [`panel_group_codes`](@ref). The names are its levels.
- 4. `group` names a Panel Field, and the call has no panel and no codes: throw an `ArgumentError`.
+ 4. `group` names a Panel Field, and the estimator got no panel and no codes: throw an `ArgumentError`. This is also the case of a `BlockDiagonalCovariance` in a [`Covariance`](@ref) or a [`GeneralCovariance`](@ref), which give no panel to the estimator that they hold.
  5. Neither is given: return `nothing`.
 
 # Arguments
@@ -112,7 +112,7 @@ function known_groups(group::AbstractString, ::Nothing, pnl::AssetPanel,
 end
 function known_groups(group::AbstractString, ::Nothing, ::Nothing,
                       ::Option{<:AbstractMatrix{<:Bool}}, ::Integer, ::Integer)
-    return throw(ArgumentError("the Known Groups are the labels of the Panel Field \"$group\", and the call holds no Asset Panel. Call `cov(ce, X, pnl)`, or give the codes of the groups with `cov(ce, X; groups)`."))
+    return throw(ArgumentError("the Known Groups are the labels of the Panel Field \"$group\", and the `BlockDiagonalCovariance` got no Asset Panel. A call with the returns alone gives none. An estimator that fits the covered assets alone, such as a `Covariance`, gives none to the estimator that it holds, also when its own call has a panel. Give the codes of the groups with the keyword `groups`, which works in each case, or call `cov(ce, X, pnl)` of the `BlockDiagonalCovariance` itself."))
 end
 function known_groups(::Nothing, ::Nothing, ::Any, ::Option{<:AbstractMatrix{<:Bool}},
                       ::Integer, ::Integer)

@@ -152,7 +152,8 @@ end
                     rows::VecInt, min_obs) -> Tuple
     refit_estimator(ce::WindowedCovariance, rows::VecInt, min_obs) -> Tuple
     refit_estimator(ce::Union{PortfolioOptimisersCovariance, CorrelationCovariance,
-                              GeodesicShrinkageCovariance, ThresholdedCovariance},
+                              GeodesicShrinkageCovariance, ThresholdedCovariance,
+                              GraphicalLassoCovariance},
                     rows::VecInt, min_obs) -> Tuple
 
 Return the covariance estimator that a refit runs, and the observations that it selects from.
@@ -206,8 +207,9 @@ function refit_estimator(ce::WindowedCovariance, rows::VecInt,
     return rebuild_struct(ce, (; ce = inner, window = nothing)), rows
 end
 function refit_estimator(ce::Union{PortfolioOptimisersCovariance, CorrelationCovariance,
-                                   GeodesicShrinkageCovariance, ThresholdedCovariance},
-                         rows::VecInt, min_obs::Option{<:AbstractCountOrFraction})
+                                   GeodesicShrinkageCovariance, ThresholdedCovariance,
+                                   GraphicalLassoCovariance}, rows::VecInt,
+                         min_obs::Option{<:AbstractCountOrFraction})
     inner, rows = refit_estimator(ce.ce, rows, min_obs)
     return inner === ce.ce ? ce : rebuild_struct(ce, (; ce = inner)), rows
 end
@@ -1216,7 +1218,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Return the correlation matrix of a fit of a covariance estimator, or a matrix of `NaN` when the fit fails.
 
-A fit on few observations can fail. A robust scatter refuses too few rows with a `DomainError`, and rows on a line with a [`SingularFitError`](@ref). A fit that warns, as a fixed point that does not converge does, returns its last iterate. That matrix need not be a fit of the rows. The function reads the warning and does not pass it on.
+A fit on few observations can fail. A robust scatter refuses too few rows with a `DomainError`, and rows on a line with a [`SingularFitError`](@ref). A fit that warns, as a fixed point that does not converge does, returns its last iterate. That matrix need not be a fit of the rows. The function reads the warning and does not pass it on. The call names no `dims`, so `ce` can be an estimator whose `cov` takes the matrix alone.
 
 # Arguments
 
@@ -1237,7 +1239,7 @@ A fit on few observations can fail. A robust scatter refuses too few rows with a
 function refit_correlation(ce::StatsBase.CovarianceEstimator, X::MatNum; kwargs...)
     lg = WarnFlagLogger(Base.CoreLogging.current_logger(), Ref(false))
     C = try
-        Base.CoreLogging.with_logger(() -> Statistics.cov(ce, X; dims = 1, kwargs...), lg)
+        Base.CoreLogging.with_logger(() -> Statistics.cov(ce, X; kwargs...), lg)
     catch err
         if !(err isa DomainError || err isa SingularFitError)
             rethrow()
@@ -1309,6 +1311,7 @@ The keywords of the calls are those of [`ImpliedVolatility`](@ref), `iv` and `iv
 
 # Related
 
+  - [`dims_oriented_keywords`](@ref)
   - [`refit_keywords`](@ref)
 """
 function asset_keywords(dims::Int; kwargs...)

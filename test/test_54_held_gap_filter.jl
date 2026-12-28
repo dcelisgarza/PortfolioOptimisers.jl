@@ -60,6 +60,18 @@ w_keep = w_full[keep]
 # The same portfolio, but holding the asset the prior could not estimate.
 w_held = [0.3, 0.2, 0.1, 0.3, 0.1]
 
+# The prior that states the moments of asset 2 and leaves a gap in its scenarios, and the same
+# prior with a zero at each gap. `w_out` holds no asset with a gap.
+prg = let Xg = copy(pr.X)
+    Xg[1:30, 2] .= NaN
+    LowOrderPrior(; X = Xg, mu = pr.mu, sigma = pr.sigma)
+end
+prz = let Xz = copy(pr.X)
+    Xz[1:30, 2] .= 0
+    LowOrderPrior(; X = Xz, mu = pr.mu, sigma = pr.sigma)
+end
+w_out = [0.5, 0.0, 0.0, 0.35, 0.15]
+
 @testset "filter_held_gaps: the window is cleaned once, and only a held pair is named" begin
     Y = [0.01 0.02 0.03
          0.04 NaN 0.06
@@ -448,6 +460,137 @@ end
         @test isapprox(rh, expected_risk(r, w_held[keep], prk))
         # And a refusal under `strict`.
         @test_throws ArgumentError expected_risk(r, w_held, prn; strict = true)
+        # A gap of the scenarios at a priced asset reads as a gap of a `ReturnsResult` (#3116):
+        # one warning that names the asset, a contribution of zero, a refusal under `strict`.
+        rg = @test_logs (:warn, r"Assets \[2\] carry") expected_risk(r, w_full, prg)
+        @test isequal(rg, expected_risk(r, w_full, prz))
+        @test_throws ArgumentError expected_risk(r, w_full, prg; strict = true)
+        # A gap that no weight holds is silent.
+        rs = @test_logs min_level=Logging.Warn expected_risk(r, w_out, prg; strict = true)
+        @test isequal(rs, expected_risk(r, w_out, prz))
+    end
+end
+
+# The scenarios of a prior read a gap as the returns of a `ReturnsResult` do (#3116).
+@testset "A value-level verb of a prior filters the gaps of its scenarios once" begin
+    @testset "The scan of each form of a matrix finds a gap at each entry" begin
+        A = randn(StableRNG(31), 4, 3)
+        forms = [identity, transpose, adjoint, M -> view(M, 2:4, :),
+                 M -> view(M, :, [3, 1]), M -> view(M, [1, 4], :),
+                 M -> view(transpose(M), :, [2, 1]), M -> transpose(view(M, :, [3, 1])),
+                 M -> transpose(view(M, [1, 4], :))]
+        for f in forms
+            @test @inferred(PO.all_finite(f(A)))
+            for i in eachindex(A), v in (NaN, Inf, -Inf)
+                B = copy(A)
+                B[i] = v
+                @test PO.all_finite(f(B)) == all(isfinite, f(B))
+            end
+            # The scan makes no copy of the data.
+            @test PO.filter_held_gaps(ones(size(f(A), 2)), f(A), true) == f(A)
+        end
+        @test PO.all_finite(zeros(0, 3)) && PO.all_finite(zeros(3, 0))
+        @test PO.all_finite([1 2; 3 4]) && !PO.all_finite(Any[1.0 NaN] .+ 0.0)
+    end
+    @testset "The reduction keeps a finite prior, and copies nothing" begin
+        @test PO.filter_held_gaps(w_full, pr, true) === pr
+        @test PO.filter_held_gaps(w_full, rd, true) === rd
+        ho = prior(HighOrderPriorEstimator(), rd)
+        @test PO.filter_held_gaps(w_full, ho, true) === ho
+        _, p, _, _ = PO.investable_reduction(ho, w_full, nothing, true)
+        @test p === ho
+        # The filter leaves the matrix of the caller as it is.
+        _, p, w, _ = @test_logs((:warn, r"Assets \[2\] carry"),
+                                PO.investable_reduction(prg, w_full, nothing, false))
+        @test p.X == prz.X && w === w_full
+        @test p.mu === prg.mu && p.sigma === prg.sigma
+        @test count(isnan, prg.X) == 30
+        # A high order prior filters the low order prior that it holds.
+        hg = PO.forward_prior(ho; pr = prg)
+        _, p, _, _ = @test_logs((:warn, r"Assets \[2\] carry"),
+                                PO.investable_reduction(hg, w_full, nothing, false))
+        @test p.X == prz.X && p.kt === ho.kt && p.sk === ho.sk
+        cvar = ConditionalValueatRisk()
+        @test @test_logs((:warn, r"Assets \[2\] carry"), expected_risk(cvar, w_full, hg)) ==
+              expected_risk(cvar, w_full, prz)
+        @test_throws ArgumentError expected_risk(cvar, w_full, hg; strict = true)
+    end
+    @testset "The message names the positions of the caller, not those of the view" begin
+        # Asset 3 is not investable, and assets 2 and 4 hold a gap.
+        prm = nan_prior(prg, k)
+        prm.X[1:10, 4] .= NaN
+        zk = copy(prz.X)
+        zk[1:10, 4] .= 0
+        prmz = LowOrderPrior(; X = zk[:, keep], mu = pr.mu[keep],
+                             sigma = pr.sigma[keep, keep])
+        cvar = ConditionalValueatRisk()
+        rk = @test_logs((:warn, r"Assets \[2, 4\] carry"), expected_risk(cvar, w_full, prm))
+        @test isapprox(rk, expected_risk(cvar, w_keep, prmz))
+        rc = @test_logs((:warn, r"Assets \[2, 4\] carry"),
+                        risk_contribution(cvar, w_full, prm))
+        @test isapprox(rc[keep], risk_contribution(cvar, w_keep, prmz))
+        @test iszero(rc[k])
+        @test_throws ArgumentError risk_contribution(cvar, w_full, prm; strict = true)
+        # A verb of a result views the prior at the mask of the result, where asset 4 is
+        # the third asset. The message keeps the position of the caller. The constructor
+        # takes the weights of the investable assets, and expands them.
+        res_on(w, m) = NaiveOptimisationResult(; pr = isnothing(m) ? pr : prk, wb = nothing,
+                                               retcode = OptimisationSuccess(), w = w,
+                                               imsk = m, fb = nothing)
+        res = res_on(w_keep, imsk)
+        Xv = copy(pr.X)
+        Xv[1:10, 4] .= NaN
+        prv = LowOrderPrior(; X = Xv, mu = pr.mu, sigma = pr.sigma)
+        rk = @test_logs((:warn, r"Assets \[4\] carry"), expected_risk(cvar, res, prv))
+        @test rk == expected_risk(cvar, w_keep, replace(Xv, NaN => 0.0)[:, keep])
+        err = try
+            expected_risk(cvar, res, prv; strict = true)
+        catch e
+            e
+        end
+        @test err isa ArgumentError && occursin("Assets [4] carry", err.msg)
+        # Without a mask, the view moves no asset.
+        @test_logs((:warn, r"Assets \[4\] carry"),
+                   expected_risk(cvar, res_on(w_full, nothing), prv))
+        # An asset that the prior of the caller leaves out takes the same position.
+        @test_logs((:warn, r"Assets \[4\] are not investable"),
+                   expected_risk(cvar, res, nan_prior(pr, 4)))
+        # A result that holds no prior has nothing to reduce. A measure that reads the weights
+        # alone answers, and one that reads a series refuses by its own message.
+        bare = NaiveOptimisationResult(; pr = nothing, wb = nothing,
+                                       retcode = OptimisationSuccess(), w = w_full,
+                                       fb = nothing)
+        rv = Variance(; sigma = pr.sigma)
+        @test expected_risk(rv, bare) == rv(w_full)
+        @test_throws IsNothingError expected_risk(cvar, bare)
+    end
+    @testset "Each verb gives one message, and the answer of the filtered scenarios" begin
+        cvar = ConditionalValueatRisk()
+        lret = LogarithmicReturn()
+        aret = ArithmeticReturn()
+        fees = Fees(; l = 0.001)
+        W = [w_full, w_out]
+        verbs = [(p; kw...) -> expected_risk(cvar, w_full, p, fees; kw...),
+                 (p; kw...) -> expected_risk(cvar, W, p; kw...),
+                 (p; kw...) -> expected_risk([cvar, Variance()], w_full, p; kw...),
+                 (p; kw...) -> expected_risk(cvar, repeat(w_full', T), p; kw...),
+                 (p; kw...) -> risk_contribution(cvar, w_full, p; kw...),
+                 (p; kw...) -> PO.risk_gradient(cvar, w_full, p; kw...),
+                 (p; kw...) -> expected_return(lret, w_full, p; kw...),
+                 (p; kw...) -> expected_return(aret, W, p; kw...),
+                 (p; kw...) -> expected_return(lret, W, p; kw...),
+                 (p; kw...) -> expected_ratio(cvar, lret, w_full, p; kw...),
+                 (p; kw...) -> [expected_risk_ret_ratio(cvar, lret, w_full, p; kw...)...],
+                 (p; kw...) -> expected_sric(cvar, lret, w_full, p; kw...),
+                 (p; kw...) -> [expected_risk_ret_sric(cvar, lret, w_full, p; kw...)...]]
+        for (i, f) in enumerate(verbs)
+            @testset "verb $(i)" begin
+                a = @test_logs (:warn, r"Assets \[2\] carry") f(prg)
+                b = @test_logs min_level=Logging.Warn f(prz)
+                @test isequal(a, b)
+                @test_throws ArgumentError f(prg; strict = true)
+            end
+        end
     end
 end
 
@@ -1187,6 +1330,13 @@ end
     @test PO.plain_graph_reader(ClustersEstimator())
     @test !PO.plain_graph_reader(ClustersEstimator(; ce = cvg_ce))
     @test !PO.plain_graph_reader(ClustersEstimator(; ce = ExpWeightedCovariance()))
+    # A window reads no cell, so its `ce` decides. The direct call then reads the gap.
+    win_ce = WindowedCovariance(; ce = cvg_ce, window = size(X3, 1))
+    @test !PO.plain_graph_reader(ClustersEstimator(; ce = win_ce))
+    @test PO.plain_graph_reader(ClustersEstimator(; ce = WindowedCovariance()))
+    @test isa(clusterise(ClustersEstimator(; ce = win_ce), pr3; rd = rd3),
+              PO.AbstractClusteringResult)
+    @test isapprox(cor(win_ce, X3), cor(cvg_ce, X3); nans = true, rtol = 1e-10)
     @test !PO.plain_graph_reader(ClustersEstimator(; de = FeatureDistance()))
     @test PO.plain_graph_reader(NetworkClustersEstimator())
     @test !PO.plain_graph_reader(SemiDefinitePhylogenyEstimator(;
@@ -2003,7 +2153,7 @@ end
 
     # `nothing` DERIVES `1 - min_coverage` where a floor is stated, and keeps its original
     # meaning where none is.
-    @test PO.resolve_fill_limit(nothing, 0.1) == 0.9
+    @test PO.resolve_fill_limit(nothing, 0.1) ≈ 0.9
     @test isnothing(PO.resolve_fill_limit(nothing, nothing))
     @test PO.resolve_fill_limit(0.5, nothing) == 0.5
     @test PO.resolve_fill_limit(0.9, 0.1) == 0.9
@@ -2058,4 +2208,85 @@ end
     @test_throws ArgumentError prior(pe0, Xmix, nothing, pnl_mix; strict = true)
     # A fold with nothing to fill is silent under `strict` too.
     @test_logs prior(pe_p, X0, nothing, pnl_full; strict = true)
+end
+
+@testset "A coverage share and a fill limit are exact at the floor" begin
+    # `1 - 0.8` rounds to a number below `0.2`, and `6 / 10` in `Float64` is below `0.6f0`. A
+    # threshold that a caller states with two decimals keeps the count of observations that it
+    # names, and one observation less is past it.
+    lit(::Type{BigFloat}, c) = parse(BigFloat, "0." * lpad(c, 2, '0'))
+    lit(::Type{Rational{Int}}, c) = c // 100
+    lit(::Type{T}, c) where {T <: AbstractFloat} = T(c / 100)
+    Ts = (Float32, Float64, BigFloat, Rational{Int})
+    admitted(f, k) = PO.admits(DecayCoverage(), PO.count_share(k, 100, f), true, 0, f)
+    invented(l, k) = PO.count_share(k, 100, l) > l
+    function accepted(l, f)
+        try
+            return PO.resolve_fill_limit(l, f) === l
+        catch e
+            isa(e, DomainError) || rethrow()
+            return false
+        end
+    end
+    for F in Ts
+        @test all(c -> admitted(lit(F, c), c) && !admitted(lit(F, c), c - 1), 1:99)
+        derived(c) = PO.resolve_fill_limit(nothing, lit(F, c))
+        @test all(c -> !invented(derived(c), 100 - c) && invented(derived(c), 101 - c),
+                  1:99)
+        for L in Ts
+            @test all(c -> accepted(lit(L, 100 - c), lit(F, c)), 1:99)
+            @test !any(c -> accepted(lit(L, 101 - c), lit(F, c)), 2:99)
+        end
+    end
+    @test PO.resolve_fill_limit(nothing, 0) == 1
+    @test PO.resolve_fill_limit(nothing, 1) == 0
+    @test PO.count_share(6, 10, 0.6f0) === 0.6f0
+    @test PO.count_share(6, 10, 0.6) === 0.6
+    # The binding floor of two arms keeps its own type.
+    @test PO.coverage_floor(0.6f0, 0.6) === 0.6f0
+    @test PO.coverage_floor(0.6, 0.6f0) === 0.6f0
+    @test PO.coverage_floor(0.4f0, 0.6) === 0.6
+    @test PO.coverage_floor(0.6, 0.4f0) === 0.6
+
+    # At the fit: ten rows, and the last asset lists at row `11 - k`, so it has `k` rows.
+    n = 10
+    X = randn(StableRNG(3_143), n, 3) ./ 100
+    function late(k)
+        A = copy(X)
+        A[1:(n - k), 3] .= NaN
+        msk = trues(n, 3)
+        msk[1:(n - k), 3] .= false
+        return A, window_panel(msk, n)
+    end
+    function fit(k, me_floor, ce_floor = me_floor; kw...)
+        A, pnl = late(k)
+        me = SimpleExpectedReturns(; cvg = CoveragePolicy(; min_coverage = me_floor))
+        ce = Covariance(; cvg = CoveragePolicy(; min_coverage = ce_floor))
+        return prior(EmpiricalPrior(; me = me, ce = ce, kw...), A, nothing, pnl)
+    end
+    for floor in (0.8, 0.6f0, 0.8f0, big"0.8")
+        k = round(Int, 10 * floor)
+        # At the floor the asset is admitted, and the fill gives no message. With a row less it
+        # is not admitted.
+        pr = @test_logs fit(k, floor)
+        @test isnothing(PO.investable_mask(pr))
+        @test PO.investable_mask(@test_logs fit(k - 1, floor)) == [true, true, false]
+    end
+    # Two arms that state one floor in two types.
+    @test isnothing(PO.investable_mask(@test_logs fit(6, 0.6f0, 0.6)))
+    # A limit equal to the complement of the floor is accepted, and a looser one is refused.
+    @test isnothing(PO.investable_mask(@test_logs fit(8, 0.8; fill_limit = 0.2)))
+    @test_throws DomainError fit(8, 0.8; fill_limit = 0.21)
+    # A tighter limit is silent at its own share, and warns one row past it.
+    @test_logs fit(7, 0.5; fill_limit = 0.3f0)
+    @test_logs (:warn, r"Assets \[3\]") fit(6, 0.5; fill_limit = 0.3f0)
+
+    # The variance of one series reads the same rule, with and without observation weights.
+    # Exponential weights have no bias correction.
+    for w in (nothing, eweights(n, 0.1))
+        ve = SimpleVariance(; w = w, corrected = false,
+                            cvg = CoveragePolicy(; min_coverage = 0.6f0))
+        @test isfinite(var(ve, late(6)[1][:, 3]))
+        @test isnan(var(ve, late(5)[1][:, 3]))
+    end
 end

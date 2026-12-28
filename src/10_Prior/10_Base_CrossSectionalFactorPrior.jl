@@ -47,6 +47,46 @@ function cross_sectional_prior_pairs(x::Dict_VecPair, sym::Sym_Str)
     return pr
 end
 """
+    string_key_pairs(x::AbstractVector{<:Pair{String}}) -> x
+    string_key_pairs(x::Dict_VecPair) -> Vector{<:Pair{String}}
+
+Return the Pairs of a vector or a dictionary as a vector of Pairs with `String` keys.
+
+A vector whose keys are already `String` is returned itself, not a copy. A rebuild of a [`CrossSectionalFactorPrior`](@ref) through its keyword constructor thus holds the vectors it was built from, and allocates nothing for them. Any other vector, and every dictionary, is collected into a new vector in its order of iteration. The fields of the prior are read by position, so a dictionary cannot be held as it is.
+
+# Arguments
+
+  - `x`: The Pairs or the dictionary.
+
+# Returns
+
+  - `pr::AbstractVector{<:Pair{String}}`: `x` itself, or the collected Pairs.
+
+# Examples
+
+```jldoctest
+julia> x = ["style" => "industry"];
+
+julia> PortfolioOptimisers.string_key_pairs(x) === x
+true
+
+julia> PortfolioOptimisers.string_key_pairs([:style => "industry"])
+1-element Vector{Pair{String, String}}:
+ "style" => "industry"
+```
+
+# Related
+
+  - [`cross_sectional_prior_pairs`](@ref)
+  - [`Dict_VecPair`](@ref)
+"""
+function string_key_pairs(x::AbstractVector{<:Pair{String}})
+    return x
+end
+function string_key_pairs(x::Dict_VecPair)
+    return [String(first(p)) => last(p) for p in x]
+end
+"""
 $(DocStringExtensions.TYPEDSIGNATURES)
 
 Return the returns data that the Exposure Estimators of a Cross-Sectional Factor Prior are fitted on.
@@ -946,55 +986,6 @@ function PairwiseCompletion(; minobs::Real_CountFraction = CountOf(30))
     return PairwiseCompletion(minobs)
 end
 """
-$(DocStringExtensions.TYPEDSIGNATURES)
-
-Return the average of the finite entries of one observation of a matrix.
-
-The one caller is [`cross_sectional_standardised_residuals`](@ref), which writes the average into each active cell that it cannot standardise. An observation with no finite entry gives zero, which is the mean of a standardised series.
-
-# Mathematical definition
-
-```math
-\\begin{align}
-\\bar{z}_{t} &= \\begin{cases}
-    \\dfrac{1}{n_{t}} \\sum_{i \\in \\mathcal{F}_{t}} z_{ti} & n_{t} > 0\\,, \\\\
-    0 & n_{t} = 0\\,.
-\\end{cases}
-\\end{align}
-```
-
-Where:
-
-  - $(math_dict[:zbar_t_idio])
-  - $(math_dict[:z_ti_idio])
-  - $(math_dict[:F_t_idio])
-  - $(math_dict[:n_t_idio])
-
-# Arguments
-
-  - `S`: The matrix, `observations × assets`.
-  - `t`: The observation.
-
-# Returns
-
-  - `avg::Real`: The average of the finite entries of observation `t`, or zero.
-
-# Related
-
-  - [`cross_sectional_standardised_residuals`](@ref)
-"""
-function cross_sectional_finite_mean(S::MatNum, t::Integer)
-    num = zero(eltype(S))
-    cnt = 0
-    for i in axes(S, 2)
-        if isfinite(S[t, i])
-            num += S[t, i]
-            cnt += 1
-        end
-    end
-    return iszero(cnt) ? zero(eltype(S)) : num / cnt
-end
-"""
 $(DocStringExtensions.TYPEDEF)
 
 Abstract supertype for the Leverage-One Mask rules of a [`CrossSectionalFactorPrior`](@ref).
@@ -1033,7 +1024,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Read the residual of a Leverage-One Pair as a gap in the standardised idiosyncratic returns.
 
-This is the default Leverage-One Mask of a [`CrossSectionalFactorPrior`](@ref). The residual of a marked pair is not an observation of its idiosyncratic return, so the prior writes `NaN` over it with [`leverage_one_nan`](@ref) before the standardisation. The scenarios then give the pair the average standardised return of its observation, and the idiosyncratic correlation leaves the pair out, as every other reader of a marked pair does. The rule does not depend on the history of the variance of the pair.
+This is the default Leverage-One Mask of a [`CrossSectionalFactorPrior`](@ref). The residual of a marked pair is not an observation of its idiosyncratic return, so the prior writes `NaN` over it with [`leverage_one_nan`](@ref) before the standardisation. The rule `residual_fill` of the prior then states the residual of the pair in the scenarios. The idiosyncratic correlation leaves the pair out, as every other reader of a marked pair does. The rule does not depend on the history of the variance of the pair.
 
 # Related
 
@@ -1047,7 +1038,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Read the residual of a Leverage-One Pair as it stands.
 
-The prior standardises the zero residual of a marked pair by its variance. Where the variance is positive, which happens when the asset had a sibling in its level before, the standardised return is zero, and the scenarios and the idiosyncratic correlation read it as data. Where the variance is zero, the ratio is not finite, and the pair takes the average standardised return of its observation. This is the form of the oracle that the library is measured against. It stays one keyword away.
+The prior standardises the zero residual of a marked pair by its variance. Where the variance is positive, which happens when the asset had a sibling in its level before, the standardised return is zero, and the scenarios and the idiosyncratic correlation read it as data. Where the variance is zero, the ratio is not finite, and the rule `residual_fill` of the prior states the residual of the pair. This is the form of the oracle that the library is measured against. It stays one keyword away.
 
 # Related
 
@@ -1221,15 +1212,141 @@ function unfitted_factor_returns(::UnmaskedUnfittedReturn, ::Option{<:AbstractMa
     return f
 end
 """
-$(DocStringExtensions.TYPEDSIGNATURES)
+$(DocStringExtensions.TYPEDEF)
+
+Abstract supertype for the rules that state a missing standardised residual of a Cross-Sectional Factor Prior.
+
+A scenario of the prior adds two parts. The factor part is the factor return of its observation through the latest loadings. The idiosyncratic part is the standardised residual of the same observation, scaled by the latest idiosyncratic volatility. An investable asset can have no standardised residual at an observation. The asset is not listed there, its return is missing, its variance is in its warm-up, or the pair is a Leverage-One Pair. The factor part is known there, and a rule of this family states the residual, which makes each scenario of an investable asset finite.
+
+The idiosyncratic correlation reads the residuals with no fill, so a rule changes the scenarios alone.
+
+# Interfaces
+
+A rule is a marker for dispatch, and it holds no data. The prior holds it in its `residual_fill` field. To implement a new rule, subtype `AbstractResidualFillRule` and implement the following method:
+
+## `residual_fill_value`
+
+  - `residual_fill_value(rule::MyResidualFillRule, S::MatNum, t::Integer) -> Number`: The value that each asset with no finite standardised residual takes at observation `t`. The batch fit gives every observation in `S`, and the carry fold gives the new observations alone. The method must thus read row `t` alone.
+
+### Arguments
+
+  - `rule`: The concrete subtype instance.
+  - `S`: The standardised idiosyncratic returns before the fill of row `t`, `observations × assets`. A cell with no residual is `NaN`.
+  - `t`: The observation.
+
+### Returns
+
+  - `z::Number`: The standardised residual, a finite number.
+
+# Related
+
+  - [`MeanResidualFill`](@ref)
+  - [`ZeroResidualFill`](@ref)
+  - [`residual_fill_value`](@ref)
+  - [`cross_sectional_standardised_residuals`](@ref)
+  - [`CrossSectionalFactorPrior`](@ref)
+  - [`AbstractAlgorithm`](@ref)
+"""
+abstract type AbstractResidualFillRule <: AbstractAlgorithm end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+State a missing standardised residual as the average standardised residual of the other assets at the same observation.
+
+This is the default rule of a [`CrossSectionalFactorPrior`](@ref). The scenario of the asset then carries the idiosyncratic move that the assets of the observation share. An observation at which no asset has a residual gives zero, which is the mean of a standardised series.
+
+# Related
+
+  - [`AbstractResidualFillRule`](@ref)
+  - [`ZeroResidualFill`](@ref)
+"""
+struct MeanResidualFill <: AbstractResidualFillRule end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+State a missing standardised residual as zero.
+
+The scenario of the asset is then its factor part alone, and it carries no idiosyncratic move.
+
+# Related
+
+  - [`AbstractResidualFillRule`](@ref)
+  - [`MeanResidualFill`](@ref)
+"""
+struct ZeroResidualFill <: AbstractResidualFillRule end
+"""
+    residual_fill_value(rule::MeanResidualFill, S::MatNum, t::Integer) -> Number
+    residual_fill_value(rule::ZeroResidualFill, S::MatNum, t::Integer) -> Number
+
+Return the value that a missing standardised residual takes at one observation, under the rule of a Cross-Sectional Factor Prior.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+\\phi_{t} &= \\begin{cases}
+    \\bar{z}_{t} & \\text{under } \\texttt{MeanResidualFill}\\,, \\\\
+    0 & \\text{under } \\texttt{ZeroResidualFill}\\,,
+\\end{cases} \\\\
+\\bar{z}_{t} &= \\begin{cases}
+    \\dfrac{1}{n_{t}} \\sum_{i \\in \\mathcal{F}_{t}} z_{ti} & n_{t} > 0\\,, \\\\
+    0 & n_{t} = 0\\,.
+\\end{cases}
+\\end{align}
+```
+
+Where:
+
+  - $(math_dict[:phi_t_idio])
+  - $(math_dict[:zbar_t_idio])
+  - $(math_dict[:z_ti_idio])
+  - $(math_dict[:F_t_idio])
+  - $(math_dict[:n_t_idio])
+
+# Arguments
+
+  - `rule`: The rule of the prior for a missing standardised residual.
+  - `S`: The standardised idiosyncratic returns before the fill of row `t`, `observations × assets`.
+  - `t`: The observation.
+
+# Returns
+
+  - `z::Number`: The standardised residual ``\\phi_{t}``.
+
+# Related
+
+  - [`AbstractResidualFillRule`](@ref)
+  - [`cross_sectional_standardised_residuals`](@ref)
+"""
+function residual_fill_value(::MeanResidualFill, S::MatNum, t::Integer)
+    num = zero(eltype(S))
+    cnt = 0
+    for i in axes(S, 2)
+        if isfinite(S[t, i])
+            num += S[t, i]
+            cnt += 1
+        end
+    end
+    return iszero(cnt) ? zero(eltype(S)) : num / cnt
+end
+function residual_fill_value(::ZeroResidualFill, S::MatNum, ::Integer)
+    return zero(eltype(S))
+end
+"""
+    cross_sectional_standardised_residuals(eps::MatNum, vs::MatNum,
+                                           amsk::AbstractMatrix{Bool},
+                                           fill::Nothing) -> Matrix{<:Real}
+    cross_sectional_standardised_residuals(eps::MatNum, vs::MatNum,
+                                           amsk::AbstractMatrix{Bool},
+                                           fill::AbstractResidualFillRule) -> Matrix{<:Real}
 
 Return the standardised idiosyncratic returns a scenario set is rebuilt from.
 
-The function divides each idiosyncratic return by the idiosyncratic volatility of the same observation, so the whole history is on one scale and the latest volatilities can rescale it. An active pair whose standardised return is not finite takes the average standardised return of its own observation, so a sparse history does not shorten the scenario set. An inactive pair stays `NaN`.
+The function divides each idiosyncratic return by the idiosyncratic volatility of the same observation, so the whole history is on one scale and the latest volatilities can rescale it. The rule `fill` then states each cell that is not finite. It states an active pair and an inactive one, such as an asset before its listing, by the same value. A sparse history thus does not shorten the scenario set, and it leaves no gap in it.
 
-Under `filled = false` the function returns ``z_{ti}`` with `NaN` at every cell that is not finite, and writes no average. The estimate of the idiosyncratic correlation reads that form, see [`cross_sectional_idiosyncratic_covariance`](@ref): the average of the other assets of an observation is not an observation of the pair, and it would correlate the asset with each of them.
+When `fill` is `nothing`, the function returns ``z_{ti}`` with `NaN` at every cell that is not finite. The estimate of the idiosyncratic correlation reads that form, see [`cross_sectional_idiosyncratic_covariance`](@ref). The value of a rule is not an observation of the pair, and the average of the other assets correlates the asset with each of them.
 
-The prior passes `eps` through [`leverage_one_residuals`](@ref) first, so under its default Leverage-One Mask a Leverage-One Pair is `NaN` in `eps`, and it takes ``\\bar{z}_{t}`` under `filled = true` whatever its variance.
+The prior passes `eps` through [`leverage_one_residuals`](@ref) first. Under its default Leverage-One Mask, a Leverage-One Pair is thus `NaN` in `eps`, and it takes ``\\phi_{t}`` whatever its variance.
 
 # Mathematical definition
 
@@ -1241,8 +1358,7 @@ z_{ti} &= \\begin{cases}
 \\end{cases} \\\\
 \\tilde{z}_{ti} &= \\begin{cases}
     z_{ti} & z_{ti} \\in \\mathbb{R}\\,, \\\\
-    \\bar{z}_{t} & a_{ti} = 1,\\ z_{ti} \\notin \\mathbb{R}\\,, \\\\
-    \\mathrm{NaN} & a_{ti} = 0\\,.
+    \\phi_{t} & z_{ti} \\notin \\mathbb{R}\\,.
 \\end{cases}
 \\end{align}
 ```
@@ -1251,49 +1367,53 @@ Where:
 
   - $(math_dict[:z_ti_idio])
   - $(math_dict[:ztilde_ti_idio])
-  - $(math_dict[:zbar_t_idio])
+  - $(math_dict[:phi_t_idio])
   - $(math_dict[:eps_ti_idio])
   - $(math_dict[:v_ti_idio])
   - $(math_dict[:a_ti_pnl])
 
-A zero variance gives ``0 / 0`` or ``\\pm\\infty``, and a variance still in warm-up is `NaN`, so an active pair takes ``\\bar{z}_{t}`` in each case.
+A zero variance gives ``0 / 0`` or ``\\pm\\infty``, and a variance still in warm-up is `NaN`. An active pair takes ``\\phi_{t}`` in each case.
 
 # Arguments
 
   - `eps`: Idiosyncratic returns, `observations × assets`.
   - `vs`: Idiosyncratic variance history, `observations × assets`.
   - `amsk`: The active mask, `observations × assets`.
-  - `filled`: When `true`, an active cell that is not finite takes ``\\bar{z}_{t}``. When `false`, it is `NaN`.
+  - `fill`: The [`AbstractResidualFillRule`](@ref) that states each cell that is not finite, or `nothing` to leave the cell `NaN`.
 
 # Returns
 
-  - `S::Matrix{<:Real}`: The standardised idiosyncratic returns, `observations × assets`: ``\\tilde{z}_{ti}`` under `filled = true`, and ``z_{ti}`` with `NaN` at each cell that is not finite under `filled = false`.
+  - `S::Matrix{<:Real}`: The standardised idiosyncratic returns, `observations × assets`: ``\\tilde{z}_{ti}`` under a rule, and ``z_{ti}`` with `NaN` at each cell that is not finite when `fill` is `nothing`.
 
 # Related
 
-  - [`cross_sectional_finite_mean`](@ref)
+  - [`AbstractResidualFillRule`](@ref)
+  - [`residual_fill_value`](@ref)
   - [`leverage_one_residuals`](@ref)
   - [`cross_sectional_scenarios`](@ref)
   - [`cross_sectional_idiosyncratic_covariance`](@ref)
   - [`CrossSectionalFactorPrior`](@ref)
 """
 function cross_sectional_standardised_residuals(eps::MatNum, vs::MatNum,
-                                                amsk::AbstractMatrix{Bool};
-                                                filled::Bool = true)
+                                                amsk::AbstractMatrix{Bool}, ::Nothing)
     Tf = promote_type(real(eltype(eps)), real(eltype(vs)))
     S = Matrix{Tf}(undef, size(eps))
     for k in CartesianIndices(S)
         z = amsk[k] ? Tf(eps[k]) / sqrt(Tf(vs[k])) : Tf(NaN)
-        S[k] = filled || isfinite(z) ? z : Tf(NaN)
+        S[k] = isfinite(z) ? z : Tf(NaN)
     end
-    if !filled
-        return S
-    end
+    return S
+end
+function cross_sectional_standardised_residuals(eps::MatNum, vs::MatNum,
+                                                amsk::AbstractMatrix{Bool},
+                                                fill::AbstractResidualFillRule)
+    S = cross_sectional_standardised_residuals(eps, vs, amsk, nothing)
     for t in axes(S, 1)
-        avg = cross_sectional_finite_mean(S, t)
+        # The rule reads the row before the fill, so its value reads no filled cell.
+        z = convert(eltype(S), residual_fill_value(fill, S, t))
         for i in axes(S, 2)
-            if amsk[t, i] && !isfinite(S[t, i])
-                S[t, i] = avg
+            if isnan(S[t, i])
+                S[t, i] = z
             end
         end
     end
@@ -2002,6 +2122,7 @@ function cross_sectional_lift(srep::Option{<:AbstractSystematicRepair},
 end
 
 export MaskedLeverageOne, UnmaskedLeverageOne, MaskedUnfittedReturn, UnmaskedUnfittedReturn,
-       DiagonalCompletion, PairwiseCompletion
+       MeanResidualFill, ZeroResidualFill, DiagonalCompletion, PairwiseCompletion
 public AbstractLeverageOneMask, leverage_one_residuals, AbstractUnfittedReturnMask,
-       unfitted_factor_returns, AbstractScatterCompletion
+       unfitted_factor_returns, AbstractResidualFillRule, residual_fill_value,
+       AbstractScatterCompletion

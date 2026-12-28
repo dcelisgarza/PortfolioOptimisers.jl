@@ -738,7 +738,7 @@ CrossSectionalFactorModel
     """
     ts
     """
-    Active-mask history `observations × assets`, on the rows of `csr.f`, or `nothing`. Entry `(t, i)` is true when asset `i` is active at the observation of row `t`. A prior fitted with `cache_reg = true` stores it, so its refit under new scenario weights reads the active assets of the latest row from the block and runs no regression. Every other fit leaves it `nothing`.
+    Active-mask history `observations × assets`, on the rows of `csr.f`, or `nothing`. Entry `(t, i)` is true when asset `i` is active at the observation of row `t`. Each fit of the prior stores it. A reader of `vs` needs it to know which residuals a variance read, because an inactive asset can have a finite residual, see [`last_residual_leverage_one`](@ref). The refit under new scenario weights reads the active assets of the latest row from it. A block that a caller builds by hand can leave it `nothing`, and each reader then takes every asset as active.
     """
     amr
     """

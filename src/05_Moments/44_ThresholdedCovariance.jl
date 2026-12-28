@@ -224,7 +224,7 @@ The method with no data reads the folded matrix of `ce.ce`, so it gives the batc
 
 # Algorithm
 
- 1. Compute the covariance of `ce.ce` over the same returns, with the panel when the call has one, or read it from the state of `ce.ce`.
+ 1. Compute the covariance of `ce.ce` over the same returns, with the panel when the call has one, or read it from the state of `ce.ce`. With no panel, the call turns the returns and the keywords to `observations × assets` and names no `dims`. `ce.ce` can then be an estimator whose `cov` takes the matrix alone.
  2. Set each small correlation to zero with [`threshold_correlations!`](@ref).
  3. Repair the block of the assets with a finite variance under `ce.pdm`, with [`repair_finite_block!`](@ref).
 
@@ -258,10 +258,13 @@ true
 # Related
 
   - [`ThresholdedCovariance`](@ref)
+  - [`dims_oriented`](@ref)
+  - [`dims_oriented_keywords`](@ref)
 """
 function Statistics.cov(ce::ThresholdedCovariance, X::MatNum; dims::Int = 1, kwargs...)
-    sigma = Matrix(Statistics.cov(library_covariance_estimator(ce.ce), X; dims = dims,
-                                  kwargs...))
+    sigma = Matrix(Statistics.cov(library_covariance_estimator(ce.ce),
+                                  dims_oriented(dims, X);
+                                  dims_oriented_keywords(dims; kwargs...)...))
     return repair_finite_block!(ce.pdm, threshold_correlations!(sigma, ce.t))
 end
 function Statistics.cov(ce::ThresholdedCovariance, X::MatNum, pnl::Option{<:AssetPanel};
@@ -415,6 +418,10 @@ function covers_an_asset(ce::ThresholdedCovariance, X::MatNum, pnl::Option{<:Ass
                          kwargs...)
     return covers_an_asset(library_covariance_estimator(ce.ce), X, pnl; kwargs...)
 end
+function fits_a_variance(ce::ThresholdedCovariance, X::MatNum, pnl::Option{<:AssetPanel};
+                         kwargs...)
+    return fits_a_variance(library_covariance_estimator(ce.ce), X, pnl; kwargs...)
+end
 function gap_fill_value(ce::ThresholdedCovariance)
     return gap_fill_value(ce.ce)
 end
@@ -429,6 +436,25 @@ function fold_mask_keywords(ce::ThresholdedCovariance, amsk, emsk)
 end
 function coverage_floor(ce::ThresholdedCovariance)
     return coverage_floor(ce.ce)
+end
+function assert_mask_aware_variance(ce::ThresholdedCovariance,
+                                    beta_min_obs::Integer)::Nothing
+    return assert_mask_aware_variance(ce.ce, beta_min_obs)
+end
+function fits_correlation(ce::ThresholdedCovariance)
+    return fits_correlation(ce.ce)
+end
+function standardisation_mean(ce::ThresholdedCovariance, w::Option{<:ObsWeights})
+    return standardisation_mean(ce.ce, w)
+end
+function assert_centre_rows(ce::ThresholdedCovariance, X::MatNum, dims::Int, off_hull::Bool)
+    return assert_centre_rows(ce.ce, X, dims, off_hull)
+end
+function fixed_centre_rows_message(ce::ThresholdedCovariance, X::MatNum,
+                                   pnl::Option{<:AssetPanel},
+                                   active_mask::Option{<:AbstractMatrix{<:Bool}},
+                                   off_hull::Bool)
+    return fixed_centre_rows_message(ce.ce, X, pnl, active_mask, off_hull)
 end
 function variance_count(ce::ThresholdedCovariance, X::MatNum,
                         amsk::Option{<:AbstractMatrix{<:Bool}} = nothing)

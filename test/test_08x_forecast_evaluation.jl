@@ -416,6 +416,14 @@ end
         @test isnothing(cut.vs)
         @test isnothing(cut.rw)
         @test isnothing(cut.bw)
+        @test isnothing(cut.amr)
+    end
+
+    @testset "The active mask is cut with the residuals that it states" begin
+        amr = trues(size(csfm.vs))
+        amr[7, 2] = false
+        cut = PO.forecast_history_block(PO.rebuild_struct(csfm, (; amr = amr)), 9)
+        @test cut.amr == amr[1:9, :]
     end
 
     @testset "The per-observation intercept of a fit is cut with its residuals" begin
@@ -2291,12 +2299,13 @@ end
     end
 
     @testset "The uncompressed series is what the compression avoids" begin
-        # `performance_summary`'s Precomputed-returns contract: a `NaN` makes the mean and
-        # the drawdown non-finite, and the tail figure answers a number rather than a `NaN`.
+        # A series with a `NaN` has no figure of its returns, the tail figure among them
+        # (#3146).
         raw = performance_summary(p.ret; ppy = 1)
         @test isnan(raw.ann_return)
         @test isnan(raw.max_drawdown)
-        @test isfinite(raw.cvar)
+        @test isnan(raw.cvar)
+        @test isfinite(p.summary.cvar)
         @test isfinite(p.summary.max_drawdown)
         @test p.summary.max_drawdown < 0
     end

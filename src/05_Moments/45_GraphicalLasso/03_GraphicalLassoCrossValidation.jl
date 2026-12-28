@@ -386,7 +386,7 @@ function graphical_lasso_window(ce::StatsBase.CovarianceEstimator,
 end
 function graphical_lasso_window(ce::WindowedCovariance, smp::GraphicalLassoSample)
     win = get_window(ce.window, smp.X, 1)
-    pnl = map(p -> windowed_panel(p, win), smp.pnl)
+    pnl = map(p -> windowed_panel(p, win, smp.X, 1), smp.pnl)
     inner, X, iv, kw = windowed_preamble(ce.ce, ce.w, ce.window, smp.X; dims = 1,
                                          smp.kwargs...)
     return graphical_lasso_window(inner, GraphicalLassoSample(X, pnl, (; iv = iv, kw...)))

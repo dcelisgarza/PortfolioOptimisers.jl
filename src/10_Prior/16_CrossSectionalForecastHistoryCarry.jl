@@ -152,7 +152,7 @@ function cross_sectional_carry_history(pe::CrossSectionalFactorPrior,
                                      csr = st.csr, Ms = ca.Ms, vs = st.vs, rw = st.W,
                                      bw = view(st.bw, r, :), nf = ca.nf, fam = ca.fam,
                                      fcb = fnow, unseen = pe.unseen, lag = pe.lag,
-                                     fx = ca.fx)
+                                     fx = ca.fx, amr = view(st.amsk, r, :))
     rows = return_forecast_rows(rd, csfm)
     # The rows are the history of the member that the batch fit reads under its Orthogonal
     # Forecast Fit, so the carried rows and the appended one come from the same member.
@@ -171,7 +171,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Brings the standardised idiosyncratic returns of the carry fold of a Cross-Sectional Factor Prior up to its fitted observations.
 
-The standardised return of an observation reads the residual, the variance and the active mask of that observation alone, and the fill reads the other assets of the same observation. A step that fits the new observations alone changes no past residual and no past variance, so the state keeps its rows and appends the rows of the new observations. A step that fits every observation again can change every row, so it makes every row again. The call with no data then reads the rows as they are, and its cost does not grow with the history. The residuals of the step take the Leverage-One Mask of the prior through [`leverage_one_residuals`](@ref) before the standardisation, as the batch fit does, so the carry fold equals the batch fit.
+The standardised return of an observation reads the residual, the variance and the active mask of that observation alone, and the fill reads at most the other assets of the same observation. A step that fits the new observations alone changes no past residual and no past variance, so the state keeps its rows and appends the rows of the new observations. A step that fits every observation again can change every row, so it makes every row again. The call with no data then reads the rows as they are, and its cost does not grow with the history. The residuals of the step take the Leverage-One Mask of the prior through [`leverage_one_residuals`](@ref) before the standardisation, and the fill takes the rule `residual_fill` of the prior, as in the batch fit, so the carry fold equals the batch fit.
 
 When the prior holds a covariance estimator `ce`, the idiosyncratic correlation reads the rows with no fill, and [`cross_sectional_carry_correlation`](@ref) brings them up. An estimator that folds, as [`cross_sectional_correlation_folds`](@ref) answers, folds the rows of the step with [`partial_fit!`](@ref), under the rule of [`cross_sectional_correlation_rows`](@ref) for the gaps. The state then keeps the folded estimator and no row with no fill, and the call with no data reads the correlation from its state. A step that fits every observation again folds every row into the estimator of the prior again. An estimator that does not fold makes the state keep the rows with no fill. The call with no data estimates the correlation over them again.
 
@@ -211,7 +211,9 @@ function cross_sectional_carry_standardised(pe::CrossSectionalFactorPrior,
     # A step that fits every observation again makes every row again, and folds them into
     # the `ce` of the prior.
     S0, Sc0, ce0 = iszero(k) ? (nothing, nothing, nothing) : (st.S, st.Sc, st.ce)
-    S = cross_sectional_fold_append(S0, cross_sectional_standardised_residuals(E, V, A))
+    S = cross_sectional_fold_append(S0,
+                                    cross_sectional_standardised_residuals(E, V, A,
+                                                                           pe.residual_fill))
     return cross_sectional_carry_with(st,
                                       (; S = S,
                                        cross_sectional_carry_correlation(pe.ce, pe.mincore,
@@ -495,7 +497,7 @@ function cross_sectional_carry_correlation(ce::StatsBase.CovarianceEstimator,
                                            mincore::Option{<:AbstractCountOrFraction}, Sc0,
                                            ce0, E::MatNum, V::MatNum,
                                            A::AbstractMatrix{<:Bool})
-    Sc = cross_sectional_standardised_residuals(E, V, A; filled = false)
+    Sc = cross_sectional_standardised_residuals(E, V, A, nothing)
     # A scatter that needs general position reads the assets of every fitted observation,
     # which no step knows, so it keeps its rows (#2655).
     if !cross_sectional_correlation_folds(ce)
@@ -998,7 +1000,7 @@ Where:
   - `ce`: The covariance estimator `ce` of the prior, or `nothing`.
   - `scomp`: Scatter Completion, a member of [`AbstractScatterCompletion`](@ref). Only the method with rows reads it.
   - `mincore`: Core Bound, which [`cross_sectional_scatter_assets`](@ref) reads. Only the method with rows reads it.
-  - `S`: Standardised idiosyncratic returns with no fill, `observations × assets`, from [`cross_sectional_standardised_residuals`](@ref) with `filled = false`, or the estimator that carries their fold.
+  - `S`: Standardised idiosyncratic returns with no fill, `observations × assets`, from [`cross_sectional_standardised_residuals`](@ref) with no rule, or the estimator that carries their fold.
   - `ev`: The latest idiosyncratic variances, one per asset.
   - `amsk`: The active mask, `observations × assets`. A `ce` with a non-finite [`gap_fill_value`](@ref) reads it, and so does a [`BlockDiagonalCovariance`](@ref).
   - `grp`: The Known Groups at the rows of `S`, from [`cross_sectional_known_groups`](@ref), or `nothing`.
@@ -1303,7 +1305,7 @@ A Return Forecast that computes its history one observation at a time, as [`fold
 
  1. Return `st` unchanged when the forecast does not fold. The fold calls this function after a fit, so `st` always holds a regression.
  2. Keep the carried rows and the fold state when `stepped` is `true`, and none otherwise. Take the fitted observations after the kept rows, and the last `forecast_target_gap(pe.rfe)` kept rows before them, or every kept row when there are fewer.
- 3. Build the block of those observations from the state, with [`cross_sectional_carry_append`](@ref). Take the member of the Orthogonal Forecast Fit `pe.ofit` with [`orthogonal_forecast_member`](@ref).
+ 3. Build the block of those observations from the state, with [`cross_sectional_carry_append`](@ref). Its leverage-one mask is that of [`leverage_one_variance_mask`](@ref), which reads the whole history under the active mask of the state. A variance then keeps a mark whose residual is before those observations. The block holds the active mask too, so [`forecast_idiosyncratic_returns`](@ref) keeps the finite residual of an inactive asset, which the fit does not mark. Take the member of the Orthogonal Forecast Fit `pe.ofit` with [`orthogonal_forecast_member`](@ref).
  4. Compute the rows of those observations and the new fold state with [`return_forecast_step`](@ref), with the regression that [`orthogonal_forecast_regression`](@ref) gives, as the batch fit gives it to [`return_forecast`](@ref). Read them from a copy of the scores that the state carries at the rows of [`cross_sectional_forecast_rows`](@ref) and from the kept fold state. A member that trains on the rows before the block reads them too.
  5. Append the rows of the new observations to the kept rows, and keep the new fold state.
 
@@ -1323,6 +1325,7 @@ A Return Forecast that computes its history one observation at a time, as [`fold
 
 # Related
 
+  - [`leverage_one_variance_mask`](@ref)
   - [`cross_sectional_carry_scores`](@ref)
   - [`cross_sectional_carry_fold`](@ref)
   - [`return_forecast_result`](@ref)
@@ -1338,6 +1341,9 @@ function cross_sectional_carry_forecast(pe::CrossSectionalFactorPrior,
     j = (k + 1 - min(k, g)):size(st.vs, 1)
     r, ca = cross_sectional_carry_append(pe, st)
     csr = st.csr
+    # The mark of a variance can come from a row before `j`, so the mask reads the whole history.
+    amr = view(st.amsk, r, :)
+    h1 = leverage_one_variance_mask(csr.h1, csr.eps, st.vs, amr, j)
     fnow = factor_basis_slice(ca.fcb, r[j])
     csfm = CrossSectionalFactorModel(; M = view(ca.Ms, :, :, size(ca.Ms, 3)),
                                      L = cross_sectional_reduced_loadings(fnow, ca.L),
@@ -1347,9 +1353,7 @@ function cross_sectional_carry_forecast(pe::CrossSectionalFactorPrior,
                                                                     n = csr.n[j],
                                                                     edof = nothing_scalar_array_getindex(csr.edof,
                                                                                                          j),
-                                                                    h1 = nothing_scalar_array_getindex_odd_order(csr.h1,
-                                                                                                                 j,
-                                                                                                                 :),
+                                                                    h1 = h1,
                                                                     dc = nothing_scalar_array_getindex_odd_order(csr.dc,
                                                                                                                  j,
                                                                                                                  :),
@@ -1361,7 +1365,8 @@ function cross_sectional_carry_forecast(pe::CrossSectionalFactorPrior,
                                      bw = st.bw[r[j], :], nf = ca.nf, fam = ca.fam,
                                      fcb = fnow, unseen = pe.unseen, lag = pe.lag,
                                      fx = nothing_scalar_array_getindex_odd_order(ca.fx, j,
-                                                                                  :))
+                                                                                  :),
+                                     amr = view(amr, j, :))
     rfo = orthogonal_forecast_member(pe.ofit, pe.rfe, csfm)
     # The scores sit on the histories after the warm-up, and the fitted rows after the first
     # `lag` of them. The cut copies, so the step can neutralise the copy in place.

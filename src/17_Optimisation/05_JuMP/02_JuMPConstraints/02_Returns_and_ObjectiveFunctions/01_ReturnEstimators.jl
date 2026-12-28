@@ -690,6 +690,8 @@ end
 """
     resolved_expected_return(rt::JRE_VecJRE, wd::VecNum, w::VecNum, X::MatNum,
                              fees::Option{<:Fees}) -> Number
+    resolved_expected_return(rt::JRE_VecJRE, wd::VecVecNum, w::VecVecNum, X::MatNum,
+                             fees::Option{<:Fees}) -> VecNum
 
 Compute the expected return of the weights `wd` from a return estimator that [`factory`](@ref) resolved against a prior, net of the fee of the portfolio `w`.
 
@@ -697,10 +699,12 @@ A resolved estimator holds every moment that it reads, so the returns matrix `X`
 
 [`expected_return`](@ref) states the closed form of each estimator. The function reads the gross return of `wd` and the fee term of `w`. The two are the same vector, except in [`difference_risk`](@ref), where `wd` is the difference of `w` and a benchmark. The `mu` slot of an [`ArithmeticReturn`](@ref) and the `w` slot of a [`LogarithmicReturn`](@ref) take the place of the moments of the prior. An [`ArithmeticReturn`](@ref) reads its `ucs` through [`ucs_expected_return`](@ref). A fitted set gives the worst-case return over the set, and an estimator or `nothing` gives the nominal return. A vector of estimators sums `settings.scale` times the return of each term whose `settings.rte` is `true`.
 
+The second method takes a population, such as the anchors of a sweep of [`NearOptimalCentering`](@ref). It applies the first method to each pair of `wd` and `w`.
+
 # Arguments
 
   - `rt`: Return estimator that [`factory`](@ref) resolved, or a vector of them.
-  - `wd`: The weights whose gross return the function computes, `assets × 1`.
+  - `wd`: The weights whose gross return the function computes, `assets × 1`, or a vector of them.
   - $(arg_dict[:pw])
   - `X`: Asset returns matrix `observations × assets`.
   - `fees`: Fee of the portfolio `w`, or `nothing`.
@@ -712,7 +716,7 @@ A resolved estimator holds every moment that it reads, so the returns matrix `X`
 
 # Returns
 
-  - `rt::Number`: The expected return of `wd`, net of the fee of `w`.
+  - `rt::Number`: The expected return of `wd`, net of the fee of `w`. A population gives one number for each member.
 
 # Related
 
@@ -757,6 +761,10 @@ function resolved_expected_return(rt::VecJRE, wd::VecNum, w::VecNum, X::MatNum,
         ret += rt_i.settings.scale * resolved_expected_return(rt_i, wd, w, X, fees)
     end
     return ret
+end
+function resolved_expected_return(rt::JRE_VecJRE, wd::VecVecNum, w::VecVecNum, X::MatNum,
+                                  fees::Option{<:Fees})
+    return [resolved_expected_return(rt, wd[i], w[i], X, fees) for i in eachindex(wd, w)]
 end
 """
     ucs_expected_return(ucs, mu::Num_VecNum, w::VecNum,

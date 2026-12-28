@@ -250,7 +250,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Return `true` when `k` missing entries out of `n` are a share that does not exceed `t`.
 
-The share is `k / n` computed in the type of `t`, so a decimal threshold keeps the count that it names. `29 / 100` is `0.29` in `Float64`, but `100 * 0.29` is `28.999999999999996`, so a test of `k <= n * t` drops 29 missing entries of 100 at `t = 0.29`. A `Float32` threshold divides in `Float32`, and a `Rational` threshold divides exactly.
+The share is `k / n` computed in the type of `t` by [`count_share`](@ref), so a decimal threshold keeps the count that it names. `29 / 100` is `0.29` in `Float64`, but `100 * 0.29` is `28.999999999999996`, so a test of `k <= n * t` drops 29 missing entries of 100 at `t = 0.29`. A `Float32` threshold divides in `Float32`, and a `Rational` threshold divides exactly.
 
 # Arguments
 
@@ -265,10 +265,11 @@ The share is `k / n` computed in the type of `t`, so a decimal threshold keeps t
 # Related
 
   - [`MissingDataFilter`](@ref)
+  - [`count_share`](@ref)
   - [`is_missing_value`](@ref)
 """
 function share_at_most(k::Integer, n::Integer, t::Real)::Bool
-    return k * one(t) / n <= t
+    return count_share(k, n, t) <= t
 end
 """
     column_pass(cells::AbstractMatrix{Bool}, rows::Union{Colon, VecInt}, cols::VecInt,

@@ -1538,18 +1538,17 @@ function regime_adjusted_variance_pass!(f, ce::RegimeAdjustedExpWeightedVariance
                                         active_mask::Option{<:AbstractMatrix{<:Bool}},
                                         state::Option{<:RegimeAdjustedVarianceState} = nothing)
     assert_dims(dims)
-    est_flag = !isnothing(estimation_mask)
-    act_flag = !isnothing(active_mask)
     itr, v = ifelse(isone(dims), (eachrow, (x, y) -> view(x, y, :)),
                     (eachcol, (x, y) -> view(x, :, y)))
-    if est_flag
+    if !isnothing(estimation_mask)
         @argcheck(size(X) == size(estimation_mask),
                   DimensionMismatch("size(X) ($(size(X))) must match size(estimation_mask) ($(size(estimation_mask)))"))
     end
-    if act_flag
+    if !isnothing(active_mask)
         @argcheck(size(X) == size(active_mask),
                   DimensionMismatch("size(X) ($(size(X))) must match size(active_mask) ($(size(active_mask)))"))
     end
+    emsk, amsk = excluding_mask(estimation_mask), excluding_mask(active_mask)
     N = size(X, setdiff((1, 2), (dims,))[1])
 
     # The state takes the type of the panel: a `Float32` panel keeps a `Float32` state.
@@ -1567,8 +1566,8 @@ function regime_adjusted_variance_pass!(f, ce::RegimeAdjustedExpWeightedVariance
         state
     end
     for (i, Xi) in enumerate(itr(X))
-        emi = est_flag ? v(estimation_mask, i) : nothing
-        ami = act_flag ? v(active_mask, i) : nothing
+        emi = isnothing(emsk) ? nothing : v(emsk, i)
+        ami = isnothing(amsk) ? nothing : v(amsk, i)
         cache = process_observation!(cache, ce, Xi, emi, ami)
         f(i, cache)
     end

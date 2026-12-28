@@ -144,7 +144,7 @@ The composite does not change a gap. It passes `X` and `active_mask` to `ce.ce` 
  3. Compute `sigma` with `Statistics.cov(library_covariance_estimator(ce.ce), X; kwargs...)`. Pass `active_mask` too if it is given.
  4. When `sigma` is immutable, copy it into a `Matrix`, because step 5 writes in place.
  5. Take the effective number of observations `T` with [`processing_observation_count`](@ref), with the keywords of step 3. A `mean` of the caller then centres the data of the count and of the fit.
- 6. Apply [`sample_matrix_processing!`](@ref) with `ce.mp`, `X` and `T` to `sigma` in place. If `ce.ce` is gap-aware, apply [`matrix_processing_block!`](@ref) instead, so that an asset outside the Coverage Universe keeps its `NaN` row and column. A `sigma` with no finite variance, such as the covariance of one row, is not processed, as [`matrix_processing_block!`](@ref) leaves it.
+ 6. Apply [`sample_matrix_processing!`](@ref) with `ce.mp`, `X` and `T` to `sigma` in place. If `ce.ce` is gap-aware, or a variance of `sigma` is not finite, apply [`matrix_processing_block!`](@ref) instead. An asset with no estimate then keeps its `NaN` row and column. That function leaves a `sigma` with no finite variance, such as the covariance of one row, as it is.
  7. Return `sigma`.
 
 `ce.ce` runs before `ce.mp`. `ce.mp.order` sets the order of the steps inside the processing. Step
@@ -192,13 +192,11 @@ function Statistics.cov(ce::PortfolioOptimisersCovariance, X::MatNum; dims = 1,
         sigma = Matrix(sigma)
     end
     T = processing_observation_count(ce, X; kw...)
-    if plain
-        # A window of one row has no finite variance, so it has nothing to repair, and the
-        # estimate stays `NaN`, as the block form and the fit from a state return it (#2551).
-        if any(isfinite, LinearAlgebra.diag(sigma))
-            sample_matrix_processing!(ce.mp, sigma, X, T; okw...)
-        end
+    if plain && all(isfinite, LinearAlgebra.diag(sigma))
+        sample_matrix_processing!(ce.mp, sigma, X, T; okw...)
     else
+        # A plain estimator gives no variance to an asset of a window of one row (#2551), nor
+        # an `ImpliedVolatility` to one with constant returns. The block form leaves it `NaN`.
         matrix_processing_block!(ce.mp, sigma, X, T; okw...)
     end
     return sigma
@@ -480,13 +478,15 @@ end
     fold_mask_keywords(ce::Union{WindowedVariance, WindowedCovariance}, amsk, emsk)
         -> NamedTuple
     fold_mask_keywords(ce::PortfolioOptimisersCovariance, amsk, emsk) -> NamedTuple
+    fold_mask_keywords(ce::CorrelationCovariance, amsk, emsk) -> NamedTuple
     fold_mask_keywords(ce::GeodesicShrinkageCovariance, amsk, emsk) -> NamedTuple
+    fold_mask_keywords(ce::BlockDiagonalCovariance, amsk, emsk) -> NamedTuple
     fold_mask_keywords(ce::ThresholdedCovariance, amsk, emsk) -> NamedTuple
     fold_mask_keywords(ce::GraphicalLassoCovariance, amsk, emsk) -> NamedTuple
 
 Give the mask keywords of one fold of `ce`, the masks that its batch fit reads.
 
-The fold of every estimator of the library takes the active mask, and the fold of a [`SimpleVariance`](@ref) or a [`Covariance`](@ref) takes no other keyword. The regime-adjusted family reads the estimation mask too, in the batch fit and in the fold. A windowed estimator, a [`PortfolioOptimisersCovariance`](@ref), a [`GeodesicShrinkageCovariance`](@ref), a [`ThresholdedCovariance`](@ref) and a [`GraphicalLassoCovariance`](@ref) answer for their inner estimator. Each one gives its keywords to the fold of that estimator. So [`fold_variance_series`](@ref) and [`cross_sectional_fold_variance`](@ref) give each fold the masks of its batch fit.
+The fold of every estimator of the library takes the active mask, and the fold of a [`SimpleVariance`](@ref) or a [`Covariance`](@ref) takes no other keyword. The regime-adjusted family reads the estimation mask too, in the batch fit and in the fold. A windowed estimator, a [`PortfolioOptimisersCovariance`](@ref), a [`CorrelationCovariance`](@ref), a [`GeodesicShrinkageCovariance`](@ref), a [`GraphicalLassoCovariance`](@ref) and a [`BlockDiagonalCovariance`](@ref) give their keywords to the fold of their inner estimator. They answer for it, and so does a [`ThresholdedCovariance`](@ref). So [`fold_variance_series`](@ref) and [`cross_sectional_fold_variance`](@ref) give each fold the masks of its batch fit.
 
 A variance estimator of your own gets the active mask alone. If its batch fit and its [`partial_fit!`](@ref) read other masks, it adds a method that gives them.
 
@@ -542,6 +542,7 @@ The reduce-and-expand series of [`variance_series(ce::AbstractCovarianceEstimato
   - $(val_dict[:dims])
   - In the panel method, the active mask in use must have the size of the oriented `X`. It is the keyword `active_mask` when the caller gives it, and `pnl.amsk` otherwise.
   - In a series that folds, each mask in use must have the size of the oriented `X`, the estimation mask too.
+  - In a series that refits, each condition that [`assert_keyword_rows`](@ref) refuses.
   - The inner estimator refuses a `mean` that its `var` refuses.
 
 # Returns

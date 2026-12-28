@@ -3804,3 +3804,252 @@ partial_fit!(pe, X; dims = 2, active_mask = permutedims(amsk))
 ```
 
 **The co-moments of a capped prior read its window.** This applies to `HighOrderPriorEstimator(; pe = Online(pe; max_history = n))`. The mean, the covariance and the scenarios read the last `n` observations. A co-moment that folds, such as the default [`Coskewness`](@ref) and [`Cokurtosis`](@ref), read every observation since the first step. It now reads the last `n` too, so `sk`, `V` and `kt` move, and each equals the batch fit of the window. Each call with no data then fits both co-moments over the window. A prior with no `max_history` keeps its numbers. No setting gives the old numbers back.
+
+## From v0.78.0 to v0.78.1
+
+### [An asset that is alone in its industry and the inverse variance metric](@id migration-next-leverage-one-weights)
+
+An asset that is alone in a level of a one-hot factor, such as the only member of an industry, has a leverage of one. The fit of a [`CrossSectionalFactorPrior`](@ref) reproduces its return, so its residual is zero and its idiosyncratic variance states nothing about the asset. [`InverseIdiosyncraticVarianceMetric`](@ref) inverted that variance. It now reads the mark that the fit gives the asset.
+
+**An [`OrthogonalUncertaintySet`](@ref) with its default metric now fits.** Before, [`ucs`](@ref), [`mu_ucs`](@ref) and [`sigma_ucs`](@ref) threw a `DomainError` when such an asset was in the universe, and so did [`optimise`](@ref). A variance of zero at any other asset still throws.
+
+**The new field `leverage_one_variance` states the variance that the set reads for such an asset.** The metric, an [`IdiosyncraticVarianceScaling`](@ref) and a [`ResidualInflation`](@ref) all read the value of the rule.
+
+| Rule | Variance of the asset | When the latest loadings hold another asset of the same level |
+| --- | --- | --- |
+| [`MeanLeverageOneVariance`](@ref), the default | the mean variance of the other assets | the two assets share the penalty of the pair |
+| [`ZeroLeverageOneVariance`](@ref) | zero, so its weight is infinite | the other asset pays the penalty alone |
+
+```julia
+OrthogonalUncertaintySet(; leverage_one_variance = ZeroLeverageOneVariance())
+```
+
+The two rules give the same sets when the latest loadings hold no other asset of the same level, because the asset then has a direction of the factor span of its own. They can differ when another asset of the industry is outside the estimation universe. They can also differ when an asset enters the industry at the latest observation, because the last fit reads earlier exposures. To write a rule of your own, subtype [`AbstractLeverageOneVariance`](@ref) and add a method to [`leverage_one_variance_value`](@ref).
+
+The sets of an asset that lost its last sibling keep their values to round-off, although its variance is positive. They move only when the loadings of the latest observation hold another asset of the same level. The sets then read the mean variance, and not the variance that decayed.
+
+**A positional call of the constructor takes a seventh argument.** The keyword form does not change.
+
+| Before | Now |
+| --- | --- |
+| `OrthogonalUncertaintySet(q, method, scaling, kappa, metric, mtx_sqrt)` | `OrthogonalUncertaintySet(q, method, scaling, kappa, metric, mtx_sqrt, MeanLeverageOneVariance())` |
+
+The type of the estimator has a seventh parameter, the last one. The order of the first six does not change.
+
+**The diagnostics that this metric weighs now leave the asset out.** Before, the result depended on the history of the asset:
+
+| History of the asset | Its variance | Weight before | Weight now |
+| --- | --- | --- | --- |
+| Alone from its first observation | zero | `Inf`, so the asset was left out | `NaN`, so the asset is left out |
+| Alone after it had a sibling | positive, and it decays | positive, and it grew | `NaN`, so the asset is left out |
+
+The results of the second row move when you pass `weighting = InverseIdiosyncraticVarianceMetric()` to one of these functions:
+
+- [`exposure_correlation`](@ref), [`exposure_stability`](@ref), [`exposure_dispersion`](@ref), [`exposure_coverage`](@ref) and [`factor_model_summary`](@ref),
+- [`forecast_ic`](@ref), [`forecast_coverage`](@ref), [`forecast_calibration`](@ref), [`forecast_holding_period`](@ref), [`forecast_decay`](@ref) and the other diagnostics of a forecast that take `weighting`.
+
+In a panel of 40 assets, an asset that was alone for its last 119 observations held 12.4 % of the weight of the last one. The correlation of the two style exposures there was 0.160 and is now 0.139. The dispersion of the first style was 1.043 and is now 1.071.
+
+**An asset with no return at an observation keeps the mark of its last residual.** Its variance there still comes from the residuals before the gap. When the asset was alone in its industry at the last of them, the fit of a return forecast and the idiosyncratic diagnostics now leave it out too, in a batch fit and in an online step. Before, a variance of zero there threw a `DomainError` in the fit of an [`ExpWeightedReturnForecast`](@ref), and a positive one entered the result.
+
+**The factor returns under [`BlendedInverseVarianceWeights`](@ref) move when an asset is alone in its industry.** The second pass read the variance of the asset as it stood. The asset then took a share of the inverse variance part, and this share grew as the variance decayed. The weights of the other assets changed with it. Now the asset takes its capitalisation weight. The other assets share the rest of the total in the ratios that they have in a universe without it. A fit with one pass keeps its results, and so does a fit where no asset is alone in its industry.
+
+The rule starts one observation after the asset lost its last sibling. At the first observation where the asset is alone, its variance last read a true residual, so the blend still reads that variance.
+
+In a cross-section of 40 assets with `lambda = 0.5`, asset 40 was alone in its industry. Only its variance changes over the rows of this table:
+
+| Variance of asset 40 | Return of the first style before | Now |
+| --- | --- | --- |
+| 0 | 0.000896 | 0.000805 |
+| 1e-9 | 0.000896 | 0.000805 |
+| 1e-6 | 0.000829 | 0.000805 |
+| 1e-4 | 0.000807 | 0.000805 |
+| a universe without asset 40 | 0.000805 | 0.000805 |
+
+The industry keeps its return at each `lambda`. This holds too at the first observation of an asset that lists alone in its industry. Before, `lambda = 1` gave the industry no weight there, because the asset had no variance.
+
+When another asset of the industry lists or comes back, the asset keeps its capitalisation weight for one more observation. The two then share the industry, and at `lambda = 0` their weights are the capitalisation weights. A delisting ends the mark when the variance estimator `ve` drops the history of the asset, as the exponentially weighted estimators do. The asset then lists again as a new asset. A [`SimpleVariance`](@ref) or a [`Covariance`](@ref) with `cvg = CoveragePolicy()` keeps the history. The variance after the new listing then comes from the residuals before the delisting, and the asset keeps its mark until its next residual. The asset can have a finite return while it is inactive, such as that of the day of the delisting. No variance reads that return, so it ends no mark.
+
+The mark comes from the leverage check of the regression, so `CrossSectionalLinearRegression(; leverage = false)` keeps the results of before.
+
+**The block of a [`CrossSectionalFactorPrior`](@ref) holds the active mask of its observations on every fit.** The field `amr` of the [`CrossSectionalFactorModel`](@ref) was `nothing` unless you passed `cache_reg = true`. The keyword now adds the history of the return forecast alone. When you build a block yourself and an inactive asset has a finite residual, pass `amr` too. Without it, each asset counts as active.
+
+**A weight policy of your own that needs a second pass takes one more keyword.** The prior now gives the mask of the first pass to [`cs_weights_refine`](@ref) as `h1`. A method that passes its `kwargs...` to [`variance_series`](@ref) must name `h1`:
+
+```julia
+function PortfolioOptimisers.cs_weights_refine(alg::MyWeights, W0, eps, ve, mask;
+                                               h1 = nothing, kwargs...)
+    V = PortfolioOptimisers.variance_series(ve, eps; dims = 1, kwargs...)
+    return my_weights(alg, W0, V, mask, h1)
+end
+```
+
+## From v0.78.1 to v0.78.2
+
+### [An asset exactly at the coverage floor is admitted](@id migration-next-coverage-floor)
+
+A [`CoveragePolicy`](@ref) admits an asset whose share of observations is at least `min_coverage`. Before, the share was a `Float64` for every type of the floor. `6 / 10` is less than `0.6f0`, so a `Float32` floor of `0.6f0` refused an asset with 6 observations of 10. Now the share has the number type of the floor, and the asset is in the universe.
+
+**These results move, for a `min_coverage` that is not a `Float64` and an asset exactly at the floor.** Its mean and its variance were `NaN`, and are now a number. An optimiser left the asset out, and can now give it a weight, so the weights of the other assets can move too. With a `Float32` floor of two decimals, 46 of the 99 floors had this error. A `Float64` floor admits the same assets as before.
+
+An [`EmpiricalPrior`](@ref) also accepts a `fill_limit` equal to `1 - min_coverage`, such as `fill_limit = 0.2` with `min_coverage = 0.8`. Before, rounding refused it with a `DomainError`.
+
+### [A measure of a path with a failed fold is `NaN`](@id migration-next-failed-fold-measures)
+
+A fold that failed to solve has `NaN` returns, and the series of its path keeps them. Before, a moment measure of the path gave `NaN`, and a tail measure such as [`ConditionalValueatRisk`](@ref) gave a finite number. That number was wrong, because it counted the rows of the failed fold as observations. Now every measure of such a path is `NaN`.
+
+**These results move, for a return series with a `NaN`.** A path in which a fold failed is such a series. So is a series of your own with a gap, and a weight path over a matrix with a gap, also at an asset that the path does not hold.
+
+- [`expected_risk`](@ref) of a prediction, for a tail measure, was a finite number and is now `NaN`.
+- [`expected_risk`](@ref) of a weight path that holds the `NaN` weights of a failed fold, for a tail measure, moves in the same way.
+- [`rolling_window_measure`](@ref) of a series, and [`plot_rolling_measure`](@ref), give `NaN` at each window that holds a `NaN`, such as a row of a failed fold. The other windows keep their values. A population draws a gap only where no member has a return.
+- A search over a [`CombinatorialCrossValidation`](@ref) scores a whole path. A candidate with a failed fold had a finite score under a tail measure, and it could win the search. Its score is now `NaN`, so it cannot win. A search in which every candidate has a failed path now raises an error that names the failure, as it did for a moment measure.
+- `cvar` and the measures of `measures` in a [`performance_summary`](@ref) are `NaN`, as the other figures of the returns were.
+
+**The figures of a population keep every observation.** [`plot_drawdowns`](@ref), [`plot_histogram`](@ref) and [`plot_rolling_measure`](@ref) of a [`PopulationPredictionResult`](@ref) draw the mean return of the members at each observation. Before, one failed fold of one member removed its observations from the figure of the whole population. Now the mean at an observation is over the members that have a finite return there. So these three figures move for a population in which a fold of a member failed, and for no other population.
+
+To read a measure over the folds that solved, give it their returns:
+
+```julia
+x = mpred.mrd.X
+r = ConditionalValueatRisk()
+r(x[isfinite.(x)])
+```
+
+### [The scenarios of a late listing are complete](@id migration-next-residual-fill)
+
+An asset can list inside the window of a [`CrossSectionalFactorPrior`](@ref), or leave and come back. Before, its scenarios in `pr.X` were `NaN` at the observations at which it was not listed, although the prior gave it a mean and a variance. An asset view of an [`EntropyPoolingPrior`](@ref) raised a `DomainError`, a solve with [`ConditionalValueatRisk`](@ref) failed, and `expected_risk` gave `NaN` or a finite wrong number. Now every asset with a finite mean and variance has finite scenarios.
+
+A scenario is the factor part plus a standardised residual at the latest volatility of the asset. The factor part is known before the listing, and the new field `residual_fill` states the residual:
+
+| Rule | The missing standardised residual is |
+| --- | --- |
+| [`MeanResidualFill`](@ref), the default | the mean of the standardised residuals of the other assets at that observation |
+| [`ZeroResidualFill`](@ref) | zero, so the scenario is the factor part alone |
+
+```julia
+CrossSectionalFactorPrior(; residual_fill = ZeroResidualFill(), kwargs...)
+```
+
+The factor returns can have a gap too. The factor prior can state no moments for a factor and keep the gaps of its returns. Before, such a gap made the scenarios of that observation `NaN` for every asset, also for an asset with a loading of zero on the factor. Now the gap reaches only the assets that load on the factor. An asset with a loading of zero on it has finite scenarios. An asset that loads on it keeps its `NaN` at the gap, and the prior gives it no variance, so it is not investable.
+
+**These results move, for a panel with an asset that lists late or comes back, or with a factor that has a gap and no moments.** On any other panel, no result moves.
+
+- `pr.X` holds a number at each cell that was `NaN` at an investable asset. No cell that was finite changes, and neither do `mu` and the factor block.
+- `sigma` does not change, with one exception. The matrix processing `mp` of the prior gets the scenarios, and a [`LoGo`](@ref) under a [`VariationOfInformationDistance`](@ref) reads their values. `sigma` can then differ, or a fit that failed now gives a result.
+- With a factor gap, a solve or a risk measure that gave `NaN` or failed because of it now gives a number.
+- A risk measure of the scenarios reads the full sample. On a panel of 40 assets, of which two have 61 and 42 such rows out of 249, equal weights moved so:
+
+| Measure | Before | Now |
+| --- | --- | --- |
+| [`ValueatRisk`](@ref) | 0.009807 | 0.011375 |
+| [`ConditionalValueatRisk`](@ref) | 0.011825 | 0.013981 |
+| [`ValueatRiskRange`](@ref) | 0.020247 | 0.022332 |
+| [`ConditionalValueatRiskRange`](@ref) and [`GenericValueatRiskRange`](@ref) | 0.025087 | 0.028118 |
+| [`RiskRatio`](@ref) and [`NonOptimisationRiskRatio`](@ref) | 0.004768 | 0.004033 |
+
+- `risk_contribution` moves for the same measures. Most other measures of the scenarios were `NaN`, and are now a number.
+- A solve that failed on such a panel now gives weights. A hierarchical optimiser that clusters on the scenarios of the prior now holds the asset. Before, it left the asset out.
+
+**A positional call of the constructor takes one more argument.** `residual_fill` comes after `l1mask`, so the constructor takes 35 arguments and not 34. The keyword constructor keeps every call.
+
+**The factor co-moments of a [`HighOrderFactorPriorEstimator`](@ref) read no keyword of the assets.** `iv` and `ivpa` describe the assets. Before, a mean of `ske` or `kte` that reads an [`ImpliedVolatility`](@ref) took them for the factors when the sizes agreed. Now such a fit raises an `IsNothingError`, also when you gave the implied volatilities of the factors.
+
+**A value-level verb names a gap in the scenarios of a prior result.** A prior result that you build by hand can still hold a `NaN` at an asset with a finite mean and variance. Before, `expected_risk(r, w, pr)` read it, and gave `NaN` or a finite wrong number. Now the verb sets the gap to zero, as it does for a [`ReturnsResult`](@ref). It names the asset in a warning when the weights hold it, and it raises an `ArgumentError` under `strict = true`. The verbs are [`expected_risk`](@ref), [`risk_contribution`](@ref), [`risk_gradient`](@ref), [`factor_risk_contribution`](@ref), [`expected_return`](@ref), [`expected_ratio`](@ref), [`expected_risk_ret_ratio`](@ref), [`expected_sric`](@ref) and [`expected_risk_ret_sric`](@ref), and the plots that read a prior result. [`plot_efficient_frontier`](@ref) takes `strict` with a vector of results and a [`ReturnsResult`](@ref) too.
+
+## From v0.78.2 to v0.79.0
+
+### [A mean is a row or a column](@id migration-next-mean-shape)
+
+`mean(me, X; dims)` now returns the shape of `Statistics.mean(X; dims)` for each expected returns estimator of the library: `1 × N` at `dims = 1`, and `N × 1` at `dims = 2`. `mean(me)`, which reads a folded estimator with no data, returns the `1 × N` row of `mean(me, X)`.
+
+Before, these calls returned a vector of length `N`:
+
+- `mean(EquilibriumExpectedReturns(), X; dims)`
+- `mean(ExpWeightedExpectedReturns(), X; dims)`, with and without a `pnl` argument
+- `mean(VarianceExpectedReturns(; ce), X; dims)` and `mean(StandardDeviationExpectedReturns(; ce), X; dims)`, when `ce` is an [`ExpWeightedVariance`](@ref), a [`RegimeAdjustedExpWeightedVariance`](@ref), or a [`WindowedVariance`](@ref) around one of them
+- `mean(ExcessExpectedReturns(; me), X; dims)` and `mean(WindowedExpectedReturns(; me), X; dims)` around one of these estimators
+- `mean(me)` and `mean(me, state)` of a folded [`ExpWeightedExpectedReturns`](@ref) or [`SimpleExpectedReturns`](@ref), and `mean(me)` of a folded [`WindowedExpectedReturns`](@ref) with a [`SeedWindow`](@ref) around one of them
+
+**These calls change.** Code that reads the mean as a vector takes `vec` of it:
+
+```julia
+me = EquilibriumExpectedReturns()
+mu = vec(mean(me, X))
+```
+
+Before, `mean(me, X)` alone gave the vector.
+
+**An expression of your own can give another shape with no error.** `mean(me, X) .+ v`, with a vector `v` of length `N`, was a vector and is now an `N × N` matrix. `X .- mean(me, X)` threw, or gave a wrong matrix with as many observations as assets, and now subtracts the mean of each asset. An index such as `mean(me, X)[3]` gives the same number as before.
+
+No number moves. The priors, the moment estimators, the uncertainty sets and the portfolio rules read the mean of each asset as before. An expected returns estimator of your own that returns a vector still works in them.
+
+## From v0.79.0 to v0.79.1
+
+### [The gaps and the location of a nested covariance estimator](@id migration-next-covariance-wrapper-gaps)
+
+`CorrelationCovariance`, `GeodesicShrinkageCovariance`, `GraphicalLassoCovariance`, `WindowedCovariance` and `ImpliedVolatility` hold another covariance estimator. That inner estimator now states the location that the forecast is about. In the first four, it also decides what a gap in the returns does. Before, the outer estimator answered some of these questions itself, and its answer was wrong. `ImpliedVolatility` still reduces a panel to the assets with no gap, and it still refuses a gapped matrix.
+
+With an inner estimator of the library and `dims = 1`, a sample with no gap and no mask keeps every bit of its `cov`, `cor`, `var` and `std`. The exception is an `ImpliedVolatility` over constant returns, below. One case with an inner estimator of your own moves too. `var` and `std` of a `WindowedCovariance` over an asset panel now call the `var` of the inner estimator. Before, they took the diagonal of its `cov`. The two differ when your `var` is not that diagonal.
+
+**An `ImpliedVolatility` gives no variance to an asset with no correlation.** An asset with constant returns has no correlation, and no asset has one in a sample of one row. The `cov`, `var` and `std` of such an asset are now `NaN`, with a panel or with none, so a prior does not price it. Before, the matrix held the implied variance on the diagonal of a row of `NaN`. An implied volatility of zero keeps its variance of zero.
+
+**These numbers move**, on an asset panel with gaps or with a mask that excludes a cell:
+
+- `var` and `std` of a `WindowedCovariance`. A gap outside the window no longer removes the asset, so the variance is the diagonal of the `cov` of the same estimator. With a regime-adjusted inner estimator, `var` now reads the estimation mask too.
+- Every verb of a `CorrelationCovariance` over a mask-aware or a windowed estimator, and a prior that holds one. The inner estimator now reads the gaps. Before, an asset with one gap was `NaN`.
+- `variance_series` of a `GeodesicShrinkageCovariance` or a `CorrelationCovariance` over a windowed estimator. A gap before the window no longer removes the asset.
+- `variance_series` of a `WindowedCovariance` over a `BlockDiagonalCovariance` with `links = nothing`, in a call with a matrix `groups` and no asset panel. A row whose window ends with no group is the variance of the inner estimator, as `var` of the same rows is. Before, it was `NaN`. This one needs no gap.
+- `variance_series(ce, X, nothing)` of a `WindowedCovariance` or a `WindowedVariance` over an estimator that refuses a gap, such as `Covariance()`, and of a `GraphicalLassoCovariance` over one of them. A gap removes its asset from the windows that hold it, as `var(ce, X, nothing)` does. Before, the call raised an error.
+- `cov` and `cor` of a `BlockDiagonalCovariance` over a `GraphicalLassoCovariance` that holds a `WindowedCovariance` or an exponentially weighted estimator. The fit of a pair on its shared rows now reads the window of the whole sample, and no longer the `min_obs` of the inner estimator, as with the other wrappers.
+- `CrossSectionalFactorPrior` whose `ce` is a `WindowedCovariance` over a gap-aware estimator. A gap is now a gap. Before, the prior wrote a zero in it.
+- `prior` of a returns matrix for a `HighOrderPriorEstimator`, with an `active_mask` and an entropy pooling or an opinion pooling prior that keeps only the last rows as scenarios. The co-moments now read the mask over those rows, as they read a panel. Before, an asset that is inactive only before them was `NaN` in `kt` and `sk`.
+- `prior` of a `HighOrderFactorPriorEstimator` with as many factors as assets, an `active_mask`, and a `Coskewness` or a `Cokurtosis` with a `CoveragePolicy`. The co-moments of the factors no longer read the mask of the assets.
+- A clustering, a network or a seriation whose `ce` is a `WindowedCovariance` over a gap-aware estimator. An asset with a gap now stays in the graph. Before, a fit dropped it with a warning, and a direct call raised an error.
+
+**The forecast location moves**, with gaps or without. `forecast_location` and `covariance_forecast_evaluation` of these estimators, and of a `GeneralCovariance` over an estimator of the library, now centre the realised returns on the location of the inner estimator, over the observations of its window. Before, most of them centred on the mean of the whole sample. An evaluation over an inner estimator with `PreCentred()` centring moves most, because its location is zero.
+
+**The intercept of a `DimensionReductionRegression` moves** when its `ve` is a `GeodesicShrinkageCovariance`, a `GraphicalLassoCovariance` or a `BlockDiagonalCovariance` over a `Covariance` with a mean estimator of its own. The regression now standardises about that mean.
+
+**These calls now have an answer.** Before, each one raised an error:
+
+- `cov` and `cor` of a `PortfolioOptimisersCovariance` around a `WindowedCovariance` over a gap-aware estimator, on returns with gaps.
+- `forecast_location` of a weighted `Covariance` with a `CoveragePolicy`, and an evaluation of it. The location is the weighted mean of each asset over its own valid observations.
+- `variance_series` of an estimator that gives a matrix `groups` to a `BlockDiagonalCovariance` with `links = nothing` in its `ce`, its `me` or its `ve`, such as a `Covariance`. A row with no group is `NaN`. The call can have an asset panel or none.
+- `cov`, and `variance_series` with a panel or with none, of a `PortfolioOptimisersCovariance`, a `GeodesicShrinkageCovariance` or a `GraphicalLassoCovariance` over an `ImpliedVolatility`, when an asset has constant returns, and at the first row of the series. The assets with no correlation are `NaN`, and the matrix processing takes the others.
+- `prior` of a `HighOrderFactorPriorEstimator` with an `active_mask` that excludes a cell. The mask describes the assets, and the co-moments of the factors no longer read it.
+- Every moment over an asset panel with a gap and a `mean`, or an `estimation_mask`, that holds each asset. The estimator now gets the values of the assets that it fits.
+- `ImpliedVolatility` over an asset panel, around a `BlockDiagonalCovariance`, with the codes `groups` and a gap, or with the name of a field of the panel in `group`.
+- A call with `dims = 2` and a keyword of the table below, with the axes of the returns matrix that you pass. When the number of observations is the number of assets, the call raised no error and read the keyword with its axes swapped.
+
+**With `dims = 2`, turn each mask, `iv` and a matrix `groups` as you turn the returns matrix.** The estimators of the table read them as `observations × assets` before, also with `dims = 2`. Such a call now raises a `DimensionMismatch`. When the number of observations is the number of assets, it raises no error and the result is wrong.
+
+| Estimator | Keywords |
+| --- | --- |
+| `GerberCovariance`, `SmythBrobyCovariance`, `GerberIQCovariance` | `active_mask` and `mean`, for a `ve` or a `me` that reads it |
+| `Coskewness`, `Cokurtosis` | `mean` |
+| `TylerCovariance`, `SCovariance`, `MMCovariance`, `MinimumCovarianceDeterminant` | `active_mask`, `estimation_mask`, `iv` and a matrix `groups`, for a `me` or a `ve` that reads it |
+| `prior` of a returns matrix, for `EmpiricalPrior`, the high order, Black-Litterman, entropy pooling and opinion pooling priors | `active_mask`, `estimation_mask`, `iv`, a matrix `groups`, and `E` for a prior that they hold |
+| `prior` of a returns matrix, for `CrossSectionalFactorPrior` | `iv` |
+
+So change the call from this form:
+
+```julia
+prior(EmpiricalPrior(; ce), transpose(X); dims = 2, active_mask = A)
+```
+
+to this one:
+
+```julia
+prior(EmpiricalPrior(; ce), transpose(X); dims = 2, active_mask = transpose(A))
+```
+
+A `mean` of `1 × assets` with `dims = 2` keeps its result.
+
+**These calls now raise an error.** Before, each one gave a result:
+
+- A windowed estimator, and `variance_series` of any estimator that refits each row, with a mask, `iv` or a matrix `groups` that has more or fewer observations than the returns. The error is a `DimensionMismatch`. Before, a longer keyword was cut to the first rows with no message, and these can be the wrong ones. Pass the rows of the keyword that belong to the returns. A windowed estimator, and each row of its `variance_series`, refuse an asset panel with another number of observations than the returns in the same way.
+- `prior` of a `HighOrderPriorEstimator` over a prior that keeps only the last rows as scenarios, with a mask, `iv`, a matrix `groups` or an asset panel that has more or fewer observations than the returns. The error is a `DimensionMismatch`.
+- `prior` of an `OpinionPoolingPrior` whose `pe1` drops scenarios, with a windowed `ce` or `me` in another prior of the pool, and a mask or an asset panel. The error is a `DimensionMismatch`. Before, the window read the wrong rows of the mask.
+- A `Covariance` over a `GeodesicShrinkageCovariance`, a `GraphicalLassoCovariance`, a `CorrelationCovariance` or a `BlockDiagonalCovariance` that holds a robust estimator refuses a sample with too few observations for the centre of its `me`, with a `DomainError`. A `Covariance` over the robust estimator itself already refused it.
+- `ExpWeightedVolatility` and `ExpWeightedResidualVolatility`, and their downside forms, refuse a `ce` that is a `CorrelationCovariance` or holds one, with an `ArgumentError`. Each variance of a correlation matrix is one, so the Descriptor was constant. Pass the estimator inside the `CorrelationCovariance`.

@@ -472,7 +472,8 @@ panel method of `var` on the rows 1 to t, with each keyword cut to them.
              poc(Covariance(; cvg = pol)), poc(poc(Covariance(; cvg = pol))),
              poc(ExpWeightedCovariance(; min_obs = 2)),
              poc(RegimeAdjustedExpWeightedCovariance(; min_obs = 2)),
-             poc(Covariance(; cvg = pol, w = w)), lasso(Covariance(; cvg = pol)))
+             poc(Covariance(; cvg = pol, w = w)), lasso(Covariance(; cvg = pol)),
+             GeodesicShrinkageCovariance(; ce = Covariance(; cvg = pol)))
     plain = (SumEcho(), SimpleVariance(), Covariance(), Covariance(; w = w),
              poc(Covariance()), lasso(Covariance()), WindowedVariance(; window = 4))
     turn(k) = map(v -> isa(v, AbstractMatrix) ? permutedims(v) : v, k)
@@ -492,11 +493,9 @@ panel method of `var` on the rows 1 to t, with each keyword cut to them.
             end
         end
         # A mask with more rows than the returns is refused, as one fit refuses it. A window cuts
-        # the mask before the fit, so its fit does not see the extra row.
-        if !isa(ce, WindowedVariance)
-            @test_throws DimensionMismatch PO.variance_series(ce, R, pnl;
-                                                              active_mask = trues(T + 1, T))
-        end
+        # the mask before the fit, so it checks the rows before the cut (#3154).
+        @test_throws DimensionMismatch PO.variance_series(ce, R, pnl;
+                                                          active_mask = trues(T + 1, T))
     end
     @test_throws DimensionMismatch PO.variance_series(poc(RegimeAdjustedExpWeightedCovariance()),
                                                       R; estimation_mask = trues(T + 1, T))
@@ -558,13 +557,9 @@ such an asset a weight of `0`, where the unweighted fit drops it as `NaN`.
     m = trues(size(eps))
     @test all(isnan, PO.variance_series(SimpleVariance(; w = wv), eps)[1, :])
     @test all(isnan, PO.variance_series(Covariance(; w = wv), eps)[1, :])
-    @test all(isnan,
-              PO.cross_sectional_lagged_inverse_variance(SimpleVariance(; w = wv), eps, m)[2,
-                                                                                           :])
-    @test isequal(PO.cross_sectional_lagged_inverse_variance(SimpleVariance(; w = wv), eps,
-                                                             m)[2, :],
-                  PO.cross_sectional_lagged_inverse_variance(SimpleVariance(), eps, m)[2,
-                                                                                       :])
+    lagged(ve) = PO.cross_sectional_lagged_inverse(PO.variance_series(ve, eps), m, nothing)
+    @test all(isnan, lagged(SimpleVariance(; w = wv))[2, :])
+    @test isequal(lagged(SimpleVariance(; w = wv))[2, :], lagged(SimpleVariance())[2, :])
     # Over many draws of one observation, every weight type and every verb is `NaN` under the
     # correction, with no `Inf` among them. The unweighted fit is `NaN` too. A frequency weight
     # counts copies, so the weight is at most one: more than one copy has a variance.

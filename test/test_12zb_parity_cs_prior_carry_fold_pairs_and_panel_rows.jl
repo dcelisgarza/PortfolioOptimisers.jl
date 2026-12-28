@@ -360,10 +360,10 @@ end
         m = trues(1, 1)
         for v in (1e-6, 0.0)
             e = po.leverage_one_residuals(MaskedLeverageOne(), m, [0.0;;])
-            z = po.cross_sectional_standardised_residuals(e, [v;;], m; filled = false)
+            z = po.cross_sectional_standardised_residuals(e, [v;;], m, nothing)
             @test isnan(only(z))
             e = po.leverage_one_residuals(UnmaskedLeverageOne(), m, [0.0;;])
-            z = po.cross_sectional_standardised_residuals(e, [v;;], m; filled = false)
+            z = po.cross_sectional_standardised_residuals(e, [v;;], m, nothing)
             @test isequal(only(z), iszero(v) ? NaN : 0.0)
         end
         # `sigma` reads the residuals under a covariance estimator in `ce` alone. There the row of

@@ -48,7 +48,7 @@ function ics_residuals(pe, pr, rd)
     eps = ICS.leverage_one_residuals(pe.l1mask, pr.rr.csr.h1, pr.rr.csr.eps)
     _, V = ICS.warmup_variance_series(pe.ve, pr.rr.csr.eps; dims = 1, estimation_mask = emr,
                                       active_mask = amr)
-    return ICS.cross_sectional_standardised_residuals(eps, V, amr; filled = false), amr, r
+    return ICS.cross_sectional_standardised_residuals(eps, V, amr, nothing), amr, r
 end
 ics_investable(pr) = findall(isfinite, diag(pr.sigma))
 ics_close(a, b; rtol = 1e-10) = isapprox(a, b; rtol = rtol, nans = true)
@@ -216,8 +216,7 @@ end
             pr = prior(pe, rd)
             Sw, amr, r = ics_residuals(pe, pr, rd)
             eps = ICS.leverage_one_residuals(pe.l1mask, pr.rr.csr.h1, pr.rr.csr.eps)
-            S = ICS.cross_sectional_standardised_residuals(eps, pr.rr.vs, amr;
-                                                           filled = false)
+            S = ICS.cross_sectional_standardised_residuals(eps, pr.rr.vs, amr, nothing)
             grp = ICS.cross_sectional_known_groups(ce, rd.pnl, r)
             D(S) = ICS.cross_sectional_idiosyncratic_covariance(ce, pe.scomp, pe.mincore, S,
                                                                 pr.rr.vs[end, :], amr, grp)
