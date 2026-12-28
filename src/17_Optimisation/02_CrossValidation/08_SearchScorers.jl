@@ -17,12 +17,18 @@ It is the branch of [`AbstractCrossValidationScorer`](@ref) that selects a candi
 
 ## Returns
 
-  - `candidate_scores`: `VecNum`, one value per column of the matrix the scorer received, in the order of the columns, and no value `NaN`. The search refuses a vector of another length with a `DimensionMismatch`, and a `NaN` with an [`IsNonFiniteError`](@ref).
-  - The index form: `Int`, the index of the optimal parameter set, **as a position in the matrix the scorer received**.
+  - `candidate_scores`: `VecNum`, one value per column of the matrix the scorer received, in the order of the columns. The search refuses a vector of another length with a `DimensionMismatch`. A `NaN` drops its candidate when the column of the candidate holds an infinite score. The search refuses a `NaN` for a finite column with an [`IsNonFiniteError`](@ref).
+  - The index form: `Int`, the index of the optimal parameter set, **as a position in the matrix the scorer received**. The search refuses the index of a column that holds an infinite score with an `ArgumentError`, because an index does not show whether the value of that column is `NaN`.
 
 ## A scorer never sees a failed candidate
 
-The search, through `finite_candidate_order`, hands the scorer the columns whose every entry is finite, and maps the order back to the parameter grid itself. A scorer therefore reads a matrix of finite numbers alone, and it may compute anything on it, such as a mean, a spread or a rank, and a candidate that failed a fold cannot win. The matrix a scorer receives is a *view* of the score matrix, and its column count can be smaller than the grid. So a scorer must return values or a position in that view, and must not index the grid itself.
+A failed fold scores `NaN`. The search, through `finite_candidate_order`, hands the scorer the columns that hold no `NaN`, and maps the order back to the parameter grid itself. So a candidate that failed a fold cannot win. The matrix a scorer receives is a *view* of the score matrix, and its column count can be smaller than the grid. So a scorer must return values or a position in that view, and must not index the grid itself.
+
+## An infinite score is a true value
+
+A scorer can receive an infinite score. A ratio of return to risk is `Inf` in a fold with a gain and a risk of exactly zero, for example a [`MaximumDrawdown`](@ref) over a fold in which the portfolio only rises. It is `-Inf` in a fold with a loss and a risk of exactly zero. A risk that is zero but for rounding is not this case: the ratio is then a large finite number.
+
+A mean of a column with `Inf` is `Inf`, so the candidate ranks first, and a mean of a column with `-Inf` ranks last. A mean of a column with both signs is `NaN`, and so is a spread of a column with an infinite score. Such a candidate has no place in the order, and the search leaves it out. The other candidates keep their order.
 
 # Examples
 
@@ -65,7 +71,7 @@ Union type for search cross-validation scoring strategies. Accepts either a subt
 
 A function takes the score matrix and gives one of two forms. A vector holds one value per column, bigger is better, as [`candidate_scores`](@ref) does, so `X -> vec(mean(X; dims = 1))` does the job of [`HighestMeanScore`](@ref). An integer is the index of one winner, as the index form of a subtype is. The search calls the function once and reads the form from the type of the return.
 
-One index cannot order more than one candidate, and it has no value to combine. So a search refuses an index with `n_best > 1`, and a vector of scorers refuses a member that gives an index. Both refusals happen when the search runs, because only the return shows the form. A function has the scale `1`, see [`scorer_scale`](@ref). Write a weight into the function itself.
+One index cannot order more than one candidate, it has no value to combine, and it does not show a `NaN` value. So a search refuses an index with `n_best > 1`, and the index of a candidate with an infinite score. A vector of scorers refuses a member that gives an index. These refusals happen when the search runs, because only the return shows the form. A function has the scale `1`, see [`scorer_scale`](@ref). Write a weight into the function itself.
 
 # Related
 
@@ -86,7 +92,7 @@ The method on [`CrossValSearchScorer`](@ref) is the fallback. It gives `nothing`
 # Arguments
 
   - `scorer`: The search scorer.
-  - `X`: The `rows × candidates` score matrix that the scorer receives. Every entry is finite.
+  - `X`: The `rows × candidates` score matrix that the scorer receives. No entry is `NaN`, and an entry can be infinite, see [`CrossValidationSearchScorer`](@ref).
 
 # Returns
 
@@ -120,6 +126,8 @@ $(DocStringExtensions.TYPEDEF)
 A [`CrossValidationSearchScorer`](@ref) that selects the parameter set with the highest mean score across cross-validation splits.
 
 When called with a score matrix (rows = CV splits, columns = parameter sets), it returns the column index with the largest mean score. Its [`candidate_scores`](@ref) are the column means, so a search orders its candidates by the mean score. A tie goes to the first column, in the index form and in the order.
+
+A score of `Inf` in one split gives the mean `Inf`, so the candidate ranks first, and a score of `-Inf` gives the last rank. [`CrossValidationSearchScorer`](@ref) states when a score is infinite. A column with both signs has the mean `NaN`, and neither form ranks it. The index form throws an `ArgumentError` when every mean is `NaN`.
 
 The scale is the weight of the scorer in a vector of search scorers, the same word and mechanism as `settings.scale` of a risk measure. A negative scale is a negative weight. The scale is inert for one scorer, so neither form above reads it.
 
@@ -175,7 +183,10 @@ function HighestMeanScore(; scale::Number = 1.0)::HighestMeanScore
     return HighestMeanScore(scale)
 end
 function (s::HighestMeanScore)(X::MatNum; dims::Integer = 1)
-    return argmax(dropdims(mean(X; dims = dims); dims = dims))
+    vals = dropdims(mean(X; dims = dims); dims = dims)
+    # `argmax` ranks a `NaN` first, and the mean of a column with `Inf` and `-Inf` is `NaN`.
+    ordered = findall(!isnan, vals)
+    return ordered[argmax(view(vals, ordered))]
 end
 function candidate_scores(::HighestMeanScore, X::MatNum)
     return vec(mean(X; dims = 1))
@@ -235,9 +246,9 @@ end
 
 Order the candidates of a search, best first, keep the first `n_best`, and never let a failed candidate in. Under [`EachValue`](@ref), give one such ranking for each value per candidate. Under [`PerCandidate`](@ref), combine the values of the measures of each candidate first.
 
-A candidate that did not finish every fold carries a non-finite entry in its column of the score matrix, and `argmax` over `[0.80, NaN, 0.50]` returns the position of the `NaN`. So the scorer receives the columns whose **every** entry is finite, and the order that it gives, in positions of the matrix that it received, maps back to the grid through the list of those columns.
+A candidate that did not finish every fold carries a `NaN` in its column of the score matrix, and `argmax` over `[0.80, NaN, 0.50]` returns the position of the `NaN`. So the scorer receives the columns that hold **no** `NaN`, and the order that it gives, in positions of the matrix that it received, maps back to the grid through the list of those columns. The scorer therefore never sees a failed candidate.
 
-The scorer therefore never sees a failed candidate, and it can compute anything on the matrix that it receives: a mean, a spread, a rank. A `-Inf` substitution would be safe only for a scorer that reads order alone, because a column that holds `-Inf` gives `NaN` for a spread and the `NaN` wins again.
+An infinite score is a true value and no mark of a failure, see [`CrossValidationSearchScorer`](@ref). `Inf` ranks first and `-Inf` ranks last. A scorer can give `NaN` for a column with an infinite score, for example a spread, or a mean of both signs. That candidate has no place in the order, so it is left out, and the other candidates keep theirs.
 
 The **raw** matrix stays on the result, so its columns agree with the grid and a reader sees which fold failed.
 
@@ -245,15 +256,18 @@ The **raw** matrix stays on the result, so its columns agree with the grid and a
 
 ```math
 \\begin{align}
-\\mathcal{C} &= \\left\\{ i : S_{fi} \\text{ is finite for every } f \\right\\}\\,, \\\\
-\\pi &= \\operatorname{sortperm}_{\\downarrow}\\, v\\left(\\mathbf{S}_{:,\\,\\mathcal{C}}\\right)\\,, \\\\
-r_k &= c_{\\pi_k}\\,, \\quad k = 1, \\ldots, \\min\\left(n_{b}, |\\mathcal{C}|\\right)\\,.
+\\mathcal{C} &= \\left\\{ i : S_{fi} \\text{ is not } \\mathrm{NaN} \\text{ for every } f \\right\\}\\,, \\\\
+\\mathcal{V} &= \\left\\{ j : v_{j} \\text{ is not } \\mathrm{NaN} \\right\\}\\,, \\quad \\boldsymbol{v} = v\\left(\\mathbf{S}_{:,\\,\\mathcal{C}}\\right)\\,, \\\\
+\\pi &= \\operatorname{sortperm}_{\\downarrow}\\, \\boldsymbol{v}_{\\mathcal{V}}\\,, \\\\
+r_k &= c_{\\mathcal{V}_{\\pi_k}}\\,, \\quad k = 1, \\ldots, \\min\\left(n_{b}, |\\mathcal{V}|\\right)\\,.
 \\end{align}
 ```
 
 Where:
 
   - $(math_dict[:C_finite_cand])
+  - ``\\mathcal{V}``: Positions in ``\\mathcal{C}`` of the candidates that have a place in the order, in grid order.
+  - ``\\boldsymbol{v}``: Vector of the values of the scorer, with one entry ``v_{j}`` for each candidate of ``\\mathcal{C}``.
   - $(math_dict[:S_C_search])
   - $(math_dict[:v_cand_scores])
   - $(math_dict[:pi_cand_order])
@@ -268,20 +282,20 @@ The sort is stable, so a tie keeps the order of the grid, as `argmax` does.
 A ranking is the pair `(rank_idx, rank_scores)`. The types of `r_sca`, `s_sca`, `scorer` and `test_scores` select the shape, never the count at run time. `r_sca` is read only when `test_scores` holds one matrix per measure, so for one matrix it is inert.
 
   - **One matrix, one value.** A reduction or one scorer gives one ranking, by the steps below. This is the path of a search of one value, and [`EachValue`](@ref) with one scorer takes it too.
-  - **A vector of `K` matrices, `r_sca = PerCandidate(sca)`.** A candidate enters only when its column is finite in every matrix. The scorer reduces each matrix over these columns, and `sca` combines the `K` values of each candidate, through [`candidate_values`](@ref). The rest is the path of one matrix, so the return is one ranking, or `L` rankings under `s_sca = EachValue()`.
-  - **One matrix, `s_sca = EachValue()` with `L` scorers.** Each scorer orders the finite candidates alone, through [`scorer_ranking`](@ref). Its values are multiplied by its [`scorer_scale`](@ref), so a negative scale reverses the order of that scorer alone. A scorer that gives the index of one winner keeps one candidate, whatever `n_best` is, and its entry of `rank_scores` is `nothing`. The return is a vector of `L` entries in each part.
-  - **A vector of `K` matrices, `r_sca = EachValue()`.** Each matrix is ranked by the rules above, apart from the others, so a candidate can enter the ranking of one measure and stay out of the ranking of another. A matrix with no finite column gives an empty ranking, through [`empty_ranking`](@ref). Its columns are empty, and its values are empty, or `nothing` where a full ranking of the same scorer holds `nothing`. The return is a vector of `K` entries in each part, or a `K × L` matrix, row `k` for measure `k`, under `s_sca = EachValue()` with `L` scorers, through [`measure_rankings`](@ref).
+  - **A vector of `K` matrices, `r_sca = PerCandidate(sca)`.** A candidate enters only when its column holds no `NaN` in any matrix. The scorer reduces each matrix over these columns, and `sca` combines the `K` values of each candidate, through [`candidate_values`](@ref). The rest is the path of one matrix, so the return is one ranking, or `L` rankings under `s_sca = EachValue()`.
+  - **One matrix, `s_sca = EachValue()` with `L` scorers.** Each scorer orders the finished candidates alone, through [`scorer_ranking`](@ref). Its values are multiplied by its [`scorer_scale`](@ref), so a negative scale reverses the order of that scorer alone. A scorer that gives the index of one winner keeps one candidate, whatever `n_best` is, and its entry of `rank_scores` is `nothing`. The return is a vector of `L` entries in each part.
+  - **A vector of `K` matrices, `r_sca = EachValue()`.** Each matrix is ranked by the rules above, apart from the others, so a candidate can enter the ranking of one measure and stay out of the ranking of another. A matrix with no finished column gives an empty ranking, through [`empty_ranking`](@ref). Its columns are empty, and its values are empty, or `nothing` where a full ranking of the same scorer holds `nothing`. The return is a vector of `K` entries in each part, or a `K × L` matrix, row `k` for measure `k`, under `s_sca = EachValue()` with `L` scorers, through [`measure_rankings`](@ref).
 
 # Algorithm
 
- 1. Mark the columns of `test_scores` whose every entry is finite, giving `cols`, through [`finite_score_columns`](@ref). Under [`PerCandidate`](@ref), a column must be finite in every matrix.
- 2. Throw an `IsNonFiniteError` when no column is finite.
+ 1. Mark the columns of `test_scores` that hold no `NaN`, giving `cols`, through [`finished_score_columns`](@ref). Under [`PerCandidate`](@ref), a column must hold no `NaN` in every matrix.
+ 2. Throw an `IsNonFiniteError` when every column holds a `NaN`.
  3. Take the view `X` of `test_scores` at `cols`, or the view of each matrix under [`PerCandidate`](@ref), and call [`candidate_values`](@ref) with `r_sca`, `s_sca` and `scorer` on it, giving `vals`.
- 4. If `vals` is a vector: check it through [`assert_candidate_scores`](@ref). Then take the first `min(n_best, length(cols))` positions of the descending order of `vals` through a partial sort, which breaks a tie by the position, and so gives the order of a stable sort. Return the columns of `cols` at those positions and their values.
- 5. If `vals` is an integer, the index of one winner: refuse `n_best > 1`, and return its column of `cols` and `nothing`.
+ 4. If `vals` is a vector: check it through [`assert_candidate_scores`](@ref), and leave out the positions of `vals` that hold `NaN`, which belong to candidates with an infinite score. Then take the first `n_best` of the other positions, or all of them when they are fewer, in the descending order of `vals` through a partial sort, which breaks a tie by the position, and so gives the order of a stable sort. Return the columns of `cols` at those positions and their values.
+ 5. If `vals` is an integer, the index of one winner: refuse `n_best > 1`, refuse a winner with an infinite score, and return its column of `cols` and `nothing`.
  6. Refuse a `vals` of any other type with an `ArgumentError`.
 
-Steps 1 to 3 are written twice, once for one matrix and once for the `K` matrices of [`PerCandidate`](@ref), and each copy has a method for one scorer and a method for `L` scorers under `s_sca = EachValue()`. So each form of the data is a method of this function, and no helper holds a part of the job. The copies agree: each marks the columns through [`finite_score_columns`](@ref), takes the views at them, and reads the values through [`candidate_values`](@ref). The tests of a search of one value hold the copies for one matrix, and the tests of [`PerCandidate`](@ref) hold the copies for the `K` matrices.
+Steps 1 to 3 are written twice, once for one matrix and once for the `K` matrices of [`PerCandidate`](@ref), and each copy has a method for one scorer and a method for `L` scorers under `s_sca = EachValue()`. So each form of the data is a method of this function, and no helper holds a part of the job. The copies agree: each marks the columns through [`finished_score_columns`](@ref), takes the views at them, and reads the values through [`candidate_values`](@ref). The tests of a search of one value hold the copies for one matrix, and the tests of [`PerCandidate`](@ref) hold the copies for the `K` matrices.
 
 # Arguments
 
@@ -294,15 +308,15 @@ Steps 1 to 3 are written twice, once for one matrix and once for the `K` matrice
 # Validation
 
   - At least one candidate must have finished every fold. Otherwise an `IsNonFiniteError`.
-  - A scorer that gives an index keeps one candidate. Otherwise an `ArgumentError` names the type of the scorer and the form to give.
+  - A scorer that gives an index keeps one candidate, and the scores of that candidate are finite. Otherwise an `ArgumentError` names the type of the scorer and the form to give. An index does not show whether the value of the winner is `NaN`, and `argmax` ranks a `NaN` first.
   - The checks of [`assert_candidate_scores`](@ref) and [`candidate_values`](@ref).
   - A scorer gives a vector or an integer. Otherwise an `ArgumentError`.
-  - A vector of matrices under [`EachValue`](@ref): these checks on each matrix that has a finite column, and at least one matrix has a finite column. Otherwise an `IsNonFiniteError` that names the count of the measures.
-  - A vector of matrices under [`PerCandidate`](@ref): at least one column is finite in every matrix. Otherwise an `IsNonFiniteError`. A scorer that gives an index is refused with an `ArgumentError`.
+  - A vector of matrices under [`EachValue`](@ref): these checks on each matrix that has a finished column, and at least one matrix has a finished column. Otherwise an `IsNonFiniteError` that names the count of the measures.
+  - A vector of matrices under [`PerCandidate`](@ref): at least one column holds no `NaN` in every matrix. Otherwise an `IsNonFiniteError`. A scorer that gives an index is refused with an `ArgumentError`.
 
 # Returns
 
-  - `rank_idx::AbstractVector{<:Integer}`: The positions in the parameter grid of the kept candidates, best first. Under [`EachValue`](@ref), one such vector for each value.
+  - `rank_idx::AbstractVector{<:Integer}`: The positions in the parameter grid of the kept candidates, best first. It is empty when the scorer gives `NaN` for every finished candidate, and [`assert_ranked_candidate`](@ref) then refuses the search. Under [`EachValue`](@ref), one such vector for each value.
   - `rank_scores::Option{<:VecNum}`: The value of [`candidate_values`](@ref) of each kept candidate, in the order of `rank_idx`, or `nothing` when the scorer gives an index. Under [`EachValue`](@ref), one such entry for each value.
 
 # Related
@@ -315,28 +329,29 @@ Steps 1 to 3 are written twice, once for one matrix and once for the `K` matrice
   - [`IsNonFiniteError`](@ref)
   - [`EachValue`](@ref)
   - [`PerCandidate`](@ref)
-  - [`finite_score_columns`](@ref)
+  - [`finished_score_columns`](@ref)
+  - [`assert_ranked_candidate`](@ref)
 """
 function finite_candidate_order(r_sca, s_sca::Union{Option{<:Sca_VecToScaM}, EachValue},
                                 scorer, test_scores::MatNum, n_best::Integer)
-    cols = finite_score_columns(test_scores)
+    cols = finished_score_columns(test_scores)
     X = view(test_scores, :, cols)
     return finite_candidate_order(scorer, cols, n_best,
-                                  candidate_values(r_sca, s_sca, scorer, X))
+                                  candidate_values(r_sca, s_sca, scorer, X), X)
 end
 function finite_candidate_order(r_sca, ::EachValue, scorers::AbstractVector,
                                 test_scores::MatNum, n_best::Integer)
-    cols = finite_score_columns(test_scores)
+    cols = finished_score_columns(test_scores)
     X = view(test_scores, :, cols)
-    rankings = [scorer_ranking(s, cols, n_best, candidate_values(r_sca, EachValue(), s, X))
-                for s in scorers]
+    rankings = [scorer_ranking(s, cols, n_best, candidate_values(r_sca, EachValue(), s, X),
+                               X) for s in scorers]
     return [r[1] for r in rankings], [r[2] for r in rankings]
 end
 function finite_candidate_order(::EachValue, s_sca, scorer,
                                 test_scores::AbstractVector{<:MatNum}, n_best::Integer)
-    full = [any(c -> all(isfinite, c), eachcol(S)) for S in test_scores]
+    full = [any(c -> !any(isnan, c), eachcol(S)) for S in test_scores]
     @argcheck(any(full),
-              IsNonFiniteError("no parameter set finished every fold under any of the $(length(test_scores)) risk measures of `r`: every column of each score matrix holds a non-finite entry. Every candidate failed a fold, so none can be compared; widen the grid, or find why the folds failed."))
+              IsNonFiniteError("no parameter set finished every fold under any of the $(length(test_scores)) risk measures of `r`: every column of each score matrix holds a NaN, the score of a failed fold. Every candidate failed a fold, so none can be compared; widen the grid, or find why the folds failed."))
     found = [finite_candidate_order(EachValue(), s_sca, scorer, S, n_best)
              for (S, f) in zip(test_scores, full) if f]
     blank = empty_ranking(first(found)...)
@@ -348,55 +363,125 @@ end
 function finite_candidate_order(r_sca::PerCandidate,
                                 s_sca::Union{Option{<:Sca_VecToScaM}, EachValue}, scorer,
                                 test_scores::AbstractVector{<:MatNum}, n_best::Integer)
-    cols = finite_score_columns(test_scores)
+    cols = finished_score_columns(test_scores)
     Xs = [view(S, :, cols) for S in test_scores]
     return finite_candidate_order(scorer, cols, n_best,
-                                  candidate_values(r_sca, s_sca, scorer, Xs))
+                                  candidate_values(r_sca, s_sca, scorer, Xs), Xs)
 end
 function finite_candidate_order(r_sca::PerCandidate, ::EachValue, scorers::AbstractVector,
                                 test_scores::AbstractVector{<:MatNum}, n_best::Integer)
-    cols = finite_score_columns(test_scores)
+    cols = finished_score_columns(test_scores)
     Xs = [view(S, :, cols) for S in test_scores]
-    rankings = [scorer_ranking(s, cols, n_best,
-                               candidate_values(r_sca, EachValue(), s, Xs))
-                for s in scorers]
+    rankings = [scorer_ranking(s, cols, n_best, candidate_values(r_sca, EachValue(), s, Xs),
+                               Xs) for s in scorers]
     return [r[1] for r in rankings], [r[2] for r in rankings]
 end
 function finite_candidate_order(scorer, cols::AbstractVector{<:Integer}, n_best::Integer,
-                                vals::VecNum)
-    assert_candidate_scores(scorer, vals, length(cols))
+                                vals::VecNum, X)
+    assert_candidate_scores(scorer, vals, X)
+    # A `NaN` that passes the check belongs to a candidate with an infinite score, and it has
+    # no place in the order.
+    ordered = findall(!isnan, vals)
     # A partial sort is not stable, so the order breaks a tie by the position in the grid,
     # which gives the order of a stable descending sort.
-    keep = partialsort!(collect(eachindex(vals)), 1:min(n_best, length(cols));
+    keep = partialsort!(ordered, 1:min(n_best, length(ordered));
                         lt = (i, j) -> vals[i] > vals[j] || (vals[i] == vals[j] && i < j))
     return cols[keep], vals[keep]
 end
 function finite_candidate_order(scorer, cols::AbstractVector{<:Integer}, n_best::Integer,
-                                idx::Integer)
+                                idx::Integer, X)
     @argcheck(isone(n_best),
               ArgumentError("`$(typeof(scorer))` gives the index of one winner and no value for each candidate, so a search can pick one candidate with it but cannot order the n_best = $n_best best ones. Make it give one value per column of the score matrix, bigger is better: a function returns the vector, and a subtype adds a method `PortfolioOptimisers.candidate_scores(::$(typeof(scorer)), X::AbstractMatrix)`. Or set `n_best = 1`."))
+    @argcheck(has_finite_scores(X, idx),
+              ArgumentError("`$(typeof(scorer))` gives the index of candidate $(cols[idx]) of the grid, and a score of that candidate is infinite. An index does not show whether the value of the candidate is NaN, and `argmax` ranks a NaN first, so the search cannot tell the best candidate from one that has no place in the order. Make the scorer give one value per column of the score matrix, bigger is better: a function returns the vector, and a subtype adds a method `PortfolioOptimisers.candidate_scores(::$(typeof(scorer)), X::AbstractMatrix)`."))
     return [cols[idx]], nothing
 end
-function finite_candidate_order(scorer, ::AbstractVector{<:Integer}, ::Integer, vals)
+function finite_candidate_order(scorer, ::AbstractVector{<:Integer}, ::Integer, vals, ::Any)
     return throw(ArgumentError("`$(typeof(scorer))` must give one value per column of the score matrix, a vector, or the index of one winner, an integer. Got a `$(typeof(vals))`."))
 end
 """
-    assert_candidate_scores(scorer, vals::VecNum, n::Integer)
+    has_finite_scores(X::MatNum, j::Integer) -> Bool
+    has_finite_scores(Xs::AbstractVector{<:MatNum}, j::Integer) -> Bool
+
+Answer whether every score of candidate `j` of a search is finite.
+
+A search scorer reads no `NaN`, so a `NaN` that it gives for finite scores is a fault of the scorer. A `NaN` that it gives for a candidate with an infinite score states that the candidate has no place in the order.
+
+# Arguments
+
+  - `X`: The score matrix that the scorer received, one column per candidate.
+  - `Xs`: The view of each score matrix at the same columns, under [`PerCandidate`](@ref).
+  - `j`: The position of the candidate in the matrix that the scorer received.
+
+# Returns
+
+  - `flag::Bool`: `true` when column `j` is finite, in every matrix for the second form.
+
+# Related
+
+  - [`assert_candidate_scores`](@ref)
+  - [`assert_reduced_values`](@ref)
+  - [`finite_candidate_order`](@ref)
+"""
+function has_finite_scores(X::MatNum, j::Integer)::Bool
+    return all(isfinite, view(X, :, j))
+end
+function has_finite_scores(Xs::AbstractVector{<:MatNum}, j::Integer)::Bool
+    return all(X -> has_finite_scores(X, j), Xs)
+end
+"""
+    assert_ranked_candidate(rank_idx::AbstractVector{<:Integer}) -> Nothing
+    assert_ranked_candidate(rank_idx::AbstractArray{<:AbstractVector{<:Integer}}) -> Nothing
+
+Refuse a search that ranks no candidate.
+
+A candidate is left out of the order when it failed a fold, or when the scorer gives `NaN` for its infinite scores. [`finished_score_columns`](@ref) refuses a search in which every candidate failed a fold, so an empty ranking here comes from the infinite scores.
+
+# Arguments
+
+  - `rank_idx`: The columns of the kept candidates from [`finite_candidate_order`](@ref), or one vector of them for each value under [`EachValue`](@ref).
+
+# Validation
+
+  - `rank_idx` holds a candidate, in at least one ranking for the second form. Otherwise an [`IsNonFiniteError`](@ref).
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`finite_candidate_order`](@ref)
+  - [`search_result`](@ref)
+"""
+function assert_ranked_candidate(rank_idx::AbstractVector{<:Integer})::Nothing
+    @argcheck(!isempty(rank_idx),
+              IsNonFiniteError("the search ranks no candidate: every candidate that finished every fold has an infinite score, and its value is NaN. A mean of `Inf` and `-Inf` is NaN, and so is a spread of a column with an infinite score. Use a scorer that gives a value for these columns, such as the median or the worst score of each candidate, or a risk measure that is not zero in a fold."))
+    return nothing
+end
+function assert_ranked_candidate(rank_idx::AbstractArray{<:AbstractVector{<:Integer}})::Nothing
+    i = findfirst(!isempty, rank_idx)
+    return assert_ranked_candidate(isnothing(i) ? first(rank_idx) : rank_idx[i])
+end
+"""
+    assert_candidate_scores(scorer, vals::VecNum, X)
 
 Refuse the values of a search scorer that cannot order the candidates.
 
 A value per candidate must line up with the columns of the matrix that the scorer received, and `NaN` has no place in an order. A short vector would pick a wrong candidate with no error, and a `NaN` would give an order that depends on the sort. [`finite_candidate_order`](@ref) calls this check on the values of one scorer, and [`candidate_values`](@ref) on the values of each member of a vector, before the reduction.
 
+A `NaN` for a candidate with an infinite score passes, because the arithmetic of the scorer has no answer there. [`finite_candidate_order`](@ref) leaves that candidate out.
+
 # Arguments
 
   - `scorer`: The search scorer that gave `vals`.
   - `vals`: Its values.
-  - `n`: The count of the columns that the scorer received.
+  - `X`: The score matrix that the scorer received, or the view of each matrix under [`PerCandidate`](@ref).
 
 # Validation
 
-  - `length(vals) == n`. Otherwise a `DimensionMismatch`.
-  - No value is `NaN`. Otherwise an [`IsNonFiniteError`](@ref). An infinite value has a place in the order, so it is kept.
+  - `length(vals)` is the count of the columns of `X`. Otherwise a `DimensionMismatch`.
+  - No value of a candidate with finite scores is `NaN`, by [`has_finite_scores`](@ref). Otherwise an [`IsNonFiniteError`](@ref). An infinite value has a place in the order, so it is kept.
 
 # Returns
 
@@ -407,12 +492,15 @@ A value per candidate must line up with the columns of the matrix that the score
   - [`finite_candidate_order`](@ref)
   - [`candidate_values`](@ref)
   - [`candidate_scores`](@ref)
+  - [`has_finite_scores`](@ref)
 """
-function assert_candidate_scores(scorer, vals::VecNum, n::Integer)::Nothing
+function assert_candidate_scores(scorer, vals::VecNum, X)::Nothing
+    n = candidate_count(X)
     @argcheck(length(vals) == n,
               DimensionMismatch("`$(typeof(scorer))` must give one value per column of the matrix that it receives: got $(length(vals)) values for $n columns."))
-    @argcheck(!any(isnan, vals),
-              IsNonFiniteError("`$(typeof(scorer))` gave NaN for $(count(isnan, vals)) of the $n candidates that finished every fold, first at position $(findfirst(isnan, vals)). A NaN value cannot be ordered."))
+    j = findfirst(i -> isnan(vals[i]) && has_finite_scores(X, i), 1:n)
+    @argcheck(isnothing(j),
+              IsNonFiniteError("`$(typeof(scorer))` gave NaN for a candidate whose every score is finite, first at position $j of the $n candidates that finished every fold. A NaN value cannot be ordered."))
     return nothing
 end
 """
@@ -463,9 +551,11 @@ Where:
 # Algorithm
 
  1. One scorer: call [`candidate_scores`](@ref). Return its values, or the return of `scorer(X)` when it gives `nothing`.
- 2. One scorer under [`PerCandidate`](@ref): give the return of the scorer on each view as in step 1, and check each one through [`measure_candidate_values`](@ref). Combine the `K` vectors through the type of `r_sca.sca`, and check that no combined value is `NaN`.
+ 2. One scorer under [`PerCandidate`](@ref): give the return of the scorer on each view as in step 1, and check each one through [`measure_candidate_values`](@ref). Combine the `K` vectors through the type of `r_sca.sca`, and check the combined values with [`assert_reduced_values`](@ref).
  3. A vector: give the return of each member as in step 1, or step 2 under [`PerCandidate`](@ref). Check each one through [`assert_candidate_scores`](@ref), and multiply it by the scale of its member.
- 4. Reduce the scaled vectors through the type of `s_sca`, with [`reduce_scorer_values`](@ref), and check that no reduced value is `NaN`.
+ 4. Reduce the scaled vectors through the type of `s_sca`, with [`reduce_scorer_values`](@ref), and check the reduced values with [`assert_reduced_values`](@ref).
+
+A `NaN` of one member, or of one measure, makes the reduced value of its candidate `NaN` under every reduction, so the candidate is left out of the order. Only a candidate with an infinite score can have one. The product of an infinite value and a scale of zero is `NaN` too.
 
 # Arguments
 
@@ -473,7 +563,7 @@ Where:
   - `s_sca`: The reduction of a vector of scorers.
   - `scorer`: One search scorer.
   - `scorers`: A vector of search scorers.
-  - `X`: The `rows × candidates` score matrix that the scorers receive, or the view of each matrix under [`PerCandidate`](@ref). Every entry is finite.
+  - `X`: The `rows × candidates` score matrix that the scorers receive, or the view of each matrix under [`PerCandidate`](@ref). No entry is `NaN`, and an entry can be infinite.
   - `Xs`: The view of each of the `K` score matrices at the same columns.
 
 # Validation
@@ -481,7 +571,7 @@ Where:
   - Each member of a vector gives a vector of values. A member that gives an index, or any other form, is refused with an `ArgumentError`, because an index has no value to combine.
   - Under [`PerCandidate`](@ref), the scorer gives a vector of values on each view. A scorer that gives an index, or any other form, is refused with an `ArgumentError`.
   - The checks of [`assert_candidate_scores`](@ref) on the values of each member, and of each measure under [`PerCandidate`](@ref).
-  - No reduced value is `NaN`. Otherwise an [`IsNonFiniteError`](@ref) that names `s_sca`, or `r_sca` for the combination of the measures.
+  - No reduced value of a candidate with finite scores is `NaN`. Otherwise an [`IsNonFiniteError`](@ref) that names `s_sca`, or `r_sca` for the combination of the measures.
 
 # Returns
 
@@ -506,34 +596,58 @@ end
 function candidate_values(r_sca::PerCandidate{<:Option{<:Scalariser}},
                           s_sca::Union{Option{<:Sca_VecToScaM}, EachValue},
                           scorer::CrossValSearchScorer, Xs::AbstractVector{<:MatNum})
-    n = candidate_count(Xs)
-    vals = scalarise(X -> measure_candidate_values(scorer, n,
+    vals = scalarise(X -> measure_candidate_values(scorer, X,
                                                    candidate_values(r_sca, s_sca, scorer,
                                                                     X)), r_sca.sca, Xs)
-    assert_reduced_values(:r_sca, r_sca.sca, "$(length(Xs)) risk measures", vals)
+    assert_reduced_values(:r_sca, r_sca.sca, "$(length(Xs)) risk measures", vals, Xs)
     return vals
 end
 function candidate_values(r_sca::PerCandidate{<:Union{VectorToScalarMeasure, Function}},
                           s_sca::Union{Option{<:Sca_VecToScaM}, EachValue},
                           scorer::CrossValSearchScorer, Xs::AbstractVector{<:MatNum})
-    n = candidate_count(Xs)
-    V = map(X -> measure_candidate_values(scorer, n,
+    V = map(X -> measure_candidate_values(scorer, X,
                                           candidate_values(r_sca, s_sca, scorer, X)), Xs)
-    vals = [vec_to_real_measure(r_sca.sca, getindex.(V, j)) for j in 1:n]
-    assert_reduced_values(:r_sca, r_sca.sca, "$(length(Xs)) risk measures", vals)
+    vals = [reduce_candidate(r_sca.sca, getindex.(V, j)) for j in 1:candidate_count(Xs)]
+    assert_reduced_values(:r_sca, r_sca.sca, "$(length(Xs)) risk measures", vals, Xs)
     return vals
 end
 function candidate_values(r_sca, s_sca::Option{<:Sca_VecToScaM}, scorers::AbstractVector, X)
     vals = reduce_scorer_values(r_sca, s_sca, scorers, X)
-    assert_reduced_values(:s_sca, s_sca, "$(length(scorers)) search scorers", vals)
+    assert_reduced_values(:s_sca, s_sca, "$(length(scorers)) search scorers", vals, X)
     return vals
 end
 """
-    assert_reduced_values(slot::Symbol, sca, what::AbstractString, vals::VecNum)
+    reduce_candidate(sca::Union{VectorToScalarMeasure, Function}, v::VecNum)
 
-Refuse the values of a reduction in a search that hold `NaN`, which no order can place.
+Reduce the values of one candidate, one per risk measure or one per search scorer, to one value.
 
-[`candidate_values`](@ref) calls it after `s_sca` reduces a vector of search scorers, and after [`PerCandidate`](@ref) combines the values of the risk measures. Finite values can give `NaN` through a reduction: the sum of `Inf` and `-Inf`, or [`StandardDeviationValue`](@ref) of one value.
+A `NaN` in `v` states that the candidate has no place in the order, see [`has_finite_scores`](@ref). A reduction such as `first` can hide it, so the function gives the `NaN` back and does not call the reduction.
+
+# Arguments
+
+  - `sca`: The reduction, `r_sca.sca` or `s_sca`.
+  - `v`: The values of the candidate.
+
+# Returns
+
+  - `val`: `vec_to_real_measure(sca, v)`, or the first `NaN` of `v`.
+
+# Related
+
+  - [`candidate_values`](@ref)
+  - [`reduce_scorer_values`](@ref)
+  - [`vec_to_real_measure`](@ref)
+"""
+function reduce_candidate(sca::Union{VectorToScalarMeasure, Function}, v::VecNum)
+    i = findfirst(isnan, v)
+    return isnothing(i) ? vec_to_real_measure(sca, v) : v[i]
+end
+"""
+    assert_reduced_values(slot::Symbol, sca, what::AbstractString, vals::VecNum, X)
+
+Refuse the values of a reduction in a search that hold `NaN` for a candidate with finite scores.
+
+[`candidate_values`](@ref) calls it after `s_sca` reduces a vector of search scorers, and after [`PerCandidate`](@ref) combines the values of the risk measures. The values of a candidate with finite scores can give `NaN` through a reduction, for example [`StandardDeviationValue`](@ref) of one value. A `NaN` for a candidate with an infinite score passes, for example the sum of `Inf` and `-Inf`, and [`finite_candidate_order`](@ref) leaves that candidate out.
 
 # Arguments
 
@@ -541,10 +655,11 @@ Refuse the values of a reduction in a search that hold `NaN`, which no order can
   - `sca`: The reduction.
   - `what`: The count and the name of the reduced items, for the message.
   - `vals`: The reduced values, one per candidate.
+  - `X`: The score matrix that the scorers received, or the view of each matrix under [`PerCandidate`](@ref).
 
 # Validation
 
-  - No value is `NaN`. Otherwise an [`IsNonFiniteError`](@ref) that names `slot`.
+  - No value of a candidate with finite scores is `NaN`, by [`has_finite_scores`](@ref). Otherwise an [`IsNonFiniteError`](@ref) that names `slot`.
 
 # Returns
 
@@ -554,11 +669,13 @@ Refuse the values of a reduction in a search that hold `NaN`, which no order can
 
   - [`candidate_values`](@ref)
   - [`assert_candidate_scores`](@ref)
+  - [`has_finite_scores`](@ref)
 """
-function assert_reduced_values(slot::Symbol, sca, what::AbstractString,
-                               vals::VecNum)::Nothing
-    @argcheck(!any(isnan, vals),
-              IsNonFiniteError("the reduction `$slot` of type `$(typeof(sca))` of the $what gave NaN for $(count(isnan, vals)) of the $(length(vals)) candidates that finished every fold, first at position $(findfirst(isnan, vals)). A NaN value cannot be ordered."))
+function assert_reduced_values(slot::Symbol, sca, what::AbstractString, vals::VecNum,
+                               X)::Nothing
+    j = findfirst(i -> isnan(vals[i]) && has_finite_scores(X, i), eachindex(vals))
+    @argcheck(isnothing(j),
+              IsNonFiniteError("the reduction `$slot` of type `$(typeof(sca))` of the $what gave NaN for a candidate whose every score is finite, first at position $j of the $(length(vals)) candidates that finished every fold. A NaN value cannot be ordered."))
     return nothing
 end
 """
@@ -588,7 +705,7 @@ function candidate_count(Xs::AbstractVector{<:MatNum})
     return size(first(Xs), 2)
 end
 """
-    measure_candidate_values(scorer, n::Integer, vals)
+    measure_candidate_values(scorer, X::MatNum, vals)
 
 Check the values that a search scorer gives for the score matrix of one risk measure under [`PerCandidate`](@ref).
 
@@ -597,8 +714,8 @@ Check the values that a search scorer gives for the score matrix of one risk mea
 # Arguments
 
   - `scorer`: The search scorer.
-  - `n`: The count of the candidates.
-  - `vals`: The return of the scorer on the matrix of the measure, from [`candidate_values`](@ref).
+  - `X`: The view of the score matrix of the measure that the scorer received.
+  - `vals`: The return of the scorer on `X`, from [`candidate_values`](@ref).
 
 # Validation
 
@@ -615,15 +732,15 @@ Check the values that a search scorer gives for the score matrix of one risk mea
   - [`PerCandidate`](@ref)
   - [`member_candidate_values`](@ref): the same check for a member of a vector of scorers.
 """
-function measure_candidate_values(scorer, n::Integer, vals::VecNum)
-    assert_candidate_scores(scorer, vals, n)
+function measure_candidate_values(scorer, X::MatNum, vals::VecNum)
+    assert_candidate_scores(scorer, vals, X)
     return vals
 end
-function measure_candidate_values(scorer, ::Integer, vals)
+function measure_candidate_values(scorer, ::MatNum, vals)
     return throw(ArgumentError("`$(typeof(scorer))` gave a `$(typeof(vals))` and no value for each candidate, so it cannot score a search under `r_sca = PerCandidate(sca)`: an index has no value to combine across the risk measures. Make it give one value per column of the score matrix, bigger is better: a function returns the vector, and a subtype adds a method `PortfolioOptimisers.candidate_scores(::$(typeof(scorer)), X::AbstractMatrix)`. Or combine the measures in each fold, with a `Sca_VecToScaM` in `r_sca`."))
 end
 """
-    member_candidate_values(scorer, n::Integer, vals)
+    member_candidate_values(scorer, X, vals)
 
 Check the values of one member of a vector of search scorers, and multiply them by its scale.
 
@@ -632,7 +749,7 @@ Check the values of one member of a vector of search scorers, and multiply them 
 # Arguments
 
   - `scorer`: The member.
-  - `n`: The count of the candidates.
+  - `X`: The score matrix that the member received, or the view of each matrix under [`PerCandidate`](@ref).
   - `vals`: The return of the member, from [`candidate_values`](@ref).
 
 # Validation
@@ -651,11 +768,11 @@ Check the values of one member of a vector of search scorers, and multiply them 
   - [`scorer_scale`](@ref)
   - [`measure_candidate_values`](@ref): the same check for one measure under [`PerCandidate`](@ref).
 """
-function member_candidate_values(scorer, n::Integer, vals::VecNum)
-    assert_candidate_scores(scorer, vals, n)
+function member_candidate_values(scorer, X, vals::VecNum)
+    assert_candidate_scores(scorer, vals, X)
     return vals * scorer_scale(scorer)
 end
-function member_candidate_values(scorer, ::Integer, vals)
+function member_candidate_values(scorer, ::Any, vals)
     return throw(ArgumentError("`$(typeof(scorer))` gave a `$(typeof(vals))` and no value for each candidate, so it cannot join a vector of search scorers under `s_sca`: an index has no value to combine. Make it give one value per column of the score matrix, bigger is better: a function returns the vector, and a subtype adds a method `PortfolioOptimisers.candidate_scores(::$(typeof(scorer)), X::AbstractMatrix)`. Or use it as the one scorer of the search."))
 end
 """
@@ -665,7 +782,7 @@ end
 
 Reduce the scaled values of a vector of search scorers to one value per candidate.
 
-Each member gives its values on `X` through [`candidate_values`](@ref) with `r_sca`, checked and scaled by [`member_candidate_values`](@ref). Under [`PerCandidate`](@ref), `X` holds one view per measure, and the values of a member are the combination of its values over the measures. Let `v[l][j]` be the scaled value of candidate `j` from member `l`. A [`Scalariser`](@ref) or `nothing` reduces through [`scalarise`](@ref), elementwise over the vectors of the members, and `nothing` gives the sum. A [`VectorToScalarMeasure`](@ref) or a function reduces the vector `[v[l][j] for l]` of each candidate through [`vec_to_real_measure`](@ref). These are the two reductions of [`oriented_score`](@ref) for a vector of risk measures.
+Each member gives its values on `X` through [`candidate_values`](@ref) with `r_sca`, checked and scaled by [`member_candidate_values`](@ref). Under [`PerCandidate`](@ref), `X` holds one view per measure, and the values of a member are the combination of its values over the measures. Let `v[l][j]` be the scaled value of candidate `j` from member `l`. A [`Scalariser`](@ref) or `nothing` reduces through [`scalarise`](@ref), elementwise over the vectors of the members, and `nothing` gives the sum. A [`VectorToScalarMeasure`](@ref) or a function reduces the vector `[v[l][j] for l]` of each candidate through [`reduce_candidate`](@ref). These are the two reductions of [`oriented_score`](@ref) for a vector of risk measures.
 
 # Arguments
 
@@ -687,26 +804,24 @@ Each member gives its values on `X` through [`candidate_values`](@ref) with `r_s
 """
 function reduce_scorer_values(r_sca, s_sca::Option{<:Scalariser}, scorers::AbstractVector,
                               X)
-    n = candidate_count(X)
-    return scalarise(s -> member_candidate_values(s, n,
+    return scalarise(s -> member_candidate_values(s, X,
                                                   candidate_values(r_sca, s_sca, s, X)),
                      s_sca, scorers)
 end
 function reduce_scorer_values(r_sca, s_sca::Union{VectorToScalarMeasure, Function},
                               scorers::AbstractVector, X)
-    n = candidate_count(X)
-    V = map(s -> member_candidate_values(s, n, candidate_values(r_sca, s_sca, s, X)),
+    V = map(s -> member_candidate_values(s, X, candidate_values(r_sca, s_sca, s, X)),
             scorers)
-    return [vec_to_real_measure(s_sca, getindex.(V, j)) for j in 1:n]
+    return [reduce_candidate(s_sca, getindex.(V, j)) for j in 1:candidate_count(X)]
 end
 
 """
-    finite_score_columns(test_scores::MatNum)
-    finite_score_columns(test_scores::AbstractVector{<:MatNum})
+    finished_score_columns(test_scores::MatNum)
+    finished_score_columns(test_scores::AbstractVector{<:MatNum})
 
-Give the columns of a score matrix of a search whose every entry is finite: the candidates that finished every fold.
+Give the columns of a score matrix of a search that hold no `NaN`: the candidates that finished every fold.
 
-The second form is the rule of a failed candidate under [`PerCandidate`](@ref): a column enters only when it is finite in every matrix, because a value of fewer than `K` measures does not compare with a value of `K`.
+A failed fold scores `NaN`, and an infinite score is a true value, see [`CrossValidationSearchScorer`](@ref). The second form is the rule of a failed candidate under [`PerCandidate`](@ref): a column enters only when it holds no `NaN` in every matrix, because a value of fewer than `K` measures does not compare with a value of `K`.
 
 # Arguments
 
@@ -714,42 +829,43 @@ The second form is the rule of a failed candidate under [`PerCandidate`](@ref): 
 
 # Validation
 
-  - At least one column is finite, in every matrix for the second form. Otherwise an `IsNonFiniteError`.
+  - At least one column holds no `NaN`, in every matrix for the second form. Otherwise an `IsNonFiniteError`.
 
 # Returns
 
-  - `cols::Vector{Int}`: The finite columns, in the order of the grid.
+  - `cols::Vector{Int}`: The columns of the finished candidates, in the order of the grid.
 
 # Related
 
   - [`finite_candidate_order`](@ref)
 """
-function finite_score_columns(test_scores::MatNum)
-    finite = vec(all(isfinite, test_scores; dims = 1))
-    @argcheck(any(finite),
-              IsNonFiniteError("no parameter set finished every fold: every one of the $(size(test_scores, 2)) columns of the score matrix holds a non-finite entry over its $(size(test_scores, 1)) rows. Every candidate failed a fold, so none can be compared; widen the grid, or find why the folds failed."))
-    return findall(finite)
+function finished_score_columns(test_scores::MatNum)
+    failed = vec(any(isnan, test_scores; dims = 1))
+    @argcheck(!all(failed),
+              IsNonFiniteError("no parameter set finished every fold: every one of the $(size(test_scores, 2)) columns of the score matrix holds a NaN, the score of a failed fold, over its $(size(test_scores, 1)) rows. Every candidate failed a fold, so none can be compared; widen the grid, or find why the folds failed."))
+    return findall(!, failed)
 end
-function finite_score_columns(test_scores::AbstractVector{<:MatNum})
-    finite = mapreduce(S -> vec(all(isfinite, S; dims = 1)), .&, test_scores)
-    @argcheck(any(finite),
-              IsNonFiniteError("no parameter set finished every fold under every one of the $(length(test_scores)) risk measures of `r`: each of the $(length(finite)) columns holds a non-finite entry in at least one score matrix. Under `r_sca = PerCandidate(sca)` a candidate enters only when it is finite under every measure; widen the grid, or find why the folds failed."))
-    return findall(finite)
+function finished_score_columns(test_scores::AbstractVector{<:MatNum})
+    failed = mapreduce(S -> vec(any(isnan, S; dims = 1)), .|, test_scores)
+    @argcheck(!all(failed),
+              IsNonFiniteError("no parameter set finished every fold under every one of the $(length(test_scores)) risk measures of `r`: each of the $(length(failed)) columns holds a NaN, the score of a failed fold, in at least one score matrix. Under `r_sca = PerCandidate(sca)` a candidate enters only when it finished every fold under every measure; widen the grid, or find why the folds failed."))
+    return findall(!, failed)
 end
 """
-    scorer_ranking(scorer, cols::AbstractVector{<:Integer}, n_best::Integer, vals::VecNum)
-    scorer_ranking(scorer, cols::AbstractVector{<:Integer}, n_best::Integer, idx::Integer)
+    scorer_ranking(scorer, cols::AbstractVector{<:Integer}, n_best::Integer, vals::VecNum, X)
+    scorer_ranking(scorer, cols::AbstractVector{<:Integer}, n_best::Integer, idx::Integer, X)
 
-Rank the finite candidates by one member of a vector of search scorers under `s_sca = EachValue()`.
+Rank the finished candidates by one member of a vector of search scorers under `s_sca = EachValue()`.
 
 The values of the member are checked through [`assert_candidate_scores`](@ref), multiplied by its [`scorer_scale`](@ref), and ordered through [`finite_candidate_order`](@ref). An index keeps its one candidate with `n_best = 1`, because under [`EachValue`](@ref) a member that gives an index has no value to combine with another member.
 
 # Arguments
 
   - `scorer`: The member.
-  - `cols`: The positions in the grid of the finite columns of the score matrix, which the member received.
+  - `cols`: The positions in the grid of the finished columns of the score matrix, which the member received.
   - `n_best`: The count of the candidates to keep.
   - `vals`, `idx`: The return of the member, from [`candidate_values`](@ref).
+  - `X`: The score matrix that the member received, or the view of each matrix under [`PerCandidate`](@ref).
 
 # Validation
 
@@ -765,24 +881,24 @@ The values of the member are checked through [`assert_candidate_scores`](@ref), 
   - [`scorer_scale`](@ref)
 """
 function scorer_ranking(scorer, cols::AbstractVector{<:Integer}, n_best::Integer,
-                        vals::VecNum)
+                        vals::VecNum, X)
     # Check the raw values first, so that an infinite value times a scale of zero is not
     # reported as a NaN of the scorer.
-    assert_candidate_scores(scorer, vals, length(cols))
-    return finite_candidate_order(scorer, cols, n_best, vals * scorer_scale(scorer))
+    assert_candidate_scores(scorer, vals, X)
+    return finite_candidate_order(scorer, cols, n_best, vals * scorer_scale(scorer), X)
 end
-function scorer_ranking(scorer, cols::AbstractVector{<:Integer}, ::Integer, idx::Integer)
-    return finite_candidate_order(scorer, cols, 1, idx)
+function scorer_ranking(scorer, cols::AbstractVector{<:Integer}, ::Integer, idx::Integer, X)
+    return finite_candidate_order(scorer, cols, 1, idx, X)
 end
-function scorer_ranking(scorer, cols::AbstractVector{<:Integer}, n_best::Integer, vals)
-    return finite_candidate_order(scorer, cols, n_best, vals)
+function scorer_ranking(scorer, cols::AbstractVector{<:Integer}, n_best::Integer, vals, X)
+    return finite_candidate_order(scorer, cols, n_best, vals, X)
 end
 """
     empty_ranking(rank_idx::AbstractVector{<:Integer}, rank_scores)
     empty_ranking(rank_idx::AbstractVector{<:AbstractVector{<:Integer}},
                   rank_scores::AbstractVector)
 
-Give an empty ranking with the form of a full one, for a matrix with no finite column under `r_sca = EachValue()`.
+Give an empty ranking with the form of a full one, for a matrix with no finished column under `r_sca = EachValue()`.
 
 The columns are empty. The values are empty where the full ranking holds a vector, and `nothing` where it holds `nothing`, the entry of a scorer that gives an index. The second form does this for each of the `L` rankings of `s_sca = EachValue()`.
 

@@ -140,7 +140,7 @@ u_j &= S\\left(v_{1j}, \\, \\ldots, \\, v_{Kj}\\right)\\,.
 Where:
 
   - ``\\mathbf{S}^{(k)}``: Score matrix of measure ``k``. Each entry is the oriented score of the measure, multiplied by its scale, see [`oriented_score`](@ref). So the scale of a measure is its weight in `sca`.
-  - ``\\mathcal{C}``: The candidates whose every entry is finite in **every** matrix. A value of fewer than ``K`` measures does not compare with a value of ``K``.
+  - ``\\mathcal{C}``: The candidates with no `NaN` entry in **every** matrix. A value of fewer than ``K`` measures does not compare with a value of ``K``.
   - ``c``: The search scorer, through [`candidate_values`](@ref).
   - ``v_{kj}``: Value of measure ``k`` for candidate ``j``.
   - ``S``: The reduction `sca`.

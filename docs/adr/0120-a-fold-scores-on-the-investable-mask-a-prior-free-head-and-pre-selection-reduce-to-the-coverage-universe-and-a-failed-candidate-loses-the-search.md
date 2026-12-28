@@ -185,3 +185,35 @@ so an asset that a candidate cannot price is not scored as a weight of zero.
 
 Pre-selection keeps the raw window. A selector fits before a prior or a benchmark frame exists, and
 it states no source, so the raw Coverage Universe is the one in its frame.
+
+## Amendment (2026-12-28, #3173)
+
+**An infinite score is a true value, and only `NaN` marks a failed fold.** The decision above
+drops each candidate with a score that is not finite. A ratio of return to risk is `Inf` in a fold
+with a gain and a risk of exactly zero since #2852, and that candidate is among the best and did
+not fail. The rule above dropped it with no message, and refused a search in which each candidate
+had one such fold. The rule now reads:
+
+- The search hands its scorer the columns that hold no `NaN`. `Inf` ranks first, and `-Inf` ranks
+  last.
+- A scorer can give `NaN` for a column with an infinite score: the mean of `Inf` and `-Inf`, or
+  each spread. That candidate has no place in the order, and the search leaves it out. A `NaN` for
+  a column with finite scores is a fault of the scorer, and it raises, as before. When no
+  candidate has a place, the search raises `IsNonFiniteError`.
+- A `NaN` of one member of a vector of scorers, or of one measure under `PerCandidate`, leaves the
+  candidate out under each reduction, also under one that would hide the `NaN`, such as `first`.
+- A scorer that gives an index does not show whether the value of its winner is `NaN`, and
+  `argmax` ranks a `NaN` first. The search refuses the index of a candidate with an infinite score.
+- `sort_by_measure` gives a path with an infinite score its rank, and puts a path with `NaN` last.
+- `quantile_by_measure` and `NearestQuantilePrediction` read the finite paths alone, as before. A
+  quantile interpolates between two values, and no path is closest to an infinite number.
+
+A reduction `r_sca` that adds `Inf` and `-Inf` in one fold gives `NaN`, so that fold reads as a
+failed one. A risk that is zero but for rounding gives a large finite ratio and not `Inf`. Such a
+ratio ranks by its value, and this amendment does not change it.
+
+| Refused | Why |
+| --- | --- |
+| Keep the finite rule, and name the dropped candidates in a warning. | The search still loses its best candidate. |
+| Clamp an infinite score to the largest finite number. | A mean over the folds overflows to `Inf` again, and the matrix no longer shows the ratio. |
+| Trust the index of a scorer. | `argmax` over the means `[NaN, 2.0]` returns the first column, which is the defect that this ADR removed. |

@@ -1413,6 +1413,116 @@ The fixture is the online fold loop's, because the identities are structural.
                                            rank_predictions = [ev.rank_predictions[1],
                                                                ev.rank_predictions[2][1:2]])
     end
+
+    #=
+    Issue #3173, ADR 0120: a failed fold scores `NaN`, and an infinite score is a true value.
+    A ratio is `Inf` in a fold with a gain and a risk of exactly zero. The columns of `S` are:
+    1. `Inf` in one fold. 2. Finite, mean 0.625. 3. A `NaN` beside an `Inf`, a failed fold.
+    4. `-Inf` in one fold. 5. Both signs, whose mean is `NaN`. 6. `Inf` in each fold.
+    7. Finite, mean 0.25.
+    =#
+    @testset "18. An infinite score is a true value (#3173)" begin
+        hms = HighestMeanScore()
+        S = [Inf 0.5 NaN -Inf Inf Inf 0.25
+             0.125 0.75 Inf 1.0 -Inf Inf 0.25]
+        order(args...) = po.finite_candidate_order(args...)
+        err_of(f) =
+            try
+                f()
+                nothing
+            catch e
+                e
+            end
+        @test order(nothing, nothing, hms, S, 7) ==
+              ([1, 6, 2, 7, 4], [Inf, Inf, 0.625, 0.25, -Inf])
+        @test order(nothing, nothing, hms, S, 1) == ([1], [Inf])
+        @test order(nothing, nothing, hms, S[:, [4, 7]], 2) == ([2, 1], [0.25, -Inf])
+        # The index form gives the same winner, and a `NaN` mean does not win.
+        @test hms(S[:, [5, 2, 7]]) == 2
+        @test hms(S[:, [7, 1, 6]]) == 2
+
+        # A spread has no value for a column with an infinite score. The mean less the spread
+        # of columns 2 and 7 is 0.625 - 0.25 / sqrt(2) and 0.25.
+        spread = X -> vec(mean(X; dims = 1)) .- vec(std(X; dims = 1))
+        ri, rs = order(nothing, nothing, spread, S, 7)
+        @test ri == [2, 7] && rs ≈ [0.625 - 0.25 / sqrt(2), 0.25]
+        # A `NaN` for a column with finite scores is a fault of the scorer.
+        fault = X -> [isfinite(sum(x)) ? NaN : 1.0 for x in eachcol(X)]
+        @test err_of(() -> order(nothing, nothing, fault, S, 1)) isa IsNonFiniteError
+
+        # A `NaN` of one member leaves the candidate out under each reduction, also under
+        # `first`, which would hide it behind the value of the other member.
+        for sca in
+            (nothing, MaximumScalariser(), MinimumScalariser(), LogSumExpScalariser(),
+             MeanValue(), first)
+            @test order(nothing, sca, [hms, spread], S, 7)[1] == [2, 7]
+        end
+        # `Inf` times a scale of zero is `NaN`. The worst scores of columns 2 and 7 are 0.5
+        # and 0.25.
+        worst = X -> vec(minimum(X; dims = 1))
+        @test order(nothing, nothing, [HighestMeanScore(; scale = 0.0), worst], S, 7) ==
+              ([2, 7], [0.5, 0.25])
+        # Each scorer apart: the order of each one alone.
+        ri, rs = order(nothing, EachValue(), [hms, spread], S, 7)
+        @test ri == [[1, 6, 2, 7, 4], [2, 7]]
+
+        # One matrix per measure. Under the sum, column 1 adds `Inf` and `-Inf`.
+        A = [Inf 0.5 0.25 Inf; 0.5 0.5 0.25 0.5]
+        B = [-Inf 0.5 1.0 0.5; 0.5 0.5 1.0 0.5]
+        @test order(PerCandidate(), nothing, hms, [A, B], 4) ==
+              ([4, 3, 2], [Inf, 1.25, 1.0])
+        @test order(PerCandidate(MaximumScalariser()), nothing, hms, [A, B], 4) ==
+              ([1, 4, 3, 2], [Inf, Inf, 1.0, 0.5])
+        # `first` reads the finite measure of column 1, and the spread of the other measure
+        # is `NaN`.
+        @test order(PerCandidate(first), nothing, spread, [B[:, 2:3], A[:, [1, 3]]], 2)[1] ==
+              [2]
+        # A measure whose only finished column has both signs gives an empty ranking.
+        ri, rs = order(EachValue(), nothing, hms, [S[:, [3, 5]], S[:, [2, 7]]], 2)
+        @test ri == [Int[], [1, 2]] && rs == [Float64[], [0.625, 0.25]]
+        @test isnothing(po.assert_ranked_candidate(ri))
+        @test_throws IsNonFiniteError po.assert_ranked_candidate([Int[], Int[]])
+        # Both signs in each finished column: no candidate has a place.
+        ri, rs = order(nothing, nothing, hms, S[:, [3, 5]], 1)
+        @test isempty(ri) && isempty(rs)
+        @test_throws IsNonFiniteError po.assert_ranked_candidate(ri)
+
+        # An index does not show whether the value of its winner is `NaN`: `argmax` gives
+        # column 1 here, whose spread is `NaN`.
+        fidx = X -> argmax(spread(X))
+        @test fidx(S[:, [1, 2, 7]]) == 1
+        err = err_of(() -> order(nothing, nothing, fidx, S[:, [1, 2, 7]], 1))
+        @test err isa ArgumentError && occursin("candidate_scores", err.msg)
+        @test order(nothing, nothing, fidx, S[:, [2, 7]], 1) == ([1], nothing)
+        @test order(nothing, nothing, X -> argmax(worst(X)), S[:, [4, 2, 7]], 1) ==
+              ([2], nothing)
+
+        # The search. Asset "gain" rises in each period, so its drawdown is exactly zero and
+        # its ratio is `Inf` in each fold.
+        Xr = [0.01 .+ 0.001 .* rand(StableRNG(1), 60) 0.0002 .+
+                                                      0.01 .* randn(StableRNG(2), 60)]
+        rdr = ReturnsResult(; nx = ["gain", "risky"], X = Xr)
+        wbs = [WeightBounds(; lb = [0.0, 1.0], ub = [0.0, 1.0]),
+               WeightBounds(; lb = [1.0, 0.0], ub = [1.0, 0.0])]
+        srch(wb; kwargs...) = search_cross_validation(EqualWeighted(),
+                                                      GridSearchCrossValidation(["wb" => wb];
+                                                                                cv = KFold(;
+                                                                                           n = 3),
+                                                                                r = MeanReturnRiskRatio(;
+                                                                                                        rk = MaximumDrawdown()),
+                                                                                kwargs...),
+                                                      rdr)
+        res = srch(wbs; n_best = 2)
+        @test all(==(Inf), res.test_scores[:, 2]) && all(isfinite, res.test_scores[:, 1])
+        @test res.idx == 2 && res.rank_idx == [2, 1]
+        @test res.opt.wb.lb == [1.0, 0.0]
+        @test res.rank_scores[1] == Inf
+        @test res.rank_scores[2] ≈ mean(res.test_scores[:, 1])
+        res = srch(wbs[2:2])
+        @test res.idx == 1 && res.rank_scores == [Inf]
+        # A spread has no value for the one candidate, so the search has no winner.
+        @test err_of(() -> srch(wbs[2:2]; scorer = spread)) isa IsNonFiniteError
+    end
 end
 #=
 A search tunes a field of a prior with forwarded properties, issue #1497.

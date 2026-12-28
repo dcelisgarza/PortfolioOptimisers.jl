@@ -1184,6 +1184,26 @@
                                                       MaximumDrawdown(), 0.5) isa
               MultiPeriodPredictionResult
 
+        #=
+        Issue #3173: an infinite score is a true value. The ratio of the mean to the mean
+        absolute deviation is 0.25 / 0.25 = 1 for `even` and 0.25 / 0.375 = 2 / 3 for `peak`.
+        A constant series has a deviation of exactly zero, so `up` gives `Inf`, `down` gives
+        `-Inf`, and `flat` gives 0 / 0.
+        =#
+        up, down = member(fill(0.5, 4)), member(fill(-0.5, 4))
+        flat = member(zeros(4))
+        even, peak = member([0.5, 0.0, 0.5, 0.0]), member([1.0, 0.0, 0.0, 0.0])
+        ratio = MeanReturnRiskRatio(; rk = LowOrderMoment(; alg = MeanAbsoluteDeviation()))
+        @test isequal([expected_risk(ratio, p) for p in (up, even, down, flat)],
+                      [Inf, 1.0, -Inf, NaN])
+        @test expected_risk(ratio, peak) ≈ 2 / 3
+        pinf = PopulationPredictionResult(; pred = [down, flat, peak, up, even])
+        @test [p.id for p in sort_by_measure(nothing, pinf, ratio)] == [4, 5, 3, 1, 2]
+        # The quantile interpolates, so it reads the two finite members alone.
+        for (q, id) in ((0.0, 5), (1.0, 3))
+            @test PortfolioOptimisers.quantile_by_measure(nothing, pinf, ratio, q).id == id
+        end
+
         # A single-fold member keeps itself when the population numbers it (#1912).
         single = quiet.pred[1]
         mixed = PopulationPredictionResult(;
