@@ -15,7 +15,7 @@ assert_covariance_estimator
 gap_fill_value(::StatsBase.CovarianceEstimator)
 buffer_refit
 moment_window_and_weights
-asset_axis_mean
+asset_axis_moment
 weighted_centre
 covariance_centre
 demean_returns

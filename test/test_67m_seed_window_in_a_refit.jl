@@ -1,0 +1,156 @@
+#=
+A `SeedWindow` in a part of an `OnlinePortfolioSelection` that the head fits again at each step
+(#3164).
+
+The rule keeps the window of the first fit, and a new fit has no first fit to remember. So the
+window rolled with each row, with no message. The constructor of the part refuses it by name. A
+forecaster that folds keeps it, which `test_42e_blend_online.jl` measures against the batch pass.
+=#
+@testset "A seed window in a part that the head fits again (#3164)" begin
+    using Test, PortfolioOptimisers, StableRNGs, Dates
+    PO = PortfolioOptimisers
+    seed, roll = SeedWindow(), RollingWindow()
+    ew = ExpWeightedExpectedReturns(; decay = 0.95, min_obs = 5)
+    mean_of(rule) = WindowedExpectedReturns(; me = ew, window = 10, rule = rule)
+    prior_of(rule) = EmpiricalPrior(; me = mean_of(rule))
+    again(rule) = PriorExpectedReturns(; pe = prior_of(rule))
+    ve_of(rule) = WindowedVariance(; window = 10, rule = rule)
+    ce_of(rule) = WindowedCovariance(; ce = PortfolioOptimisersCovariance(), window = 10,
+                                     rule = rule)
+    # The message of a call that must raise an `ArgumentError`, alone or from a fold.
+    function message(f)
+        try
+            f()
+        catch e
+            return sprint(showerror, e)
+        end
+        return "no error"
+    end
+    # The constructor `f` takes the rolling window, and names the seed window at `path`.
+    function refused(f, path)
+        f(roll)
+        @test_throws ArgumentError f(seed)
+        msg = message(() -> f(seed))
+        return occursin("`SeedWindow` at `$path`", msg) &&
+               occursin("`RollingWindow()`", msg)
+    end
+
+    @testset "The forecaster of each rule" begin
+        for rule in (ForecastReversion, ForecastTracking, KernelTrendTracking,
+                     TransactionCostOptimisation, ShortTermSparsePortfolio, ForecastGradient)
+            @test refused(w -> rule(; me = again(w)), "me.pe.me.rule")
+            # A forecaster that folds keeps the window of its first fit.
+            @test rule(; me = mean_of(seed)).me.rule === seed
+        end
+        # The variance estimator of the implied volatilities is a field of an algorithm.
+        iv(w) = ImpliedVolatility(; ppy = 252,
+                                  alg = ImpliedVolatilityRegression(; ve = ve_of(w)))
+        @test refused(w -> ForecastTracking(;
+                                            me = PriorExpectedReturns(;
+                                                                      pe = EmpiricalPrior(;
+                                                                                          ce = iv(w)))),
+                      "me.pe.ce.alg.ve.rule")
+        # The rolling window gives the numbers that the seed window gave.
+        X = 0.01 .* randn(StableRNG(3_164), 40, 3)
+        @test PO.mean(again(seed), X) == PO.mean(again(roll), X)
+        # The regression target of this statistic reads the assets of one row, and no window
+        # over the rows, so the rule takes it as a forecaster and as a scale.
+        trend = KernelTrendPattern(; tgt = ElasticNet(; ve = ve_of(seed)))
+        me = PriceLevelExpectedReturns(; alg = trend)
+        @test ForecastReversion(; me = me, scale = trend).scale === trend
+    end
+
+    @testset "The rules over rules" begin
+        # An expert and a base rule are rules, so their own constructors refuse the window.
+        @test refused(w -> ExpertMixture(;
+                                         experts = [ExponentiatedGradient(),
+                                                    ForecastTracking(; me = again(w))]),
+                      "me.pe.me.rule")
+        @test refused(w -> FollowTheLeadingHistory(;
+                                                   alg = MirrorDescent(;
+                                                                       obj = RiskLoss(;
+                                                                                      pe = prior_of(w)))),
+                      "pe.me.rule")
+    end
+
+    @testset "The Risk Loss" begin
+        @test refused(w -> RiskLoss(; pe = prior_of(w)), "pe.me.rule")
+        moment(w) = LowOrderMoment(; alg = SecondMoment(; ve = ve_of(w)))
+        @test refused(w -> RiskLoss(; r = moment(w)), "r.alg.ve.rule")
+        @test refused(w -> RiskLoss(; r = [Variance(), moment(w)]), "r[2].alg.ve.rule")
+        ucs(w) = UncertaintySetVariance(; ucs = NormalUncertaintySet(; pe = prior_of(w)))
+        @test refused(w -> RiskLoss(; r = ucs(w)), "r.ucs.pe.me.rule")
+        # The window of a Descriptor or of `cre` belongs to one observation. The walk enters each
+        # field, as the one of `Online` does, so it refuses the window there too.
+        cap = CompositeExposure(; descriptors = [LogMarketCap()], family = "style")
+        vol(w) = CompositeExposure(; family = "style",
+                                   descriptors = [ExpWeightedVolatility(; ce = ve_of(w))])
+        cre(w) = CrossSectionalTargetRegression(; alg = UncheckedSolve(),
+                                                tgt = ElasticNet(; ve = ve_of(w)))
+        csfp(factor; kw...) = CrossSectionalFactorPrior(; minra = 5,
+                                                        factors = ["style" => factor],
+                                                        kw...)
+        @test refused(w -> RiskLoss(; pe = csfp(vol(w))),
+                      "pe.factors[1].descriptors[1].ce.rule")
+        @test refused(w -> RiskLoss(; pe = csfp(cap; cre = cre(w))), "pe.cre.tgt.ve.rule")
+        # A step builds the loss again, so a tree with no seed window costs nothing.
+        for slots in ((; r = Variance(), pe = EmpiricalPrior()),
+                      (; pe = EmpiricalPrior(), cbe = PO.ConstraintBlock(), r = nothing, ret = nothing))
+            @test Base.infer_return_type(PO.seed_window_path, Tuple{typeof(slots)}) ===
+                  Nothing
+        end
+    end
+
+    slv = Solver(; solver = nothing)
+    @testset "The programme set" begin
+        set(; kw...) = ProgrammeAllocationSet(; slv = slv, kw...)
+        @test refused(w -> set(; pe = prior_of(w)), "pe.me.rule")
+        ub = RiskMeasureSettings(; ub = 0.1)
+        @test refused(w -> set(;
+                               r = LowOrderMoment(; settings = ub,
+                                                  alg = SecondMoment(; ve = ve_of(w)))),
+                      "r.alg.ve.rule")
+        ucs(w) = NormalUncertaintySet(; pe = prior_of(w))
+        @test refused(w -> set(; ret = ArithmeticReturn(; ucs = ucs(w))),
+                      "ret.ucs.pe.me.rule")
+        cte(w) = CentralityConstraint(;
+                                      A = CentralityEstimator(;
+                                                              pl = NetworkEstimator(;
+                                                                                    ce = ce_of(w))))
+        @test refused(w -> set(; cte = cte(w)), "cbe.cte.A.pl.ce.rule")
+    end
+
+    leader(pe; kw...) = MeanRisk(; opt = JuMPOptimiser(; pe = pe, slv = slv), kw...)
+    ftl(pe; kw...) = FollowTheLeader(; opt = leader(pe; kw...))
+    @testset "The leader, and its fallback" begin
+        @test refused(w -> ftl(prior_of(w)), "opt.opt.pe.me.rule")
+        @test refused(w -> ftl(EmpiricalPrior(); fb = leader(prior_of(w))),
+                      "opt.fb.opt.pe.me.rule")
+        # The clusterer reads the entries of the windows of one step, and no row of the head.
+        sel = ClusterMatch(; clusterer = ClustersEstimator(; ce = ce_of(seed)))
+        @test FollowTheLeader(; sel = sel).sel === sel
+    end
+
+    @testset "A schedule in a field of the leader" begin
+        vals(w) = [EmpiricalPrior(), prior_of(w)]
+        @test refused(w -> ftl(TimeDependent(vals(w))), "opt.opt.pe.val[2].me.rule")
+        @test refused(w -> ftl(TimeDependent(Returns(prior_of(w)))),
+                      "opt.opt.pe.val.me.rule")
+        @test refused(w -> ftl(TimeDependent([EmpiricalPrior()]; default = prior_of(w))),
+                      "opt.opt.pe.default.me.rule")
+        # `Online` reads a schedule with the same walk.
+        @test refused(w -> Online(InverseVolatility(;
+                                                    pe = TimeDependent(Returns(prior_of(w))))),
+                      "pe.val.me.rule")
+        # A function has no value before its fold, so the fold refuses it.
+        head = PO.OnlinePortfolioSelection(;
+                                           alg = ftl(TimeDependent(ctx -> prior_of(seed))))
+        rd = ReturnsResult(; nx = ["A", "B", "C"], X = 0.01 .* randn(StableRNG(2), 40, 3),
+                           ts = Date(2020, 1, 1) .+ Day.(0:39))
+        for cv in
+            (IndexWalkForward(20, 10; expand_train = true), OnlineIndexWalkForward(20, 10))
+            @test occursin("a `FollowTheLeader` holds a `SeedWindow` at `opt.opt.pe.me.rule`",
+                           message(() -> cross_val_predict(head, rd, cv)))
+        end
+    end
+end

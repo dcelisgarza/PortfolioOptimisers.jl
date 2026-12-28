@@ -158,7 +158,7 @@ unique_key_dict!(arg_dict, :arg_dict,
                  :reduce_test => "`reduce_test`: Whether to allow the last test window to be smaller.",#
                  :subset_size => "`subset_size`: Size of each random subset.",#
                  :n_subsets => "`n_subsets`: Number of random subsets.",#
-                 :max_comb => "`max_comb`: Largest number of possible asset subsets for which the draw is exact. When `binomial(N, subset_size)` is larger, the draw takes each subset alone, and two subsets can be equal.",#
+                 :max_comb => "`max_comb`: Largest number of possible asset subsets, `binomial(N, subset_size)`, for which the draw takes ranks of the subsets. Above it, or above `typemax(Int)`, the draw takes the assets of each subset, and draws a repeated subset again. The subsets of one draw are distinct under both methods. It can be a `BigInt`.",#
                  :window_size => "`window_size`: Rolling window size for randomised cross-validation.",#
                  :n_iter => "`n_iter`: Trial count, the count of the candidates that the randomised search draws. Each trial sets every key of one parameter set. When every value is a vector and the space holds fewer points, the search takes each point once.",#
                  :cv => "`cv`: Cross-validation estimator.",#

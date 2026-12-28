@@ -49,7 +49,7 @@ end
 
 Check the idiosyncratic covariance of a [`CrossSectionalFactorModel`](@ref) against the asset count `N`.
 
-The idiosyncratic covariance has one of two shapes, and each shape has its own method. A vector holds the idiosyncratic variances alone. A matrix holds the full covariance that an idiosyncratic correlation threshold makes. The method over `Nothing` accepts an absent covariance, so no caller writes an `isnothing` test.
+The idiosyncratic covariance has one of two shapes, and each shape has its own method. A vector holds the idiosyncratic variances alone. A matrix holds the full covariance that a covariance estimator in the `ce` of a [`CrossSectionalFactorPrior`](@ref) makes. The method over `Nothing` accepts an absent covariance, so no caller writes an `isnothing` test.
 
 # Arguments
 
@@ -565,7 +565,8 @@ $(DocStringExtensions.FIELDS)
         idx::Option{<:VecInt} = nothing,
         ts::Option{<:VecDate} = nothing,
         amr::Option{<:AbstractMatrix{Bool}} = nothing,
-        hist::Option{<:MatNum} = nothing
+        hist::Option{<:MatNum} = nothing,
+        variance_l1mask::AbstractLeverageOneMask = UnmaskedLeverageOne()
     ) -> CrossSectionalFactorModel
 
 Keywords correspond to the struct's fields.
@@ -600,7 +601,7 @@ Keywords correspond to the struct's fields.
   - [`idiosyncratic_covariance_view`](@ref) slices `esigma`, on one axis or on both.
   - The method slices `edof` and `ediv` on their only axis, which is the asset axis.
   - The [`port_opt_view`](@ref) method of `rf` takes its view, and cuts `mu` and `hist` on the asset axis.
-  - The method keeps `nf`, `fam`, `fcb`, `unseen`, `lag`, `fx`, `fr`, `lambda`, `c`, `idx` and `ts` unchanged. Their index is a factor, an observation, or nothing, and never an asset.
+  - The method keeps `nf`, `fam`, `fcb`, `unseen`, `lag`, `fx`, `fr`, `lambda`, `c`, `idx`, `ts` and `variance_l1mask` unchanged. Their index is a factor, an observation, or nothing, and never an asset.
 
 # Examples
 
@@ -608,31 +609,32 @@ Keywords correspond to the struct's fields.
 julia> CrossSectionalFactorModel(; M = [1.0 2.0; 3.0 4.0; 5.0 6.0], b = [0.1, 0.2, 0.3],
                                  esigma = [0.4, 0.5, 0.6], fam = ["style", "style"], lag = 1)
 CrossSectionalFactorModel
-       M ┼ 3×2 Matrix{Float64}
-       L ┼ 3×2 Matrix{Float64}
-       b ┼ Vector{Float64}: [0.1, 0.2, 0.3]
-     csr ┼ nothing
-      Ms ┼ nothing
-      vs ┼ nothing
-  esigma ┼ Vector{Float64}: [0.4, 0.5, 0.6]
-    edof ┼ nothing
-    ediv ┼ nothing
-      rw ┼ nothing
-      bw ┼ nothing
-      nf ┼ nothing
-     fam ┼ Vector{String}: ["style", "style"]
-     fcb ┼ nothing
-  unseen ┼ SolvedUnseenMember()
-     lag ┼ Int64: 1
-      rf ┼ nothing
-      fx ┼ nothing
-      fr ┼ nothing
-  lambda ┼ nothing
-       c ┼ nothing
-     idx ┼ nothing
-      ts ┼ nothing
-     amr ┼ nothing
-    hist ┴ nothing
+                M ┼ 3×2 Matrix{Float64}
+                L ┼ 3×2 Matrix{Float64}
+                b ┼ Vector{Float64}: [0.1, 0.2, 0.3]
+              csr ┼ nothing
+               Ms ┼ nothing
+               vs ┼ nothing
+           esigma ┼ Vector{Float64}: [0.4, 0.5, 0.6]
+             edof ┼ nothing
+             ediv ┼ nothing
+               rw ┼ nothing
+               bw ┼ nothing
+               nf ┼ nothing
+              fam ┼ Vector{String}: ["style", "style"]
+              fcb ┼ nothing
+           unseen ┼ SolvedUnseenMember()
+              lag ┼ Int64: 1
+               rf ┼ nothing
+               fx ┼ nothing
+               fr ┼ nothing
+           lambda ┼ nothing
+                c ┼ nothing
+              idx ┼ nothing
+               ts ┼ nothing
+              amr ┼ nothing
+             hist ┼ nothing
+  variance_l1mask ┴ UnmaskedLeverageOne()
 ```
 
 # Related
@@ -738,13 +740,17 @@ CrossSectionalFactorModel
     """
     ts
     """
-    Active-mask history `observations × assets`, on the rows of `csr.f`, or `nothing`. Entry `(t, i)` is true when asset `i` is active at the observation of row `t`. Each fit of the prior stores it. A reader of `vs` needs it to know which residuals a variance read, because an inactive asset can have a finite residual, see [`last_residual_leverage_one`](@ref). The refit under new scenario weights reads the active assets of the latest row from it. A block that a caller builds by hand can leave it `nothing`, and each reader then takes every asset as active.
+    Active-mask history `observations × assets`, on the rows of `csr.f`, or `nothing`. Entry `(t, i)` is true when asset `i` is active at the observation of row `t`. Each fit of the prior stores it. A reader of `vs` needs it to know which residuals a variance read, because an inactive asset can have a finite residual, see [`variance_states_nothing`](@ref). The refit under new scenario weights reads the active assets of the latest row from it. A block that a caller builds by hand can leave it `nothing`, and each reader then takes every asset as active.
     """
     amr
     """
     Return Forecast history `observations × assets`, on the rows of `csr.f`, or `nothing`. It is the history that a Calibration Slot of the prior reads. A prior fitted with `cache_reg = true` stores it when a slot reads it, so its refit under new scenario weights resolves the slot again from the block. Every other fit leaves it `nothing`.
     """
     hist
+    """
+    The Leverage-One Mask rule under which `vs` read the residual of a Leverage-One Pair, the field `variance_l1mask` of the [`CrossSectionalFactorPrior`](@ref) that built the block. Under [`UnmaskedLeverageOne`](@ref), the default, `vs` read the zero as it stands, so a reader of `vs` leaves out each variance that states nothing, see [`leverage_one_variances`](@ref). Under [`MaskedLeverageOne`](@ref), `vs` read a gap, so a reader takes each finite variance.
+    """
+    variance_l1mask
     function CrossSectionalFactorModel(M::MatNum, L::Option{<:MatNum}, b::VecNum,
                                        csr::Option{<:CrossSectionalRegression},
                                        Ms::Option{<:Arr3Num}, vs::Option{<:MatNum},
@@ -760,7 +766,8 @@ CrossSectionalFactorModel
                                        lambda::Option{<:Number}, c::Option{<:Number},
                                        idx::Option{<:VecInt}, ts::Option{<:VecDate},
                                        amr::Option{<:AbstractMatrix{Bool}},
-                                       hist::Option{<:MatNum})
+                                       hist::Option{<:MatNum},
+                                       variance_l1mask::AbstractLeverageOneMask)
         @argcheck(!isempty(M), IsEmptyError("M cannot be empty"))
         @argcheck(!isempty(b), IsEmptyError("b cannot be empty"))
         N = size(M, 1)
@@ -815,7 +822,7 @@ CrossSectionalFactorModel
         assert_cs_history_obs(tvs, thi, :vs, :hist)
         assert_cs_block_rows(idx, ts, csr)
         fs = (M, L, b, csr, Ms, vs, esigma, edof, ediv, rw, bw, nf, fam, fcb, unseen, lag,
-              rf, fx, fr, lambda, c, idx, ts, amr, hist)
+              rf, fx, fr, lambda, c, idx, ts, amr, hist, variance_l1mask)
         return new{map(typeof, fs)...}(fs...)
     end
 end
@@ -841,10 +848,11 @@ function CrossSectionalFactorModel(; M::MatNum, L::Option{<:MatNum} = nothing, b
                                    idx::Option{<:VecInt} = nothing,
                                    ts::Option{<:VecDate} = nothing,
                                    amr::Option{<:AbstractMatrix{Bool}} = nothing,
-                                   hist::Option{<:MatNum} = nothing)::CrossSectionalFactorModel
+                                   hist::Option{<:MatNum} = nothing,
+                                   variance_l1mask::AbstractLeverageOneMask = UnmaskedLeverageOne())::CrossSectionalFactorModel
     return CrossSectionalFactorModel(M, L, b, csr, Ms, vs, esigma, edof, ediv, rw, bw, nf,
                                      fam, fcb, unseen, lag, rf, fx, fr, lambda, c, idx, ts,
-                                     amr, hist)
+                                     amr, hist, variance_l1mask)
 end
 """
     cross_sectional_factor_returns(csfm::CrossSectionalFactorModel) -> MatNum
@@ -1012,7 +1020,7 @@ Return a view of a [`CrossSectionalFactorModel`](@ref) result over the assets th
  4. Take a view of `Ms` on its first axis, and of `vs`, `rw`, `bw`, `amr` and `hist` on their second axis. These are the histories of the selected assets.
  5. View `esigma` with [`idiosyncratic_covariance_view`](@ref), which reads its shape, and view `edof` and `ediv` with [`nothing_scalar_array_view`](@ref).
  6. View the Return Forecast with its own [`port_opt_view`](@ref) method, which cuts `mu` and `hist` on the asset axis.
- 7. Build a new [`CrossSectionalFactorModel`](@ref) from the views, with `nf`, `fam`, `fcb`, `unseen`, `lag`, `fx`, `fr`, `lambda`, `c`, `idx` and `ts` unchanged. The constructor runs every check again.
+ 7. Build a new [`CrossSectionalFactorModel`](@ref) from the views, with `nf`, `fam`, `fcb`, `unseen`, `lag`, `fx`, `fr`, `lambda`, `c`, `idx`, `ts` and `variance_l1mask` unchanged. The constructor runs every check again.
 
 # Arguments
 
@@ -1083,7 +1091,8 @@ function port_opt_view(csfm::CrossSectionalFactorModel, i,
                                      amr = nothing_scalar_array_view_odd_order(csfm.amr, :,
                                                                                i),
                                      hist = nothing_scalar_array_view_odd_order(csfm.hist,
-                                                                                :, i))
+                                                                                :, i),
+                                     variance_l1mask = csfm.variance_l1mask)
 end
 """
     regression(csfm::CrossSectionalFactorModel, args...)

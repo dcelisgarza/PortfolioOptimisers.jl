@@ -454,7 +454,8 @@ end
                        off_hull::Bool)
     assert_centre_rows(ce::Union{GeneralCovariance, PortfolioOptimisersCovariance,
                                  CorrelationCovariance, GeodesicShrinkageCovariance,
-                                 GraphicalLassoCovariance, BlockDiagonalCovariance},
+                                 ThresholdedCovariance, GraphicalLassoCovariance,
+                                 BlockDiagonalCovariance},
                        X::MatNum, dims::Int, off_hull::Bool)
     assert_centre_rows(ce::Covariance{<:Any, <:Any, <:FullMoment}, X::MatNum, dims::Int,
                        off_hull::Bool)
@@ -471,7 +472,7 @@ The default sample mean lies in the hull. When the centre of `me` lies in the hu
 The method that Julia selects is the algorithm.
 
  1. On an [`AbstractRobustCovarianceEstimator`](@ref) about a centre in the hull, raise the cause of [`fixed_centre_rows_message`](@ref) as a `DomainError`. About a centre off the hull, the fit reads the same limit, so the method checks nothing.
- 2. On a [`GeneralCovariance`](@ref), a [`PortfolioOptimisersCovariance`](@ref), a [`CorrelationCovariance`](@ref), a [`GeodesicShrinkageCovariance`](@ref), a [`GraphicalLassoCovariance`](@ref) or a [`BlockDiagonalCovariance`](@ref), which pass the `mean` keyword to their estimator `ce`, check `ce`. A [`Covariance`](@ref) of [`FullMoment`](@ref) does the same, and the `mean` keyword wins over its `me`. Its fit reads `ce` with the weights `w`, see [`library_covariance_estimator`](@ref). A [`Covariance`](@ref) of [`SemiMoment`](@ref) fits `ce` at the centre zero, which can lie off the hull, so step 3 holds for it.
+ 2. On a [`GeneralCovariance`](@ref), a [`PortfolioOptimisersCovariance`](@ref), a [`CorrelationCovariance`](@ref), a [`GeodesicShrinkageCovariance`](@ref), a [`ThresholdedCovariance`](@ref), a [`GraphicalLassoCovariance`](@ref) or a [`BlockDiagonalCovariance`](@ref), check `ce`. Each of them passes the `mean` keyword to it. A [`Covariance`](@ref) of [`FullMoment`](@ref) does the same, and the `mean` keyword wins over its `me`. Its fit reads `ce` with the weights `w`, see [`library_covariance_estimator`](@ref). A [`Covariance`](@ref) of [`SemiMoment`](@ref) fits `ce` at the centre zero, which can lie off the hull, so step 3 holds for it.
  3. On every other estimator, check nothing. The compiler removes the call.
 
 # Arguments

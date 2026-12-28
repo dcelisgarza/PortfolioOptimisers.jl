@@ -177,6 +177,10 @@
     subtype the second, and the field `bcor` of a `BlockDiagonalCovariance` holds one of them
     or `nothing`. `AbstractUnfittedPairRule` joined with them: `KeepInnerEntry` and
     `StatedCorrelation` subtype it, and the field `unfitted` of the two rules holds one.
+    `CommonCorrelation` joined the subtypes of `AbstractBlockCorrelation` on 2026-12-24
+    (issue #3036), and its field `bcor` holds another member or `nothing`.
+    `BlockAverageCorrelation` joined the subtypes of `AbstractUnfittedPairRule` with it
+    (issue #3065).
     `AbstractLinkCountRule` joined with them too: `SharedObservationCount` and
     `OwnObservationCount` subtype it, and the field `count` of an `AdaptiveLinkThreshold`
     holds one.
@@ -209,6 +213,10 @@
     `AbstractEffectiveTrialsEstimator` joined with its `# Interfaces` section on 2026-12-28
     (issue #2942): `MatchedMaximumTrials` and `AllTrials` subtype it, and the keyword `ntrials`
     of `deflated_sharpe_ratio` takes one of them.
+    `AbstractInverseVarianceFillRule` joined with its `# Interfaces` section on 2026-12-28 (issue
+    #3165, the maintainer's ruling): `CapitalisationInverseVarianceFill` and
+    `ZeroInverseVarianceFill` subtype it, and the field `inverse_variance_fill` of a
+    `BlendedInverseVarianceWeights` holds one of them.
     They are held to their own list for the same reason — public is API too.
     =#
     #! format: off
@@ -295,6 +303,7 @@
         :AbstractHurdleTarget,
         :AbstractPairVarianceRule,
         :AbstractIndefiniteBlockRule,
+        :AbstractInverseVarianceFillRule,
         :AbstractJointFitRule,
         :AbstractLearningRateSchedule,
         :AbstractLevelRecursion,

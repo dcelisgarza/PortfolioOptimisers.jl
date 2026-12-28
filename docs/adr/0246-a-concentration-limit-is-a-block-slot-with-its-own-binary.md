@@ -90,3 +90,18 @@ decided on #2290). A long-only model has no short part, so the gross, net and lo
 weights there and the short reading is zero. The builder calls `long_only_reading` for that case. A
 reading of a user gets the weights as the long part and zeros as the short part, where it got the
 weights before. `PositionConstraint` reads the same family, see the amendment of ADR 0047.
+
+## Amendment (2026-12-27): the rows of the filter `on`
+
+A constraint or a threshold with `key = "ux_sector"` gives one number for each entry of that list
+(ADR 0109). `on` dropped the row of a group that holds none of its assets, so the number of one
+group acted on another, with no message
+([issue #3139](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/3139)). When the sets
+hold the unique-entry group of the key, each entry now keeps its row, and the row of a group that
+`on` leaves out marks no asset. With no such group, `on` drops the row, as before. The matrix of a
+concentration rule carries no numbers for each position, so `concentration_limit_constraints` drops
+the empty rows, and the rule has the binaries that it had.
+
+To drop the numbers instead was rejected. The number and the matrix are in two slots, and each of
+the four thresholds and the sub-group constraint would then need to read `on`. A matrix already has
+empty rows when each asset of a group departs, so every reader accepts them.

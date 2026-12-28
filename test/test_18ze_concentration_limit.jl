@@ -164,6 +164,19 @@
         A3 = asset_sets_matrix(AssetSetsMatrixEstimator(; val = "nx_issuer",
                                                         on = ["K1", "G1"]), sets)
         @test A3 == Bool[0 0 1 0; 0 0 0 1]
+        # When the sets hold the unique-entry group of the key, each entry keeps its row, so a
+        # number of the group acts on the entry that it names. The rule drops the empty rows,
+        # because its positions carry no numbers (#3139).
+        su = UniverseSets(;
+                          dict = merge(sets.dict,
+                                       Dict("ux_issuer" => ["DE", "Acme", "BankX"])))
+        est = AssetSetsMatrixEstimator(; val = "nx_issuer", on = "ucits_covered")
+        @test asset_sets_matrix(est, su) == Bool[0 0 0 0; 0 0 0 0; 0 0 1 0]
+        cle = ConcentrationLimitEstimator(; set = est)
+        for s in (sets, su)
+            @test concentration_limit_constraints(cle, s).set == A2
+            @test concentration_margins(cle, [0.2, 0.2, 0.3, 0.3]; sets = s).x == [0.3]
+        end
         bad = AssetSetsMatrixEstimator(; val = "nx_issuer", on = "ucits_standrad")
         @test_throws ArgumentError asset_sets_matrix(bad, sets; strict = true)
         @test (@test_logs (:warn,) asset_sets_matrix(bad, sets)) == falses(0, 4)

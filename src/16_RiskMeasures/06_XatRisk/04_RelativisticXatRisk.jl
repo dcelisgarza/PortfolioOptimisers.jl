@@ -18,7 +18,7 @@ Compute the Relativistic Value-at-Risk of the returns `x`, from the root of its 
 # Arguments
 
   - `x`: Vector of portfolio returns.
-  - `alpha`: Significance level, ``\\alpha \\in (0, 1]``.
+  - `alpha`: Significance level, ``\\alpha \\in [0, 1]``.
   - `kappa`: Kaniadakis deformation parameter, ``\\kappa \\in (0, 1)``.
   - `w`: Observation weights, or `nothing` for equal weights.
 
@@ -76,7 +76,7 @@ The Worst-Case Distribution ``\\boldsymbol{q}`` is the distribution in the Kania
 # Arguments
 
   - `x`: Vector of portfolio returns.
-  - `alpha`: Significance level, ``\\alpha \\in (0, 1]``.
+  - `alpha`: Significance level, ``\\alpha \\in [0, 1]``.
   - `kappa`: Kaniadakis deformation parameter, ``\\kappa \\in (0, 1)``.
   - `w`: Observation weights, or `nothing` for equal weights.
 
@@ -472,6 +472,8 @@ Where:
 
 With equal observation weights and ``\\alpha T \\leq 1``, the radius is not negative, so the ball holds every distribution on the sample, and the RLVaR is the largest loss ``\\max_{t} L_t``.
 
+At ``\\alpha = 0`` the RLVaR is the largest loss among the observations of positive weight, and at ``\\alpha = 1`` it is the expected loss.
+
 # Fields
 
 $(DocStringExtensions.FIELDS)
@@ -489,8 +491,8 @@ Keywords correspond to the struct's fields.
 
 ## Validation
 
-  - If `alpha` is a number: `0 < alpha <= 1`. At `alpha = 1` the measure is the mean loss.
-  - If `kappa` is a number: `0 < kappa < 1`.
+  - $(val_dict[:alpha_tail0])
+  - If `kappa` is a number: `0 < kappa < 1`. $(val_dict[:kappa_rule_ends])
   - $(val_dict[:oow_rm])
 
 ## Propagated parameters
@@ -564,7 +566,7 @@ RelativisticValueatRisk
     @pprop @wprop w
     function RelativisticValueatRisk(settings::RiskMeasureSettings, alpha::Num_SigCal,
                                      kappa::Num_DefCal, w::Option{<:ObsWeights})
-        assert_half_open_unit_interval(alpha, :alpha)
+        assert_closed_unit_interval(alpha, :alpha)
         assert_unit_interval(kappa, :kappa)
         assert_nonempty_nonneg_finite_val(w, :w)
         return new{typeof(settings), typeof(alpha), typeof(kappa), typeof(w)}(settings,
@@ -663,8 +665,8 @@ Keywords correspond to the struct's fields.
 
 ## Validation
 
-  - Each of `alpha` and `kappa_a` that is a number: `0 < val < 1`.
-  - Each of `beta` and `kappa_b` that is a number: `0 < val < 1`.
+  - $(val_dict[:alpha_beta_tail0])
+  - Each of `kappa_a` and `kappa_b` that is a number: `0 < val < 1`. $(val_dict[:kappa_rule_ends])
   - $(val_dict[:oow_rm])
 
 ## Propagated parameters
@@ -749,9 +751,9 @@ RelativisticValueatRiskRange
     function RelativisticValueatRiskRange(settings::RiskMeasureSettings, alpha::Num_SigCal,
                                           kappa_a::Num_DefCal, beta::Num_SigCal,
                                           kappa_b::Num_DefCal, w::Option{<:ObsWeights})
-        assert_half_open_unit_interval(alpha, :alpha)
+        assert_closed_unit_interval(alpha, :alpha)
         assert_unit_interval(kappa_a, :kappa_a)
-        assert_half_open_unit_interval(beta, :beta)
+        assert_closed_unit_interval(beta, :beta)
         assert_unit_interval(kappa_b, :kappa_b)
         assert_nonempty_nonneg_finite_val(w, :w)
         return new{typeof(settings), typeof(alpha), typeof(kappa_a), typeof(beta),
@@ -894,8 +896,8 @@ Keywords correspond to the struct's fields.
 
 ## Validation
 
-  - If `alpha` is a number: `0 < alpha <= 1`. At `alpha = 1` the measure is the mean loss.
-  - If `kappa` is a number: `0 < kappa < 1`.
+  - $(val_dict[:alpha_tail0])
+  - If `kappa` is a number: `0 < kappa < 1`. $(val_dict[:kappa_rule_ends])
   - $(val_dict[:oow_rm])
 
 ## Propagated parameters
@@ -969,7 +971,7 @@ RelativisticDrawdownatRisk
     @pprop @wprop w
     function RelativisticDrawdownatRisk(settings::RiskMeasureSettings, alpha::Num_SigCal,
                                         kappa::Num_DefCal, w::Option{<:ObsWeights})
-        assert_half_open_unit_interval(alpha, :alpha)
+        assert_closed_unit_interval(alpha, :alpha)
         assert_unit_interval(kappa, :kappa)
         assert_nonempty_nonneg_finite_val(w, :w)
         return new{typeof(settings), typeof(alpha), typeof(kappa), typeof(w)}(settings,
@@ -1085,8 +1087,8 @@ Keywords correspond to the struct's fields.
 
 ## Validation
 
-  - If `alpha` is a number: `0 < alpha <= 1`. At `alpha = 1` the measure is the mean loss.
-  - If `kappa` is a number: `0 < kappa < 1`.
+  - $(val_dict[:alpha_tail0])
+  - If `kappa` is a number: `0 < kappa < 1`. $(val_dict[:kappa_rule_ends])
   - $(val_dict[:oow_rm])
 
 ## Propagated parameters
@@ -1157,7 +1159,7 @@ RelativeRelativisticDrawdownatRisk
     function RelativeRelativisticDrawdownatRisk(settings::HierarchicalRiskMeasureSettings,
                                                 alpha::Num_SigCal, kappa::Num_DefCal,
                                                 w::Option{<:ObsWeights})
-        assert_half_open_unit_interval(alpha, :alpha)
+        assert_closed_unit_interval(alpha, :alpha)
         assert_unit_interval(kappa, :kappa)
         assert_nonempty_nonneg_finite_val(w, :w)
         return new{typeof(settings), typeof(alpha), typeof(kappa), typeof(w)}(settings,

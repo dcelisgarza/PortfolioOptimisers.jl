@@ -38,6 +38,7 @@ ruined_retcodes
 mark_ruined_members
 warn_ruined_members
 cv_nobs
+size_in_rows
 cv_live_assets
 cv_timestamps
 ```
