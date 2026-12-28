@@ -345,7 +345,7 @@ Returns the keywords that make one read of a matrix and of its location share on
 
 A robust estimator gives a new [`RobustFitRecord`](@ref) as `robust_fits`. A wrapper and a prior give the answer of the estimator that their location comes from.
 
-An estimator that centres on its `me` gives the answer of `me`, because a [`RobustExpectedReturns`](@ref) there is a robust fit too. The form with two arguments gives the answer of `a`, or the answer of `b` when `a` gives no keyword. An estimator with two parts that can hold a robust fit calls it. A [`PriorExpectedReturns`](@ref) over an [`EmpiricalPrior`](@ref) gives the answer of the `me` of that prior. Over any other prior it gives no keyword, so the two verbs fit a robust part of that prior twice.
+An estimator that centres on its `me` gives the answer of `me`, because a [`RobustExpectedReturns`](@ref) there is a robust fit too. The form with two arguments gives the answer of `a`, or the answer of `b` when `a` gives no keyword. An estimator with two parts that can hold a robust fit calls it. A [`PriorExpectedReturns`](@ref) gives the answer of [`prior_mean_fit_keywords`](@ref) for its prior.
 
 A record gives itself, so a prior passes on the record that it got. Every other estimator gives no keyword, and so does `nothing`, so their calls do not change and cost nothing.
 
@@ -377,6 +377,7 @@ The library calls the method one time for each read of a matrix and of its locat
   - [`RobustFitRecord`](@ref)
   - [`robust_moments`](@ref)
   - [`covariance_and_location`](@ref)
+  - [`prior_mean_fit_keywords`](@ref)
 """
 function robust_fit_keywords(::Any)
     return (;)

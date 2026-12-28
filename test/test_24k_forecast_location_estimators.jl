@@ -118,6 +118,17 @@ end
 function PortfolioOptimisers.robust_fit_keywords(ce::MyWrapper)
     return PortfolioOptimisers.robust_fit_keywords(ce.ce)
 end
+# A prior of a user, which gives the result of the prior that it holds and states its shared fit.
+struct MyPrior{P} <: PortfolioOptimisers.AbstractLowOrderPriorEstimator_Asset
+    pe::P
+end
+function PortfolioOptimisers.prior(pe::MyPrior, X::PortfolioOptimisers.MatNum, args...;
+                                   kwargs...)
+    return prior(pe.pe, X, args...; kwargs...)
+end
+function PortfolioOptimisers.robust_fit_keywords(pe::MyPrior)
+    return PortfolioOptimisers.robust_fit_keywords(pe.pe)
+end
 column_medians(X) = vec(median(X; dims = 1))
 scatter_about(X, c) = (X .- c')' * (X .- c') ./ size(X, 1)
 
@@ -399,6 +410,12 @@ end
     X = FL_TRAIN
     c = column_medians(X) .+ FL_DRIFT
     rob(ce) = RobustExpectedReturns(; ce = ce)
+    of_prior(pe) = PriorExpectedReturns(; pe = pe)
+    centred(ce) = EmpiricalPrior(; me = rob(ce))
+    L = log1p.(X)
+    lc = column_medians(L) .+ FL_DRIFT
+    view = LinearConstraintEstimator(; val = "a == 0.017")
+    sets = UniverseSets(; dict = Dict("nx" => ["a", "b", "c"]))
     # Each `me` that holds a robust fit, and the centre that it gives where a formula states it.
     centres = ((rob, c),
                (ce -> ExcessExpectedReturns(; me = rob(ce), rf = 0.01), c .- 0.01),
@@ -410,7 +427,23 @@ end
                (ce -> ShrunkExpectedReturns(; me = rob(ce)), nothing),
                (ce -> ShrunkExpectedReturns(; ce = ce), nothing),
                (ce -> ShrunkExpectedReturns(; me = rob(ce), ce = ce), nothing),
-               (ce -> PriorExpectedReturns(; pe = EmpiricalPrior(; me = rob(ce))), c))
+               (ce -> PriorExpectedReturns(; pe = EmpiricalPrior(; me = rob(ce))), c),
+               # The mean at a horizon reads the variances of `ce`.
+               (ce -> of_prior(EmpiricalPrior(; ce = ce, horizon = 5)),
+                expm1.(5 .* column_means(L) .+ 2.5 .* diag(scatter_about(L, lc)))),
+               (ce -> of_prior(EmpiricalPrior(; me = rob(ce), ce = ce, horizon = 5)),
+                expm1.(5 .* lc .+ 2.5 .* diag(scatter_about(L, lc)))),
+               # The mean of these priors comes from the prior that they hold.
+               (ce -> of_prior(HighOrderPriorEstimator(; pe = centred(ce))), c),
+               (ce -> of_prior(BlackLittermanPrior(; pe = EmpiricalPrior(; ce = ce),
+                                                   views = view, sets = sets)), nothing),
+               (ce -> of_prior(EntropyPoolingPrior(; pe = centred(ce), mu_views = view,
+                                                   sets = sets)), nothing),
+               (ce -> of_prior(MeucciEntropyPoolingPrior(; pe = centred(ce),
+                                                         mu_views = view, sets = sets)),
+                nothing),
+               # A prior of a user states its shared fit by its own method.
+               (ce -> of_prior(MyPrior(EmpiricalPrior(; ce = ce))), column_means(X)))
     for (centre, ref) in centres
         ce = drifting()
         sigma, mu = FL.covariance_and_location(Covariance(; me = centre(ce)), X, nothing)
