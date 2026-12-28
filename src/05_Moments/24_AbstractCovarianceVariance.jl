@@ -23,7 +23,7 @@ Where:
 
  1. Compute the covariance matrix with `Statistics.cov(ce, X; dims = dims, kwargs...)`.
  2. Read its diagonal into `val`, the variance of each asset.
- 3. Reshape `val` to a `1 × N` row vector when `dims == 1`, and to an `N × 1` column vector otherwise.
+ 3. Shape `val` with [`asset_axis_moment`](@ref): a `1 × N` row vector when `dims == 1`, and an `N × 1` column vector when `dims == 2`.
 
 # Arguments
 
@@ -55,7 +55,7 @@ function Statistics.var(ce::AbstractCovarianceEstimator, X::MatNum; dims::Int = 
                         kwargs...)
     val = LinearAlgebra.diag(Statistics.cov(own_row_estimator(ce), X; dims = dims,
                                             kwargs...))
-    return isone(dims) ? reshape(val, 1, length(val)) : reshape(val, length(val), 1)
+    return asset_axis_moment(val, dims)
 end
 """
     Statistics.std(ce::AbstractCovarianceEstimator, X::MatNum; dims::Int = 1, kwargs...)
@@ -82,7 +82,7 @@ Where:
 
  1. Compute the covariance matrix with `Statistics.cov(ce, X; dims = dims, kwargs...)`.
  2. Read its diagonal, take the element-wise square root, and store the result in `val`.
- 3. Reshape `val` to a `1 × N` row vector when `dims == 1`, and to an `N × 1` column vector otherwise.
+ 3. Shape `val` with [`asset_axis_moment`](@ref): a `1 × N` row vector when `dims == 1`, and an `N × 1` column vector when `dims == 2`.
 
 # Arguments
 
@@ -114,7 +114,7 @@ function Statistics.std(ce::AbstractCovarianceEstimator, X::MatNum; dims::Int = 
                         kwargs...)
     val = sqrt.(LinearAlgebra.diag(Statistics.cov(own_row_estimator(ce), X; dims = dims,
                                                   kwargs...)))
-    return isone(dims) ? reshape(val, 1, length(val)) : reshape(val, length(val), 1)
+    return asset_axis_moment(val, dims)
 end
 """
     Statistics.cov(ve::AbstractVarianceEstimator, X::MatNum; dims::Int = 1, kwargs...)
