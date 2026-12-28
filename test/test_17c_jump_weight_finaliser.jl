@@ -319,6 +319,15 @@ end
                    WeightBounds(; lb = nothing, ub = [-0.1; fill(0.2, 9)]))
             @test_throws DomainError optimise(InverseVolatility(; wb, wf), rd)
         end
+        # A direct call gives the bound as `nothing`, and each row of the block reads zero.
+        model = JuMP.Model()
+        PO.set_model_scales!(model, wf.sc, wf.so)
+        PO.set_model_observations!(model, 0)
+        JuMP.@expression(model, k, 1)
+        PO.state_set!(model, Symbol(""), :w, JuMP.@variable(model, [1:N], base_name = "w"))
+        cbr = PO.set_finaliser_block!(model, wf, WeightBounds(; lb = nothing, ub = 0.2),
+                                      1.0, nothing, nothing, nothing, nothing, false)
+        @test cbr.wb.lb == zeros(N)
     end
 end
 

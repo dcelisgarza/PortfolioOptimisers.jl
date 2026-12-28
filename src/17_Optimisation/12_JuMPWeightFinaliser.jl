@@ -857,7 +857,7 @@ Resolves the block of a [`JuMPWeightFinaliser`](@ref), and adds its rows and its
 # Algorithm
 
  1. Refuse a gross budget that the net budget and the bounds do not admit, with [`assert_gross_budget_admissible`](@ref).
- 2. Expand a scalar or an absent bound to one bound for each asset. Put the bounds and the sets of the call into the block, and resolve both stages of it, giving `cbr`. A head already resolved the names on its full universe, with [`investable_finaliser`](@ref), and a resolved slot comes back unchanged. Bind a data benchmark of the tracking slot to `rd`, and resolve the risk contribution rows of each tracked variance over `sets`, with [`resolve_tracked_risk_rows`](@ref).
+ 2. Expand a scalar or an absent bound to one bound for each asset. Read an absent lower bound as zero where the geometry has no negative weight, with [`geometry_weight_bounds`](@ref). Put the bounds and the sets of the call into the block, and resolve both stages of it, giving `cbr`. A head already resolved the names on its full universe, with [`investable_finaliser`](@ref), and a resolved slot comes back unchanged. Bind a data benchmark of the tracking slot to `rd`, and resolve the risk contribution rows of each tracked variance over `sets`, with [`resolve_tracked_risk_rows`](@ref).
  3. When the bounds admit a short weight and the block states no `sbgt`, write the row of the net budget here, and give the block builder no net budget. The builder would pin the long part at the net budget, which forbids a short.
  4. Add both phases of the block with the block builder [`set_block_constraints!`](@ref), with the finaliser as the owner. The builder gets the fees only beside a tracking error, so a fixed fee makes no other programme mixed-integer.
  5. Add the custom objective terms of the block with [`set_block_objective_terms!`](@ref).
@@ -884,6 +884,7 @@ Resolves the block of a [`JuMPWeightFinaliser`](@ref), and adds its rows and its
   - [`resolve_constraint_block_names`](@ref)
   - [`resolve_constraint_block`](@ref)
   - [`set_block_constraints!`](@ref)
+  - [`geometry_weight_bounds`](@ref)
 """
 function set_finaliser_block!(model::JuMP.Model, wf::JuMPWeightFinaliser, wb::WeightBounds,
                               bgt::Number, pr::Option{<:AbstractPriorResult},
@@ -891,6 +892,8 @@ function set_finaliser_block!(model::JuMP.Model, wf::JuMPWeightFinaliser, wb::We
                               fees::Option{<:Fees}, strict::Bool)::ResolvedConstraintBlock
     # A mixed-integer builder reads one bound for each asset.
     wb = weight_bounds_constraints(wb; N = length(get_w(model)), datatype = typeof(bgt))
+    # The expansion gives an absent lower bound as `-Inf`.
+    wb = geometry_weight_bounds(wf.alg, wb)
     assert_gross_budget_admissible(bgt, wf.sbgt, wf.gbgt, wb)
     cbe = resolve_constraint_block_names(rebuild_struct(wf.cbe, (; wb = wb, sets = sets)),
                                          strict, typeof(bgt))
