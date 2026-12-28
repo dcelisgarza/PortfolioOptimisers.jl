@@ -37,6 +37,22 @@ function PortfolioOptimisers.partial_fit!(ve::VectorVariance, X::VSH.MatNum; kwa
     return VectorVariance(partial_fit!(ve.ve, X; kwargs...))
 end
 
+# The estimator of a user whose `var(ve)` returns the vector of its own state, which the next fold
+# writes into.
+struct StateVariance <: VSH.AbstractVarianceEstimator
+    v::Vector{Float64}
+    n::Base.RefValue{Int}
+end
+Statistics.var(ve::StateVariance) = ve.v
+PortfolioOptimisers.supports_partial_fit(::StateVariance) = true
+function PortfolioOptimisers.partial_fit!(ve::StateVariance, X::VSH.MatNum; kwargs...)
+    for x in eachrow(X)
+        ve.n[] += 1
+        ve.v .+= (abs2.(x) .- ve.v) ./ ve.n[]
+    end
+    return ve
+end
+
 function variance_shape_sample(T, N)
     rng = StableRNG(3167)
     return 0.0005 .* (1:N)' .+ 0.008 .* randn(rng, T) .+
@@ -232,6 +248,17 @@ end
             # The first row of the next block reads the variance of its own asset.
             IV = VSH.cross_sectional_lagged_inverse(V, seen, v0)
             @test IV[1, :] == inv.(v0)
+        end
+        # A row of the series does not share its memory with the state of the estimator.
+        for X in (tall, square)
+            seen = trues(size(X))
+            ve = StateVariance(zeros(size(X, 2)), Ref(0))
+            V, folded = VSH.cross_sectional_fold_variance(ve, X, seen, seen, 0)
+            @test isapprox(V, cumsum(abs2.(X); dims = 1) ./ (1:size(X, 1)); rtol = 1e-12)
+            @test allunique(eachrow(V))
+            v0 = VSH.cross_sectional_previous_variance(folded)
+            partial_fit!(folded, X[1:1, :])
+            @test v0 == V[end, :]
         end
     end
 end

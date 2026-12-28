@@ -522,7 +522,7 @@ function cross_sectional_fold_variance(ve, E::MatNum, em::AbstractMatrix{Bool},
     for t in q
         ve = partial_fit!(ve, E[t:t, :]; dims = 1,
                           fold_mask_keywords(ve, view(am, t:t, :), view(em, t:t, :))...)
-        push!(rows, asset_axis_moment(Statistics.var(ve), 1))
+        push!(rows, copy(asset_axis_moment(Statistics.var(ve), 1)))
     end
     return reduce(vcat, rows), ve
 end
