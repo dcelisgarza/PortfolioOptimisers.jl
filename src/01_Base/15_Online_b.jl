@@ -351,7 +351,7 @@ $(DocStringExtensions.FIELDS)
   - `est` is not a cross-validation scheme, because the function constructor of a scheme builds its Online Scheme. An `ArgumentError` naming the constructors is thrown otherwise.
   - `est` is not an [`OnlinePortfolioSelection`](@ref) head, because a refit of a head is a batch walk-forward, and the library runs both settings of the wrapper in other forms. An `ArgumentError` naming those forms is thrown otherwise.
   - `est` has a `cache` field. An `ArgumentError` is thrown otherwise. Every covariance estimator of the library has one. A covariance estimator with no such field, such as a `StatsBase.CovarianceEstimator` of another package, takes the buffer of a [`PortfolioOptimisersCovariance`](@ref) that holds it.
-  - No field of the tree of `est` holds a windowed estimator under [`SeedWindow`](@ref), because the wrapper refits the tree at each step, and a refit has no first fit to remember. The forecaster of an [`OnlinePortfolioSelection`](@ref) can hold one when it folds. Each refit of that head starts again at the first row of the buffer. [`seed_window_path`](@ref) finds the field, and an `ArgumentError` that names it is thrown otherwise.
+  - No field of the tree of `est` holds a windowed estimator under [`SeedWindow`](@ref), because the wrapper refits the tree at each step, and a refit has no first fit to remember. The forecaster of an [`OnlinePortfolioSelection`](@ref) can hold one when it folds. Each refit of that head starts again at the first row of the buffer. The constructor of the rule refuses one in any other forecaster, see [`assert_forecaster`](@ref). [`seed_window_path`](@ref) finds the field, and an `ArgumentError` that names it is thrown otherwise.
   - `max_history > 0` when it is not `nothing`. A `DomainError` is thrown otherwise.
 
 # Examples
@@ -903,7 +903,7 @@ Keeps the last observations of the window at the first fit alone. After the firs
 
 In a batch fit the rule keeps the same window as [`RollingWindow`](@ref). On the online step the estimator folds. Its first fold cuts the first block to the window, folds the rows that remain into the inner estimator, and returns the estimator with `window = nothing`, so each later fold passes every row. The call with no data after a stream of blocks then gives the fit over the window of the first block, continued by the fold of every later row, and it equals no batch fit.
 
-The rule needs an inner estimator that folds exactly, such as [`ExpWeightedCovariance`](@ref), and a prior that folds, such as the carry of [`EmpiricalPrior`](@ref). [`Online`](@ref) refuses it, because the wrapper refits its estimator at each step, and a refit has no first fit to remember. The first step of a prior also refuses the rule in a member that it does not fold. An [`OnlinePortfolioSelection`](@ref) folds its forecaster from its first row at each fit, so `Online` takes the rule there. A prior in the expected returns folds under [`FoldOnStep`](@ref).
+The rule needs an inner estimator that folds exactly, such as [`ExpWeightedCovariance`](@ref), and a prior that folds, such as the carry of [`EmpiricalPrior`](@ref). [`Online`](@ref) refuses it, because the wrapper refits its estimator at each step, and a refit has no first fit to remember. The first step of a prior also refuses the rule in a member that it does not fold. An [`OnlinePortfolioSelection`](@ref) folds a forecaster that folds from its first row at each fit, so the head and `Online` take the rule there. Each part that the head fits again over its rows at each step refuses the rule at construction, see [`assert_refit_windows`](@ref). A prior in the expected returns folds under [`FoldOnStep`](@ref).
 
 # Constructors
 
@@ -1147,16 +1147,19 @@ end
     seed_window_path(est)
     seed_window_path(v::Union{AbstractVector, Tuple, NamedTuple, AbstractDict})
     seed_window_path(p::Pair)
+    seed_window_path(td::TimeDependent)
     seed_window_path(alg::Union{ForecastReadingRule, ForecastGradient})
     seed_window_path(::Any)
 
 Names the first field of an estimator tree that holds a windowed estimator under [`SeedWindow`](@ref), or answers `nothing`.
 
-The constructor of [`Online`](@ref) uses this walk to refuse a seed window, because the wrapper refits its estimator at each step. The answer is the path from the root to the `rule` field, such as `"ce.rule"` for the covariance member of a prior. A windowed estimator under a seed window answers `"rule"` through its own method. A value that is not an estimator, an algorithm or a container answers `nothing`.
+The constructor of [`Online`](@ref) uses this walk to refuse a seed window, because the wrapper refits its estimator at each step. The parts of an [`OnlinePortfolioSelection`](@ref) that the head fits again over its rows at each step use it too, see [`assert_refit_windows`](@ref). The answer is the path from the root to the `rule` field, such as `"ce.rule"` for the covariance member of a prior. A windowed estimator under a seed window answers `"rule"` through its own method. A value that is not an estimator, an algorithm or a container answers `nothing`.
 
-The walk reads every field, not only the fields of [`estimator_fields`](@ref). A refit reaches the estimators that an algorithm holds, such as the variance estimator of an [`ImpliedVolatilityRegression`](@ref), and the estimators that a vector holds, such as the factor list of a [`CrossSectionalFactorPrior`](@ref), the Descriptors of a [`DescriptorScores`](@ref) and the priors of an [`OpinionPoolingPrior`](@ref), so the refusal must reach them too. A vector or a tuple answers with the index of its element in brackets, and a Pair answers through its value, so a Descriptor in a factor list gives a path such as `"factors[2].descriptors[1].ce.rule"`. [`element_path`](@ref) walks the container.
+The walk reads every field, not only the fields of [`estimator_fields`](@ref). A refit reaches the estimators that an algorithm holds, such as the variance estimator of an [`ImpliedVolatilityRegression`](@ref), and the estimators that a vector holds, such as the factor list of a [`CrossSectionalFactorPrior`](@ref), the Descriptors of a [`DescriptorScores`](@ref) and the priors of an [`OpinionPoolingPrior`](@ref), so the refusal must reach them too. A vector or a tuple answers with the index of its element in brackets, and a Pair answers through its value, so a Descriptor in a factor list gives a path such as `"factors[2].descriptors[1].ce.rule"`. [`element_path`](@ref) walks the container. A [`TimeDependent`](@ref) schedule answers for the values that it states, as [`schedule_wrapper_path`](@ref) reads them, such as `"val[2].me.rule"`. The value of a function does not exist before its fold, so the walk does not see a window there.
 
-The forecaster of an [`OnlinePortfolioSelection`](@ref) is an exception when it folds. Each fit of that head starts at the first row that it gets, and folds the forecaster one row at a time from there. A refit of the head thus gives the forecaster a first fit, and the window of that fit is kept. Under a `max_history`, the first row of the buffer is that first row, as it is for the allocation of the head. The head fits any other forecaster again at each row, so the walk enters it.
+A walk of a tree with no seed window costs nothing at run time, because the types of the fields decide the answer. The exception is a vector or a dictionary whose elements have different types, because the walk reads each element.
+
+The forecaster of an [`OnlinePortfolioSelection`](@ref) is an exception when it folds. Each fit of that head starts at the first row that it gets, and folds the forecaster one row at a time from there. A refit of the head thus gives the forecaster a first fit, and the window of that fit is kept. Under a `max_history`, the first row of the buffer is that first row, as it is for the allocation of the head. The head fits any other forecaster again at each row, and [`assert_forecaster`](@ref) refuses a seed window in it at construction. The walk thus enters no forecaster of a rule.
 
 # Algorithm
 
@@ -1164,8 +1167,9 @@ The method that Julia selects is the algorithm.
 
  1. An estimator or an algorithm: walk every field in order, and find the path in each field with this function. Answer the first path found, with the field name before it, as [`tree_path`](@ref) joins them. Answer `nothing` when no field gives a path.
  2. A container: walk its elements with [`element_path`](@ref). A Pair: walk its value.
- 3. A rule or a predictor that holds a forecaster in `me`: answer `nothing` when [`supports_partial_fit`](@ref) answers `true` for the forecaster, and walk the forecaster otherwise.
- 4. Any other value: answer `nothing`.
+ 3. A schedule: walk its values with [`schedule_wrapper_path`](@ref).
+ 4. A rule or a predictor that holds a forecaster in `me`: answer `nothing`, because its constructor checked the forecaster.
+ 5. Any other value: answer `nothing`.
 
 # Arguments
 
@@ -1173,6 +1177,7 @@ The method that Julia selects is the algorithm.
   - `alg`: The Online Selection Rule or the Gradient Predictor of an [`OnlinePortfolioSelection`](@ref) that holds a forecaster.
   - `v`: A container that a field holds.
   - `p`: A Pair that a vector holds, such as a member of a factor list.
+  - `td`: A schedule that a field holds.
 
 # Returns
 
@@ -1182,19 +1187,19 @@ The method that Julia selects is the algorithm.
 
   - [`SeedWindow`](@ref)
   - [`Online`](@ref)
+  - [`assert_refit_windows`](@ref)
   - [`element_path`](@ref)
   - [`tree_path`](@ref)
   - [`estimator_fields`](@ref)
 """
-function seed_window_path(est::Union{AbstractEstimator, AbstractAlgorithm,
-                                     StatsBase.CovarianceEstimator})
-    for f in fieldnames(typeof(est))
-        path = seed_window_path(getfield(est, f))
-        if !isnothing(path)
-            return tree_path(f, path)
-        end
-    end
-    return nothing
+@generated function seed_window_path(est::Union{AbstractEstimator, AbstractAlgorithm,
+                                                StatsBase.CovarianceEstimator})
+    # One read for each field, as in `online_wrapper_path`. The parts of an online selection
+    # head make the check in their constructors, and a step rebuilds some of them (#3164).
+    reads = [:(path = seed_window_path(getfield(est, $(QuoteNode(f))));
+             isnothing(path) || return tree_path($(QuoteNode(f)), path))
+             for f in fieldnames(est)]
+    return Expr(:block, reads..., :(return nothing))
 end
 function seed_window_path(::Any)
     return nothing
@@ -1363,12 +1368,19 @@ The type of a tuple or of a named tuple holds the type of each element. When no 
   - [`tree_path`](@ref)
 """
 function element_path(walk, v::Union{AbstractVector, Tuple})
+    # `findfirst` found a path at `i`, and the assertion says so to the compiler. A loop with
+    # one walk loses the type of each element of a tuple, and then a walk that finds nothing
+    # allocates.
     i = findfirst(x -> !isnothing(walk(x)), v)
-    return isnothing(i) ? nothing : tree_path(string("[", i, "]"), walk(v[i]))
+    return if isnothing(i)
+        nothing
+    else
+        tree_path(string("[", i, "]"), walk(v[i])::AbstractString)
+    end
 end
 function element_path(walk, d::NamedTuple)
     i = findfirst(x -> !isnothing(walk(x)), values(d))
-    return isnothing(i) ? nothing : tree_path(keys(d)[i], walk(d[i]))
+    return isnothing(i) ? nothing : tree_path(keys(d)[i], walk(d[i])::AbstractString)
 end
 function element_path(walk, d::AbstractDict)
     for (k, v) in pairs(d)

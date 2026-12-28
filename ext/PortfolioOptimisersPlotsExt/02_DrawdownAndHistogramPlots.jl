@@ -96,8 +96,8 @@ function PortfolioOptimisers.plot_drawdowns(ret::VecNum; ts::AbstractVector,
                                             compound::Bool = false, alpha::Number = 0.05,
                                             kappa::Number = 0.3,
                                             rw::Option{<:ObsWeights} = nothing, kwargs...)
-    if !(zero(alpha) < alpha < one(alpha))
-        throw(DomainError(alpha, "alpha must satisfy 0 < alpha < 1"))
+    if !(zero(alpha) <= alpha <= one(alpha))
+        throw(DomainError(alpha, "alpha must satisfy 0 <= alpha <= 1"))
     end
     if !(zero(kappa) < kappa < one(kappa))
         throw(DomainError(kappa, "kappa must satisfy 0 < kappa < 1"))
@@ -182,8 +182,8 @@ function PortfolioOptimisers.plot_histogram(ret::VecNum; alpha::Number = 0.05,
                                             rw::Option{<:ObsWeights} = nothing,
                                             points::Integer = 0, reference::Bool = true,
                                             kwargs...)
-    if !(zero(alpha) < alpha < one(alpha))
-        throw(DomainError(alpha, "alpha must satisfy 0 < alpha < 1"))
+    if !(zero(alpha) <= alpha <= one(alpha))
+        throw(DomainError(alpha, "alpha must satisfy 0 <= alpha <= 1"))
     end
     if !(zero(kappa) < kappa < one(kappa))
         throw(DomainError(kappa, "kappa must satisfy 0 < kappa < 1"))

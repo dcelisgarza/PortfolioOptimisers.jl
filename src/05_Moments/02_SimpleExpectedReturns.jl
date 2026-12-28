@@ -344,7 +344,7 @@ Because the batch arm is the fold, the batch result and the incremental result a
 
  1. Fold each row of `X` into a new state with [`partial_fit!`](@ref), together with its row of the active mask.
  2. Read the vector of the means from the state with the method of [`coverage_mean`](@ref) for a state.
- 3. Shape the vector along the axis of the assets with [`asset_axis_mean`](@ref).
+ 3. Shape the vector along the axis of the assets with [`asset_axis_moment`](@ref).
 
 # Related
 
@@ -358,7 +358,7 @@ function coverage_mean(me::SimpleExpectedReturns, cvg::CoveragePolicy, X::MatNum
     assert_dims(dims)
     me = partial_fit!(SimpleExpectedReturns(; w = me.w, cvg = cvg), X; dims = dims,
                       active_mask = active_mask)
-    return asset_axis_mean(coverage_mean(me, cvg, partial_fit_cache(me)), dims)
+    return asset_axis_moment(coverage_mean(me, cvg, partial_fit_cache(me)), dims)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -796,7 +796,7 @@ The two-argument method reads a state that the caller holds. The one-argument me
 
  1. Refuse a configuration that no incremental fit can reproduce, with [`assert_partial_fittable`](@ref).
  2. Read the vector of the running means with [`coverage_mean`](@ref). It is all `NaN` when the state holds no observation. `min_obs` reads an asset with too few observations in the same way.
- 3. Shape the vector as one row with [`asset_axis_mean`](@ref).
+ 3. Shape the vector as one row with [`asset_axis_moment`](@ref).
 
 # Arguments
 
@@ -831,7 +831,7 @@ julia> mean(me)
 """
 function Statistics.mean(me::SimpleExpectedReturns, state::SimpleExpectedReturnsState)
     assert_partial_fittable(me, me.w, "SimpleExpectedReturns")
-    return asset_axis_mean(coverage_mean(me, me.cvg, state), 1)
+    return asset_axis_moment(coverage_mean(me, me.cvg, state), 1)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)

@@ -715,6 +715,30 @@ end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
+Return the names of the synthetic assets of a meta-optimiser, `_1`, `_2`, …, one for each sub-portfolio.
+
+The outer returns data carry these names, and the sets of the outer optimiser of a [`NestedClustered`](@ref) take them.
+
+# Arguments
+
+  - `n`: The number of sub-portfolios.
+
+# Returns
+
+  - `nx::Vector{String}`: The names, in the order of the sub-portfolios.
+
+# Related
+
+  - [`predict_outer_returns`](@ref)
+  - [`rebuild_returns_result`](@ref)
+  - [`NestedClustered`](@ref)
+"""
+function synthetic_asset_names(n::Integer)::Vector{String}
+    return ["_$i" for i in 1:n]
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
 Prepare the returns data of the outer problem from the inner weights `wi`.
 
 The method collapses every per-asset quantity of `rd` onto the synthetic assets, and it allocates the buffer that the caller fills with the synthetic returns. Benchmark returns are extensive and collapse as a weighted sum. The implied volatilities and the Asset Panel are intensive and collapse as convex combinations, so the gross exposure of a sub-portfolio does not scale them. On a time-varying panel, the implied volatilities read the active members of each row, under the rule `alg` of the panel collapse, as the Asset Panel does (see [`collapse_asset_panel`](@ref)).
@@ -1334,7 +1358,7 @@ function rebuild_returns_result(rd::ReturnsResult, predictions::VecMPredRes,
     end
     iv = iv_flag ? reshape(iv, :, N) : nothing
     iv, ivpa = rebuild_fold_rates(rd, predictions, u, pred1, alg, iv, ivpa)
-    return ReturnsResult(; nx = ["_$i" for i in 1:N], X = X, nf = rd1.nf, F = rd1.F,
+    return ReturnsResult(; nx = synthetic_asset_names(N), X = X, nf = rd1.nf, F = rd1.F,
                          nb = nb, B = B, ne = rd1.ne, E = rd1.E, ts = rd1.ts, iv = iv,
                          ivpa = ivpa, pnl = pnl)
 end
@@ -1524,9 +1548,9 @@ function predict_outer_returns(::Nothing, opt, u::SubPortfolioUniverse, rd::Retu
     end
     # The Exogenous Graphs are over the assets, and a synthetic asset is not a node of them,
     # so the outer returns hold none, as the arm with folds holds none.
-    return ReturnsResult(; nx = ["_$i" for i in 1:size(wi, 2)], X = X, nf = rd.nf, F = rd.F,
-                         nb = nb, B = B, ne = rd.ne, E = rd.E, ts = rd.ts, iv = iv,
-                         ivpa = ivpa, pnl = pnl)
+    return ReturnsResult(; nx = synthetic_asset_names(size(wi, 2)), X = X, nf = rd.nf,
+                         F = rd.F, nb = nb, B = B, ne = rd.ne, E = rd.E, ts = rd.ts,
+                         iv = iv, ivpa = ivpa, pnl = pnl)
 end
 function predict_outer_returns(cv::OptCVE_Onl, opt, u::SubPortfolioUniverse,
                                rd::ReturnsResult, ::AbstractPriorResult, ::Option{<:Fees},

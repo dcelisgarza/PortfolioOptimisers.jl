@@ -4053,3 +4053,200 @@ A `mean` of `1 × assets` with `dims = 2` keeps its result.
 - `prior` of an `OpinionPoolingPrior` whose `pe1` drops scenarios, with a windowed `ce` or `me` in another prior of the pool, and a mask or an asset panel. The error is a `DimensionMismatch`. Before, the window read the wrong rows of the mask.
 - A `Covariance` over a `GeodesicShrinkageCovariance`, a `GraphicalLassoCovariance`, a `CorrelationCovariance` or a `BlockDiagonalCovariance` that holds a robust estimator refuses a sample with too few observations for the centre of its `me`, with a `DomainError`. A `Covariance` over the robust estimator itself already refused it.
 - `ExpWeightedVolatility` and `ExpWeightedResidualVolatility`, and their downside forms, refuse a `ce` that is a `CorrelationCovariance` or holds one, with an `ArgumentError`. Each variance of a correlation matrix is one, so the Descriptor was constant. Pass the estimator inside the `CorrelationCovariance`.
+
+## From v0.79.1 to v0.79.2
+
+### [A seed window in an online selection head](@id migration-next-seed-window-in-an-online-selection-head)
+
+An [`OnlinePortfolioSelection`](@ref) fits some of its estimators again over its rows at each step. A [`SeedWindow`](@ref) keeps the window of the first fit, and a new fit has no first fit to remember. Before, such a window rolled with each row, as a [`RollingWindow`](@ref) does, with no message. Now, the constructor raises an `ArgumentError` that names the field.
+
+This call rolled the window before, and now raises an `ArgumentError` that names `me.pe.me.rule`:
+
+```julia
+mean_of(rule) = WindowedExpectedReturns(; me = ExpWeightedExpectedReturns(), window = 60,
+                                        rule = rule)
+ForecastReversion(; me = PriorExpectedReturns(; pe = EmpiricalPrior(; me = mean_of(SeedWindow()))))
+```
+
+This one gives the same numbers as before:
+
+```julia
+ForecastReversion(; me = PriorExpectedReturns(; pe = EmpiricalPrior(; me = mean_of(RollingWindow()))))
+```
+
+Write `RollingWindow()`, or leave out `rule`, for the numbers of the release before. The check applies to these estimators, at any depth:
+
+- the forecaster of [`ForecastReversion`](@ref), [`ForecastTracking`](@ref), [`KernelTrendTracking`](@ref), [`TransactionCostOptimisation`](@ref), [`ShortTermSparsePortfolio`](@ref) or [`ForecastGradient`](@ref), when it does not fold;
+- the measures and the prior of a [`RiskLoss`](@ref);
+- the prior, the constraints, the risk ceilings and the return floor of a [`ProgrammeAllocationSet`](@ref);
+- the optimiser of a [`FollowTheLeader`](@ref), and each member of its fallback chain.
+
+The check also refuses a window in a Descriptor or in the regression `cre` of a [`CrossSectionalFactorPrior`](@ref) in one of these estimators, as [`Online`](@ref) does. That window belongs to one observation, and `RollingWindow()` gives the same numbers there too.
+
+A forecaster that folds, such as `mean_of(SeedWindow())` itself, keeps the window of its first fit, and its numbers do not move.
+
+A [`TimeDependent`](@ref) schedule in one of these estimators is checked too. The constructor checks each value that the schedule states, and the fold checks the value of a function. [`Online`](@ref) now also finds a seed window in a schedule that is a constant function, such as `TimeDependent(Returns(pe))`.
+
+## From v0.79.3 to v0.80.0
+
+### [A group of a UniverseSets does not have the name of an asset](@id migration-next-group-name-of-an-asset)
+
+[`UniverseSets`](@ref) now throws an `ArgumentError` when a key of `dict` is also a name on an axis: the assets, the time-series factors, the cross-sectional factors or the non-investable names. Before, such a name meant the asset in a weight bound, and the members of the group in a linear constraint or a view, with no message.
+
+```julia
+sets = UniverseSets(; dict = Dict("nx" => ["A", "B", "C"], "A" => ["B", "C"]))
+```
+
+With these sets, the weight bound `"A" => 0.3` capped `A`, and the linear constraint `"A <= 0.3"` capped `B + C`. Give the group another name, and write that name where you mean the group:
+
+```julia
+sets = UniverseSets(; dict = Dict("nx" => ["A", "B", "C"], "A_group" => ["B", "C"]))
+LinearConstraintEstimator(; val = "A_group <= 0.3")
+LinearConstraintEstimator(; val = "A <= 0.3")
+```
+
+The first constraint caps `B + C`, and the second one now caps `A`.
+
+A group that holds only the asset of its own name, `"A" => ["A"]`, stays valid.
+
+The values of the seven key fields are reserved, also when `dict` does not hold them: `xkey`, `uxkey`, `tfkey`, `utfkey`, `cfkey`, `ucfkey` and `nikey`. No asset, factor or label of a partition is equal to one of them. With the default keys, this call now throws, because `"ni"` is the value of `nikey`:
+
+```julia
+UniverseSets(; dict = Dict("nx" => ["ni", "B"]))
+```
+
+Pass another key. The name `"ni"` is then valid, and `"non_investable"` is reserved:
+
+```julia
+UniverseSets(; nikey = "non_investable", dict = Dict("nx" => ["ni", "B"]))
+```
+
+Each entry of `dict` that starts with the old key takes the new key too. With an asset `"nx"`, both the asset universe and its partition move:
+
+```julia
+UniverseSets(; xkey = "assets", dict = Dict("assets" => ["nx", "B"], "assets_sector" => ["Tech", "Energy"]))
+```
+
+Under the old key `"nx_sector"`, the partition is a plain group, and a view does not cut it. A name that only starts with a key, such as `"nxt"`, is valid. A constraint step of a [`Pipeline`](@ref) that builds its own sets picks keys that no asset, factor or node of the returns has, so it needs no change.
+
+A key that starts with `uxkey`, `utfkey` or `ucfkey` must list each entry of its partition once. Before, any list was valid, and a view wrote the asset group again from its partition, so a constraint on it changed its meaning. The order is free:
+
+```julia
+sectors = ["Tech", "Energy", "Tech"]
+sets = UniverseSets(; dict = Dict("nx" => ["A", "B", "C"], "nx_sector" => sectors, "ux_sector" => ["Energy", "Tech"]))
+```
+
+A result can move when the list is not in the order of `unique(sectors)`, as here. A sub-group limit with `key = "ux_sector"` acted on the wrong sector. These thresholds give `Energy` at least 0.2 and `Tech` at least 0.1 when the sector is held, and before they gave `Tech` 0.2 and `Energy` 0.1:
+
+```julia
+sglt = ThresholdEstimator(; val = ["Energy" => 0.2, "Tech" => 0.1], key = "ux_sector")
+sgmtx = AssetSetsMatrixEstimator(; val = "nx_sector")
+```
+
+[`asset_sets_matrix`](@ref) gives its rows in the order of the list, so the first row is now `Energy`. A view keeps the order of the list too, and leaves out a sector that has no asset. Before, a view put the sectors in the order of their first use, so a list in the order of `unique` can also have another order in a fold or a cluster. Its limits act on the same sectors as before, and the solver can move a weight in the last digits. If you give a sub-group limit as a plain vector of numbers, or read the rows of the matrix by position, write the numbers in the order of the list.
+
+The field `on` of an [`AssetSetsMatrixEstimator`](@ref) now keeps a row for each entry of the list, when the sets hold one. Before, it dropped the row of a sector with none of the named assets, so a threshold with `key = "ux_sector"` could act on the wrong sector. The row of such a sector is now zero, and its number limits nothing. If you wrote the numbers for the rows that remained, write one number for each entry of the list. A concentration limit needs no change.
+
+A sub-group threshold in `slt`, `sst`, `sglt` or `sgst` keeps its numbers when an asset leaves the universe, because it has one number for each sub-group. Before, the fit raised a `BoundsError`. A vector of numbers that does not have one for each sub-group now raises a `DimensionMismatch`, where some long-only models read the first numbers and ignored the rest. A cluster of a [`NestedClustered`](@ref), or another view, can leave out a whole sector. The list loses that sector there and a plain vector keeps its number, so the vector raises a `DimensionMismatch`. Before, the number of one sector could act on another. Write the names, as in `["Energy" => 0.2, "Tech" => 0.1]`.
+
+The outer optimiser of a [`NestedClustered`](@ref) sees one synthetic asset for each cluster, with the names `"_1"`, `"_2"` and so on. The fit writes these names into the sets of the outer optimiser. A group with such a name, unless it is `"_1" => ["_1"]`, raises an `ArgumentError` there. Give the group another name. The outer sets also raise when they hold the group of all assets, `"ux" => names`, because it does not list the synthetic assets. This happens when the inner and the outer optimiser share one `UniverseSets` with that group. Give the outer optimiser sets with no `"ux"` entry. Both errors come from `optimise`, after the clustering and before the first inner solve.
+
+[`cross_sectional_factor_sets`](@ref) follows the same rule, because it writes one group for each family of factors. Rename a family that has the name of an asset, or a group that has the name of a factor.
+
+## From v0.80.1 to v0.81.0
+
+### [A variance is a row or a column](@id migration-next-variance-shape)
+
+`var(ve, X; dims)` and `std(ve, X; dims)` now return the shape of `Statistics.var(X; dims)` for each variance estimator and each covariance estimator of the library: `1 × N` at `dims = 1`, and `N × 1` at `dims = 2`. `var(ve)` and `std(ve)`, which read a folded estimator with no data, return the `1 × N` row of `var(ve, X)`.
+
+Before, these calls returned a vector of length `N`:
+
+- `var(ve, X; dims)` and `std(ve, X; dims)`, with and without a `pnl` argument, when `ve` is an [`ExpWeightedVariance`](@ref), a [`RegimeAdjustedExpWeightedVariance`](@ref), or a [`WindowedVariance`](@ref) around one of them
+- `var(ve)`, `std(ve)`, `var(ve, state)` and `std(ve, state)` of a folded [`SimpleVariance`](@ref), `ExpWeightedVariance` or `RegimeAdjustedExpWeightedVariance`, and `var(ve)` and `std(ve)` of a folded `WindowedVariance` with a [`SeedWindow`](@ref)
+- `var(ve)` and `std(ve)` of a `WindowedVariance` with a [`RollingWindow`](@ref) in an [`Online`](@ref) wrapper, around an `ExpWeightedVariance` or a `RegimeAdjustedExpWeightedVariance`
+- `var(ce)` and `std(ce)` of a folded covariance estimator, such as [`Covariance`](@ref), and of one in an `Online` wrapper
+- `warmup_variance(ve)` of each estimator whose `var(ve)` changes, which includes a folded covariance estimator and a folded `WindowedVariance` with a `SeedWindow`
+
+**These calls change.** Code that reads the variance as a vector takes `vec` of it:
+
+```julia
+ve = ExpWeightedVariance()
+s2 = vec(var(ve, X))
+```
+
+Before, `var(ve, X)` alone gave the vector.
+
+**An expression of your own can give another shape with no error.** `var(ve, X) .* w`, with a vector `w` of length `N`, was a vector and is now an `N × N` matrix. `X ./ std(ve, X)` threw, or gave a wrong matrix with as many observations as assets, and now divides each asset by its own deviation. An index such as `var(ve, X)[3]` gives the same number as before.
+
+**A call that threw now works.** An [`ImpliedVolatilityRegression`](@ref) takes an `ExpWeightedVariance` or a `RegimeAdjustedExpWeightedVariance` in `ve`, when its `min_obs` is not more than the window `ws`. Before, `cov(ImpliedVolatility(; ppy, alg = ImpliedVolatilityRegression(; ve)), X; iv)` raised a `DimensionMismatch`.
+
+No number moves. The priors, the covariance estimators, the regressions and the variance series read the variance of each asset as before. A variance estimator of your own that returns a vector still works in them.
+
+## From v0.81.0 to v0.81.1
+
+### [The variance of an asset that was alone in its industry](@id migration-next-lone-asset-variance)
+
+A cross-sectional regression reproduces the return of an asset that is the only member of its industry, so the residual of that asset is zero. The second pass of [`BlendedInverseVarianceWeights`](@ref) read those zeros as observations of the variance. When a second asset joined the industry, the variance of the first one was far too small, and its weight was far too large. The second pass now reads each such residual as a gap.
+
+The same change states how the second pass weighs an asset that has no variance yet, such as a new listing. The new field `inverse_variance_fill` holds the rule, and the default moves the weights of new listings.
+
+**Weights and factor returns that move.** They move in a [`CrossSectionalFactorPrior`](@ref) with [`BlendedInverseVarianceWeights`](@ref) and a `lambda` above zero, in two cases:
+
+- An asset was alone in a level of a factor at one observation or more. This holds under each rule.
+- An asset has no variance estimate at an observation where other assets have one. Each new listing is such an asset until the variance estimator `ve` has enough of its residuals. This holds under the default rule.
+
+| `inverse_variance_fill` | Weight of an asset with no variance |
+| --- | --- |
+| [`CapitalisationInverseVarianceFill`](@ref), the default | Its whole capitalisation weight, at each `lambda` |
+| [`ZeroInverseVarianceFill`](@ref) | The share `1 - lambda` of its capitalisation weight, as before for a new listing |
+
+The rule reads no history. A new listing, an asset that lists again after a delisting, and an asset that was alone get the same answer. Take two assets of equal capitalisation that are the only members of an industry, have no variance, and return 2 % and -1 %. The return of the industry is 0.5 % at each `lambda` under the default. Under [`ZeroInverseVarianceFill`](@ref) the industry has no weight at `lambda = 1`, so it has no return there.
+
+The weights of an asset with a capitalisation share of 2.66 %, which was alone from the first observation. The default `ve` gives it a variance after 40 true residuals:
+
+| `lambda` | Observations after a sibling joins | Weight before | Weight now | Weight with `ZeroInverseVarianceFill()` |
+| --- | --- | --- | --- | --- |
+| 0.5 | 1 | 14.09 % | 2.66 % | 1.33 % |
+| 0.5 | 20 | 5.83 % | 2.66 % | 1.33 % |
+| 0.5 | 40 | 4.09 % | 2.80 % | 2.80 % |
+| 1 | 1 | 25.51 % | 2.66 % | 0 % |
+
+The weight has a step at the observation where the variance arrives. The same asset, and an asset of the same share that is a new listing beside other members of its industry:
+
+| Asset | `lambda` | Step under the default | Step under [`ZeroInverseVarianceFill`](@ref) |
+| --- | --- | --- | --- |
+| Alone until a sibling joins | 0.5 | 2.66 % to 2.80 % | 1.33 % to 2.80 % |
+| Alone until a sibling joins | 1 | 2.66 % to 2.95 % | 0 % to 2.95 % |
+| New listing | 0.5 | 2.66 % to 2.28 % | 1.33 % to 2.28 % |
+| New listing | 1 | 2.66 % to 1.89 % | 0 % to 1.89 % |
+
+The step is proportional to `lambda`. It is zero under the default when the share of the asset in the inverse variances is its share of the capitalisation.
+
+**How to get the old numbers back.** State the rule:
+
+```julia
+BlendedInverseVarianceWeights(; lambda = 0.5,
+                              inverse_variance_fill = ZeroInverseVarianceFill())
+```
+
+This gives the old weights and factor returns of a model in which no asset was alone in a level. No setting brings back the weights that came from the zeros of an asset that was alone.
+
+[`MarketCapWeights`](@ref), the default, has one pass, so its weights and factor returns do not move.
+
+**A window of indices.** A [`WindowedVariance`](@ref) with a vector of indices as its window can read only observations at which the asset was alone. With an inner estimator that reads a gap, such as `SimpleVariance(; cvg = CoveragePolicy())`, the asset then has no variance, and takes its weight from the rule. The blend gave it a weight that no residual supported. [`forecast_idiosyncratic_variances`](@ref) and the idiosyncratic diagnostics leave out the zero variance of such an asset, where they raised a `DomainError`. A factor model does not hold its variance estimator, so these functions cannot find the cause of a zero. An exact zero that comes from bad data, at an asset that was alone before, is also left out and raises no error. A zero at an asset that was never alone still raises.
+
+**A variance estimator that reads no gap now raises.** A plain [`SimpleVariance`](@ref) as `ve`, with [`BlendedInverseVarianceWeights`](@ref) and an asset that is alone in a level, raises an [`IsNonFiniteError`](@ref) that names the asset and the observation. The same holds for each estimator for which [`reads_active_mask`](@ref) answers `false`, such as [`Covariance`](@ref) or a [`WindowedVariance`](@ref) around a plain one. An estimator of your own that reads a gap adds a method of [`reads_active_mask`](@ref) that returns `true`. A fit on a part of the assets can leave an asset alone, so a model that fits on every asset can raise there. Give the estimator a coverage policy, for example in place of `ve = SimpleVariance()`:
+
+```julia
+CrossSectionalFactorPrior(; factors, wa = BlendedInverseVarianceWeights(; lambda = 0.5),
+                          ve = SimpleVariance(; cvg = CoveragePolicy()))
+```
+
+**A new field for the variance that the prior reports.** `variance_l1mask` states how the idiosyncratic variance history of the prior reads the residual of such an asset:
+
+| `variance_l1mask` | While the asset is alone | After a sibling joins |
+| --- | --- | --- |
+| [`UnmaskedLeverageOne`](@ref), the default and the old answer | The variance falls to zero, because the variance of its industry holds the whole risk | The idiosyncratic variance is too small until `ve` forgets the zeros. The variance of the industry holds the rest while the factor prior remembers the same observations |
+| [`MaskedLeverageOne`](@ref) | The variance keeps the last value that true residuals gave. An asset that never had one is not investable | The variance rests on true residuals alone |
+
+**Positional constructors.** [`CrossSectionalFactorPrior`](@ref) takes `variance_l1mask` directly after `l1mask`, and [`CrossSectionalFactorModel`](@ref) takes it as its last argument. [`BlendedInverseVarianceWeights`](@ref) takes `inverse_variance_fill` as its last argument. A keyword call does not change. A carry state that you saved with an earlier version does not load, so fit the prior again.
