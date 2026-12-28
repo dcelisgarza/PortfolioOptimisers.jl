@@ -372,11 +372,11 @@ It is the value ``o_k s_k \\mathcal{R}_k(P)`` of [`oriented_score`](@ref), which
   - `r`: One member of the vector.
   - `X`: The return series of the prediction. In the second form, the training returns of `res`, or `nothing` to score `res` through its prior result.
   - `res`: A fitted result.
-  - `kwargs...`: Keyword arguments forwarded to [`expected_risk_from_returns`](@ref), or to [`expected_risk`](@ref) for a fitted result.
+  - `kwargs...`: Keyword arguments forwarded to [`realised_risk`](@ref), or to [`expected_risk`](@ref) for a fitted result.
 
 # Returns
 
-  - `score::Number`: The value of `r`, multiplied by `-1` when [`bigger_is_better`](@ref) does not hold for `r`, and by `r.settings.scale`.
+  - `score::Number`: The value of `r`, multiplied by `-1` when [`bigger_is_better`](@ref) does not hold for `r`, and by `r.settings.scale`. It is `NaN` for a series with a failed fold, as [`realised_risk`](@ref) states.
 
 # Related
 
@@ -385,7 +385,7 @@ It is the value ``o_k s_k \\mathcal{R}_k(P)`` of [`oriented_score`](@ref), which
   - [`prediction_returns`](@ref)
 """
 function oriented_member_score(r::AbstractBaseRiskMeasure, X::VecNum; kwargs...)
-    return oriented_value(r, expected_risk_from_returns(r, X; kwargs...)) * r.settings.scale
+    return oriented_value(r, realised_risk(nothing, r, X; kwargs...)) * r.settings.scale
 end
 function oriented_member_score(r::AbstractBaseRiskMeasure, res::OptimisationResult,
                                X::Option{<:MatNum}; kwargs...)

@@ -113,11 +113,9 @@ end
             @test_throws IsNonFiniteError FVS.variance_series(fc, Xn)
             @test FVS.reads_active_mask(fc) == FVS.series_folds(fc) == false
             @test FVS.reduces_each_window(fc)
-            @test isapprox(FVS.cross_sectional_lagged_inverse_variance(fc, X, trues(T, N))[3:end,
-                                                                                           :],
-                           FVS.cross_sectional_lagged_inverse_variance(sv, X, trues(T, N))[3:end,
-                                                                                           :];
-                           rtol = 1e-10)
+            lagged(ve) = FVS.cross_sectional_lagged_inverse(FVS.variance_series(ve, X),
+                                                            trues(T, N), nothing)
+            @test isapprox(lagged(fc)[3:end, :], lagged(sv)[3:end, :]; rtol = 1e-10)
             # A composite over it with no step in `mp`.
             poc = PortfolioOptimisersCovariance(; ce = fc,
                                                 mp = MatrixProcessing(; pdm = nothing))
