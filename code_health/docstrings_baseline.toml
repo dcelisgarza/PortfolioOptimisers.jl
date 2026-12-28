@@ -257,13 +257,13 @@ commit = "b0bd54d7d67"
 "src/10_Prior/08_HighOrderFactorPriorEstimator.jl" = { long_sentence = 5, long_paragraph = 2, so_opener = 4, rationale = 1, private_word = 3, words = 3817 }
 "src/10_Prior/09_AssetPanelEstimators.jl" = { long_sentence = 41, long_paragraph = 1, so_opener = 8, private_word = 4, unknown_section = 10, words = 7216 }
 "src/10_Prior/10_Base_CrossSectionalFactorPrior.jl" = { long_sentence = 37, long_paragraph = 1, modal = 5, so_opener = 3, filler = 3, summary_link = 3, summary_long = 7, words = 7579 }
-"src/10_Prior/11_CrossSectionalFactorPrior_a.jl" = { long_sentence = 90, long_paragraph = 3, modal = 6, semicolon = 26, so_opener = 6, private_word = 9, filler = 2, summary_link = 4, summary_long = 2, field_prose_repeat = 13, words = 11719 }
+"src/10_Prior/11_CrossSectionalFactorPrior_a.jl" = { long_sentence = 90, long_paragraph = 3, modal = 6, semicolon = 26, so_opener = 6, private_word = 9, filler = 2, summary_link = 4, summary_long = 2, field_prose_repeat = 13, words = 11745 }
 "src/10_Prior/11_CrossSectionalFactorPrior_b.jl" = { long_sentence = 22, semicolon = 3, so_opener = 3, private_word = 1, words = 2677 }
 "src/10_Prior/12_PriorPartialFit_a.jl" = { long_sentence = 39, long_paragraph = 3, modal = 4, so_opener = 11, rationale = 1, private_word = 26, words = 9206 }
 "src/10_Prior/12_PriorPartialFit_b.jl" = { long_sentence = 25, modal = 1, so_opener = 5, rationale = 1, words = 6447 }
 "src/10_Prior/13_PriorExpectedReturns.jl" = { long_sentence = 5, words = 3455 }
 "src/10_Prior/14_LowDimensionEnsemblePrior.jl" = { long_sentence = 2, so_opener = 1, endash = 1, summary_long = 1, words = 1205 }
-"src/10_Prior/15_CrossSectionalPriorFold_a.jl" = { long_sentence = 61, long_paragraph = 4, modal = 4, semicolon = 14, so_opener = 6, history = 1, private_word = 2, summary_link = 2, summary_long = 2, field_prose_repeat = 1, words = 7316 }
+"src/10_Prior/15_CrossSectionalPriorFold_a.jl" = { long_sentence = 61, long_paragraph = 4, modal = 4, semicolon = 14, so_opener = 6, history = 1, private_word = 2, summary_link = 2, summary_long = 2, field_prose_repeat = 1, words = 7319 }
 "src/10_Prior/15_CrossSectionalPriorFold_b.jl" = { long_sentence = 3, words = 435 }
 "src/10_Prior/16_CrossSectionalForecastHistoryCarry.jl" = { long_sentence = 36, so_opener = 3, private_word = 2, words = 5439 }
 "src/10_Prior/17_CrossSectionalCalibrationRules.jl" = { long_sentence = 34, long_paragraph = 2, modal = 1, so_opener = 6, private_word = 4, filler = 2, summary_link = 4, summary_long = 7, words = 5940 }
