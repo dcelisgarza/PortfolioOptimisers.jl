@@ -29,7 +29,16 @@ The weights of an asset with a capitalisation share of 2.66 %, which was alone f
 | 0.5 | 40 | 4.09 % | 2.80 % | 2.80 % |
 | 1 | 1 | 25.51 % | 2.66 % | 0 % |
 
-The weight has a step at the observation where the variance arrives, and the row of 40 observations shows it: from 2.66 % to 2.80 % under the default, and from 1.33 % to 2.80 % under [`ZeroInverseVarianceFill`](@ref). The step is proportional to `lambda`. It is zero under the default when the share of the asset in the inverse variances is its share of the capitalisation.
+The weight has a step at the observation where the variance arrives. The same asset, and an asset of the same share that is a new listing beside other members of its industry:
+
+| Asset | `lambda` | Step under the default | Step under [`ZeroInverseVarianceFill`](@ref) |
+| --- | --- | --- | --- |
+| Alone until a sibling joins | 0.5 | 2.66 % to 2.80 % | 1.33 % to 2.80 % |
+| Alone until a sibling joins | 1 | 2.66 % to 2.95 % | 0 % to 2.95 % |
+| New listing | 0.5 | 2.66 % to 2.28 % | 1.33 % to 2.28 % |
+| New listing | 1 | 2.66 % to 1.89 % | 0 % to 1.89 % |
+
+The step is proportional to `lambda`. It is zero under the default when the share of the asset in the inverse variances is its share of the capitalisation.
 
 **How to get the old numbers back.** State the rule:
 
