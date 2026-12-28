@@ -3221,7 +3221,8 @@ end
                  ReturnsResult(; nx = ["A$i" for i in 1:41], X = X,
                                ts = Date(2020, 1, 1) .+ Day.(0:19)))
     @test isa(r.retcode, OptimisationSuccess) && !isa(r.retcode.res, po.HeldStep)
-    @test r.w ≈ caps rtol = 1e-12
+    # The Result divides the allocation by its sum, so it holds the caps scaled to one.
+    @test r.w ≈ caps ./ sum(Float64, caps) rtol = 1e-12
     # The same miss is an error of the projection when the bounds leave room for the budget.
     wide = bset(zeros(Float32, 41), ones(Float32, 41))
     eu = EuclideanProjection()
