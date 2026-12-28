@@ -149,10 +149,13 @@
         @test isnothing(PO.seed_window_path(OnlinePortfolioSelection(; alg = hint)))
         @test Online(blend(OnlinePortfolioSelection(; alg = hint))) isa Online
         # The head fits a forecaster that does not fold again at each row, so no pass keeps its
-        # window.
+        # window. The constructor of the rule refuses it, and `Online` refuses a member that
+        # folds alone and is fitted again under the wrapper (#3164).
         again = PriorExpectedReturns(; pe = EmpiricalPrior(; me = mean_of(SeedWindow())))
-        @test_throws "`members[1].alg.me.pe.me.rule`" Online(blend(head(again)))
-        @test_throws "`steps[1].alg.me.pe.me.rule`" Online(pipeline(head(again)))
+        @test_throws "`me.pe.me.rule`" head(again)
+        alone = InverseVolatility(; pe = again.pe)
+        @test_throws "`members[1].pe.me.rule`" Online(blend(alone))
+        @test_throws "`steps[1].pe.me.rule`" Online(pipeline(alone))
     end
 
     @testset "an Online Scheme equals the batch expanding walk-forward" begin

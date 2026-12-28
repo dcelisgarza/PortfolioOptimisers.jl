@@ -32,6 +32,8 @@ function PO.group_frames(h::Holder)
 end
 end
 
+# `Accessors.@set` expands when the test set is lowered, before a `using` inside it runs.
+using Accessors: Accessors
 @testset "Struct tests" begin
     using Test, PortfolioOptimisers, AverageShiftedHistograms, Dates, Clarabel, CSV,
           TimeSeries
@@ -2821,6 +2823,301 @@ end
         @test typeof(w.dict) === typeof(sets.dict)
         @test w.dict["defensive"] == ["QUAL"]
         @test sets.dict["defensive"] == ["VLUE", "QUAL"]
+    end
+    @testset "No key of a UniverseSets is a name on an axis (#3139)" begin
+        PO = PortfolioOptimisers
+        base = Dict("nx" => ["A", "B", "C"], "nf" => ["F1", "F2"], "ncf" => ["S1", "S2"],
+                    "ni" => ["Z"])
+        with(prs...) = merge(base, Dict(prs...))
+        clash_msg(d; kw...) =
+            try
+                UniverseSets(; dict = d, kw...)
+                ""
+            catch e
+                @test isa(e, ArgumentError)
+                e.msg
+            end
+        defaults = (xkey = "nx", uxkey = "ux", tfkey = "nf", utfkey = "uf", cfkey = "ncf",
+                    ucfkey = "ucf", nikey = "ni")
+        keys_of(us) = NamedTuple{keys(defaults)}(getfield(us, f) for f in keys(defaults))
+        @testset "A group with a name of an axis" begin
+            # A group with a name of each axis. The message names the key and the axis.
+            for (nm, axis) in (("A", "nx"), ("F2", "nf"), ("S1", "ncf"), ("Z", "ni"))
+                for g in (["B", "C"], [nm, "B"], String[], [nm, nm])
+                    msg = clash_msg(with(nm => g))
+                    @test occursin("`$nm` is a name on the axis `$axis`", msg)
+                    @test occursin("`$(nm)_group`", msg)
+                end
+                # A group of the one entry of its own name has one meaning.
+                @test UniverseSets(; dict = with(nm => [nm])).dict[nm] == [nm]
+            end
+            # A partition is a key too.
+            @test occursin("`nx_s` is a name on the axis `nx`",
+                           clash_msg(Dict("nx" => ["nx_s", "B"], "nx_s" => ["a", "b"])))
+        end
+        @testset "The values of the key fields are reserved" begin
+            # The value of a key field is reserved on every axis and in every partition, whether or
+            # not `dict` holds it, and a list of that one name is no exception. The values are read
+            # from the fields: with other keys, the other values are refused and the defaults are
+            # valid names.
+            @test PO.SETS_KEY_DEFAULTS == defaults
+            @test keys(defaults) == fieldnames(UniverseSets)[1:7]
+            @test all(f -> getfield(UniverseSets(; dict = base), f) == defaults[f],
+                      keys(defaults))
+            custom = (xkey = "assets", uxkey = "u_assets", tfkey = "macro",
+                      utfkey = "u_macro", cfkey = "style", ucfkey = "u_style",
+                      nikey = "gone")
+            # One dictionary for each place of a name, under the keys `ks`.
+            function named(ks, nm)
+                d = Dict(ks.xkey => ["A", "B"])
+                return (Dict(ks.xkey => [nm, "B"]), Dict(ks.xkey => [nm]),
+                        merge(d, Dict(ks.tfkey => ["F", nm])),
+                        merge(d, Dict(ks.cfkey => [nm, "S"])),
+                        merge(d, Dict(ks.nikey => [nm])),
+                        merge(d, Dict(ks.xkey * "_s" => ["a", nm])),
+                        merge(d,
+                              Dict(ks.xkey * "_s" => ["a", nm],
+                                   ks.uxkey * "_s" => ["a", nm])))
+            end
+            for (ks, other) in ((defaults, custom), (custom, defaults)), f in keys(ks)
+                for d in named(ks, ks[f])
+                    msg = clash_msg(d; ks...)
+                    @test occursin("`$(ks[f])` is a name under the key", msg)
+                    @test occursin("the value of its field `$f`", msg)
+                    @test occursin("`$f = \"_$(ks[f])\"`", msg)
+                end
+                # A default of the library is an ordinary name under other keys, and a name that
+                # only starts with a key is valid.
+                for nm in (other[f], ks[f] * "t"), d in named(ks, nm)
+                    @test isa(UniverseSets(; ks..., dict = d), UniverseSets)
+                end
+            end
+        end
+        @testset "An entry under a key is the axis" begin
+            # An entry under a key is the axis, as before.
+            @test UniverseSets(; dict = Dict("nx" => ["A"], "ni" => ["Z"])).dict["ni"] ==
+                  ["Z"]
+            nsets = UniverseSets(; nikey = "gone", dict = Dict("nx" => ["ni", "B"]))
+            nred = PO.non_investable_sets(PO.port_opt_view(nsets, [2]), ["ni"])
+            @test nred.dict == Dict("nx" => ["B"], "gone" => ["ni"])
+            # Two axes can share a name, because a consumer reads one of them.
+            @test isa(UniverseSets(;
+                                   dict = Dict("nx" => ["A", "B"], "nf" => ["A"],
+                                               "ncf" => ["A"])), UniverseSets)
+        end
+        @testset "Each constructor holds the rule, and a view runs no check" begin
+            # The positional constructor, which a lens write calls, holds the rule too, and a
+            # dictionary with values of an abstract type gives the same answer.
+            @test_throws ArgumentError UniverseSets("nx", "ux", "nf", "uf", "ncf", "ucf",
+                                                    "ni", with("A" => ["B"]))
+            @test_throws ArgumentError UniverseSets(;
+                                                    dict = Dict{String, Any}("nx" =>
+                                                                                 ["A", "B"],
+                                                                             "A" =>
+                                                                                 ("A", "B")))
+
+            # A lens write and a rebuild run the rule. The constructor of a view runs no check, so
+            # it takes a dictionary that the checked constructor refuses.
+            ok = UniverseSets(; dict = base)
+            @test_throws ArgumentError Accessors.@set ok.dict = with("A" => ["B"])
+            @test_throws ArgumentError Accessors.@set ok.nikey = "A"
+            @test_throws ArgumentError PO.rebuild_struct(ok,
+                                                         (; dict = with("nx" => ["ni"])))
+            @test UniverseSets(ok, with("A" => ["B"])).dict["A"] == ["B"]
+        end
+        @testset "A view and the entry of a fit build valid sets" begin
+            # Each step of the library that builds sets from valid ones gives valid ones. A view
+            # keeps the group of an asset that it drops, and the entry of a fit then declares
+            # that asset on the Non-Investable Axis.
+            sets = UniverseSets(;
+                                dict = Dict("nx" => ["A", "B", "C"],
+                                            "nx_s" => ["x", "y", "x"], "ux_s" => ["x", "y"],
+                                            "nf" => ["F1", "F2"], "A" => ["A"],
+                                            "g" => ["A", "B"]))
+            for i in ([1, 3], [2], [3, 1], Int[], 1:3, :, [2, 2])
+                v = PO.port_opt_view(sets, i)
+                @test v.dict["nx"] == sets.dict["nx"][i]
+                @test v.dict["A"] == ["A"] && v.dict["g"] == ["A", "B"]
+                # The checked constructor accepts each view and gives the same value.
+                w = PO.rebuild_struct(v, (; dict = v.dict))
+                @test typeof(w) == typeof(v)
+                @test all(f -> getfield(w, f) == getfield(v, f), fieldnames(UniverseSets))
+            end
+            red = PO.non_investable_sets(PO.port_opt_view(sets, [2, 3]), ["A"])
+            @test red.dict["ni"] == ["A"] && red.dict["A"] == ["A"]
+            @test PO.estimator_to_val("A" => 0.3, red) == [0.0, 0.0]
+            @test PO.estimator_to_val("A" => 0.3, red, nothing, "ni") == [0.3]
+            # A group of one name can be a tuple, and a tuple with another name clashes.
+            tup(v) = UniverseSets(; dict = Dict{String, Any}("nx" => ["A", "B"], "A" => v))
+            @test PO.estimator_to_val("A" => 0.3, tup(("A",))) == [0.3, 0.0]
+            for v in (("B",), ("A", "B"), ("A", "A"), ())
+                @test_throws ArgumentError tup(v)
+            end
+        end
+        @testset "A pipeline step moves its keys away from the names" begin
+            # A step of a pipeline builds its sets from the names of the returns, and it moves
+            # each key away from them.
+            function step_sets(nx; nf = nothing)
+                F = isnothing(nf) ? nothing : zeros(2, length(nf))
+                rd = ReturnsResult(; nx = nx, X = zeros(2, length(nx)), nf = nf, F = F)
+                return PO.pipeline_asset_sets(PO.PipelineContext(; returns = rd), nothing)
+            end
+            @test keys_of(step_sets(["A", "B"])) == defaults
+            @test keys_of(step_sets(["A", "B"]; nf = ["nxt", "F"])) == defaults
+            for f in keys(defaults)
+                moved = merge(defaults, NamedTuple{(f,)}((defaults[f] * "_",)))
+                us = step_sets(["cu", defaults[f]]; nf = ["F"])
+                @test keys_of(us) == moved
+                @test us.dict == Dict(us.xkey => ["cu", defaults[f]], us.tfkey => ["F"])
+                us = step_sets(["cu"]; nf = [defaults[f], "F"])
+                @test keys_of(us) == moved && us.dict[us.tfkey] == [defaults[f], "F"]
+            end
+            @test step_sets(["ni_", "ni"]; nf = ["ni__", "F"]).nikey == "ni___"
+            @test keys_of(step_sets(collect(values(defaults)))) ==
+                  map(k -> k * "_", defaults)
+        end
+        @testset "A pipeline step over the nodes of a graph" begin
+            # A step over the nodes of a graph also names the nodes. A row on the node `nx` caps
+            # the reach of that node, and not the whole universe.
+            graph = ExogenousGraph(; edges = [("A", "nx", 1.0), ("B", "ni", 1.0)])
+            rdg = ReturnsResult(; nx = ["A", "B", "C"], X = zeros(2, 3), ng = ["g"],
+                                G = [graph])
+            ctx = PO.PipelineContext(; returns = rdg)
+            node_row(nm) = ExposureConstraintEstimator(;
+                                                       lce = LinearConstraintEstimator(;
+                                                                                       val = "$nm <= 0.3"),
+                                                       space = DependencySpace())
+            for (nm, row) in (("nx", [1.0 0.0 0.0]), ("ni", [0.0 1.0 0.0]))
+                ece = node_row(nm)
+                @test keys_of(PO.pipeline_asset_sets(ctx, ece)) ==
+                      merge(defaults, (; xkey = "nx_", nikey = "ni_"))
+                @test PO.constraint_step_value(ece, ctx).ineq.A == row
+            end
+            # Another step reads no node, so its keys do not move.
+            @test keys_of(PO.pipeline_asset_sets(ctx,
+                                                 LinearConstraintEstimator(;
+                                                                           val = "A <= 1"))) ==
+                  defaults
+        end
+        @testset "A new axis that brings a clash" begin
+            # A new axis that brings a clash is refused, as the names of the synthetic assets of
+            # a `NestedClustered` are.
+            outer = UniverseSets(; dict = Dict("nx" => ["X", "Y"], "_1" => ["_1", "_2"]))
+            @test_throws ArgumentError PO.sets_with_entry(outer, "nx", ["_1", "_2"])
+        end
+    end
+    @testset "A unique-entry group lists each entry of its partition once (#3139)" begin
+        PO = PortfolioOptimisers
+        base = Dict("nx" => ["A", "B", "C"], "nx_s" => ["x", "y", "x"],
+                    "nf" => ["F1", "F2", "F3"], "nf_s" => ["x", "y", "x"],
+                    "ncf" => ["S1", "S2", "S3"], "ncf_s" => ["x", "y", "x"])
+        us(prs...) = UniverseSets(; dict = merge(base, Dict(prs...)))
+        for (u, p) in ("ux" => "nx", "uf" => "nf", "ucf" => "ncf")
+            @test us(u * "_s" => ["x", "y"]).dict[u * "_s"] == ["x", "y"]
+            @test us(u => base[p]).dict[u] == base[p]
+            # Another order is valid, and the list stays as the user wrote it.
+            for v in (["y", "x"], ("y", "x"))
+                s = UniverseSets(;
+                                 dict = merge(Dict{String, Any}(base), Dict(u * "_s" => v)))
+                @test s.dict[u * "_s"] === v
+            end
+            # An entry that is missing, one too many, one twice, and one of another partition.
+            for v in (["x"], ["x", "y", "z"], ["x", "y", "x"], ["x", "x"], ["x", "z"],
+                      ("x", "x"), String[])
+                d = merge(Dict{String, Any}(base), Dict(u * "_s" => v))
+                e = @test_throws ArgumentError UniverseSets(; dict = d)
+                @test occursin("`$(u)_s` does not list each entry of its partition `$(p)_s` once",
+                               e.value.msg)
+                @test occursin("unique(dict[$(p)_s]) => [\"x\", \"y\"]", e.value.msg)
+            end
+            @test_throws ArgumentError us(u => base[p][2:2])
+        end
+        # A row on the group of all assets has one meaning, before a view and after it.
+        ux_row(s) = linear_constraints(LinearConstraintEstimator(; val = "ux <= 0.3"), s).ineq.A
+        sets = us("ux" => base["nx"])
+        @test ux_row(sets) == [1.0 1.0 1.0]
+        @test ux_row(PO.port_opt_view(sets, [1, 2])) == [1.0 1.0]
+        # The labels can be of any type, and a tuple is a list too.
+        @test isa(UniverseSets(;
+                               dict = Dict{String, Any}("nx" => ["A", "B"],
+                                                        "nx_c" => [2, 1], "ux_c" => (2, 1))),
+                  UniverseSets)
+    end
+    @testset "The order of a unique-entry group is the order of the rows (#3139)" begin
+        PO = PortfolioOptimisers
+        sector = ["Tech", "Fin", "Energy", "Fin", "Tech", "Energy"]
+        val = Dict("Tech" => 0.1, "Fin" => 0.2, "Energy" => 0.3)
+        # The numbers of a key over the group, read back through the rows of the matrix, act on
+        # the assets of the sector that each number names.
+        function numbers_agree(s)
+            A = asset_sets_matrix("nx_sector", s)
+            labels, groups = s.dict["nx_sector"], s.dict["ux_sector"]
+            t = threshold_constraints(ThresholdEstimator(;
+                                                         val = [g => val[g] for g in groups],
+                                                         key = "ux_sector"), s)
+            @test transpose(A) * t.val == [val[l] for l in labels]
+            for g in groups
+                lce = LinearConstraintEstimator(; val = "$g <= 1", key = "ux_sector")
+                lc = linear_constraints(lce, s; datatype = Int)
+                @test lc.ineq.A * A == transpose(labels .== g)
+            end
+            # An estimator gives the rows of its key.
+            @test asset_sets_matrix(AssetSetsMatrixEstimator(; val = "nx_sector"), s) == A
+        end
+        rows(labels, groups) = [l == g for g in groups, l in labels]
+        for ux in (["Energy", "Fin", "Tech"], ("Energy", "Fin", "Tech"),
+                   ["Tech", "Fin", "Energy"], ["Fin", "Energy", "Tech"])
+            s = UniverseSets(;
+                             dict = Dict{String, Any}("nx" =>
+                                                          ["A", "B", "C", "D", "E", "F"],
+                                                      "nx_sector" => sector,
+                                                      "ux_sector" => ux))
+            @test asset_sets_matrix("nx_sector", s) == rows(sector, ux)
+            # A key names a vector, so a tuple group orders the rows and is no key.
+            isa(ux, Tuple) || numbers_agree(s)
+            # `[2, 4, 3]` drops a sector, `2:6` changes the first use, and the rest are the whole
+            # universe, one asset and none. A view of a view keeps the order too.
+            for i in ([2, 4, 3], 2:6, [6, 5, 4], :, [5], Int[])
+                v = PO.port_opt_view(s, i)
+                left = [g for g in ux if g in sector[i]]
+                @test v.dict["ux_sector"] == left
+                @test v.dict["ux_sector"] isa Vector{String}
+                @test asset_sets_matrix("nx_sector", v) == rows(sector[i], left)
+                isempty(left) || numbers_agree(v)
+            end
+            @test PO.port_opt_view(PO.port_opt_view(s, 2:6), [2, 4]).dict["ux_sector"] ==
+                  [g for g in ux if g in ("Energy", "Tech")]
+        end
+        # The group of the whole axis is the partition itself.
+        s = UniverseSets(; dict = Dict("nx" => ["A", "B"], "ux" => ["B", "A"]))
+        @test asset_sets_matrix("nx", s) == [0 1; 1 0]
+        # With no group of the partition, the rows have the order of the first use. A key with
+        # no prefix has no group, also when a name looks like one.
+        s = UniverseSets(;
+                         dict = Dict("nx" => ["A", "B"], "nx_s" => ["y", "x"],
+                                     "grp" => ["y", "x"], "nxgrp" => ["x", "y"],
+                                     "uxgrp" => ["x", "y"]))
+        for k in ("nx_s", "grp")
+            @test asset_sets_matrix(k, s) == [1 0; 0 1]
+        end
+        # Other keys give the same answer.
+        s = UniverseSets(; xkey = "assets", uxkey = "groups",
+                         dict = Dict("assets" => ["A", "B"], "assets_s" => ["y", "x"],
+                                     "groups_s" => ["x", "y"]))
+        @test asset_sets_matrix("assets_s", s) == [0 1; 1 0]
+        # A constraint over a factor group gives its numbers in the order of the group, and an
+        # asset view does not change that group.
+        for (p, u) in ("nf" => "uf", "ncf" => "ucf")
+            s = UniverseSets(;
+                             dict = Dict("nx" => ["A", "B"], p => ["F1", "F2", "F3"],
+                                         p * "_s" => ["y", "x", "y"],
+                                         u * "_s" => ["x", "y"]))
+            lce = LinearConstraintEstimator(; val = "x + 2 * y <= 1", key = u * "_s")
+            for t in (s, PO.port_opt_view(s, [2]))
+                @test t.dict[u * "_s"] === s.dict[u * "_s"]
+                @test linear_constraints(lce, t).ineq.A == [1.0 2.0]
+            end
+        end
     end
     @testset "factor_axis_key" begin
         sets = UniverseSets(;

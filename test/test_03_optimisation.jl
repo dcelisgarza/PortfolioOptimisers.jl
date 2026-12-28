@@ -2228,31 +2228,32 @@ end
                        getfield(f.cbe, n) === getfield(o.cbe, n),
                   fieldnames(ConstraintBlock))
 
-        lt5 = Threshold(; val = [0.01, 0.02, 0.03, 0.04, 0.05])
-        st5 = Threshold(; val = [0.11, 0.12, 0.13, 0.14, 0.15])
+        lt2 = Threshold(; val = [0.01, 0.02])
+        st2 = Threshold(; val = [0.11, 0.12])
         sm = [1 1 0 0 0; 0 0 1 1 1]
         idx = [2, 4, 5]
         # Distinct objects in the pairs view one by one.
-        v = PO.port_opt_view(JuMPOptimiser(; slv, smtx = sm, sgmtx = sm, slt = lt5,
-                                           sglt = nothing, sst = st5,
-                                           sgst = Threshold(; val = fill(0.2, N)),
+        v = PO.port_opt_view(JuMPOptimiser(; slv, smtx = sm, sgmtx = sm, slt = lt2,
+                                           sglt = nothing, sst = st2,
+                                           sgst = Threshold(; val = fill(0.2, 2)),
                                            tn = Turnover(; w = fill(0.2, N),
                                                          val = collect(0.1:0.1:0.5))), idx,
                              X)
-        @test v.slt.val == [0.02, 0.04, 0.05]
+        # A sub-group threshold has a number for each row of the matrix, and no asset index.
+        @test v.slt === lt2
         @test isnothing(v.sglt)
-        @test v.sst.val == [0.12, 0.14, 0.15]
-        @test v.sgst.val == fill(0.2, 3)
+        @test v.sst === st2
+        @test v.sgst.val == fill(0.2, 2)
         @test v.smtx === v.sgmtx
         @test v.smtx == [1 0 0; 0 1 1]
         @test v.tn.val == [0.2, 0.4, 0.5]
         # One object in a pair stays one object.
-        vs = PO.port_opt_view(JuMPOptimiser(; slv, smtx = sm, sgmtx = sm, slt = lt5,
-                                            sglt = lt5, sst = st5, sgst = st5), idx, X)
+        vs = PO.port_opt_view(JuMPOptimiser(; slv, smtx = sm, sgmtx = sm, slt = lt2,
+                                            sglt = lt2, sst = st2, sgst = st2), idx, X)
         @test vs.slt === vs.sglt
         @test vs.sst === vs.sgst
         vm = PO.port_opt_view(JuMPOptimiser(; slv, smtx = sm, sgmtx = [1 0 1 0 1],
-                                            slt = lt5, sglt = lt5), idx, X)
+                                            slt = lt2, sglt = lt2), idx, X)
         @test vm.smtx == [1 0 0; 0 1 1]
         @test vm.sgmtx == [0 0 1]
         # After the view, the optimiser declares the departed names on its own sets, and it
