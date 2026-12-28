@@ -1693,9 +1693,8 @@ function fold_carry_block(pe::EmpiricalPrior{<:Any, <:Any, Nothing}, X::MatNum,
                           rows::NamedTuple; kwargs...)
     Xm, kw = shared_series_member_rows(X, gaps; kwargs...,
                                        member_estimation_kwargs(rows)...)
-    cache = fold_carry(pe.cache, X; dims = 1, gaps = gaps, kwargs...,
-                       carry_record_kwargs(pe, rows)...)
-    cache = carry_spare(cache, pe)
+    cache = carry_spare(fold_carry(pe.cache, X; dims = 1, gaps = gaps, kwargs...,
+                                   carry_record_kwargs(pe, rows)...), pe)
     pe = fold_carry_members(pe, Xm, rd, gaps, rows; dims = 1, kw...)
     return pin_buffer_choice(rebuild_struct(pe, (; cache = cache)))
 end
