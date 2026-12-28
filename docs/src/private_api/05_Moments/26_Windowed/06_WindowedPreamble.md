@@ -28,7 +28,7 @@ parts_fit
 reads_me_beside_mean
 part_fits
 reduces_each_window
-variance_series(est, w::Option{<:ObsWeights}, window::Option{<:Int_VecInt}, X::MatNum, pnl::Option{<:AssetPanel})
+variance_series(est, w::Option{<:ObsWeights}, window::Option{<:Int_VecInt}, X::MatNum, pnl::Option{<:AssetPanel}; dims::Int = 1, series_row::F = windowed_series_row, kwargs...) where {F}
 SeedWindowed
 seed_window_path(::SeedWindowed)
 PortfolioOptimisers.observation_count(est::SeedWindowed)
