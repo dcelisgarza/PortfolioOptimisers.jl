@@ -966,10 +966,6 @@ const RULED_NOTHING_PAIRS = Dict{Tuple{Symbol, Symbol}, Tuple{String, String}}(#
                                                                                 :cross_sectional_qr) =>
                                                                                    ("keep (b)",
                                                                                     "$POLICY: the `Nothing` arm answers that no reader needs a factorisation, from the two masks and the solve algorithm, which the callee does not take, and `cross_sectional_qr(D, nothing)` takes the factorisation, another answer (#2093)"),
-                                                                               (:cross_sectional_variance_history,
-                                                                                :warmup_variance_series) =>
-                                                                                   ("keep (b)",
-                                                                                    "$POLICY: the `Nothing` arm answers that no correlation reads the second series, so it takes `variance_series`, which computes one. `warmup_variance_series` takes no estimator of the correlation (#3006)"),
                                                                                (:cross_sectional_observed_rebacked,
                                                                                 :rebuild_struct) =>
                                                                                    ("keep (b)",

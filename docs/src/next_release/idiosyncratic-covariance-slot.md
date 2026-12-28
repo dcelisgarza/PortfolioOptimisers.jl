@@ -34,6 +34,4 @@ Any other covariance estimator gives its correlations with no repair. When that 
 
 **Results that move.** With an estimator in `ce`, the correlation now reads the idiosyncratic returns in the warm-up of the idiosyncratic variance. Before, it left them out, because the prior publishes no variance there. This applies to a `ve` with `centring = PreCentred()`, which the default has. A `ve` with another centring still leaves them out. The numbers move for a sample in which an asset is in its warm-up, which includes the first rows of each sample. With `min_obs = 1` in `ve` they equal the numbers before, up to rounding. The variances, the expected returns and the scenarios do not move. The default prior does not move.
 
-**A panel call with the assets in rows.** `cov`, `cor` and [`covariance_blocks`](@ref) of a [`BlockDiagonalCovariance`](@ref) over an Asset Panel with `dims = 2` now turn the returns before the inner estimator reads them. Before, an inner estimator of your own whose `cov` ignores `dims` gave a matrix over the observations and not over the assets. The call now gives the result of the call with `dims = 1`. This fix asks no change of your code.
-
 **The refusal of a part that does not fold.** [`FoldOnly`](@ref) refuses a `ce` that does not fold, and its message names `ce`, not `t`. A [`BlockDiagonalCovariance`](@ref) does not fold.
