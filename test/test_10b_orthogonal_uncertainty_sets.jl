@@ -1495,11 +1495,12 @@ struct ProbeMatrixProcessing1955 <: PortfolioOptimisers.AbstractMatrixProcessing
         marks = falses(T, N)
         marks[:, 3] .= true
         sg = Bl * transpose(Bl) .* 1e-2 + Diagonal([i == 3 ? 0.0 : d[i] for i in 1:N])
-        function lone(dv; h1 = marks, eps = e0, M = Bl, amr = nothing)
+        function lone(dv; h1 = marks, eps = e0, M = Bl, amr = nothing, vs = nothing,
+                      rule = UnmaskedLeverageOne())
             csr = CrossSectionalRegression(; f = zeros(T, 4), eps = eps, n = fill(N, T),
                                            h1 = h1)
             rr = CrossSectionalFactorModel(; M = M, b = zeros(N), esigma = dv, csr = csr,
-                                           amr = amr)
+                                           amr = amr, vs = vs, variance_l1mask = rule)
             fpr = LowOrderPrior(; X = zeros(T, 4), mu = zeros(4),
                                 sigma = Matrix(1e-2I, 4, 4))
             return LowOrderPrior(; X = zeros(T, N), mu = zeros(N), sigma = sg, rr = rr,
@@ -1533,6 +1534,18 @@ struct ProbeMatrixProcessing1955 <: PortfolioOptimisers.AbstractMatrixProcessing
             @test weights(lone(with3(0.0); h1 = hgap, eps = gap, amr = active)) == w
             @test_throws DomainError weights(lone(with3(0.0); h1 = hgap, eps = gap))
         end
+        # A window of indices can hold the zero of the marked pairs after a true residual. The
+        # variance history shows that zero, and with no history the refusal stays (#3166).
+        after = copy(marks)
+        after[T, 3] = false
+        true_last = copy(e0)
+        true_last[T, 3] = 0.01
+        zeroed = repeat(transpose(with3(0.0)), T)
+        @test weights(lone(with3(0.0); h1 = after, eps = true_last, vs = zeroed)) == w
+        # A block whose variance reads a gap at a marked pair holds a true variance.
+        held = lone(with3(2.0); rule = MaskedLeverageOne())
+        @test weights(held) == inv.(with3(2.0))
+        @test all(r -> PO.leverage_one_variance_block(r, held.rr) === held.rr, rules)
         # No variance is stated at all, so the metric weighs every asset equally.
         none = lone(zeros(N); h1 = trues(T, N), eps = zeros(T, N))
         @test weights(none) == ones(N)

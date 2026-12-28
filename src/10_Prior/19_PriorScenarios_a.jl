@@ -634,13 +634,15 @@ function cross_sectional_regression_stage(pe::CrossSectionalFactorPrior, st::Exp
                          (;
                           uf = cross_sectional_unfitted(cs_dropped_design(ud.Z, ud.P,
                                                                           csr.dc), W)))
-    vs = variance_series(pe.ve, csr.eps; dims = 1, estimation_mask = emr, active_mask = amr)
+    # The rule of the prior states how the reported variance reads a Leverage-One Pair (#3165).
+    Ev = leverage_one_variance_residuals(pe.variance_l1mask, pe.ve, csr.h1, csr.eps, 0)
+    vs = variance_series(pe.ve, Ev; dims = 1, estimation_mask = emr, active_mask = amr)
     ca = cross_sectional_observed_append(cb, csr.f, view(fb.Ms, :, :, r[end]),
                                          view(Msw, :, :, r), nf, fam, fb.fcb)
-    fit = (; csr = csr, W = W, vs = vs, cnt = variance_count(pe.ve, csr.eps, amr),
-           amr = amr, bwr = bwr, Xo = Xw[r, :], r = r, hist = nothing, S = nothing,
-           Sc = nothing, ce = nothing, idx = rw[r],
-           ts = isnothing(ts) ? nothing : ts[rw[r]], rf = nothing)
+    fit = (; csr = csr, W = W, vs = vs, cnt = variance_count(pe.ve, Ev, amr), amr = amr,
+           bwr = bwr, Xo = Xw[r, :], r = r, hist = nothing, S = nothing, Sc = nothing,
+           ce = nothing, idx = rw[r], ts = isnothing(ts) ? nothing : ts[rw[r]],
+           rf = nothing)
     tf = forecast_timestamps(pe.rfe, ts)
     rdf = isnothing(tf) ? rde : rebuild_struct(rde, (; ts = tf))
     # An Observed Factor carries the return the caller observed, so it is never empty.

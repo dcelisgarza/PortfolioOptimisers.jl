@@ -102,7 +102,9 @@ function grid_config(name::AbstractString, rd::ReturnsResult)
     elseif name == "Target"
         (; kw..., cre = CrossSectionalTargetRegression(; tgt = LinearModel()))
     elseif name == "Blend"
-        (; kw..., wa = BlendedInverseVarianceWeights(; lambda = 0.5, ratio = 3.0))
+        (; kw...,
+         wa = BlendedInverseVarianceWeights(; lambda = 0.5, ratio = 3.0,
+                                            inverse_variance_fill = ZeroInverseVarianceFill()))
     elseif name == "Neutralised"
         (; kw...,
          factors = vcat(["market" => ConstantExposure(),

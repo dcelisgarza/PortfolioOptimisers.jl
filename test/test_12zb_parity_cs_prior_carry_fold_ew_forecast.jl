@@ -266,11 +266,11 @@ end
         @test st0.fst.A == A0
     end
 
-    @testset "The blend of a step reads the mark of the lagged variance (#3128)" begin
+    @testset "The blend of a step reads the variance of the true residuals (#3128, #3165)" begin
         # Asset 1 is alone in "A" at each row, and asset 2 is alone in "B" at rows 61 to 80. The
-        # asset 2 has no return at rows 78 to 81, so the steps of rows 80 and 81 read the mark
-        # from the state alone. Asset 3 is back in "B" from row 81. The return of row 82 reads
-        # the exposures of row 81, so asset 2 has its mark and an unmarked sibling there.
+        # asset 2 has no return at rows 78 to 81. Asset 3 is back in "B" from row 81. The return
+        # of row 82 reads the exposures of row 81, so asset 2 has a sibling there, and the
+        # variance that it reads rests on the true residuals before row 61.
         T, n = 110, 12
         rng = StableRNG(3128)
         lvl = repeat(permutedims([a == 1 ? "A" : (a <= 3 ? "B" : "C") for a in 1:n]), T)
@@ -299,13 +299,15 @@ end
                                              factors = fc)
         end
         totals_one(rr) = all(isapprox(1; rtol = 1e-12), sum(rr.rw; dims = 2))
-        for lambda in (0.0, 0.5, 1.0), leverage in (true, false)
-            pe = estimator(BlendedInverseVarianceWeights(; lambda = lambda), leverage)
+        fills = (CapitalisationInverseVarianceFill(), ZeroInverseVarianceFill())
+        for lambda in (0.0, 0.5, 1.0), leverage in (true, false), fill in fills
+            pe = estimator(BlendedInverseVarianceWeights(; lambda = lambda,
+                                                         inverse_variance_fill = fill),
+                           leverage)
             for (k, x) in enumerate(stream(pe, lp, e))
                 b = batch(pe, k, lp, e)
                 @test near(x.pr, b; tol = 1e-11)
                 @test isnothing(b.rr.csr.h1) == !leverage
-                @test isa(x.pe.cache.mark1, leverage ? BitVector : Nothing)
                 @test totals_one(b.rr) && totals_one(x.pr.rr)
                 if iszero(lambda)
                     # The blend is then the capitalisation weights, so its fit is theirs.
@@ -320,8 +322,9 @@ end
         # exposures of row `t`, so it is the first observation of an asset that lists at `t`. The
         # row before it has an active asset with no residual. `ewv` drops the history of asset 2
         # at the delisting. The available-case variance goes on with it, so it has a value there
-        # that read the residuals of the asset alone, and the mark holds. The return of row 80 can
-        # be finite, as that of a delisting is, and no variance reads it.
+        # that rests on the true residuals before row 61, and the asset takes a weight by it
+        # beside a sibling. The return of row 80 can be finite, as that of a delisting is, and no
+        # variance reads it.
         amsk = trues(T, n)
         amsk[80:89, 2] .= false
         amsk[1:69, 4] .= false
@@ -330,7 +333,7 @@ end
         e = (0, 60, 70, 71, 72, 90, 91, 92, T)
         available = SimpleVariance(; cvg = CoveragePolicy())
         for ve in (ewv, available), beside in (true, false), lambda in (0.5, 1.0),
-            gone in (NaN, 0.013)
+            (gone, fill) in zip((NaN, 0.013), fills)
 
             X = copy(Xn)
             X[80, 2] = gone
@@ -343,7 +346,9 @@ end
                                                   CategoricalPanelInput(; name = "industry",
                                                                         vals = lvl)];
                                                  amsk = amsk))
-            pe = estimator(BlendedInverseVarianceWeights(; lambda = lambda), true, ve)
+            pe = estimator(BlendedInverseVarianceWeights(; lambda = lambda,
+                                                         inverse_variance_fill = fill),
+                           true, ve)
             steps = stream(pe, lp, e)
             for (k, x) in enumerate(steps)
                 @test near(x.pr, batch(pe, k, lp, e); tol = 1e-11)
@@ -352,16 +357,102 @@ end
             g = prior(estimator(MarketCapWeights(), true), lp).rr.rw
             g = g ./ sum(g; dims = 2)
             @test totals_one(rr)
-            ends = beside && ve === ewv
             @test isnan(rr.vs[89, 2]) == (ve === ewv)
             @test isfinite(rr.csr.eps[79, 2]) == isfinite(gone)
             @test !rr.csr.h1[79, 2] && !rr.amr[79, 2]
             for x in (rr, last(steps).pr.rr)
-                @test x.rw[90, 2] ≈ (ends ? 1 - lambda : 1) * g[90, 2] atol = 1e-15
+                if beside && ve === available
+                    @test !isapprox(x.rw[90, 2], g[90, 2]; rtol = 1e-3)
+                else
+                    # No variance: the weight of the rule beside a sibling, and the whole
+                    # capitalisation weight of an asset that is alone.
+                    c = beside && isa(fill, ZeroInverseVarianceFill) ? 1 - lambda : 1
+                    @test x.rw[90, 2] ≈ c * g[90, 2] atol = 1e-15
+                end
             end
             @test iszero(rr.csr.eps[90, 2]) == !beside
             @test rr.rw[70, 4] ≈ g[70, 4] rtol = 1e-13
             @test iszero(rr.csr.eps[70, 4])
+        end
+    end
+
+    @testset "A step reads the variance of an asset that was alone as the batch does (#3165, #3166)" begin
+        # Asset 1 is alone in "A" from the first row, and asset 2 is alone in "B" at rows 41 to
+        # 70. Asset 3 joins "A" and asset 4 comes back to "B" at row 71. Row `t` of the fit reads
+        # the exposures of row `t`. The steps cut the stream before, at and after row 71.
+        T, n = 110, 14
+        rng = StableRNG(3165)
+        lvl = repeat(permutedims([a == 1 ? "A" : (a == 2 || a == 4 ? "B" : "C")
+                                  for a in 1:n]), T)
+        lvl[41:70, 4] .= "C"
+        lvl[71:T, 3] .= "A"
+        X = 0.01 .* randn(rng, T, n)
+        mcap = repeat(exp.(20 .+ 0.5 .* randn(rng, 1, n)), T)
+        lp = ReturnsResult(; nx = ["a$a" for a in 1:n], X = X,
+                           pnl = asset_panel([NumericPanelInput(; name = "market_cap",
+                                                                vals = mcap),
+                                              NumericPanelInput(; name = "s1",
+                                                                vals = randn(rng, T, n)),
+                                              CategoricalPanelInput(; name = "industry",
+                                                                    vals = lvl)]))
+        rfe = ExpWeightedReturnForecast(;
+                                        scores = DescriptorScores(;
+                                                                  descriptors = [Passthrough(;
+                                                                                             field = "s1")]),
+                                        half_life = 10, horizon = 1, lag = 1)
+        ewv = ExpWeightedVariance(; decay = 2.0^(-1 / 20), min_obs = 5)
+        rav = RegimeAdjustedExpWeightedVariance(; min_obs = 5, centring = PreCentred())
+        available = SimpleVariance(; cvg = CoveragePolicy())
+        window = WindowedVariance(; ve = available, window = collect(1:60))
+        fills = (CapitalisationInverseVarianceFill(), ZeroInverseVarianceFill())
+        # A window of indices needs each of its rows at the first step.
+        steps(ve) = (0, (ve === window ? () : (60,))..., 69, 70, 71, 72, 76, 77, T)
+        g = mcap[1, :] .^ 0.5
+        g ./= sum(g)
+        for ve in (ewv, rav, available, window),
+            (rule, fill) in
+            ((UnmaskedLeverageOne(), fills[1]), (MaskedLeverageOne(), fills[1]),
+             (UnmaskedLeverageOne(), fills[2]))
+
+            pe = CrossSectionalFactorPrior(; lambda = 0.4, c = 0.6, minra = 5, pe = GRID_PE,
+                                           wa = BlendedInverseVarianceWeights(;
+                                                                              lambda = 1.0,
+                                                                              inverse_variance_fill = fill),
+                                           ve = ve, variance_l1mask = rule, rfe = rfe,
+                                           families = ["industry" => nothing],
+                                           factors = ["market" => ConstantExposure(),
+                                                      "industry" => OneHotExposure(;
+                                                                                   field = "industry",
+                                                                                   family = "industry")])
+            e = steps(ve)
+            for (k, x) in enumerate(stream(pe, lp, e))
+                b = batch(pe, k, lp, e)
+                @test near(x.pr, b; tol = 1e-11)
+                @test close_to(x.pr.rr.vs, b.rr.vs) && close_to(x.pr.rr.rw, b.rr.rw)
+                @test x.pr.rr.variance_l1mask === b.rr.variance_l1mask === rule
+                @test isequal(isnan.(x.pr.rr.edof), isnan.(b.rr.edof))
+                @test close_to(x.pr.rr.rf.hist, b.rr.rf.hist; tol = 1e-11)
+            end
+            rr = prior(pe, lp).rr
+            @test all(rr.csr.h1[1:70, 1]) && !any(rr.csr.h1[71:end, 1])
+            # The variance of asset 1 needs true residuals, and the first one is at row 71.
+            wait = ve === window ? (T - 1) : ve === available ? 72 : 75
+            # The zero rule gives it no weight from there until the variance arrives.
+            whole = isa(fill, ZeroInverseVarianceFill) ? 70 : wait
+            @test all(isapprox(g[1]; rtol = 1e-12), rr.rw[1:whole, 1])
+            @test all(iszero, rr.rw[(whole + 1):wait, 1])
+            @test rr.rw[T - 1, 1] > 0 || ve === window
+            # The variance that the block states follows the rule.
+            if isa(rule, MaskedLeverageOne)
+                @test all(isnan, rr.vs[1:(wait - 1), 1])
+                @test rr.vs[70, 2] > 0
+            else
+                @test iszero(rr.vs[70, 1])
+            end
+            # A window of the rows 1 to 60 holds the zeros alone, so no reader takes its zero.
+            v = po.forecast_idiosyncratic_variances(rr)
+            @test ve !== window || all(isnan, v[:, 1])
+            @test ve !== window || iszero(rr.vs[end, 1]) == isa(rule, UnmaskedLeverageOne)
         end
     end
 
@@ -371,7 +462,8 @@ end
         # on with the history, so the variance after row 90 is the zero of the rows before the
         # delisting. The return of row 80 is that of a delisting, or a feed writes zeros at each
         # inactive row. No variance reads them, so the variance keeps its mark: the forecast fit
-        # and the metric accept the zero, and the blend gives the asset its capitalisation weight.
+        # and the metric accept the zero. The variance of the blend has no true residual at all.
+        # So the asset keeps its capitalisation weight at row 90, as each asset with no variance.
         T, n = 110, 12
         rng = StableRNG(3121)
         lvl = repeat(permutedims([a == 1 ? "A" : (a <= 3 ? "B" : "C") for a in 1:n]), T)
@@ -436,8 +528,8 @@ end
                         @test isnan(po.cs_diagnostic_weights(metric, rr)[89, 1])
                         @test isnan(po.idio_diagnostic_data(rr)[2][89, 1])
                     elseif e[k + 1] > 90
-                        # Asset 3 has the exposure of the level too, so the marked asset is not
-                        # alone, and its weight matters.
+                        # Asset 3 has the exposure of the level too, so asset 1 is not alone,
+                        # and its weight matters.
                         @test !rr.csr.h1[90, 1]
                         @test rr.rw[90, 1] ≈ g[90, 1] rtol = 1e-12
                     end

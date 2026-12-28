@@ -179,8 +179,8 @@ Return the assets of a loadings block whose latest idiosyncratic variance states
 
 # Algorithm
 
- 1. Return `nothing` for a block that carries no cross-sectional fit, or whose fit states no leverage-one mask.
- 2. Mark each asset that [`last_residual_leverage_one`](@ref) answers `true` for at the latest observation, under the active mask of the block.
+ 1. Return `nothing` for a block that carries no cross-sectional fit, or when [`leverage_one_variance_marks`](@ref) gives no mask for the rule `variance_l1mask` of the block. Under [`MaskedLeverageOne`](@ref) each finite variance rests on true residuals, so no asset has a mark.
+ 2. Mark each asset that [`variance_states_nothing`](@ref) answers `true` for at the latest observation, under the active mask of the block.
  3. Return the marks, or `nothing` when no asset has one.
 
 # Arguments
@@ -193,7 +193,8 @@ Return the assets of a loadings block whose latest idiosyncratic variance states
 
 # Related
 
-  - [`last_residual_leverage_one`](@ref)
+  - [`variance_states_nothing`](@ref)
+  - [`leverage_one_variance_marks`](@ref)
   - [`leverage_one_variance_block`](@ref)
   - [`orthogonality_weights`](@ref)
 """
@@ -202,12 +203,12 @@ function leverage_one_assets(::AbstractLoadingsRegressionResult)::Nothing
 end
 function leverage_one_assets(rr::CrossSectionalFactorModel)::Option{<:AbstractVector{Bool}}
     csr = rr.csr
-    h1 = isnothing(csr) ? nothing : csr.h1
+    h1 = isnothing(csr) ? nothing : leverage_one_variance_marks(rr.variance_l1mask, csr.h1)
     if isnothing(h1)
         return nothing
     end
     t = size(h1, 1)
-    marks = [last_residual_leverage_one(h1, csr.eps, rr.amr, t, i) for i in axes(h1, 2)]
+    marks = [variance_states_nothing(h1, csr.eps, rr.vs, rr.amr, t, i) for i in axes(h1, 2)]
     return any(marks) ? marks : nothing
 end
 """
@@ -1093,7 +1094,7 @@ Return the cross-sectional weight history an [`AbstractOrthogonalityMetric`](@re
  3. On [`RegressionWeightMetric`](@ref), refuse a `nothing` history `csfm.rw`, and return it otherwise.
  4. On [`InverseIdiosyncraticVarianceMetric`](@ref), read `vs`, the idiosyncratic variance history `csfm.vs`. Refuse a `nothing` history. Otherwise write `NaN` at every variance that last read a Leverage-One Pair with [`leverage_one_variances`](@ref), and return the element-wise inverse.
 
-The variance of a Leverage-One Pair states nothing about the asset, so its weight is `NaN`, and each diagnostic leaves the asset out of that observation.
+The variance of a Leverage-One Pair states nothing about the asset, so its weight is `NaN`, and each diagnostic leaves the asset out of that observation. A block whose `variance_l1mask` is [`MaskedLeverageOne`](@ref) holds no such variance, and each finite variance gives a weight.
 
 Each of the three methods holds its own copy of the refusal, and the copies differ only in the name of the field and in what it holds.
 
@@ -1137,7 +1138,8 @@ function cs_diagnostic_weights(::InverseIdiosyncraticVarianceMetric,
     vs = csfm.vs
     @argcheck(!isnothing(vs),
               IsNothingError("vs cannot be nothing: an exposure diagnostic reads the idiosyncratic variance history of the block"))
-    return one(real(eltype(vs))) ./ leverage_one_variances(csfm.csr, vs, csfm.amr)
+    return one(real(eltype(vs))) ./
+           leverage_one_variances(csfm.variance_l1mask, csfm.csr, vs, csfm.amr)
 end
 
 export IdiosyncraticVarianceScaling, OrthogonalUncertaintySet, MeanLeverageOneVariance,
