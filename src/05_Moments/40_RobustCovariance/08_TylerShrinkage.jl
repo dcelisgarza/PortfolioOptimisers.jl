@@ -1422,7 +1422,7 @@ function tyler_fit(shr::TylerShrinkage, ve::Option{<:StatsBase.CovarianceEstimat
         centre
     end
     D = X .- transpose(m)
-    s = [quantile_scale(view(D, :, j), w) for j in axes(D, 2)]
+    s = [quantile_scale(view(D, :, j), w, m[j]) for j in axes(D, 2)]
     v = abs2.(s)
     R = spatial_sign_scatter(D ./ transpose(ifelse.(iszero.(s), one(eltype(s)), s)), wt)
     root = symmetric_root(robust_target(shr.tgt,
