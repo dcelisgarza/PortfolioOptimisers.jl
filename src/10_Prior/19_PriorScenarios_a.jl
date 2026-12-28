@@ -89,6 +89,10 @@ Resolve the share of an investable column a [`scenario_fill`](@ref) may invent i
 
 So `nothing` **derives**. Where any arm of the fitting estimator states a floor, `nothing` means `1 - floor`, and it never fires: every admitted column satisfies it by construction. Where no arm states one — the exponentially weighted family is mask-aware without a policy, gating on `min_obs`, a *count* that says nothing about the share of a long window — `nothing` keeps its original meaning and names every fill, because a caller who set no floor has weighed no trade.
 
+The subtraction rounds, so the derived limit is one rounding unit above `1 - floor`. `1 - 0.8` is `0.19999999999999996`, and an asset with 80 observations of 100 has an invented share of `0.2`. The unit is [`round_off_unit`](@ref) of the type of `floor`. It is larger than the sum of the roundings of the floor, of the subtraction and of the share. One more invented observation adds `1 / n` to the share, which is far above the unit.
+
+An explicit limit of `0.2` against a floor of `0.8` is the same case. Its test allows the unit of the coarser of the two types.
+
 An explicit `fill_limit` overrides the derivation and must be **tighter** than admission. A value above `1 - floor` is refused, because it is dead by construction: nothing that reaches the fill could trip it, and a knob that cannot fire is worse than no knob. What an explicit value buys is the one configuration the derivation cannot express — admit broadly and be told anyway, `min_coverage = 0.3` with `fill_limit = 0.5`.
 
 The four methods are dispatch rather than a branch, so a call site holding two `Option`s finds a method for every arm of its union split.
@@ -100,7 +104,7 @@ The four methods are dispatch rather than a branch, so a call site holding two `
 
 # Validation
 
-  - `fill_limit <= 1 - floor` where both are stated, else a `DomainError` naming both is thrown.
+  - `fill_limit <= 1 - floor`, up to one rounding unit, where both are stated, else a `DomainError` naming both is thrown.
 
 # Returns
 
@@ -110,6 +114,8 @@ The four methods are dispatch rather than a branch, so a call site holding two `
 
   - [`scenario_fill`](@ref)
   - [`coverage_floor`](@ref)
+  - [`count_share`](@ref)
+  - [`round_off_unit`](@ref)
   - [`CoveragePolicy`](@ref)
   - [`EmpiricalPrior`](@ref)
 """
@@ -117,13 +123,14 @@ function resolve_fill_limit(::Nothing, ::Nothing)
     return nothing
 end
 function resolve_fill_limit(::Nothing, floor::Real)
-    return one(floor) - floor
+    return one(floor) - floor + round_off_unit(typeof(floor))
 end
 function resolve_fill_limit(fill_limit::Real, ::Nothing)
     return fill_limit
 end
 function resolve_fill_limit(fill_limit::Real, floor::Real)
-    @argcheck(fill_limit <= one(floor) - floor,
+    unit = max(round_off_unit(typeof(fill_limit)), round_off_unit(typeof(floor)))
+    @argcheck(fill_limit <= one(floor) - floor + unit,
               DomainError(fill_limit,
                           "fill_limit must be tighter than the coverage floor it is measured against, so it must be at most 1 - min_coverage = $(one(floor) - floor). A looser limit is dead by construction: an asset the fit admits covers at least $(floor) of the observations folded, so its column is at most $(one(floor) - floor) invented, and nothing that reaches the fill could trip $(fill_limit). Pass `nothing`, the default, to derive $(one(floor) - floor) and be told only when a coverage algorithm admits a column thinner than the floor it was given."))
     return fill_limit
@@ -1138,66 +1145,6 @@ function cross_sectional_scenario_weights(w::Union{StatsBase.Weights,
 end
 function cross_sectional_scenario_weights(w::StatsBase.AbstractWeights)
     return cross_sectional_scenario_weights(StatsBase.aweights(collect(w)))
-end
-"""
-$(DocStringExtensions.TYPEDSIGNATURES)
-
-Rebuild the asset return scenarios of a Cross-Sectional Factor Prior.
-
-The function maps the scenarios of the factor prior onto the assets through the latest loadings, rescales the standardised idiosyncratic returns by the latest idiosyncratic volatilities, and adds the two. So a scenario carries the factor risk and the idiosyncratic risk of the latest observation, whatever the risk of the observation it comes from. The two histories can differ in length, and the last rows of each pair up.
-
-# Mathematical definition
-
-```math
-\\begin{align}
-n &= \\min(S, T)\\,, \\\\
-\\hat{x}_{si} &= \\sum_{k=1}^{K} B_{Tik} \\, f_{S - n + s,\\,k} + \\sqrt{v_{Ti}} \\, \\tilde{z}_{T - n + s,\\,i}\\,, \\quad s = 1, \\ldots, n\\,.
-\\end{align}
-```
-
-Where:
-
-  - ``n``: Number of asset return scenarios.
-  - ``S``: Number of factor return scenarios.
-  - ``\\hat{x}_{si}``: Return of asset ``i`` in scenario ``s``.
-  - ``f_{sk}``: Return of factor ``k`` in factor return scenario ``s``.
-  - ``T``: Number of observations of the standardised idiosyncratic returns.
-  - $(math_dict[:B_T_cs])
-  - $(math_dict[:v_ti_idio])
-  - $(math_dict[:ztilde_ti_idio])
-  - $(math_dict[:K])
-
-A non-investable asset has a non-finite latest variance or a non-finite row of ``\\mathbf{B}_{T}``, so its column is `NaN` in every scenario. The contract of [`factor_exposure`](@ref) writes `NaN` at every inactive cell, so this also holds for an asset that is inactive at the latest observation.
-
-# Arguments
-
-  - `Fs`: Factor return scenarios on the reduced axis, `scenarios × factors`.
-  - `L`: The reduced loadings of the latest observation, `assets × factors`.
-  - `S`: The standardised idiosyncratic returns, `observations × assets`.
-  - `ev`: The latest idiosyncratic variances, one per asset.
-
-# Validation
-
-  - `L` matches `Fs` on the factor axis, and `S` and `ev` match `L` on the asset axis. Raises a `DimensionMismatch`.
-
-# Returns
-
-  - `Xs::Matrix{<:Real}`: The asset return scenarios, `scenarios × assets`.
-
-# Related
-
-  - [`cross_sectional_standardised_residuals`](@ref)
-  - [`CrossSectionalFactorPrior`](@ref)
-"""
-function cross_sectional_scenarios(Fs::MatNum, L::MatNum, S::MatNum, ev::VecNum)
-    @argcheck(size(L, 2) == size(Fs, 2),
-              DimensionMismatch("L ($(size(L, 2)) columns) must match Fs ($(size(Fs, 2)) columns)"))
-    @argcheck(size(S, 2) == size(L, 1) == length(ev),
-              DimensionMismatch("S ($(size(S, 2)) columns), L ($(size(L, 1)) rows) and ev ($(length(ev))) must agree on the asset axis"))
-    n = min(size(Fs, 1), size(S, 1))
-    Fn = view(Fs, (size(Fs, 1) - n + 1):size(Fs, 1), :)
-    Sn = view(S, (size(S, 1) - n + 1):size(S, 1), :)
-    return Fn * transpose(L) .+ Sn .* transpose(sqrt.(ev))
 end
 """
     cross_sectional_moment_prior(pe::CrossSectionalFactorPrior, f_pr::FactorPriorMoments,

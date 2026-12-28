@@ -156,7 +156,7 @@ Where:
 
 # Returns
 
-  - `mu::MatNum`: The expected returns, one value per asset. It is a `(1, N)` matrix if `dims == 1` or an `(N, 1)` matrix if `dims == 2`, on each branch, as most expected returns estimators return.
+  - `mu::MatNum`: The expected returns, one value per asset. It is a `(1, N)` matrix if `dims == 1` or an `(N, 1)` matrix if `dims == 2`, on each branch, as each expected returns estimator of the library returns.
 
 # Related
 

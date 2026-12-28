@@ -348,8 +348,9 @@ function coverage_variance(f::F, ve::SimpleVariance, cvg::CoveragePolicy, X::Vec
               ArgumentError("an available-case variance centres each asset on that asset's own observations, so it cannot take a centre fitted over the whole window. Pass `mean = nothing`, or clear `cvg`."))
     Xf = filter(isfinite, X)
     Tf = eltype(X)
+    share = count_share(length(Xf), max(length(X), 1), cvg.min_coverage)
     return if length(Xf) - ve.corrected < 1 ||
-              !admits(cvg.alg, length(Xf) / max(length(X), 1), true, 0, cvg.min_coverage)
+              !admits(cvg.alg, share, true, 0, cvg.min_coverage)
         Tf(NaN)
     else
         f(Xf; corrected = ve.corrected, mean = sample_mean(Xf))

@@ -14,7 +14,7 @@ Compute the expected return of a portfolio with a return estimator.
 
 The prior route reduces to the Investable Mask. A prior result holds every asset of the universe, and an asset that it cannot estimate carries `NaN` in `mu` and down its column of `pr.X`. On the whole universe, `dot(w, mu)` and `X * w` are `NaN` at every weight, a zero weight included. So each method reduces the prior, the weights and the fees once at its entry, through [`investable_reduction`](@ref). An optimiser does the same reduction at its entry. [`NoReturn`](@ref) gives zero at every weight, so it reads nothing and reduces nothing.
 
-The reduction changes nothing on a prior that is already reduced. The moments of a reduced prior are finite everywhere, so [`investable_mask`](@ref) gives `nothing`. Thus a vector of terms, a population and a composite such as [`expected_ratio`](@ref) each give one diagnostic only.
+A vector of terms, a population and a composite such as [`expected_ratio`](@ref) reduce once for all their parts, so each gives one diagnostic only. The reduction also sets a gap of the scenarios `pr.X` to zero, through [`filter_held_gaps`](@ref), and names a Held Gap.
 
 Each method is the scalar twin of the `ret` expression that `set_return_constraints!` builds for the same estimator, so the two sides charge the same fee. For a [`NoReturn`](@ref), the model builds a zero expression and charges no fee on it. `settings.fee` has no effect on that term, and the scalar twin charges no fee either.
 
@@ -80,9 +80,7 @@ Where:
 function expected_return(r::ArithmeticReturn, w::VecNum, pr::AbstractPriorResult,
                          fees::Option{<:Fees} = nothing; strict::Bool = false, kwargs...)
     # Reduce to the Investable Mask. A non-investable asset carries `NaN` in `mu`, so
-    # `dot(w, mu)` is `NaN` at any weight, the optimiser's own zero included. The reduction
-    # is a no-op on a prior that is already reduced, which is what keeps a composite to one
-    # diagnostic.
+    # `dot(w, mu)` is `NaN` at any weight, the optimiser's own zero included.
     _, pr, w, fees = investable_reduction(pr, w, fees, strict)
     # The scalar twin of the `ret` expression `set_return_constraints!` builds, so it takes
     # the same ladder: the `factory` that the model calls resolves a Deferred Quantity and
@@ -207,7 +205,53 @@ function expected_return(ret::JRE_VecJRE, w::VecVecNum, pr::AbstractPriorResult,
     # The population reduces once, on the mask any member holds an asset under, so the
     # diagnostic is raised once rather than once per member.
     _, pr, w, fees = investable_reduction(pr, w, fees, strict)
-    return [expected_return(ret, wi, pr, fees; kwargs...) for wi in w]
+    return resolved_expected_return(factory(ret, pr), w, w, pr.X, fees)
+end
+"""
+    reduced_risk_ret_ratio(sca::Option{<:Scalariser}, r::BaseRM_VecBaseRM, ret::JRE_VecJRE,
+                           w::VecNum, pr::AbstractPriorResult, fees::Option{<:Fees},
+                           rf::Number; kwargs...) -> Tuple{Number, Number, Number}
+
+Compute the risk, the return and their ratio on a prior that is reduced already.
+
+[`expected_ratio`](@ref), [`expected_risk_ret_ratio`](@ref), [`expected_sric`](@ref) and [`expected_risk_ret_sric`](@ref) reduce their inputs once, and then call this function. The function reduces nothing, so it reads the scenarios for a gap no second time.
+
+# Algorithm
+
+ 1. Resolve `r` against `pr` with [`resolve_risk_inputs`](@ref), and compute the risk with [`expected_risk`](@ref) on the scenarios.
+ 2. Resolve `ret` against `pr` with [`factory`](@ref), and compute the return with [`resolved_expected_return`](@ref).
+ 3. Divide the return, less the risk-free rate, by the risk.
+
+# Arguments
+
+  - `sca`: Scalariser that reduces a vector `r` to one number, or `nothing`.
+  - `r`: Risk measure, or a vector of them.
+  - `ret`: Return estimator, or a vector of them.
+  - `w`: Portfolio weights, on the reduced universe.
+  - `pr`: Prior result, from [`investable_reduction`](@ref).
+  - `fees`: Fees, from [`investable_reduction`](@ref), or `nothing`.
+  - `rf`: Risk-free rate.
+  - `kwargs...`: Keyword arguments that go to [`expected_risk`](@ref).
+
+# Returns
+
+  - `(risk, return, ratio)::Tuple`: The three figures.
+
+# Related
+
+  - [`expected_ratio`](@ref)
+  - [`expected_risk_ret_ratio`](@ref)
+  - [`investable_reduction`](@ref)
+"""
+function reduced_risk_ret_ratio(sca::Option{<:Scalariser}, r::BaseRM_VecBaseRM,
+                                ret::JRE_VecJRE, w::VecNum, pr::AbstractPriorResult,
+                                fees::Option{<:Fees}, rf::Number; kwargs...)
+    # Both axes read the prior itself, so a Deferred Quantity is fitted and an unstated slot
+    # takes the field of the prior.
+    r, X = resolve_risk_inputs(r, pr)
+    rk = expected_risk(sca, r, w, X, fees; kwargs...)
+    rt = resolved_expected_return(factory(ret, pr), w, w, pr.X, fees)
+    return rk, rt, (rt - rf) / rk
 end
 """
     expected_ratio(r::BaseRM_VecBaseRM, ret::JRE_VecJRE, w::VecNum,
@@ -245,7 +289,7 @@ Only the risk axis has a scalariser. The return axis sums and never scalarises.
 
 # Resolution
 
-Both axes receive `pr` itself, so both apply the same precedence rule. A stated slot comes first, then the estimator of the slot, then the field of the prior. The risk axis goes through the prior route of [`expected_risk`](@ref). That route resolves the measure through [`resolve_risk_inputs`](@ref) once for each call. It fits a Deferred Quantity against `pr`, and an unstated slot takes the field of the prior.
+The function reduces the prior, the weights and the fees once, through [`investable_reduction`](@ref). One message thus names a held asset or a Held Gap for both axes. Then both axes resolve against the reduced prior, and both apply the same precedence rule. A stated slot comes first, then the estimator of the slot, then the field of the prior. The risk axis resolves the measure through [`resolve_risk_inputs`](@ref) once for each call, as the prior route of [`expected_risk`](@ref) does. It fits a Deferred Quantity against the prior, and an unstated slot takes the field of the prior.
 
 # Arguments
 
@@ -281,18 +325,8 @@ function expected_ratio(r::BaseRM_VecBaseRM, ret::JRE_VecJRE, w::VecNum,
                         pr::AbstractPriorResult, fees::Option{<:Fees} = nothing;
                         rf::Number = 0, sca::Option{<:Scalariser} = nothing,
                         strict::Bool = false, kwargs...)
-    # Reduce to the Investable Mask here, at the outermost entry the caller reached, so a
-    # held non-investable asset is named once. Both children reduce again on the reduced
-    # prior, where every moment is finite and the mask is `nothing`, so neither repeats it.
     _, pr, w, fees = investable_reduction(pr, w, fees, strict)
-    # Both axes are handed the prior itself, never `pr.X`. The risk axis then enters
-    # `expected_risk`'s own prior route, which resolves the measure through
-    # `resolve_risk_inputs` exactly once. Unwrapping the matrix here dropped the prior
-    # fallback for an unstated slot and refused a Deferred Quantity that this argument list
-    # was already holding the prior for.
-    rk = expected_risk(sca, r, w, pr, fees; kwargs...)
-    rt = expected_return(ret, w, pr, fees; kwargs...)
-    return (rt - rf) / rk
+    return last(reduced_risk_ret_ratio(sca, r, ret, w, pr, fees, rf; kwargs...))
 end
 """
     expected_risk_ret_ratio(r::BaseRM_VecBaseRM, ret::JRE_VecJRE, w::VecNum,
@@ -378,12 +412,8 @@ function expected_risk_ret_ratio(r::BaseRM_VecBaseRM, ret::JRE_VecJRE, w::VecNum
                                  pr::AbstractPriorResult, fees::Option{<:Fees} = nothing;
                                  rf::Number = 0, sca::Option{<:Scalariser} = nothing,
                                  strict::Bool = false, kwargs...)
-    # Reduce to the Investable Mask once here — see the note in `expected_ratio`.
     _, pr, w, fees = investable_reduction(pr, w, fees, strict)
-    # The prior, not `pr.X` — see the note in `expected_ratio`.
-    rk = expected_risk(sca, r, w, pr, fees; kwargs...)
-    rt = expected_return(ret, w, pr, fees; kwargs...)
-    return rk, rt, (rt - rf) / rk
+    return reduced_risk_ret_ratio(sca, r, ret, w, pr, fees, rf; kwargs...)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -491,10 +521,10 @@ function expected_sric(r::BaseRM_VecBaseRM, ret::JRE_VecJRE, w::VecNum,
                        pr::AbstractPriorResult, fees::Option{<:Fees} = nothing;
                        rf::Number = 0, sca::Option{<:Scalariser} = nothing,
                        strict::Bool = false, kwargs...)
-    # Reduce to the Investable Mask once here, so the penalty's asset count is the count
-    # of assets the prior could estimate — see the note in `expected_ratio`.
+    # The penalty reads the reduced prior, so its asset count is the count of the assets that
+    # the prior could estimate.
     _, pr, w, fees = investable_reduction(pr, w, fees, strict)
-    sr = expected_ratio(r, ret, w, pr, fees; rf = rf, sca = sca, kwargs...)
+    sr = last(reduced_risk_ret_ratio(sca, r, ret, w, pr, fees, rf; kwargs...))
     return sr - sric_penalty(sr, pr)
 end
 """
@@ -560,9 +590,8 @@ function expected_risk_ret_sric(r::BaseRM_VecBaseRM, ret::JRE_VecJRE, w::VecNum,
                                 pr::AbstractPriorResult, fees::Option{<:Fees} = nothing;
                                 rf::Number = 0, sca::Option{<:Scalariser} = nothing,
                                 strict::Bool = false, kwargs...)
-    # Reduce to the Investable Mask once here — see the note in `expected_sric`.
     _, pr, w, fees = investable_reduction(pr, w, fees, strict)
-    rk, rt, sr = expected_risk_ret_ratio(r, ret, w, pr, fees; rf = rf, sca = sca, kwargs...)
+    rk, rt, sr = reduced_risk_ret_ratio(sca, r, ret, w, pr, fees, rf; kwargs...)
     return rk, rt, sr - sric_penalty(sr, pr)
 end
 """
