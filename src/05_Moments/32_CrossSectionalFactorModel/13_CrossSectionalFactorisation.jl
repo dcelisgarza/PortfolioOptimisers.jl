@@ -444,6 +444,8 @@ Return whether an idiosyncratic variance that reads the zero residuals of Levera
 
 Two cases give a mark. The last residual that the variance read is that of a marked pair, as [`last_residual_leverage_one`](@ref) answers. Or the variance is zero and the asset had a mark before. The variance then read the zeros of the marked pairs alone, and the residuals after them do not enter it. A [`WindowedVariance`](@ref) with a vector of indices as its window gives the second case when the asset was alone at each index. A fit writes an exact zero residual at a marked pair, so that variance is an exact zero.
 
+A block does not hold the variance estimator, so the function cannot find the cause of a zero. An exact zero that comes from bad data, at an asset with a mark before, gives `true` too. A reader then leaves that variance out and raises no error. A zero at an asset with no mark gives `false`.
+
 # Algorithm
 
  1. Return `true` when [`last_residual_leverage_one`](@ref) does.
