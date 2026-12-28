@@ -265,6 +265,7 @@ unique_key_dict!(math_dict, :math_dict,
                  # annualisation it shares with the Return Forecast portfolios. Each symbol
                  # is stated by two or more Units.
                  :p_ppy => "``p``: Periods per year.",#
+                 :p_opy => "``p``: Observations per year.",#
                  :B_t_att => "``\\mathbf{B}_{t}``: Exposure slice of observation ``t``, ``N \\times K``, the exposures the factor returns of ``t`` are read against.",#
                  :w_t_att => "``\\boldsymbol{w}_{t}``: Portfolio weights held over observation ``t``, ``N \\times 1``, with entry ``w_{ti}`` for asset ``i``. A constant weight vector is the same at every ``t``.",#
                  :g_t_att => "``\\boldsymbol{g}_{t} = \\mathbf{B}_{t}^{\\intercal} \\boldsymbol{w}_{t}``: Portfolio factor exposure of observation ``t``, ``K \\times 1``, with entry ``g_{tk}`` for factor ``k``.",#

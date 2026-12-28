@@ -618,7 +618,7 @@ Score one Return Forecast against a grid of forward windows, on one common date 
   - `w`: Cross-sectional weight history `observations × assets`, or `nothing` for equal weights.
   - `grid`: One `(horizon, lag)` pair per period, from [`forecast_window_grid`](@ref).
   - `min_count`: Least number of assets a cross-section needs, for the date rule and for the statistics alike.
-  - `ppy`: Periods per year of the annualised columns, which every window carries.
+  - `ppy`: Observations per year of the annualised columns, which every window carries.
   - `mt`: The Mean Test of the t-statistics, the p-values and the intervals.
   - $(arg_dict[:constant_series])
 

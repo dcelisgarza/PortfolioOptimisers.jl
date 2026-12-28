@@ -575,10 +575,15 @@ round-off and a ratio without meaning.
 The number of windows in a year does not depend on `step`. Two figures do. The path of the drawdown
 and of the two cumulative figures adds `min(horizon, step)` observations for each date, so
 overlapping windows count no return twice. The standard error of the Sharpe ratio reads the count
-of dates divided by `forecast_overlap_factor`, the exact inflation of the variance of the mean of
+of dates divided by `forecast_overlap_factor`, the inflation of the variance of the mean of
 overlapping windows. In a simulation of 6000 paths of independent returns, with a window of 21
 observations at each observation, the spread of the Sharpe ratio was `0.323`. The standard error
 was `0.071` with the count of dates and `0.326` with the corrected count.
+
+The factor sums the overlap of the pairs of dates that are present. It is exact for each number of
+dates, and a date with no score shares no window. A factor from `horizon` and `step` alone counts the
+windows of the missing dates. With a window of two observations and each second date missing, the
+spread was `0.358`. The standard error is `0.356` with the pairs, and `0.504` with that factor.
 
 A horizon of one keeps every bit. `summary.ppy` of a book is the number of windows in a year, and
 `ppy` of the evaluation and of its summary keeps the observations in a year. Issue

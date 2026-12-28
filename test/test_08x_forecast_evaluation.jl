@@ -2225,9 +2225,11 @@ end
 # A forecast whose rank book holds `-1` of the first asset and `1` of the second at every date,
 # over the daily returns `r` of the second asset. So the book earns `r`, and every expected
 # figure below is a plain formula on `r` (#3186).
-function daily_book_evaluation(r; horizon, step = horizon, ppy = 252)
+# `missing_rows` are observations with no forecast.
+function daily_book_evaluation(r; horizon, step = horizon, ppy = 252, missing_rows = Int[])
     X = hcat(zero(r), r)
     alpha = repeat(eltype(r)[1 2], length(r))
+    alpha[missing_rows, :] .= NaN
     return forecast_evaluation(alpha,
                                PortfolioOptimisers.forward_mean_returns(X, horizon, 1);
                                horizon = horizon, step = step, min_count = 2, ppy = ppy)
@@ -2262,13 +2264,13 @@ end
         @test ps.max_drawdown ≈ mdd
         @test ps.calmar ≈ mean(w) * 252 / h / abs(mdd)
         # `T` overlapping windows hold the information of `T / omega` disjoint ones, where
-        # `omega` sums the correlations of one window with every other one.
-        omega = sum(max(0, h - abs(k) * s) // h for k in (-h):h)
+        # `omega` sums the correlations of all pairs of windows, divided by `T`.
+        omega = sum(max(0, h - abs(i - j) * s) for i in 1:T, j in 1:T) // (T * h)
         sr = mean(w) / std(w)
         z = (w .- mean(w)) ./ std(w; corrected = false)
         factor = 1 - mean(z .^ 3) * sr + (mean(z .^ 4) - 1) / 4 * sr^2
         @test ps.sharpe_stderr ≈ sqrt(factor / (T / omega - 1) * 252 / h)
-        @test PO.forecast_overlap_factor(h, s) == omega
+        @test PO.forecast_overlap_factor(fe.dates, h) == omega
         @test PO.forecast_path_span(fe) == min(h, s)
         # The spread of two assets is the same series.
         q = forecast_quantile_spread(fe; quantiles = (0.5,))
@@ -2281,13 +2283,45 @@ end
         @test fs.ppy == 252
     end
 
-    @testset "The overlap factor sums the correlations at every horizon and step" begin
-        for h in 1:12, s in 1:15
-            @test PO.forecast_overlap_factor(h, s) ==
-                  sum(max(0, h - abs(k) * s) // h for k in (-h):h)
+    @testset "The overlap factor is the variance of the mean of the windows" begin
+        # The mean of the windows weighs return `t` by the windows that hold it. So for
+        # independent returns its variance is a sum of squares of counts, and the factor is
+        # that variance over the one of as many disjoint windows.
+        rng = StableRNG(31861)
+        for h in 1:12, T in (1, 2, 5, 30), gaps in (false, true)
+            dates = gaps ? cumsum(rand(rng, 1:4, T)) : collect(1:T)
+            held = [count(d -> d <= t < d + h, dates) for t in 1:(last(dates) + h)]
+            @test PO.forecast_overlap_factor(dates, h) == sum(abs2, held) // (T * h)
         end
-        @test_throws DomainError PO.forecast_overlap_factor(0, 1)
-        @test_throws DomainError PO.forecast_overlap_factor(1, 0)
+        @test PO.forecast_overlap_factor(1:5, 5) == 17 // 5
+        @test PO.forecast_overlap_factor(1:10:91, 5) == 1
+        @test PO.forecast_overlap_factor(Int[], 5) == 1
+        @test_throws DomainError PO.forecast_overlap_factor(1:3, 0)
+    end
+
+    @testset "A date with no score shares no window" begin
+        # With each second date missing, the windows of two returns are disjoint, so the book
+        # has the standard error of an evaluation at `step = 2` over the same windows.
+        fe = daily_book_evaluation(r; horizon = 2, step = 1, missing_rows = 2:2:length(r))
+        ps = forecast_portfolio(fe).summary
+        ref = forecast_portfolio(daily_book_evaluation(r; horizon = 2, step = 2)).summary
+        @test ps.n_periods == ref.n_periods == count(isfinite, forecast_portfolio(fe).ret)
+        @test length(fe.dates) > ps.n_periods + 600
+        @test ps.sharpe ≈ ref.sharpe
+        @test ps.sharpe_stderr ≈ ref.sharpe_stderr
+        # Gaps at random leave part of the overlap.
+        gone = findall(<(0.4), rand(StableRNG(31862), length(r)))
+        fe = daily_book_evaluation(r; horizon = 5, step = 1, missing_rows = gone)
+        fp = forecast_portfolio(fe)
+        d = fe.dates[isfinite.(fp.ret)]
+        w = fp.ret[isfinite.(fp.ret)]
+        T = length(d)
+        omega = sum(max(0, 5 - abs(a - b)) for a in d, b in d) / (T * 5)
+        @test 2 < omega < 4
+        sr = mean(w) / std(w)
+        z = (w .- mean(w)) ./ std(w; corrected = false)
+        factor = 1 - mean(z .^ 3) * sr + (mean(z .^ 4) - 1) / 4 * sr^2
+        @test fp.summary.sharpe_stderr ≈ sqrt(factor / (T / omega - 1) * 252 / 5)
     end
 
     @testset "The ratio of a book of independent returns does not depend on the window" begin
@@ -2322,11 +2356,19 @@ end
         end
     end
 
-    @testset "Too few independent windows give no standard error" begin
-        # Five dates that share every return with a neighbour count as one window.
+    @testset "A short book has the standard error of its pairs of windows" begin
+        # Five windows of five returns count as 5 / 3.4 independent ones.
         ps = forecast_portfolio(daily_book_evaluation(r[1:10]; horizon = 5, step = 1)).summary
+        w = [window(t, 5) for t in 1:5]
+        sr = mean(w) / std(w)
+        z = (w .- mean(w)) ./ std(w; corrected = false)
+        factor = 1 - mean(z .^ 3) * sr + (mean(z .^ 4) - 1) / 4 * sr^2
         @test ps.n_periods == 5
-        @test isnan(ps.sharpe_stderr) && isfinite(ps.sharpe)
+        @test ps.sharpe_stderr ≈ sqrt(factor / (5 / 3.4 - 1) * 252 / 5)
+        # One window has no deviation.
+        ps = forecast_portfolio(daily_book_evaluation(r[1:6]; horizon = 5, step = 1)).summary
+        @test ps.n_periods == 1
+        @test isnan(ps.sharpe_stderr)
     end
 
     @testset "A Float32 book stays Float32" begin

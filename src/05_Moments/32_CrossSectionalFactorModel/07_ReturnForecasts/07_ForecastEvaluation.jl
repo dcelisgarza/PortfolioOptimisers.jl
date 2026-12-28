@@ -415,7 +415,7 @@ Each method of [`forecast_evaluation`](@ref) runs this check first. The two meth
   - `step`: Number of observations between two evaluation dates.
   - `min_count`: Least number of assets a cross-section needs before a statistic of it is reported.
   - $(arg_dict[:cs_ties])
-  - `ppy`: Periods per year.
+  - `ppy`: Observations per year.
 
 # Validation
 
@@ -476,7 +476,7 @@ The two methods of [`forecast_evaluation`](@ref) that take returns data and a bl
   - `step`: Number of observations between two evaluation dates.
   - `min_count`: Least number of assets a cross-section needs before a statistic of it is reported.
   - $(arg_dict[:cs_ties])
-  - `ppy`: Periods per year.
+  - `ppy`: Observations per year.
 
 # Validation
 

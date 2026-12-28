@@ -17,7 +17,7 @@ These numbers move at a horizon above one, written `h`.
 | `cvar` of the books | larger by `h`: it is the loss of one window |
 | `max_drawdown` of the books | larger by the smaller of `h` and `step`, so overlapping windows count no return twice |
 | `calmar` of the books | smaller by the same number |
-| `sharpe_stderr` of the books | smaller by `sqrt(h)` when no windows overlap. With `step < h` it reads the number of independent windows, so it falls less or keeps its value |
+| `sharpe_stderr` of the books | smaller by `sqrt(h)` when no windows overlap. With `step < h` it reads the number of independent windows, so it falls less, keeps its value, or rises in a short sample |
 | `ppy` of `forecast_portfolio(fe).summary` | `ppy / h`, the number of windows in a year. `fe.ppy` does not change |
 
 The annualised return, the hit rate, the turnover, the information coefficients and the calibration do not move.
