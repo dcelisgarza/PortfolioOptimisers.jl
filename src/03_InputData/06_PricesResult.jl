@@ -79,18 +79,19 @@ end
                              B::Option{<:TimeSeries.TimeArray},
                              E::Option{<:TimeSeries.TimeArray},
                              iv::Option{<:TimeSeries.TimeArray}) -> Nothing
-    assert_unique_timestamps(A::Option{<:TimeSeries.TimeArray}, what::AbstractString) -> Nothing
+    assert_unique_timestamps(::Nothing, what::AbstractString) -> Nothing
+    assert_unique_timestamps(A::TimeSeries.TimeArray, what::AbstractString) -> Nothing
 
 Refuse a repeated timestamp in the series of a [`PricesResult`](@ref).
 
 A timestamp keys one observation. The join of [`price_ingestion`](@ref), [`align_series`](@ref) and [`port_opt_view`](@ref) find a row by its timestamp. Of two rows at one timestamp they read the first, and drop the other with no message. The caller must choose which row to keep.
 
-The first form checks each series of a `PricesResult` by the second form. [`price_ingestion`](@ref) calls it before the join, and the constructor of [`PricesResult`](@ref) calls it on the series that it receives. [`brinson_attribution`](@ref) calls the second form on its prices.
+The first form checks each series of a `PricesResult` by the forms for one series. [`price_ingestion`](@ref) calls it before the join, and the constructor of [`PricesResult`](@ref) calls it on the series that it receives. [`brinson_attribution`](@ref) calls the form for one series on its prices.
 
 # Arguments
 
   - `X`, `F`, `B`, `E`, `iv`: The series of a [`PricesResult`](@ref). `nothing` is a series that the caller does not give, and it passes.
-  - `A`: One series, or `nothing`.
+  - `A`: One series.
   - `what`: The text that names the series in the message.
 
 # Validation
@@ -120,11 +121,10 @@ function assert_unique_timestamps(X::TimeSeries.TimeArray,
     assert_unique_timestamps(iv, "implied volatilities (iv)")
     return nothing
 end
-function assert_unique_timestamps(A::Option{<:TimeSeries.TimeArray},
-                                  what::AbstractString)::Nothing
-    if isnothing(A)
-        return nothing
-    end
+function assert_unique_timestamps(::Nothing, ::AbstractString)::Nothing
+    return nothing
+end
+function assert_unique_timestamps(A::TimeSeries.TimeArray, what::AbstractString)::Nothing
     ts = TimeSeries.timestamp(A)
     @argcheck(allunique(ts),
               ArgumentError("the timestamps of the $what must be unique, because they key the observation axis. A row is found by its timestamp, so of the rows at a repeated timestamp only one is read. Keep one row for each timestamp. Got $(length(ts) - length(unique(ts))) repeated timestamp(s), and the first is $(first_duplicate(ts))"))

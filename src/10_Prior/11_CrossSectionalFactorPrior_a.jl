@@ -565,7 +565,7 @@ julia> CrossSectionalFactorPrior(; factors = ["mkt" => ConstantExposure()], lag 
     """
     l1mask
     """
-    Leverage-One Mask of the idiosyncratic variance: how `ve` reads the residual of a Leverage-One Pair in the reported history `vs`. The last row of `vs` is the idiosyncratic risk of the prior.
+    Leverage-One Mask of the idiosyncratic variance: how `ve` reads the residual of a Leverage-One Pair in the reported history `vs`. The last row of `vs` is the idiosyncratic risk of the prior. With a covariance estimator in `ce`, the rule also sets the variances that standardise the returns of the idiosyncratic correlation.
 
     [`UnmaskedLeverageOne`](@ref), the default, reads the zero as it stands. While the asset is alone, the risk of its level then holds its whole risk. After a sibling lists, the variance states too little risk until `ve` forgets the zeros.
 
@@ -639,9 +639,9 @@ julia> CrossSectionalFactorPrior(; factors = ["mkt" => ConstantExposure()], lag 
                                        x_src::Option{<:AbstractReturnsSource})
         assert_returns_source(x_src, DATA_RETURNS_SOURCES, :CrossSectionalFactorPrior)
         assert_inner_reader(pe, :pe, :CrossSectionalFactorPrior)
-        assert_idiosyncratic_slot(ce)
         assert_fold_rule_place(ve, :ve, "CrossSectionalFactorPrior")
         assert_fold_rule_place(ce, :ce, "CrossSectionalFactorPrior")
+        assert_idiosyncratic_slot(ce)
         assert_fold_rule_place(factors, :factors, "CrossSectionalFactorPrior")
         assert_fold_rule_place(neutralise, :neutralise, "CrossSectionalFactorPrior")
         assert_fold_rule_place(cre, :cre, "CrossSectionalFactorPrior")

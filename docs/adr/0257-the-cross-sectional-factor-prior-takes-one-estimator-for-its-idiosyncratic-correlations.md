@@ -32,12 +32,14 @@ prior, and a fourth field would make the rule of `D` harder to read.
 4. **The correlation reads the variances before their warm-up mask when `ve` knows its centre.**
    `warmup_variance_series` (ADR 0256) gives them. The mask states when a variance is good enough to
    publish. A return in the warm-up is still an observation of the pair. This holds for an exponentially
-   weighted `ve` under `PreCentred()`, which the default is: the variance holds the square of the last
+   weighted variance estimator with `centring = PreCentred()` in `ve`, which the default is: the variance holds the square of the last
    return with its full weight, and that bounds each standardised return. Under an estimated centre
    there is no bound. The variance after two returns is their difference alone, and two close returns
    give a standardised return of any size, which then rules the correlation. Every other `ve` therefore
    gives the published variances, and the correlation leaves the warm-up out, as before. The scenarios
    and the diagonal read the published variances under each `ve`. `standardises_in_warmup` answers it.
+   Both series read the residuals under the rule `variance_l1mask` of the prior, so that rule moves the
+   correlations too.
 5. **The prior fits the inner estimator of the two wrappers, and then applies their rule.** The Scatter
    Completion `scomp` and the Core Bound `mincore` state the pairs that a robust estimator leaves out,
    and they act between the two steps. They stay fields of the prior, because a covariance
