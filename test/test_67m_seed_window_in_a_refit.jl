@@ -43,7 +43,8 @@ forecaster that folds keeps it, which `test_42e_blend_online.jl` measures agains
             @test rule(; me = mean_of(seed)).me.rule === seed
         end
         # The variance estimator of the implied volatilities is a field of an algorithm.
-        iv(w) = ImpliedVolatility(; alg = ImpliedVolatilityRegression(; ve = ve_of(w)))
+        iv(w) = ImpliedVolatility(; ppy = 252,
+                                  alg = ImpliedVolatilityRegression(; ve = ve_of(w)))
         @test refused(w -> ForecastTracking(;
                                             me = PriorExpectedReturns(;
                                                                       pe = EmpiricalPrior(;
