@@ -15,5 +15,4 @@ PortfolioOptimisers.awaits_first_step
 PortfolioOptimisers.refit_window_path
 PortfolioOptimisers.assert_member_rules
 PortfolioOptimisers.mean_carry_folds
-PortfolioOptimisers.prior_mean_fit_keywords
 ```

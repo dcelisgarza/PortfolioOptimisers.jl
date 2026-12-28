@@ -336,16 +336,22 @@ end
     robust_fit_keywords(me::PriorExpectedReturns) -> NamedTuple
     robust_fit_keywords(pe::EmpiricalPrior) -> NamedTuple
     robust_fit_keywords(pe::Union{FactorPrior, HighOrderPriorEstimator,
-                                  HighOrderFactorPriorEstimator}) -> NamedTuple
+                                  HighOrderFactorPriorEstimator, BlackLittermanPrior,
+                                  EntropyPoolingPrior,
+                                  MeucciEntropyPoolingPrior}) -> NamedTuple
     robust_fit_keywords(rec::RobustFitRecord) -> NamedTuple
     robust_fit_keywords(est) -> NamedTuple
     robust_fit_keywords(a, b) -> NamedTuple
 
 Returns the keywords that make one read of a matrix and of its location share one robust fit.
 
-A robust estimator gives a new [`RobustFitRecord`](@ref) as `robust_fits`. A wrapper and a prior give the answer of the estimator that their location comes from.
+A robust estimator gives a new [`RobustFitRecord`](@ref) as `robust_fits`. A wrapper gives the answer of the estimator that its location comes from. A prior gives the answer of the parts that its two moments read.
 
-An estimator that centres on its `me` gives the answer of `me`, because a [`RobustExpectedReturns`](@ref) there is a robust fit too. The form with two arguments gives the answer of `a`, or the answer of `b` when `a` gives no keyword. An estimator with two parts that can hold a robust fit calls it. A [`PriorExpectedReturns`](@ref) gives the answer of [`prior_mean_fit_keywords`](@ref) for its prior.
+An estimator that centres on its `me` gives the answer of `me`, because a [`RobustExpectedReturns`](@ref) there is a robust fit too. The form with two arguments gives the answer of `a`, or the answer of `b` when `a` gives no keyword. An estimator with two parts that can hold a robust fit calls it. A [`PriorExpectedReturns`](@ref) gives the answer of its prior.
+
+An [`EmpiricalPrior`](@ref) gives the answer of the form with two arguments for its `me` and its `ce`. Under a `horizon` its mean reads the variances of `ce` too, see [`horizon_moments`](@ref). A prior of the `Union` above gives the answer of the prior in `pe`.
+
+Every other prior of the library gives no keyword. A [`CrossSectionalFactorPrior`](@ref) and an [`OpinionPoolingPrior`](@ref) can hold a robust part. An estimator that centres on their mean fits that part twice. The first prior passes no keyword of its caller to its factor prior. The second can fit its opinions in parallel, and a [`RobustFitRecord`](@ref) takes one writer.
 
 A record gives itself, so a prior passes on the record that it got. Every other estimator gives no keyword, and so does `nothing`, so their calls do not change and cost nothing.
 
@@ -377,7 +383,6 @@ The library calls the method one time for each read of a matrix and of its locat
   - [`RobustFitRecord`](@ref)
   - [`robust_moments`](@ref)
   - [`covariance_and_location`](@ref)
-  - [`prior_mean_fit_keywords`](@ref)
 """
 function robust_fit_keywords(::Any)
     return (;)

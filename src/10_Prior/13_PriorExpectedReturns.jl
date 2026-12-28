@@ -911,50 +911,7 @@ function adopt_pinned_choice(me::PriorExpectedReturns, pinned)
 end
 # `robust_fit_keywords` documents every method.
 function robust_fit_keywords(me::PriorExpectedReturns)
-    return prior_mean_fit_keywords(me.pe)
-end
-"""
-    prior_mean_fit_keywords(pe::EmpiricalPrior) -> NamedTuple
-    prior_mean_fit_keywords(pe::Union{HighOrderPriorEstimator, BlackLittermanPrior,
-                                      EntropyPoolingPrior,
-                                      MeucciEntropyPoolingPrior}) -> NamedTuple
-    prior_mean_fit_keywords(pe) -> NamedTuple
-
-Returns the keywords that make two reads of the mean of a prior share one robust fit.
-
-An estimator that centres on a [`PriorExpectedReturns`](@ref) fits the prior for its matrix, and it fits the prior again for its location. The [`robust_fit_keywords`](@ref) of the adapter are those of this function, and not those of the prior itself. The mean of a prior can read a robust part that the location of its covariance does not read.
-
-# Algorithm
-
-The method that Julia selects is the algorithm.
-
- 1. An [`EmpiricalPrior`](@ref): the answer for `me`, or the answer for `ce` when `me` gives no keyword. Under a `horizon` the mean reads the variances of `ce` too, see [`horizon_moments`](@ref). With no `horizon`, the two reads save the second fit of `ce`.
- 2. A prior whose mean comes from the prior in `pe.pe`: the answer for `pe.pe`.
- 3. Any other prior: the answer of [`robust_fit_keywords`](@ref). A prior of your own adds a method there. A [`CrossSectionalFactorPrior`](@ref) and an [`OpinionPoolingPrior`](@ref) give no keyword. The two reads then fit a robust part of them twice. The first passes no keyword of its caller to its factor prior. The second can fit its opinions in parallel, and a [`RobustFitRecord`](@ref) takes one writer.
-
-# Arguments
-
-  - $(arg_dict[:pe])
-
-# Returns
-
-  - `kw::NamedTuple`: `(; robust_fits)`, or an empty `NamedTuple`.
-
-# Related
-
-  - [`robust_fit_keywords`](@ref)
-  - [`RobustFitRecord`](@ref)
-  - [`PriorExpectedReturns`](@ref)
-"""
-function prior_mean_fit_keywords(pe)
-    return robust_fit_keywords(pe)
-end
-function prior_mean_fit_keywords(pe::EmpiricalPrior)
-    return robust_fit_keywords(pe.me, pe.ce)
-end
-function prior_mean_fit_keywords(pe::Union{HighOrderPriorEstimator, BlackLittermanPrior,
-                                           EntropyPoolingPrior, MeucciEntropyPoolingPrior})
-    return prior_mean_fit_keywords(pe.pe)
+    return robust_fit_keywords(me.pe)
 end
 """
     mean_carry_folds(me) -> Bool

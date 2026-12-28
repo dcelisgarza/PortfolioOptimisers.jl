@@ -382,11 +382,11 @@ both through `covariance_and_location`, or through `prior_and_location` for a pr
 and in the online arm. Each of them makes one `RobustFitRecord` and passes it to the two verbs as the
 keyword `robust_fits`. A wrapper and a prior pass the keyword on, as they pass `iv`, so the record
 reaches the robust estimator at any depth. The first verb writes its fit there, and the second verb
-reads it. An estimator whose location has no robust part makes no record. A member of a prior that
+reads it. An estimator with no robust part makes no record. A member of a prior that
 folds gets none, because it reads its state. An estimator that centres on its `me`
 gets the record too when that `me` holds a robust fit, as `RobustExpectedReturns` does. A
-`PriorExpectedReturns` there makes the record from each robust part that the mean of its prior reads.
-Under a horizon that is the `ce` of an `EmpiricalPrior` too, whose variances enter the mean.
+`PriorExpectedReturns` gives the answer of its prior. An `EmpiricalPrior` makes the record when its
+`me` or its `ce` holds a robust fit, because its mean reads the variances of `ce` under a horizon.
 
 The state of an online prior follows the data form: a prior that prices no asset answers its own
 `mu`, because the fit that its `NaN` estimate stands for can raise again.

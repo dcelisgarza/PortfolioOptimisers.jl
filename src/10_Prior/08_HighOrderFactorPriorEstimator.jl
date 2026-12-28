@@ -1031,10 +1031,11 @@ function factor_residual_config(pe::HighOrderFactorPriorEstimator)
 end
 # `robust_fit_keywords` documents every method.
 function robust_fit_keywords(pe::EmpiricalPrior)
-    return robust_fit_keywords(pe.ce)
+    return robust_fit_keywords(pe.me, pe.ce)
 end
 function robust_fit_keywords(pe::Union{FactorPrior, HighOrderPriorEstimator,
-                                       HighOrderFactorPriorEstimator})
+                                       HighOrderFactorPriorEstimator, BlackLittermanPrior,
+                                       EntropyPoolingPrior, MeucciEntropyPoolingPrior})
     return robust_fit_keywords(pe.pe)
 end
 """

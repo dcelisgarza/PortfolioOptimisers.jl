@@ -339,6 +339,34 @@ end
     end
 end
 
+@testset "A prior takes one fit of the robust part that its two moments share (#3187)" begin
+    X = FL_TRAIN
+    rd = ReturnsResult(; nx = ["a", "b", "c"], X = X)
+    view = LinearConstraintEstimator(; val = "a == 0.017")
+    sets = UniverseSets(; dict = Dict("nx" => ["a", "b", "c"]))
+    both(ce) = EmpiricalPrior(; me = RobustExpectedReturns(; ce = ce), ce = ce)
+    # An entropy pooling prior folds in the buffer of `Online` alone.
+    bare(pe) = partial_fit!(pe, X)
+    online(pe) = buffered(pe, X)
+    for (make, fold) in ((both, bare), (both, online),
+                         (ce -> HighOrderPriorEstimator(; pe = both(ce)), bare),
+                         (ce -> BlackLittermanPrior(; pe = both(ce), views = view, sets = sets), bare),
+                         (ce -> EntropyPoolingPrior(; pe = both(ce), mu_views = view, sets = sets), online),
+                         (ce -> MeucciEntropyPoolingPrior(; pe = both(ce), mu_views = view, sets = sets),
+                          online))
+        ce = drifting()
+        pr, mu = FL.prior_and_location(make(ce), rd)
+        @test ce.fits[] == 1
+        # The centre of the one fit is the mean, and a prior with views is about its own mean.
+        @test mu ≈ pr.mu
+        # The read with no data.
+        ce = drifting()
+        on, mo = FL.prior_and_location(fold(make(ce)))
+        @test ce.fits[] == 1
+        @test mo ≈ mu && on.sigma ≈ pr.sigma
+    end
+end
+
 @testset "A record of robust fits (#3187)" begin
     X = FL_TRAIN
     ce = drifting()
