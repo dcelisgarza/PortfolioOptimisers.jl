@@ -348,7 +348,10 @@ moves by `2 log(net / gross)`, which a comparison of two forecasts on one portfo
 oracle gives the old level for such a portfolio.
 
 A portfolio that holds no active asset at a step has no reading there. Its two values are `NaN`,
-and the step stays scored.
+and the step stays scored. The summary, the comparison and the figures read each portfolio over
+the steps at which it has a reading, so a gap of one portfolio removes no reading of another, and
+a stated portfolio with an entry that is not finite is refused
+([#3138](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/3138)).
 
 The other options were rejected. The absolute net exposure, with the gross exposure below a
 tolerance, jumps at the tolerance: at `1e-6`, the QLIKE of one portfolio jumps by about 28. The

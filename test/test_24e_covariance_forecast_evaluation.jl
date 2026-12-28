@@ -889,6 +889,151 @@ end
               Float32
     end
 
+    @testset "Each test portfolio reads its own steps (#3138)" begin
+        # Assets 1 and 2 leave at step 60, and asset 5 is never active. So portfolio 1 has no
+        # reading at step 60, and the portfolio of asset 5 has none at all.
+        M = 60
+        sd = [0.01, 0.02, 0.01, 0.015, 0.01]
+        Xs = randn(StableRNG(3138), M, 5) .* sd'
+        W = [[0.5, -0.5, 0, 0, 0], [0, 0, 0.5, 0.5, 0], [0.25, 0.25, 0.25, 0.25, 0]]
+        never = [0.0, 0, 0, 0, 1]
+        # The evaluation of a diagonal forecast of scale `c`, with no active asset 1 and 2 at
+        # the steps `out`.
+        function evaluation(W; c = 1.0, out = (M,), steps = 1:M)
+            ss = map(steps) do t
+                v = c .* abs2.(sd)
+                v[5] = NaN
+                t in out && (v[1:2] .= NaN)
+                return covariance_forecast_step(Matrix(Diagonal(v)), Xs[t:t, :], zeros(5),
+                                                W, HorizonReturn())
+            end
+            stk(g) = reduce(vcat, [permutedims(getfield(x, g)) for x in ss])
+            return CovarianceForecastEvaluationResult(collect(steps), [t:t for t in steps],
+                                                      ones(Int, length(ss)),
+                                                      HorizonReturn(), DataSource(),
+                                                      [x.n_valid for x in ss],
+                                                      [x.mahalanobis_ratio for x in ss],
+                                                      stk(:diagonal_ratio),
+                                                      [x.qlike for x in ss],
+                                                      [x.frobenius for x in ss],
+                                                      stk(:standardised_return),
+                                                      stk(:portfolio_qlike), W, nothing,
+                                                      nothing)
+        end
+        bias = (:bias_statistic, :bias_p5, :bias_p25, :bias_p75, :bias_p95)
+        a = evaluation(W)
+        @test a.n_valid == [fill(4, M - 1); 2]
+        @test findall(isnan, a.standardised_return) == [CartesianIndex(M, 1)]
+        s = covariance_forecast_summary(a)
+        # Portfolio 1 reads 59 steps, and each of the other two reads 60.
+        b = [std(filter(!isnan, x)) for x in eachcol(a.standardised_return)]
+        q = [mean(filter(!isnan, x)) for x in eachcol(a.portfolio_qlike)]
+        @test s.bias_statistic ≈ median(b) rtol = 1e-14
+        for (f, pr) in zip(bias[2:end], (0.05, 0.25, 0.75, 0.95))
+            @test getfield(s, f) ≈ quantile(b, pr) rtol = 1e-14
+        end
+        @test s.portfolio_qlike_mean ≈ median(q) rtol = 1e-14
+        @test s.n_steps == M && s.n_portfolios == 3
+        # With no gap, each column is the reduction of the whole matrix, to the last bit.
+        g = evaluation(W; out = ())
+        sg = covariance_forecast_summary(g)
+        bg = vec(std(view(g.standardised_return, collect(1:M), :); dims = 1))
+        @test sg.bias_statistic == median(bg) && sg.bias_p95 == quantile(bg, 0.95)
+        @test sg.portfolio_qlike_mean ==
+              median(vec(mean(view(g.portfolio_qlike, collect(1:M), :); dims = 1)))
+        # A portfolio that never holds an active asset changes no reading of the others.
+        sn = covariance_forecast_summary(evaluation([W; [never]]))
+        @test sn.n_portfolios == 4
+        for f in (bias..., :portfolio_qlike_mean, :qlike_mean, :mahalanobis_mean)
+            @test getfield(sn, f) == getfield(s, f)
+        end
+        # When no portfolio has a reading, the columns of the portfolios are `NaN`, and the
+        # columns of the assets are not.
+        for w0 in (never, [never, never])
+            s0 = covariance_forecast_summary(evaluation(w0))
+            @test all(f -> isnan(getfield(s0, f)), bias)
+            @test isnan(s0.portfolio_qlike_mean)
+            @test s0.qlike_mean == s.qlike_mean
+        end
+        # A portfolio with one reading has a mean and no standard deviation.
+        two = evaluation(W[1:2]; steps = 1:2, out = (2,))
+        s1 = covariance_forecast_summary(two)
+        @test s1.bias_statistic ≈ std(two.standardised_return[:, 2]) rtol = 1e-14
+        @test s1.portfolio_qlike_mean ≈
+              median([two.portfolio_qlike[1, 1], mean(two.portfolio_qlike[:, 2])]) rtol = 1e-14
+        # An infinite diagnostic is a defect of the forecast and not a gap, so it stays in
+        # the result.
+        bad = deepcopy(a)
+        bad.standardised_return[3, 2] = Inf
+        bad.portfolio_qlike[3, 2:3] .= Inf
+        sb = covariance_forecast_summary(bad)
+        @test all(f -> isnan(getfield(sb, f)), bias)
+        @test sb.portfolio_qlike_mean == Inf
+
+        # The comparison: portfolio 1 is tested on its 59 steps, and the other losses on 60.
+        mt = OverlapMeanTest()
+        cmp = covariance_forecast_compare(a, evaluation(W; c = 1.5); mt = mt)
+        cs = covariance_forecast_compare(evaluation(W; steps = 1:(M - 1)),
+                                         evaluation(W; c = 1.5, steps = 1:(M - 1)); mt = mt)
+        full = covariance_forecast_compare(g, evaluation(W; c = 1.5, out = ()); mt = mt)
+        @test cmp.n_steps == M && cs.n_steps == M - 1
+        for f in (:mean_difference, :t_stat, :p_value, :mean_ci_lower, :mean_ci_upper)
+            @test getfield(cmp, f)[3] ≈ getfield(cs, f)[3] rtol = 1e-12
+            @test getfield(cmp, f)[4] ≈ getfield(full, f)[4] rtol = 1e-12
+        end
+        @test all(isfinite, cmp.p_value)
+        # The default test reads the gap too, and a gap of one side is enough.
+        side = covariance_forecast_compare(g, evaluation(W; c = 1.5))
+        @test all(isfinite, side.p_value)
+        @test side.mean_difference[3] ≈ cs.mean_difference[3] rtol = 1e-12
+        # An infinite loss stays a defect, and a portfolio with no reading has no test.
+        cb = covariance_forecast_compare(bad, evaluation(W; c = 1.5); mt = mt)
+        @test isinf(cb.mean_difference[4]) && isnan(cb.p_value[4])
+        @test isfinite(cb.p_value[3])
+        c0 = covariance_forecast_compare(evaluation([W; [never]]),
+                                         evaluation([W; [never]]; c = 1.5); mt = mt)
+        @test isnan(c0.mean_difference[6]) && isnan(c0.p_value[6])
+        @test c0.p_value[1:5] == cmp.p_value
+
+        # The mask and the selection.
+        @test po.portfolio_scored_steps([0, 2, 2, 1], [0.1, NaN, Inf, 0.3]) ==
+              [false, false, true, true]
+        @test po.portfolio_readings([1.0, NaN, 3.0], [2, 1, 5], 2) == [1.0, 3.0]
+        @test isequal(po.portfolio_readings([1.0, NaN], [5, 5], 2), [1.0, NaN])
+        @test isequal(po.portfolio_readings(Float32[NaN, NaN], [0, 1], 2),
+                      Float32[NaN, NaN])
+    end
+
+    @testset "A test portfolio with an entry that is not finite is refused (#3138)" begin
+        S2 = [1e-4 0.0; 0.0 4e-4]
+        gone = [1e-4 0.0; 0.0 NaN]
+        none = fill(NaN, 2, 2)
+        Z2 = [0.01 -0.02; -0.01 0.03]
+        # Asset 2 is active, it is not active, and no asset is active.
+        # The message names the portfolio and its first bad asset.
+        for S in (S2, gone, none),
+            (wb, name) in
+            (([1.0, NaN], "`w`"), ([1.0, Inf], "`w`"), ([[0.5, 0.5], [1.0, NaN]], "`w[2]`"),
+             ([[1.0, NaN], [0.5, 0.5]], "`w[1]`"))
+
+            e = @test_throws po.IsNonFiniteError covariance_forecast_step(S, Z2, zeros(2),
+                                                                          wb,
+                                                                          HorizonReturn())
+            @test occursin("the test portfolio $name must be finite", e.value.msg)
+            @test occursin("the weight of asset 2 is not", e.value.msg)
+        end
+        # A portfolio of the wrong width is named the same way.
+        for (wb, name) in (([1.0], "`w`"), ([[0.5, 0.5], [1.0]], "`w[2]`"))
+            e = @test_throws DimensionMismatch covariance_forecast_step(S2, Z2, zeros(2),
+                                                                        wb, HorizonReturn())
+            @test occursin("the test portfolio $name has 1 weights", e.value.msg)
+        end
+        wn = [fill(1 / N, N - 1); NaN]
+        @test_throws po.IsNonFiniteError cfe(Covariance(), rd, batch_cv; w = wn)
+        r = cfe(Covariance(), rd, batch_cv; store_forecasts = true)
+        @test_throws po.IsNonFiniteError covariance_forecast_portfolio(r, rd, wn)
+    end
+
     @testset "The step weighting: the plain mean is one keyword away (#1513)" begin
         # A listing and a delisting move N_t, and a calendar walk-forward moves h_t, so the
         # two rules differ on both ratios.

@@ -4266,7 +4266,7 @@ Each series is the statistic of [`covariance_forecast_summary`](@ref), taken ove
 
 The default window spans a fixed number of steps, which is a fixed stretch of the walk-forward, so the figure reads two evaluations on one walk-forward over the same steps at each point. `scored_steps = true` makes the window hold the last ``W`` scored steps instead, so it stretches over a step with no active asset, and that step draws no point. `whole_windows = true` starts each series at its first whole window in place of the first step. Each window rule gives a moving average, and the figure prefers neither. With `step_weighting = EqualStepWeighting()` and both keywords `true`, each series is the plain rolling mean of the scored steps, drawn from its first whole window.
 
-An evaluation with one test portfolio draws the bias statistic of that portfolio. An evaluation with several draws the median over the portfolios, with a band from the fifth to the ninety-fifth percentile, which are the percentiles the summary gives.
+An evaluation with one test portfolio draws the bias statistic of that portfolio. An evaluation with several draws the median over the portfolios, with a band from the fifth to the ninety-fifth percentile, which are the percentiles the summary gives. A test portfolio adds nothing at a step where it holds no active asset. A point reads the portfolios that have a reading in its window.
 
 The vector method is the comparison. It draws each diagnostic of each evaluation on the dates of that evaluation. The label of a series is the name of its evaluation when the figure draws one diagnostic, and the name and the diagnostic otherwise.
 
@@ -4344,7 +4344,7 @@ Plot the rolling mean of the QLIKE loss of the variance of the test portfolios o
 
 Each series is the mean portfolio QLIKE of [`covariance_forecast_summary`](@ref), taken over the last ``W`` steps of the walk-forward in place of all of them. So a window as wide as the run ends at the value of the summary. A step with no active asset adds nothing to a window. Under the defaults, the first ``W - 1`` points and a window with no scored step are `NaN`, and the figure leaves them blank. `scored_steps` and `whole_windows` set the window and the first point, as in [`plot_covariance_calibration`](@ref). Lower is better. The level of one loss has no fixed reference value. Only the difference between the losses of two forecasts shows which is better, so the figure draws no reference line. The package extension `PortfolioOptimisersPlotsExt` implements the methods, and it loads after `using StatsPlots`.
 
-An evaluation with one test portfolio draws the loss of that portfolio. An evaluation with several draws the median over the portfolios, with a band from the fifth to the ninety-fifth percentile.
+An evaluation with one test portfolio draws the loss of that portfolio. An evaluation with several draws the median over the portfolios, with a band from the fifth to the ninety-fifth percentile. A test portfolio adds nothing at a step where it holds no active asset. A point reads the portfolios that have a reading in its window.
 
 The vector method is the comparison. It draws one series per evaluation, on the dates of that evaluation, labelled by its name.
 

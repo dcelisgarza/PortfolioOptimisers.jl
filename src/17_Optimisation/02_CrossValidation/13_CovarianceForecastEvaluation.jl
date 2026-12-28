@@ -1023,7 +1023,8 @@ function unscored_forecast_step(sigma::MatNum, Z::MatNum, c::VecNum,
 end
 """
     resolve_forecast_weights(w::Nothing, a::VecInt, sa::MatNum, N::Integer)
-    resolve_forecast_weights(w::VecNum, a::VecInt, sa::MatNum, N::Integer)
+    resolve_forecast_weights(w::VecNum, a::VecInt, sa::MatNum, N::Integer,
+                             k::Option{<:Integer} = nothing)
     resolve_forecast_weights(w::VecVecNum, a::VecInt, sa::MatNum, N::Integer)
 
 Resolve the test portfolios of a step over its active subset.
@@ -1036,10 +1037,12 @@ Resolve the test portfolios of a step over its active subset.
   - `a`: The active subset.
   - `sa`: The forecast on the active subset.
   - `N`: The width of the universe.
+  - `k`: The position of the portfolio in a vector of portfolios, or `nothing` for a portfolio that stands alone. Only the error messages read it.
 
 # Validation
 
-  - Every portfolio has `N` entries. A `DimensionMismatch` is thrown otherwise.
+  - Every portfolio has `N` entries. A `DimensionMismatch` that names the portfolio is thrown otherwise.
+  - Every entry of a portfolio is finite, also at an asset that is not active. An [`IsNonFiniteError`](@ref) that names the portfolio and its first bad asset is thrown otherwise. A `NaN` diagnostic at a scored step then means that the portfolio holds no active asset.
 
 # Returns
 
@@ -1053,14 +1056,19 @@ function resolve_forecast_weights(::Nothing, ::VecInt, sa::MatNum, ::Integer)
     iv = inv.(sqrt.(LinearAlgebra.diag(sa)))
     return [iv ./ sum(iv)]
 end
-function resolve_forecast_weights(w::VecNum, a::VecInt, ::MatNum, N::Integer)
+function resolve_forecast_weights(w::VecNum, a::VecInt, ::MatNum, N::Integer,
+                                  k::Option{<:Integer} = nothing)
+    # A message is built on a failure alone, so the name of the portfolio costs a valid one
+    # nothing.
     @argcheck(length(w) == N,
-              DimensionMismatch("the test portfolio has $(length(w)) weights and the universe $(N) assets; a portfolio is given on the full universe and cut to the active subset per step."))
+              DimensionMismatch("the test portfolio `$(isnothing(k) ? "w" : "w[$k]")` has $(length(w)) weights and the universe $(N) assets; a portfolio is given on the full universe and cut to the active subset per step."))
+    @argcheck(all(isfinite, w),
+              IsNonFiniteError("every weight of the test portfolio `$(isnothing(k) ? "w" : "w[$k]")` must be finite, and the weight of asset $(findfirst(!isfinite, w)) is not. Give a weight of zero to an asset that the portfolio does not hold."))
     wa = w[a]
     return [wa ./ sum(abs, wa)]
 end
 function resolve_forecast_weights(w::VecVecNum, a::VecInt, sa::MatNum, N::Integer)
-    return [only(resolve_forecast_weights(wk, a, sa, N)) for wk in w]
+    return [only(resolve_forecast_weights(w[k], a, sa, N, k)) for k in eachindex(w)]
 end
 """
     partial_fit!(ce::AbstractCovarianceEstimator, rd::ReturnsResult)

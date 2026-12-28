@@ -4,11 +4,12 @@
 # Each figure is the rolling form of `covariance_forecast_summary`. Point t reads the scored
 # steps of its window, with the weights that the summary gives them. So a window as wide as
 # the run ends at the value of the summary. A step with no active asset adds nothing to a
-# window. A window with no scored step is `NaN`, and the figure leaves it blank. The library
-# gives the per-step statistics and their weights through `target_dof`, `target_step_dof`,
-# `covariance_step_weights`, `covariance_diagonal_mean` and `covariance_exceedance`. This
-# file computes only the windows, the mean or the standard deviation of each window, and the
-# band.
+# window, and a step at which a test portfolio holds no active asset adds nothing to the series
+# of that portfolio. A window with no scored step is `NaN`, and the figure leaves it blank.
+# The library gives the per-step statistics and their weights through `target_dof`,
+# `target_step_dof`, `covariance_step_weights`, `covariance_diagonal_mean`,
+# `covariance_exceedance` and `portfolio_scored_steps`. This file computes only the windows,
+# the mean or the standard deviation of each window, and the band.
 """
     COVARIANCE_CALIBRATION_LABELS
 
@@ -336,13 +337,13 @@ end
 
 Return the weighted mean of a per-step statistic over the scored steps of one window.
 
-The mean skips each step of `r` that has no active asset. A window with no scored step has a total weight of zero, and its mean is `nan`. This is the mean that the `# Mathematical definition` of [`plot_covariance_calibration`](@ref) states. Under the weights of the summary, a window as wide as the run gives the mean of [`covariance_forecast_summary`](@ref).
+The mean skips each step of `r` that `scored` leaves out. A window with no scored step has a total weight of zero, and its mean is `nan`. This is the mean that the `# Mathematical definition` of [`plot_covariance_calibration`](@ref) states. Under the weights of the summary, a window as wide as the run gives the mean of [`covariance_forecast_summary`](@ref).
 
 # Arguments
 
   - `v`: The statistic, one entry per step.
   - `omega`: The weight of each step, or `nothing` for the weight one, as `covariance_step_weight` reads it.
-  - `scored`: Whether each step has at least one active asset.
+  - `scored`: Whether each step counts. For a statistic of the assets, a step counts when it has at least one active asset. For the column of a test portfolio, it counts when the portfolio has a reading.
   - `r`: The range of steps of the window.
   - `nan`: The `NaN` of the element type of the series.
 
@@ -382,7 +383,7 @@ The bias statistic of [`plot_covariance_calibration`](@ref) is this deviation of
 # Arguments
 
   - `v`: The statistic, one entry per step.
-  - `scored`: Whether each step has at least one active asset.
+  - `scored`: Whether each step counts. For a statistic of the assets, a step counts when it has at least one active asset. For the column of a test portfolio, it counts when the portfolio has a reading.
   - `r`: The range of steps of the window.
   - `nan`: The `NaN` of the element type of the series.
 
@@ -453,7 +454,7 @@ Each point is the `covariance_window_mean` of its window, and a point with no wi
 
   - `v`: The statistic, one entry per step.
   - `omega`: The weight of each step, or `nothing` for the weight one.
-  - `scored`: Whether each step has at least one active asset.
+  - `scored`: Whether each step counts. For a statistic of the assets, a step counts when it has at least one active asset. For the column of a test portfolio, it counts when the portfolio has a reading.
   - `wins`: The windows, from `covariance_windows`.
 
 # Returns
@@ -481,7 +482,7 @@ Each point is the `covariance_window_std` of its window, and a point with no win
 # Arguments
 
   - `v`: The statistic, one entry per step.
-  - `scored`: Whether each step has at least one active asset.
+  - `scored`: Whether each step counts. For a statistic of the assets, a step counts when it has at least one active asset. For the column of a test portfolio, it counts when the portfolio has a reading.
   - `wins`: The windows, from `covariance_windows`.
 
 # Returns
@@ -498,16 +499,22 @@ function covariance_rolling_std(v::VecNum, scored::AbstractVector{Bool},
     return covariance_rolling((r, nan) -> covariance_window_std(v, scored, r, nan), v, wins)
 end
 """
-    covariance_portfolio_line(f, V::MatNum)
+    covariance_portfolio_line(f, n_valid::AbstractVector{<:Integer}, V::MatNum,
+                              wins::AbstractVector{<:Pair}, least::Integer)
 
 Reduce the rolling series of each test portfolio to the line and the band of a figure.
 
-`f` maps the column of one test portfolio to its rolling series. One test portfolio gives its own series and no band. Several give their median at each point, with a band from the fifth to the ninety-fifth percentile over the portfolios. These are the statistics that [`covariance_forecast_summary`](@ref) gives over its portfolios. [`summary_quantile`](@ref) takes the percentiles, so a point where one portfolio is `NaN` has a `NaN` median and `NaN` band edges.
+`f` maps the column of one test portfolio to its rolling series. It reads the steps that [`portfolio_scored_steps`](@ref) gives for the portfolio. One test portfolio gives its own series and no band. Several give their median at each point, with a band from the fifth to the ninety-fifth percentile over the portfolios. These are the statistics that [`covariance_forecast_summary`](@ref) gives over its portfolios.
+
+Each point reads the portfolios with at least `least` steps in its window, through [`portfolio_readings`](@ref). A portfolio with a gap then leaves the median and the band of the others. A point where no portfolio has enough steps is `NaN`.
 
 # Arguments
 
-  - `f`: The rolling series of one column.
+  - `f`: The rolling series of one column, called as `f(v, k)` with the column `v` and its mask of steps `k`.
+  - `n_valid`: The number of active assets at each step.
   - `V`: The per-step statistic of each test portfolio, one row per step and one column per portfolio.
+  - `wins`: The windows, from `covariance_windows`.
+  - `least`: The number of steps that a point of one series needs, `2` for a standard deviation and `1` for a mean.
 
 # Returns
 
@@ -517,17 +524,30 @@ Reduce the rolling series of each test portfolio to the line and the band of a f
 # Related
 
   - [`covariance_forecast_summary`](@ref)
+  - [`portfolio_scored_steps`](@ref)
+  - [`portfolio_readings`](@ref)
   - `covariance_calibration_line`
   - `covariance_qlike_line`
 """
-function covariance_portfolio_line(f, V::MatNum)
-    R = stack(f(view(V, :, k)) for k in axes(V, 2))
+function covariance_portfolio_line(f, n_valid::AbstractVector{<:Integer}, V::MatNum,
+                                   wins::AbstractVector{<:Pair}, least::Integer)
+    ks = [PortfolioOptimisers.portfolio_scored_steps(n_valid, view(V, :, j))
+          for j in axes(V, 2)]
+    R = stack(f(view(V, :, j), ks[j]) for j in axes(V, 2))
     if isone(size(R, 2))
         return R[:, 1], nothing
     end
-    med = [Statistics.median(view(R, t, :)) for t in axes(R, 1)]
-    lo = [PortfolioOptimisers.summary_quantile(view(R, t, :), 0.05) for t in axes(R, 1)]
-    hi = [PortfolioOptimisers.summary_quantile(view(R, t, :), 0.95) for t in axes(R, 1)]
+    med = fill(eltype(R)(NaN), size(R, 1))
+    lo = copy(med)
+    hi = copy(med)
+    # The number of steps that each portfolio reads in each window, windows × portfolios.
+    N = stack([count(view(k, r)) for (_, r) in wins] for k in ks)
+    for (i, (t, _)) in enumerate(wins)
+        x = PortfolioOptimisers.portfolio_readings(view(R, t, :), view(N, i, :), least)
+        med[t] = Statistics.median(x)
+        lo[t] = PortfolioOptimisers.summary_quantile(x, 0.05)
+        hi[t] = PortfolioOptimisers.summary_quantile(x, 0.95)
+    end
     return med, (lo, hi)
 end
 """
@@ -571,8 +591,8 @@ function covariance_calibration_line(cfer::PortfolioOptimisers.CovarianceForecas
         covariance_rolling_mean(PortfolioOptimisers.covariance_diagonal_mean(cfer), omega,
                                 scored, wins), nothing
     else
-        covariance_portfolio_line(v -> covariance_rolling_std(v, scored, wins),
-                                  cfer.standardised_return)
+        covariance_portfolio_line((v, k) -> covariance_rolling_std(v, k, wins),
+                                  cfer.n_valid, cfer.standardised_return, wins, 2)
     end
 end
 """
@@ -581,7 +601,7 @@ end
 
 Return the rolling mean of the portfolio QLIKE loss of an evaluation, with its band.
 
-The mean weights each scored step by one. `covariance_portfolio_line` reduces the series of the test portfolios to one line and its band.
+The mean weights each step by one, and a portfolio reads the steps at which it holds an active asset. `covariance_portfolio_line` reduces the series of the test portfolios to one line and its band.
 
 # Arguments
 
@@ -601,9 +621,8 @@ The mean weights each scored step by one. `covariance_portfolio_line` reduces th
 """
 function covariance_qlike_line(cfer::PortfolioOptimisers.CovarianceForecastEvaluationResult,
                                wins::AbstractVector{<:Pair})
-    scored = cfer.n_valid .> 0
-    return covariance_portfolio_line(v -> covariance_rolling_mean(v, nothing, scored, wins),
-                                     cfer.portfolio_qlike)
+    return covariance_portfolio_line((v, k) -> covariance_rolling_mean(v, nothing, k, wins),
+                                     cfer.n_valid, cfer.portfolio_qlike, wins, 1)
 end
 """
     covariance_exceedance_line(cfer::CovarianceForecastEvaluationResult, q::Real,
