@@ -598,6 +598,14 @@ end
     @test isapprox(number_effective_trials(matched, [a b]; constant = none), 2.4835167;
                    atol = 1e-3)
     @test number_effective_trials(matched, [a a]; constant = none) === 1.0
+    # Three trials on one line, `x`, `x + d` and `x - d`. The centred matrix has one positive
+    # eigenvalue, of about `1e-20`, so the count is one. The difference is above the round-off of
+    # the returns, and the eigenvalue is below the one of the correlations.
+    x = 0.01 .* randn(StableRNG(3), 500)
+    d = [isodd(t) ? 1e-12 : -1e-12 for t in 1:500]
+    L, v = PortfolioOptimisers.trial_null_loadings([x x .+ d x .- d])
+    @test !PortfolioOptimisers.trials_are_equal(L, v, PriceRatioRoundOff())
+    @test number_effective_trials(CentredGalweyTrials(), [x x .+ d x .- d]) === 1.0
     # A trial whose spread is near its round-off does not make the others equal, in any order.
     # One return above the limit of the rule keeps it, where both of the others are high.
     c = returns_from_prices(0.001 .* randn(StableRNG(2), 60))

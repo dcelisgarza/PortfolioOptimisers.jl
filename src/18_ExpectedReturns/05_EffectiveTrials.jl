@@ -914,7 +914,9 @@ function deflated_sharpe_ratio(x::VecNum_MatNum, R::MatNum; rf::Number = 0,
                                constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
     @argcheck(!any(isinf, R), IsNonFiniteError("R must not hold an infinite entry"))
     @argcheck(isfinite(rf), IsNonFiniteError("rf must be finite, got $rf"))
-    srs = [sharpe_ratio_moments(r, rf; constant = constant)[2] for r in eachcol(R)]
+    # The square root of the variance and the risk-free rate widen the type of the returns.
+    Tf = promote_type(typeof(sqrt(one(eltype(R)))), typeof(rf))
+    srs = Tf[sharpe_ratio_moments(r, rf; constant = constant)[2] for r in eachcol(R)]
     n = number_effective_trials(ntrials, R; constant = constant)
     return deflated_sharpe_ratio(x, srs; rf = rf, ntrials = n, constant = constant)
 end
