@@ -37,8 +37,9 @@ function PortfolioOptimisers.plot_portfolio_cumulative_returns(w::VecNum_VecVecN
                                                                                            1),
                                                                compound::Bool = false,
                                                                strict::Bool = false,
+                                                               nx::Option{<:Union{VecStr,
+                                                                                  VecInt}} = nothing,
                                                                kwargs...)
-    nx = nothing
     if isa(pr, ReturnsResult)
         ts = isnothing(pr.ts) ? (1:size(pr.X, 1)) : pr.ts
         nx = pr.nx
@@ -53,18 +54,24 @@ function PortfolioOptimisers.plot_portfolio_cumulative_returns(res::Optimisation
                                                                fees::Option{<:Fees} = nothing,
                                                                compound::Bool = false,
                                                                kwargs...)
-    _, w, pr, fees = result_investable_view(res, pr, fees)
+    imsk, w, pr, fees = result_investable_view(res, pr, fees)
     return PortfolioOptimisers.plot_portfolio_cumulative_returns(w, pr, fees;
                                                                  compound = compound,
+                                                                 nx = result_axis_names(imsk,
+                                                                                        pr,
+                                                                                        nothing),
                                                                  kwargs...)
 end
 function PortfolioOptimisers.plot_portfolio_cumulative_returns(res::OptimisationResult;
                                                                fees::Option{<:Fees} = nothing,
                                                                compound::Bool = false,
                                                                kwargs...)
-    _, w, pr, fees = result_investable_view(res, nothing, fees)
+    imsk, w, pr, fees = result_investable_view(res, nothing, fees)
     return PortfolioOptimisers.plot_portfolio_cumulative_returns(w, pr, fees;
                                                                  compound = compound,
+                                                                 nx = result_axis_names(imsk,
+                                                                                        pr,
+                                                                                        nothing),
                                                                  kwargs...)
 end
 function PortfolioOptimisers.plot_portfolio_cumulative_returns(pred::Union{PredictionResult,

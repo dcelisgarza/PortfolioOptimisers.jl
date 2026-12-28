@@ -585,7 +585,7 @@ When `pe.tau` is `nothing`, the blending parameter is `1/T`, where `T` is the sm
 
 # Algorithm
 
- 1. Set each [`TimeDependent`](@ref) schedule that a fold loop did not resolve to its value outside every fold loop, with [`reset_time_dependent_fit`](@ref). Inside a fold, that function refuses such a schedule. Then orient `X` and `F` with [`dims_oriented`](@ref), to `observations × assets` and `observations × factors`.
+ 1. Set each [`TimeDependent`](@ref) schedule that a fold loop did not resolve to its value outside every fold loop, with [`reset_time_dependent_fit`](@ref). Inside a fold, that function refuses such a schedule. Then orient `X` and `F` with [`dims_oriented`](@ref), to `observations × assets` and `observations × factors`. Orient the keywords with [`dims_oriented_keywords`](@ref).
  2. When `pe.a_views` resolves names, check that the declared asset axis has the same length as the width of `X`.
  3. When `pe.f_views` resolves names, check the declared factor axis against the width of `F` with [`factor_universe`](@ref). Only the views that resolve names against an axis check that axis, and a pair of precomputed [`BlackLittermanViews`](@ref) needs no `sets`.
  4. Fit `pe.a_pe` on `X`. The result is `a_prior`. When `a_prior` prices no asset, see [`prices_no_asset`](@ref), no view applies. Return `a_prior` through [`forward_prior`](@ref) with `chol = nothing`, the `NaN` estimate of the asset prior.
@@ -620,6 +620,7 @@ function prior(pe::AugmentedBlackLittermanPrior, X::MatNum, F::MatNum,
                cache_reg::Bool = false, kwargs...)
     pe = reset_time_dependent_fit(pe)
     X, F = dims_oriented(dims, X, F)
+    kwargs = dims_oriented_keywords(dims; kwargs...)
     # Each axis is checked only by the views that resolve names against it. A
     # `BlackLittermanViews` result carries its own `P` and never touches `sets`, so demanding a
     # universe for it would reject the legitimate precomputed-views configuration — which, with

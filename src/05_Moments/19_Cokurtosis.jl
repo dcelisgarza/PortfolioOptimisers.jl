@@ -478,6 +478,7 @@ function cokurtosis(kte::Cokurtosis{<:Any, <:Any, <:FullMoment, <:Any, Nothing},
                     dims::Int = 1, mean = nothing,
                     active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
     X = dims_oriented(dims, X)
+    mean, kwargs = dims_oriented_mean(dims, mean), dims_oriented_keywords(dims; kwargs...)
     assert_finite_sample(X, dims_oriented(dims, active_mask))
     w = fit_observation_weights(kte.w, X; dims = 1, kwargs...)
     mu = weighted_centre(X, kte.me, kte.w; dims = 1, mean = mean, kwargs...)
@@ -488,6 +489,7 @@ function cokurtosis(kte::Cokurtosis{<:Any, <:Any, <:SemiMoment, <:Any, Nothing},
                     dims::Int = 1, mean = nothing,
                     active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
     X = dims_oriented(dims, X)
+    mean, kwargs = dims_oriented_mean(dims, mean), dims_oriented_keywords(dims; kwargs...)
     assert_finite_sample(X, dims_oriented(dims, active_mask))
     w = fit_observation_weights(kte.w, X; dims = 1, kwargs...)
     mu = weighted_centre(X, kte.me, kte.w; dims = 1, mean = mean, kwargs...)

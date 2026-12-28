@@ -171,7 +171,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Brings the standardised idiosyncratic returns of the carry fold of a Cross-Sectional Factor Prior up to its fitted observations.
 
-The standardised return of an observation reads the residual, the variance and the active mask of that observation alone, and the fill reads the other assets of the same observation. A step that fits the new observations alone changes no past residual and no past variance, so the state keeps its rows and appends the rows of the new observations. A step that fits every observation again can change every row, so it makes every row again. The call with no data then reads the rows as they are, and its cost does not grow with the history. The residuals of the step take the Leverage-One Mask of the prior through [`leverage_one_residuals`](@ref) before the standardisation, as the batch fit does, so the carry fold equals the batch fit.
+The standardised return of an observation reads the residual, the variance and the active mask of that observation alone, and the fill reads at most the other assets of the same observation. A step that fits the new observations alone changes no past residual and no past variance, so the state keeps its rows and appends the rows of the new observations. A step that fits every observation again can change every row, so it makes every row again. The call with no data then reads the rows as they are, and its cost does not grow with the history. The residuals of the step take the Leverage-One Mask of the prior through [`leverage_one_residuals`](@ref) before the standardisation, and the fill takes the rule `residual_fill` of the prior, as in the batch fit, so the carry fold equals the batch fit.
 
 Under a threshold `t` above zero, the idiosyncratic correlation reads the rows with no fill, and [`cross_sectional_carry_correlation`](@ref) brings them up. A `ce` that folds, as [`supports_partial_fit`](@ref) answers, folds the rows of the step with [`partial_fit!`](@ref), under the rule of [`cross_sectional_correlation_rows`](@ref) for the gaps. So the state keeps the folded `ce` and no row with no fill, and the call with no data reads the correlation from the state of `ce`. A step that fits every observation again folds every row into the `ce` of the prior again. A `ce` that does not fold makes the state keep the rows with no fill, and the call with no data estimates the correlation over them again.
 
@@ -211,7 +211,9 @@ function cross_sectional_carry_standardised(pe::CrossSectionalFactorPrior,
     # A step that fits every observation again makes every row again, and folds them into
     # the `ce` of the prior.
     S0, Sc0, ce0 = iszero(k) ? (nothing, nothing, nothing) : (st.S, st.Sc, st.ce)
-    S = cross_sectional_fold_append(S0, cross_sectional_standardised_residuals(E, V, A))
+    S = cross_sectional_fold_append(S0,
+                                    cross_sectional_standardised_residuals(E, V, A,
+                                                                           pe.residual_fill))
     return cross_sectional_carry_with(st,
                                       (; S = S,
                                        cross_sectional_carry_correlation(pe, Sc0, ce0, E, V,
@@ -281,7 +283,7 @@ function cross_sectional_carry_correlation(pe::CrossSectionalFactorPrior, Sc0, c
     if iszero(pe.t)
         return (; Sc = nothing, ce = nothing)
     end
-    Sc = cross_sectional_standardised_residuals(E, V, A; filled = false)
+    Sc = cross_sectional_standardised_residuals(E, V, A, nothing)
     # A scatter that needs general position reads the assets of every fitted observation,
     # which no step knows, so it keeps its rows (#2655).
     if !folds_correlation_rows(pe.ce)
@@ -741,7 +743,7 @@ Where:
   - `pdm`: Positive definite matrix estimator, or `nothing`.
   - `scomp`: Scatter Completion, a member of [`AbstractScatterCompletion`](@ref). It reads only `S`, so it does nothing when `S` is `nothing`.
   - `mincore`: Core Bound, which [`cross_sectional_scatter_assets`](@ref) reads. It reads only `S`, so it does nothing when `S` is `nothing`.
-  - `S`: Standardised idiosyncratic returns with no fill, `observations × assets`, from [`cross_sectional_standardised_residuals`](@ref) with `filled = false`, or `nothing` when `ce` carries their fold.
+  - `S`: Standardised idiosyncratic returns with no fill, `observations × assets`, from [`cross_sectional_standardised_residuals`](@ref) with no rule, or `nothing` when `ce` carries their fold.
   - `ev`: The latest idiosyncratic variances, one per asset.
   - `amsk`: The active mask, `observations × assets`. Only a `ce` with a non-finite [`gap_fill_value`](@ref) reads it.
 
