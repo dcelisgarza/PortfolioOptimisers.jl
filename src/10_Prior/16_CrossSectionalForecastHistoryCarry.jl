@@ -1183,7 +1183,7 @@ function assert_idiosyncratic_slot(ce::StatsBase.CovarianceEstimator)::Nothing
     # The prior reads the labels of the outer `BlockDiagonalCovariance`, and fits the inner
     # estimator with no panel.
     @argcheck(!reads_panel_fields(cross_sectional_scatter_estimator(ce)),
-              ArgumentError("the `ce` of a `CrossSectionalFactorPrior` reads a Panel Field inside a $(nameof(typeof(ce))), and the prior gives the labels of a panel to a `BlockDiagonalCovariance` alone. Make the `BlockDiagonalCovariance` with the field `group` the `ce` of the prior, and put the other estimator inside it."))
+              ArgumentError("the `ce` of a `CrossSectionalFactorPrior` reads a Panel Field inside a $(nameof(typeof(ce))), and the prior fits that estimator over its idiosyncratic returns with no panel. For the correlations inside the groups of a Panel Field, make the `BlockDiagonalCovariance` with the field `group` the `ce` of the prior, and put the other estimator inside it."))
     return nothing
 end
 """
