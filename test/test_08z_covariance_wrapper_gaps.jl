@@ -46,7 +46,10 @@ processed(ce) = PortfolioOptimisersCovariance(; ce = ce)
 lasso(ce) = GraphicalLassoCovariance(; ce = ce)
 fulllasso(ce) = GraphicalLassoCovariance(; ce = ce, penalty = FullMatrixPenalty())
 thresholded(ce) = ThresholdedCovariance(; ce = ce, t = 0.1)
-blocks(ce) = BlockDiagonalCovariance(; ce = ce, weak = nothing)
+function blocks(ce)
+    return BlockDiagonalCovariance(; ce = ce, links = CorrelationLinks(; t = 0.25),
+                                   weak = nothing)
+end
 
 const EW = ExpWeightedCovariance(; min_obs = 5)
 const PRE = ExpWeightedCovariance(; min_obs = 5, centring = PreCentred())
@@ -391,6 +394,9 @@ end
     for wrap in (thresholded, blocks), verb in (cov, cor)
         @test same(verb(wrap(DeafCov()), turned(X), PNL; dims = 2), verb(wrap(PLAIN), X))
     end
+    bl = covariance_blocks(blocks(PLAIN), X)
+    @test bl == [1, 1, 2, 2]
+    @test covariance_blocks(blocks(DeafCov()), turned(X), PNL; dims = 2) == bl
     @test size(cov(ce, turned(X_IN), PNL; dims = 2)) == (N, N)
 end
 
