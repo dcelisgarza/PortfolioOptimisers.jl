@@ -292,7 +292,7 @@ An estimator of your own that centres on the sample mean needs no method. A subt
 
 Each method returns one entry for each asset, and `NaN` for an asset with no location. The evaluation does not score such an asset.
 
-The library passes to each method the keywords that it passes to `cov` in the same form. They can be `dims`, `iv`, `ivpa`, `active_mask`, `strict`, and the `robust_fits` of [`robust_fit_keywords`](@ref). A method takes `kwargs...` and ignores the keywords that it does not read. It states `X::PortfolioOptimisers.MatNum`, because a wider type makes the call ambiguous with the default. The method of a wrapper passes `kwargs...` to the estimator that the wrapper holds.
+The library passes to each method the keywords that it passes to `cov` in the same form. They can be `dims`, `iv`, `ivpa`, `active_mask`, `estimation_mask`, and the `robust_fits` of [`robust_fit_keywords`](@ref). A method takes `kwargs...` and ignores the keywords that it does not read. It states `X::PortfolioOptimisers.MatNum`, because a wider type makes the call ambiguous with the default. The method of a wrapper passes `kwargs...` to the estimator that the wrapper holds.
 
 A `StatsBase.CovarianceEstimator` that is not an [`AbstractCovarianceEstimator`](@ref) is read as a [`GeneralCovariance`](@ref). The library calls no method of this function for it, and its location is the sample mean.
 
