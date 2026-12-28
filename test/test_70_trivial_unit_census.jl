@@ -374,7 +374,7 @@ end
                                                # src/01_Base (#2088).
                                                :observed_weights => "a per-form method sends a `DynamicAbstractWeights` to `get_observation_weights`, a shared public verb (rule 3, #2088)",
                                                :online_state_seed => "each form seeds a buffer through the constructor of its state type, `SampleBufferState`, `ReturnsBufferState` or `PipelineBufferState` (rule 3, #2088)",
-                                               :seed_window_path => "its vector method walks the elements through `element_path`, which four walks share (rule 3, #2088)",
+                                               :seed_window_path => "its vector method walks the elements through `element_path`, which four walks share, and its method of a schedule calls `schedule_wrapper_path`, which three walks share (rule 3, #2088, #3164)",
                                                :online_entry_state => "its vector method walks the elements through `element_path`, which four walks share (rule 3, #2088)",
                                                :count_or_fraction => "its `Integer` method calls the constructor of `CountOf` (rule 3, #2088)",
                                                :cardinality_cap => "one method for each form of a cap: its method on a real number that is not an `Integer` calls `count_or_fraction`, which the constructor of each field of a part of a set shares (rule 3, #2305)",
@@ -494,6 +494,8 @@ end
                                                :fold_evaluation => "one method for each scheme: each builds the record `FoldEvaluation`, the constructor of a type (rule 3, #2103)",
                                                :reader_coverage_flags => "one method for each form of a reader of a split: any reader calls `coverage_flags`, which 7 functions share, an optimiser calls `optimiser_coverage_flags`, which 4 functions share, and a vector of candidates intersects their flags (rule 3, #2503)",
                                                :scorer_ranking => "one method for each form of the return of a member under `s_sca = EachValue()`: a value vector is checked and scaled, an index keeps one candidate whatever `n_best` is, and any other form meets the refusal. Its callee `finite_candidate_order` is the verb of the order, which 2 functions share (rule 3, #2001)",
+                                               # src/16_RiskMeasures (#2903).
+                                               :assert_quantile_level => "one method for each formulation of the Value-at-Risk: the empirical quantile calls `assert_closed_unit_interval`, a formulation with no method of its own calls `assert_unit_interval`, and many constructors share both callees (rule 3, #2903)",
                                                # src/19_FactorAttribution (#2105).
                                                :attribution_idiosyncratic_covariance => "4 functions share its callee `assert_attribution_field`, the check of a field of the block (rule 3, #2105)",
                                                :attribution_lag => "3 functions share its callee `cs_regression_lag`: the exposure IC and the regression diagnostics read it too (rule 3, #2105)",
