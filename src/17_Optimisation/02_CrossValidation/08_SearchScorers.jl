@@ -297,8 +297,8 @@ A ranking is the pair `(rank_idx, rank_scores)`. The types of `r_sca`, `s_sca`, 
  3. For one matrix, get the return `vals` of the scorer, and the columns and the view `X` that it received, through [`scorer_return`](@ref). Under [`PerCandidate`](@ref), take the view of each matrix at `cols`, and call [`candidate_values`](@ref) on them, giving `vals`.
  4. If `vals` is a vector: check it through [`assert_candidate_scores`](@ref), and leave out the positions of `vals` that hold `NaN`, which belong to candidates with an infinite score. Then take the first `n_best` of the other positions, or all of them when they are fewer, in the descending order of `vals`. The partial sort breaks a tie by the position, which gives the order of a stable sort. Return the columns of `cols` at those positions and their values.
  5. If `vals` is an integer, the index of one winner: refuse `n_best > 1`. Return its column of the grid, through the columns that the scorer received, and `nothing`.
- 6. If `vals` is `nothing`, the scorer gives an index and each candidate holds both `Inf` and `-Inf`: return no column and `nothing`.
- 7. Refuse a `vals` of any other type with an `ArgumentError`.
+ 6. If `vals` is `nothing` and no column is left, return no column and `nothing`. The scorer then gives an index, and each candidate holds both `Inf` and `-Inf`.
+ 7. Refuse any other `vals` with an `ArgumentError`. This includes a `nothing` that the scorer returns for one or more columns.
 
 Steps 1 to 3 are written twice, once for one matrix and once for the `K` matrices of [`PerCandidate`](@ref), and each copy has a method for one scorer and a method for `L` scorers under `s_sca = EachValue()`. So each form of the data is a method of this function, and no helper holds a part of the job. The copies agree: each marks the columns through [`finished_score_columns`](@ref), takes the views at them, and reads the return of the scorer. The tests of a search of one value hold the copies for one matrix, and the tests of [`PerCandidate`](@ref) hold the copies for the `K` matrices.
 
@@ -401,12 +401,13 @@ function finite_candidate_order(scorer, cols::AbstractVector{<:Integer}, n_best:
               ArgumentError("`$(typeof(scorer))` gives the index of one winner and no value for each candidate, so a search can pick one candidate with it but cannot order the n_best = $n_best best ones. Make it give one value per column of the score matrix, bigger is better: a function returns the vector, and a subtype adds a method `PortfolioOptimisers.candidate_scores(::$(typeof(scorer)), X::AbstractMatrix)`. Or set `n_best = 1`."))
     return [cols[idx]], nothing
 end
-function finite_candidate_order(::Any, cols::AbstractVector{<:Integer}, ::Integer,
-                                ::Nothing, ::Any)
+function finite_candidate_order(scorer, cols::AbstractVector{<:Integer}, ::Integer, vals,
+                                ::Any)
+    # `scorer_return` gives `nothing` with no column when an index has no candidate left. A
+    # `nothing` with a column is the return of the scorer itself.
+    @argcheck(isnothing(vals) && isempty(cols),
+              ArgumentError("`$(typeof(scorer))` must give one value per column of the score matrix, a vector, or the index of one winner, an integer. Got a `$(typeof(vals))`."))
     return empty(cols), nothing
-end
-function finite_candidate_order(scorer, ::AbstractVector{<:Integer}, ::Integer, vals, ::Any)
-    return throw(ArgumentError("`$(typeof(scorer))` must give one value per column of the score matrix, a vector, or the index of one winner, an integer. Got a `$(typeof(vals))`."))
 end
 """
     scorer_return(r_sca, s_sca, scorer::CrossValidationSearchScorer, test_scores::MatNum,

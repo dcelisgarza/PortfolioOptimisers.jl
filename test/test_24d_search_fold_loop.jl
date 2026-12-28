@@ -1556,6 +1556,26 @@ The fixture is the online fold loop's, because the identities are structural.
               ([[4, 3, 5], [4]], [[Inf, 0.625, 0.25], nothing])
         @test order(EachValue(), nothing, index, [M, S[:, [2, 1]]], 1) ==
               ([Int[], [2]], [nothing, nothing])
+        #=
+        A scorer that returns `nothing` by mistake is refused by its return, and it does not
+        read as a search with no candidate left. Columns 2 and 7 are finite.
+        =#
+        @eval struct NothingScorer <: PortfolioOptimisers.CrossValidationSearchScorer end
+        @eval (::NothingScorer)(::AbstractMatrix) = nothing
+        F = S[:, [2, 7]]
+        refused(args...) = (err = err_of(() -> order(args...));
+                            err isa ArgumentError && occursin("Nothing", err.msg))
+        for bad in (X -> nothing, NothingScorer())
+            @test refused(nothing, nothing, bad, F, 1)
+            @test refused(nothing, EachValue(), [hms, bad], F, 1)
+            @test refused(EachValue(), nothing, bad, [F, F], 1)
+            @test refused(PerCandidate(), nothing, bad, [F, F], 1)
+        end
+        # A function is called when each column holds both signs, so its `nothing` is seen.
+        @test refused(nothing, nothing, X -> nothing, M, 1)
+        # No column is left for an index, so the search has no winner.
+        ri = order(nothing, nothing, index, M, 1)[1]
+        @test err_of(() -> po.assert_ranked_candidate(ri)) isa IsNonFiniteError
 
         # The search. Asset "gain" rises in each period, so its drawdown is exactly zero and
         # its ratio is `Inf` in each fold.
@@ -1595,7 +1615,7 @@ The fixture is the online fold loop's, because the identities are structural.
         @eval function PortfolioOptimisers.risk_input_kind(::FoldSignRisk)
             return PortfolioOptimisers.NetReturnsInput()
         end
-        @eval function (::FoldSignRisk)(x::AbstractVector)
+        @eval function (::FoldSignRisk)(x::PortfolioOptimisers.VecNum)
             return sum(x) > 0.05 ? Inf : sum(x) < -0.05 ? -Inf : 1.0
         end
         @test !po.bigger_is_better(FoldSignRisk())
