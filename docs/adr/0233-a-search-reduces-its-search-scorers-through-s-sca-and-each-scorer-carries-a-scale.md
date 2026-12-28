@@ -101,4 +101,5 @@ Under the per-value form, `rank_scores` holds one entry for each scorer.**
 
 **Every scorer reads the columns that hold no `NaN`.** The row *ADR 0120* of the decision speaks of
 finite columns. The amendment of ADR 0120 of this date makes an infinite score a true value, so
-only a candidate with a `NaN` enters no order.
+a candidate enters no order when it has a `NaN` score, or when the measure of its scores is `NaN`,
+as the mean of `Inf` and `-Inf` is.

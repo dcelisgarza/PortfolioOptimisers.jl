@@ -155,7 +155,7 @@ of the search states this as the form of the `refit` of sklearn.
 
 ## Amendment (2026-12-28, #3173)
 
-**A candidate enters a ranking when its scores hold no `NaN`.** The rows of the decision speak of a
+**A candidate enters a ranking when its scores hold no `NaN` and its value is not `NaN`.** The rows of the decision speak of a
 finite count, of a candidate that is finite in every matrix and of a matrix with no finite column.
 The amendment of ADR 0120 of this date makes an infinite score a true value. So under
 `PerCandidate` a candidate enters when it has no `NaN` in any matrix. A matrix gives an empty entry
