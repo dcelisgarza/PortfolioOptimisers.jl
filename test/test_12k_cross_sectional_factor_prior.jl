@@ -1371,13 +1371,15 @@ end
         @test isequal(pm.rr.esigma, pc.rr.esigma)
     end
     @testset "A block rule of `ce` reads the standardised idiosyncratic returns (#3036, #3065)" begin
-        # A strong driver outside the factors joins three assets. The first and the third have a
-        # return at alternate observations, so they share four of them. Each shares many with
-        # the second, and single linkage joins the three.
+        # A driver outside the factors joins three assets. The first and the third have a return
+        # at alternate observations, so they share four of them. Each shares many with the
+        # second, and single linkage joins the three. The driver is small, because the factor
+        # returns carry a part of it to the peers of the three. The adaptive cutoff refuses the
+        # link of a pair with few shared observations, whose correlation is noise.
         i = findall(all, eachcol(rd.pnl.amsk))[1:3]
         Xb = copy(rd.X)
         Tb = size(Xb, 1)
-        Xb[:, i] .+= 0.1 .* randn(StableRNG(3036), Tb)
+        Xb[:, i] .+= 0.03 .* randn(StableRNG(3036), Tb)
         Xb[1:2:(Tb - 4), i[1]] .= NaN
         Xb[2:2:(Tb - 4), i[3]] .= NaN
         rdb = PO.rebuild_struct(rd, (; X = Xb))
@@ -1387,7 +1389,8 @@ end
                                                                                            cvg = CoveragePolicy()),
                                                                            links = CorrelationLinks(;
                                                                                                     linkage = SingleLinkage(),
-                                                                                                    t = 0.7),
+                                                                                                    t = AdaptiveLinkThreshold(;
+                                                                                                                              t = 0.7)),
                                                                            bcor = bcor,
                                                                            pdm = nothing,
                                                                            weak = nothing))
