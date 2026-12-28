@@ -269,7 +269,7 @@ end
 
 Return the idiosyncratic variance history of a [`CrossSectionalFactorPrior`](@ref), and the variances that standardise the returns of the idiosyncratic correlation.
 
-A variance in its warm-up is `NaN` in the published history, because its value has a large error. A correlation needs no such level, because it does not change with the scale of each asset. Where [`standardises_in_warmup`](@ref) answers `true` for `ve`, the correlation reads the variance that the state holds, and a young asset has a correlation as soon as it has rows. Every other `ve` gives the published history two times. The scenarios and the diagonal of the idiosyncratic covariance read the published history.
+A variance in its warm-up is `NaN` in the published history, because its value has a large error. A correlation needs no such level, because it does not change with the scale of each asset. Where [`standardises_in_warmup`](@ref) answers `true` for `ve`, the correlation reads the variance that the state holds. The correlations of a young asset then read the rows of the warm-up too, once its variance is published. Every other `ve` gives the published history two times. The scenarios and the diagonal of the idiosyncratic covariance read the published history.
 
 # Arguments
 
