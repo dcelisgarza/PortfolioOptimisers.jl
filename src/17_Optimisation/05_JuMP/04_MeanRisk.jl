@@ -517,7 +517,7 @@ The high end of term `i` comes from a portfolio that maximises term `i` alone. T
  2. When `idx` is empty, return `ret_frontier`.
  3. Set the objective [`MinimumRisk`](@ref) and solve, giving `sol_min`. Unregister the objective expression.
  4. For each position `j` of `idx`, read the term index `i` of the entry. Set the objective [`MaximumElementReturn`](@ref)`(i)` and solve, giving `sol_max`. Unregister the objective expression.
- 5. Compute the value of term `i` with [`expected_return`](@ref) at `sol_min.w` and at `sol_max.w`, giving `rt_min` and `rt_max`. The bound binds on the expression of the term, so a term with an uncertainty set gives its worst-case return, through [`ucs_expected_return`](@ref). The resolved term holds the set that the model fitted. The value of the expression at the minimum-risk corner can lie below the worst case, because that solve does not raise the return.
+ 5. Compute the value of term `i` with [`resolved_expected_return`](@ref) at `sol_min.w` and at `sol_max.w`, giving `rt_min` and `rt_max`. The bound binds on the expression of the term, so a term with an uncertainty set gives its worst-case return, through [`ucs_expected_return`](@ref). The resolved term holds the set that the model fitted. The value of the expression at the minimum-risk corner can lie below the worst case, because that solve does not raise the return.
  6. Replace the bound of entry `j` with `range(rt_min, rt_max; length = N)`, with the `N` of its `Frontier`.
 
 # Arguments
@@ -570,9 +570,10 @@ function compute_ret_lbs(model::JuMP.Model, mr::MeanRisk, pr::AbstractPriorResul
         @argcheck(isa(retcode, OptimisationSuccess),
                   ArgumentError("maximum-return solve for return term $i failed with retcode $retcode"))
         JuMP.unregister(model, :obj_expr)
-        rt = return_term(attrs.ret, i)
-        rt_min = expected_return(rt, sol_min.w, pr, fees)
-        rt_max = expected_return(rt, sol_max.w, pr, fees)
+        # The solve has reduced the prior and the fees already.
+        rt = factory(return_term(attrs.ret, i), pr)
+        rt_min = resolved_expected_return(rt, sol_min.w, sol_min.w, pr.X, fees)
+        rt_max = resolved_expected_return(rt, sol_max.w, sol_max.w, pr.X, fees)
         ret_frontier[j] = ret_frontier[j].first =>
             (expr, range(rt_min, rt_max; length = front.N), i)
     end

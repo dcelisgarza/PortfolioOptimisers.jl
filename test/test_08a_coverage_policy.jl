@@ -202,7 +202,7 @@ end
     for t in axes(X, 1)
         folded = partial_fit!(folded, view(X, t, :); active_mask = view(amsk, t, :))
     end
-    @test isequal(vec(mean(me, X; active_mask = amsk)), mean(folded))
+    @test isequal(mean(me, X; active_mask = amsk), mean(folded))
     ce = Covariance(; cvg = cvg)
     foldedc = ce
     for t in axes(X, 1)

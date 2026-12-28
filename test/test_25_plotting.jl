@@ -338,10 +338,13 @@ end
         @test tail_gini(plot_histogram(w_rd, rd; kw...)) ≈
               tail_gini(plot_histogram(calc_net_returns(w_rd, rd.X, nothing); kw...))
         for bad in
-            ((; alpha_i = 0.0), (; alpha_i = 0.05), (; alpha_i = 0.1), (; alpha_i = NaN),
+            ((; alpha_i = -0.1), (; alpha_i = 0.05), (; alpha_i = 0.1), (; alpha_i = NaN),
              (; a_sim = 1))
             @test_throws DomainError plot_histogram(ret; bad...)
         end
+        # An inner level of zero starts the grid at the largest loss (#2901).
+        @test tail_gini(plot_histogram(ret; alpha_i = 0)) ≈
+              -OrderedWeightsArray(; owa = owa_tg(T; alpha_i = 0))(ret)
     end
 
     @testset "#2877: a weight goes with its return, and every line reads the weights" begin
@@ -821,6 +824,44 @@ end
         for f in (plot_drawdowns, plot_histogram)
             @test isequal(f(pop2).series_list[1][:y], f(mpred).series_list[1][:y])
         end
+        # The mean at an observation reads the members that have a return there. So a failed
+        # fold, or a path of failed folds, takes no observation from the other members, and an
+        # observation that no member has stays absent.
+        rolling_cvar(p) = plot_rolling_measure(r_cvr, p; rolling = 20)
+        # The rolling figure of a path has a gap at each window that holds a row of the failed
+        # fold, for a tail, a moment and a drawdown measure.
+        touch = [any(!, view(o, (t - 19):t)) for t in 20:length(o)]
+        for r in (r_cvr, LowOrderMoment(), MaximumDrawdown())
+            yr = only(ys(plot_rolling_measure(r, mixed; rolling = 20)))
+            y0 = only(ys(plot_rolling_measure(r, mpred; rolling = 20)))
+            @test isnan.(yr) == touch
+            @test yr[.!touch] == y0[.!touch]
+        end
+        pop_of(ps...) = PopulationPredictionResult(; pred = [ps...])
+        same(a, b) = length(a) == length(b) &&
+                     all(((x, y),) -> isequal(isfinite.(x), isfinite.(y)) &&
+                                      isapprox(filter(isfinite, x), filter(isfinite, y)),
+                         zip(a, b))
+        for f in (plot_drawdowns, plot_histogram, rolling_cvar)
+            full = ys(f(mpred))
+            @test all(p -> same(ys(f(p)), full),
+                      (pop_of(mpred, mixed), pop_of(mixed, mpred), pop_of(mpred, bad)))
+            @test isequal(ys(f(pop_of(mixed, mixed))), ys(f(mixed)))
+        end
+        @test isempty(plot_histogram(pop_of(bad, bad)).series_list)
+        # At an observation that two different members have, the mean is the plain mean. A
+        # population builds each path again from its folds, so the folds hold the half.
+        half = MultiPeriodPredictionResult(;
+                                           pred = map(mpred.pred) do p
+                                               x = p.rd.X ./ 2
+                                               rdh = PortfolioOptimisers.rebuild_struct(p.rd,
+                                                                                        (;
+                                                                                         X = x))
+                                               return PredictionResult(; res = p.res,
+                                                                       rd = rdh)
+                                           end)
+        ph = ys(plot_drawdowns(pop_of(mpred, half, bad)))[1]
+        @test ph ≈ 3 / 4 * ys(plot_drawdowns(mpred))[1]
     end
 
     @testset "plot_efficient_frontier" begin
@@ -837,6 +878,20 @@ end
         mr2  = MeanRisk(; opt = JuMPOptimiser(; slv = slv), r = ConditionalValueatRisk())
         res2 = optimise(mr2, rd)
         @test is_plot(plot_efficient_frontier([res1, res2], rd))
+        # A result that holds no prior has nothing to reduce. Measures that read the weights
+        # alone draw their points, and one that reads a series refuses by its own message.
+        bare(v) = NaiveOptimisationResult(; pr = nothing, wb = nothing,
+                                          retcode = OptimisationSuccess(), w = v,
+                                          fb = nothing)
+        vs = [collect(w), fill(1 / N, N)]
+        rv = Variance(; sigma = cov(X))
+        p = plot_efficient_frontier(bare.(vs), rd; x = rv, y = rv, c = rv, factory = false,
+                                    min_risk = false, max_score = false)
+        xs = reduce(vcat, [s[:x] for s in p.series_list])
+        @test extrema(filter(isfinite, xs)) == extrema(rv.(vs))
+        @test_throws IsNothingError plot_efficient_frontier(bare.(vs), rd; x = rv,
+                                                            y = r_cvr, c = rv,
+                                                            factory = false)
     end
 
     @testset "#2940: a star of the frontier marks a portfolio with a finite measure" begin
@@ -2011,6 +2066,36 @@ end
                    plot_efficient_frontier([res_gm, res_gm], prn_gm))
         @test_throws ArgumentError plot_efficient_frontier([res_gm, res_gm], prn_gm;
                                                            strict = true)
+        # A gap of the scenarios at a priced asset is filtered once for a plot, with one
+        # message, and it reads as a zero (#3116).
+        gapped_gm(v) = LowOrderPrior(; X = (Y = copy(X_gm); Y[1:10, 2] .= v; Y),
+                                     mu = pr_gm.mu, sigma = pr_gm.sigma)
+        prg_gm, prz_gm = gapped_gm(NaN), gapped_gm(0.0)
+        for f in (p -> plot_measures(wh_gm, p; axes_gm...),
+                  p -> plot_efficient_frontier([wh_gm, wh_gm], p),
+                  p -> plot_risk_contribution(r_gm, wh_gm, p; N = 3))
+            a_gm = @test_logs (:warn, r"Assets \[2\] carry") f(prg_gm)
+            @test isequal(ys_gm(a_gm), ys_gm(f(prz_gm)))
+        end
+        @test_throws ArgumentError plot_measures(wh_gm, prg_gm; axes_gm..., strict = true)
+        # The figure of a result views the prior at the mask, where asset 3 is the second
+        # asset. The message keeps the position of the caller.
+        gap3_gm(X) = LowOrderPrior(; X = (Y = copy(X); Y[1:10, end] .= NaN; Y),
+                                   mu = zeros(size(X, 2)), sigma = one(X'X))
+        pr3_gm = gap3_gm(X_gm)
+        rs3_gm = NaiveOptimisationResult(; pr = gap3_gm(X_gm[:, [1, 3]]), wb = nothing,
+                                         retcode = OptimisationSuccess(), w = [0.6, 0.4],
+                                         imsk = BitVector([1, 0, 1]), fb = nothing)
+        for f in (() -> plot_measures([rs3_gm], pr3_gm; axes_gm...),
+                  () -> plot_measures([rs3_gm]; axes_gm...),
+                  () -> plot_efficient_frontier(rs3_gm, pr3_gm),
+                  () -> plot_efficient_frontier(rs3_gm, rd_of(X_gm)),
+                  () -> plot_efficient_frontier([rs3_gm], rd_of(X_gm)),
+                  () -> plot_portfolio_cumulative_returns(rs3_gm, pr3_gm),
+                  () -> plot_portfolio_cumulative_returns(rs3_gm),
+                  () -> plot_risk_contribution(r_gm, rs3_gm, pr3_gm))
+            @test_logs (:warn, r"Assets \[\"?3\"?\] carry") f()
+        end
     end
 
     @testset "Every result arity pairs the result's two universes (#884)" begin

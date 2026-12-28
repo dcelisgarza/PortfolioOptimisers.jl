@@ -285,17 +285,30 @@ end
 ## PopulationPredictionResult: drawdowns, histogram, rolling measure
 ## ────────────────────────────────────────────────────────────────────────────
 
+# The mean of the return series of the members at each observation, over the members that have a
+# finite return there. A failed fold of one member has `NaN` returns, and it takes no observation
+# from the others. An observation with no finite return at any member stays `NaN`. A mean over
+# every member keeps the sum of `mean`, so a population with no absent return has the same bits.
+function population_mean_returns(ppred::PopulationPredictionResult)
+    rets = map(ppred.pred) do m
+        mrd = isa(m, PredictionResult) ? m.rd : m.mrd
+        return isa(mrd.X, VecVecNum) ? first(mrd.X) : mrd.X
+    end
+    R = hcat(rets...)
+    ret = vec(mean(R; dims = 2))
+    for t in findall(!isfinite, ret)
+        row = filter(isfinite, view(R, t, :))
+        ret[t] = isempty(row) ? oftype(ret[t], NaN) : mean(row)
+    end
+    return ret
+end
 function PortfolioOptimisers.plot_drawdowns(ppred::PopulationPredictionResult;
                                             compound::Bool = false, alpha::Number = 0.05,
                                             kappa::Number = 0.3,
                                             rw::Option{<:ObsWeights} = nothing, kwargs...)
-    members = ppred.pred
-    rets = map(members) do m
-        mrd = isa(m, PredictionResult) ? m.rd : m.mrd
-        return isa(mrd.X, VecVecNum) ? first(mrd.X) : mrd.X
-    end
-    avg_ret = vec(mean(hcat(rets...); dims = 2))
-    first_mrd = isa(members[1], PredictionResult) ? members[1].rd : members[1].mrd
+    avg_ret = population_mean_returns(ppred)
+    member = first(ppred.pred)
+    first_mrd = isa(member, PredictionResult) ? member.rd : member.mrd
     ts = isnothing(first_mrd.ts) ? (1:length(avg_ret)) : first_mrd.ts
     return PortfolioOptimisers.plot_drawdowns(avg_ret; ts = ts, compound = compound,
                                               alpha = alpha, kappa = kappa, rw = rw,
@@ -306,12 +319,7 @@ function PortfolioOptimisers.plot_histogram(ppred::PopulationPredictionResult;
                                             rw::Option{<:ObsWeights} = nothing,
                                             points::Integer = 0, reference::Bool = true,
                                             kwargs...)
-    members = ppred.pred
-    rets = map(members) do m
-        mrd = isa(m, PredictionResult) ? m.rd : m.mrd
-        return isa(mrd.X, VecVecNum) ? first(mrd.X) : mrd.X
-    end
-    avg_ret = vec(mean(hcat(rets...); dims = 2))
+    avg_ret = population_mean_returns(ppred)
     return PortfolioOptimisers.plot_histogram(avg_ret; alpha = alpha, kappa = kappa,
                                               rw = rw, points = points,
                                               reference = reference, kwargs...)
