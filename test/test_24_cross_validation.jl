@@ -1771,6 +1771,115 @@
                                                                             1)
         @test_throws DomainError PortfolioOptimisers.rolling_window_measure(r770, pp770, 0)
     end
+    @testset "A measure of a path with a failed fold is NaN (#3146)" begin
+        # A tail measure sorts a `NaN` after every real number, so it gave a finite number that
+        # counts the rows of the failed fold. No allocation meets a lower bound of 0.6 on every
+        # asset, so every fold of `bad` fails.
+        PO = PortfolioOptimisers
+        full = cross_val_predict(InverseVolatility(), rd, KFold(; n = 4))
+        bad = cross_val_predict(MeanRisk(;
+                                         opt = JuMPOptimiser(; slv = slv,
+                                                             wb = WeightBounds(; lb = 0.6,
+                                                                               ub = 1.0))),
+                                rd, KFold(; n = 4))
+        @test all(p -> isa(p.res.retcode, OptimisationFailure), bad.pred)
+        mixed = MultiPeriodPredictionResult(;
+                                            pred = [full.pred[1]; bad.pred[2];
+                                                    full.pred[3:end]])
+        gap = isnan.(mixed.mrd.X)
+        @test any(gap) && !all(gap)
+        rs = [ConditionalValueatRisk(), ValueatRisk(), WorstRealisation(), LowOrderMoment(),
+              MeanReturn(), MaximumDrawdown(), ConditionalDrawdownatRisk()]
+        # A window of the rolling measure that holds a row of the fold is a gap, and the other
+        # windows are those of the path with no failed fold.
+        W = 20
+        touch = [any(view(gap, (t - W + 1):t)) for t in W:length(gap)]
+        @test any(touch) && !all(touch)
+        for r in rs
+            @test expected_risk(r, full) == PO.expected_risk_from_returns(r, full.mrd.X)
+            @test isfinite(expected_risk(r, full))
+            @test isnan(expected_risk(r, mixed))
+            @test isnan(expected_risk(r, bad.pred[2]))
+            v = PO.rolling_window_measure(r, mixed, W)
+            v0 = PO.rolling_window_measure(r, full, W)
+            @test isnan.(v) == touch
+            @test v[.!touch] == v0[.!touch]
+            @test isnan(PO.oriented_score(nothing, r, mixed))
+        end
+        # The measure does not run, so one that finds a root gives `NaN` too.
+        @test isfinite(expected_risk(EntropicValueatRisk(), full))
+        @test isnan(expected_risk(EntropicValueatRisk(), mixed))
+        # A vector of measures, under each reduction, and in the scores of a search.
+        rv = [ConditionalValueatRisk(), MaximumDrawdown()]
+        for sca in
+            (nothing, MaximumScalariser(), MinimumScalariser(), LogSumExpScalariser())
+            @test isnan(expected_risk(rv, mixed; sca = sca))
+            @test isfinite(expected_risk(rv, full; sca = sca))
+            @test isnan(PO.oriented_score(sca, rv, mixed))
+            @test isfinite(PO.oriented_score(sca, rv, full))
+        end
+        @test all(isnan, PO.oriented_score(EachValue(), rv, mixed))
+        @test all(isfinite, PO.oriented_score(EachValue(), rv, full))
+        # Each path of a population, and each series of a prediction with many members, has its
+        # own answer.
+        pop = PopulationPredictionResult(; pred = [full, mixed])
+        @test isnan.(expected_risk(rs[1], pop)) == [false, true]
+        @test isnan.(PO.realised_risk(nothing, rs[1], [mixed.mrd.X, full.mrd.X])) ==
+              [true, false]
+        @test isnan.(PO.rolling_window_measure(rs[1], pop, W)[2]) == touch
+        # A measure that cannot read a series is refused, also with a failed fold.
+        @test_throws ArgumentError expected_risk(Variance(), mixed)
+        @test_throws ArgumentError PO.rolling_window_measure(Variance(), mixed, W)
+        # The `NaN` has the number type of the series, and an infinite return is no gap.
+        @test PO.realised_risk(nothing, rs[1], Float32[0.1, NaN, -0.1]) isa Float32
+        @test !PO.has_gap([0.1, Inf, -Inf]) && !PO.has_gap(Float64[])
+        # A series with no gap costs one scan, and no allocation.
+        PO.has_gap(full.mrd.X)
+        @test iszero(@allocated PO.has_gap(full.mrd.X))
+    end
+    @testset "The risks of a `Float32` path with a gap have one number type (#3146)" begin
+        # The level of the measure is a `Float64`, so a window with no gap gives a `Float64`.
+        PO = PortfolioOptimisers
+        r = ConditionalValueatRisk()
+        res = NaiveOptimisationResult(; pr = nothing, wb = nothing,
+                                      retcode = OptimisationSuccess(), w = [0.5, 0.5],
+                                      fb = nothing)
+        path(x) = MultiPeriodPredictionResult(;
+                                              pred = [PredictionResult(; res = res,
+                                                                       rd = PredictionReturnsResult(;
+                                                                                                    nx = ["A",
+                                                                                                          "B"],
+                                                                                                    X = x,
+                                                                                                    ts = nothing))])
+        x = 0.01f0 .* randn(StableRNG(31461), Float32, 60)
+        xg = copy(x)
+        xg[21:30] .= NaN32
+        full = PO.rolling_window_measure(r, x, 10)
+        @test eltype(full) === Float64
+        v = PO.rolling_window_measure(r, xg, 10)
+        @test eltype(v) === Float64
+        gap = [any(isnan, view(xg, (t - 9):t)) for t in 10:60]
+        @test isnan.(v) == gap
+        @test v[.!gap] == full[.!gap]
+        # Many series: those of one prediction, and the paths of a population.
+        @test eltype(PO.realised_risk(nothing, r, [xg, x])) === Float64
+        paths = [path(xg), path(x)]
+        for pop in (paths, PopulationPredictionResult(; pred = paths))
+            rks = expected_risk(r, pop)
+            @test eltype(rks) === Float64
+            @test isnan.(rks) == [true, false]
+        end
+        # The rolling measure of many series is a vector of vectors of one number type, also
+        # when every window of one series holds the gap.
+        for many in ([x, xg], paths, PopulationPredictionResult(; pred = paths))
+            vs = PO.rolling_window_measure(r, many, length(x))
+            @test isa(vs, Vector{Vector{Float64}})
+            @test sum(v -> count(isnan, v), vs) == 1
+        end
+        # One number type comes back as it is.
+        @test PO.promoted_entries(full) === full
+        @test PO.promoted_entries(Real[]) == Real[]
+    end
     @testset "Grid search and Randomised search cv" begin
         opt = JuMPOptimiser(; slv = slv)
         # The grids below tune an L2 regularisation coefficient. `l2` holds an

@@ -877,7 +877,7 @@ Represents the outer collection of cross-validation paths, where each inner vect
 const VecVecPredRes = AbstractVector{<:VecPredRes}
 function expected_risk(sca::Option{<:Scalariser}, r::BaseRM_VecBaseRM,
                        pred::PredictionResult; kwargs...)
-    return expected_risk_from_returns(sca, r, pred.rd.X; kwargs...)
+    return realised_risk(sca, r, pred.rd.X; kwargs...)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -1304,8 +1304,7 @@ const VecMPredRes = AbstractVector{<:MultiPeriodPredictionResult}
 end
 function expected_risk(sca::Option{<:Scalariser}, r::BaseRM_VecBaseRM,
                        mpred::MultiPeriodPredictionResult; kwargs...)
-    X = mpred.mrd.X
-    return expected_risk_from_returns(sca, r, X; kwargs...)
+    return realised_risk(sca, r, mpred.mrd.X; kwargs...)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -1313,6 +1312,8 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 Roll a risk measure over the return series a whole path formed.
 
 `mpred.mrd.X` concatenates the folds of the path into one series, so a window can straddle a rebalance and read observations from two folds. That is the realised history: the fund held one set of weights before the rebalance and another after it, and the window sees both.
+
+A fold that failed to solve has `NaN` returns. A window that holds one of them is `NaN`, for every measure.
 
 # Arguments
 
@@ -1409,11 +1410,11 @@ function PopulationPredictionResult(;
 end
 function expected_risk(sca::Option{<:Scalariser}, r::BaseRM_VecBaseRM, preds::VecMPredRes;
                        kwargs...)
-    return [expected_risk(sca, r, pred; kwargs...) for pred in preds]
+    return promoted_entries([expected_risk(sca, r, pred; kwargs...) for pred in preds])
 end
 function expected_risk(sca::Option{<:Scalariser}, r::BaseRM_VecBaseRM,
                        ppred::PopulationPredictionResult; kwargs...)
-    return [expected_risk(sca, r, p; kwargs...) for p in ppred.pred]
+    return promoted_entries([expected_risk(sca, r, p; kwargs...) for p in ppred.pred])
 end
 # The keyword form of every prediction method above. It takes `sca` out of the keywords and
 # calls the positional form, which every internal caller calls, as `expected_risk` on weights
@@ -1448,7 +1449,8 @@ Maps the multi-period method over `preds`, so each path is rolled on its own ser
 """
 function rolling_window_measure(r::BaseRM_VecBaseRM, preds::VecMPredRes, window::Integer;
                                 kwargs...)
-    return [rolling_window_measure(r, pred, window; kwargs...) for pred in preds]
+    return promoted_entries([rolling_window_measure(r, pred, window; kwargs...)
+                             for pred in preds])
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -1475,7 +1477,8 @@ Rolls `r` over each member of `ppred.pred`, as [`expected_risk`](@ref) does on t
 """
 function rolling_window_measure(r::BaseRM_VecBaseRM, ppred::PopulationPredictionResult,
                                 window::Integer; kwargs...)
-    return [rolling_window_measure(r, p, window; kwargs...) for p in ppred.pred]
+    return promoted_entries([rolling_window_measure(r, p, window; kwargs...)
+                             for p in ppred.pred])
 end
 """
     sort_by_measure(sca::Option{<:Sca_VecToScaM}, ppred::PopulationPredictionResult,
