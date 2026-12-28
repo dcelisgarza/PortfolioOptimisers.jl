@@ -303,12 +303,14 @@ function robust_moments(rec::RobustFitRecord, ce::AbstractRobustCovarianceEstima
                         X::MatNum; dims::Int = 1, mean = nothing, kwargs...)
     Xo = dims_oriented(dims, X)
     fit() = robust_moments(nothing, ce, X; dims = dims, mean = mean, kwargs...)
+    copies() = map(copy, fit())
     i = findfirst(rec.fits) do e
         return isequal(e.X, Xo) && isequal(e.mean, mean) && same_configuration(e.ce, ce)
     end
     if !isnothing(i)
-        # The entries have an abstract type, so the read states the type that the fit gives.
-        return (copy(rec.fits[i].sigma), copy(rec.fits[i].mu))::Base.promote_op(fit)
+        # The entries have an abstract type, so the read states the type of a copy of the fit.
+        # The call for the type makes no copy.
+        return map(copy, (rec.fits[i].sigma, rec.fits[i].mu))::Base.promote_op(copies)
     end
     sigma, mu = fit()
     push!(rec.fits, RobustFitEntry(ce, mean, copy(Xo), copy(sigma), copy(mu)))
@@ -331,7 +333,7 @@ end
     robust_fit_keywords(me::Union{EquilibriumExpectedReturns, StandardDeviationExpectedReturns,
                                   VarianceExpectedReturns}) -> NamedTuple
     robust_fit_keywords(me::ShrunkExpectedReturns) -> NamedTuple
-    robust_fit_keywords(me::PriorExpectedReturns) -> NamedTuple
+    robust_fit_keywords(me::PriorExpectedReturns{<:EmpiricalPrior}) -> NamedTuple
     robust_fit_keywords(pe::EmpiricalPrior) -> NamedTuple
     robust_fit_keywords(pe::Union{FactorPrior, HighOrderPriorEstimator,
                                   HighOrderFactorPriorEstimator}) -> NamedTuple
@@ -343,7 +345,7 @@ Returns the keywords that make one read of a matrix and of its location share on
 
 A robust estimator gives a new [`RobustFitRecord`](@ref) as `robust_fits`. A wrapper and a prior give the answer of the estimator that their location comes from.
 
-An estimator that centres on its `me` gives the answer of `me`, because a [`RobustExpectedReturns`](@ref) there is a robust fit too. The form with two arguments gives the answer of `a`, or the answer of `b` when `a` gives no keyword. An estimator with two parts that can hold a robust fit calls it. A [`PriorExpectedReturns`](@ref) gives the answer of its prior. A Black-Litterman, an entropy pooling or an opinion pooling prior gives no keyword there, so the two verbs fit its robust part twice.
+An estimator that centres on its `me` gives the answer of `me`, because a [`RobustExpectedReturns`](@ref) there is a robust fit too. The form with two arguments gives the answer of `a`, or the answer of `b` when `a` gives no keyword. An estimator with two parts that can hold a robust fit calls it. A [`PriorExpectedReturns`](@ref) over an [`EmpiricalPrior`](@ref) gives the answer of the `me` of that prior. Over any other prior it gives no keyword, so the two verbs fit a robust part of that prior twice.
 
 A record gives itself, so a prior passes on the record that it got. Every other estimator gives no keyword, and so does `nothing`, so their calls do not change and cost nothing.
 

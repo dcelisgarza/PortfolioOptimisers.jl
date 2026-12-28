@@ -56,6 +56,18 @@ function StatsBase.fit(ce::CountedRobust, X::FL.MatNum; dims::Int = 1, mean = no
                                      d2 = ones(n), w = ones(n), outlier = falses(n),
                                      intensity = nothing)
 end
+# A robust estimator of a user whose fit gives a view and a wrapped matrix, which `copy` changes.
+struct ViewRobust <: FL.AbstractRobustCovarianceEstimator end
+function StatsBase.fit(::ViewRobust, X::FL.MatNum; dims::Int = 1, kwargs...)
+    X = isone(dims) ? X : permutedims(X)
+    n = size(X, 1)
+    M = [median(view(X, :, j)) for j in axes(X, 2), _ in 1:1]
+    mu = view(M, :, 1)
+    return FL.RobustCovarianceResult(; mu = mu,
+                                     sigma = Symmetric((X .- mu')' * (X .- mu') ./ n),
+                                     d2 = ones(n), w = ones(n), outlier = falses(n),
+                                     intensity = nothing)
+end
 column_medians(X) = vec(median(X; dims = 1))
 scatter_about(X, c) = (X .- c')' * (X .- c') ./ size(X, 1)
 
@@ -291,6 +303,17 @@ end
               Tuple{Matrix{Float64}, Vector{Float64}}
     end
     @test length(rec.fits) == 1
+    # A fit that gives a view is read back as its copy.
+    rec = FL.RobustFitRecord()
+    for _ in 1:2
+        sigma, mu = FL.robust_moments(rec, ViewRobust(), X)
+        @test mu ≈ column_medians(X) && sigma ≈ scatter_about(X, mu)
+    end
+    @test length(rec.fits) == 1
+    sigma, mu = FL.covariance_and_location(PortfolioOptimisersCovariance(;
+                                                                         ce = ViewRobust()),
+                                           X, nothing)
+    @test mu ≈ column_medians(X) && sigma ≈ scatter_about(X, mu)
     # With no record, each call is a fit. An estimator with no robust part gets no keyword.
     n = ce.fits[]
     cov(ce, X)

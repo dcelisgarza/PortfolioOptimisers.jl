@@ -11,6 +11,8 @@ Read this section if you use [`covariance_forecast_evaluation`](@ref) with one o
 
 An evaluation of a [`FactorPrior`](@ref) or a [`HighOrderFactorPriorEstimator`](@ref) also moves when a window has a gap in a factor return. The section [*A gap in a factor return*](@ref migration-next-forecast-location-factor-gap) below states it.
 
+An online evaluation of a bare [`EmpiricalPrior`](@ref), or of a [`HighOrderPriorEstimator`](@ref) over one, also moves while its `me` is in its warm-up, such as an [`ExpWeightedExpectedReturns`](@ref) with fewer observations than its `min_obs`. The prior prices no asset there, so the step has no score. The batch evaluation already gave no score. Before, the online evaluation scored the covariance alone.
+
 Each other evaluation keeps its values, up to rounding.
 
 ## Scores that move

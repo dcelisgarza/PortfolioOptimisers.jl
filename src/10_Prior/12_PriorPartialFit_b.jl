@@ -93,11 +93,7 @@ function prior(pe::EmpiricalPrior{<:Any, <:Any, Nothing, <:Any, <:Any,
     end
     # A raw `StatsBase` estimator has no Coverage Policy, so it peels nothing and takes no
     # `strict`.
-    shared = if isa(pb.ce, AbstractCovarianceEstimator)
-        (; strict = strict, robust_fit_keywords(get(kwargs, :robust_fits, nothing))...)
-    else
-        (;)
-    end
+    shared = isa(pb.ce, AbstractCovarianceEstimator) ? (; strict = strict) : (;)
     # A robust member that cannot fit the values of the rows gives the `NaN` estimate, as the
     # batch fit does (#2647).
     (mu, T_mu), sigma = try
@@ -148,11 +144,7 @@ function prior(pe::EmpiricalPrior{<:Any, <:Any, <:Number, <:Any, <:Any,
     end
     # A raw `StatsBase` estimator has no Coverage Policy, so it peels nothing and takes no
     # `strict`.
-    shared = if isa(pb.ce, AbstractCovarianceEstimator)
-        (; strict = strict, robust_fit_keywords(get(kwargs, :robust_fits, nothing))...)
-    else
-        (;)
-    end
+    shared = isa(pb.ce, AbstractCovarianceEstimator) ? (; strict = strict) : (;)
     # A robust member that cannot fit the values of the rows gives the `NaN` estimate, as the
     # batch fit does (#2647).
     (mu, T_mu), sigma = try

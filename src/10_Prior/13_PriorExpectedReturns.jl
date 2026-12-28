@@ -910,8 +910,8 @@ function adopt_pinned_choice(me::PriorExpectedReturns, pinned)
     return pe === me.pe ? me : PriorExpectedReturns(; pe = pe, rule = me.rule)
 end
 # `robust_fit_keywords` documents every method.
-function robust_fit_keywords(me::PriorExpectedReturns)
-    return robust_fit_keywords(me.pe)
+function robust_fit_keywords(me::PriorExpectedReturns{<:EmpiricalPrior})
+    return robust_fit_keywords(me.pe.me)
 end
 """
     mean_carry_folds(me) -> Bool

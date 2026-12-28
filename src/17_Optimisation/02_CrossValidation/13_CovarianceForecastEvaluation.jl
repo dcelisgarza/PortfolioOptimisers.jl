@@ -576,8 +576,7 @@ This is [`read_member`](@ref) for [`forecast_location`](@ref). A `StatsBase.Cova
   - $(arg_dict[:ce])
   - `X`: The rows that the prior carries, `observations × assets`.
   - `pnl`: The Asset Panel that [`buffer_asset_panel`](@ref) rebuilds from the carried buffer, or `nothing`.
-  - $(arg_dict[:robust_fits])
-  - `kwargs...`: Additional keyword arguments, passed to the refit alone.
+  - `kwargs...`: Additional keyword arguments, passed to the refit alone. A `ce` that folds reads its state, so it gets no `robust_fits` either.
 
 # Returns
 
@@ -588,13 +587,11 @@ This is [`read_member`](@ref) for [`forecast_location`](@ref). A `StatsBase.Cova
   - [`read_member`](@ref)
   - [`prior_state_location`](@ref)
 """
-function carried_location(ce, X::MatNum, pnl::Option{<:AssetPanel};
-                          robust_fits::Option{<:RobustFitRecord} = nothing, kwargs...)
+function carried_location(ce, X::MatNum, pnl::Option{<:AssetPanel}; kwargs...)
     return if supports_partial_fit(ce)
-        forecast_location(ce; robust_fit_keywords(robust_fits)...)
+        forecast_location(ce)
     else
-        forecast_location(library_covariance_estimator(ce), X, pnl; dims = 1,
-                          robust_fit_keywords(robust_fits)..., kwargs...)
+        forecast_location(library_covariance_estimator(ce), X, pnl; dims = 1, kwargs...)
     end
 end
 """
