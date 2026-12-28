@@ -11,7 +11,7 @@ A subtype implements one method:
 
   - `StatsAPI.fit(ce, X::MatNum; dims::Int = 1, mean = nothing, kwargs...) -> RobustCovarianceResult`: Fits the robust location and scatter, and returns them with the distance, the weight and the outlier flag of each observation in a [`RobustCovarianceResult`](@ref).
 
-The family then gives `Statistics.cov(ce, X; dims, mean)`, which returns the `sigma` of the fit, and `Statistics.cor(ce, X; dims, mean)`, which rescales it to a correlation matrix. The fallbacks of `var` and `std` read the diagonal of `cov`. So every consumer of a covariance estimator, such as a prior, a distance or an uncertainty set, reads the robust covariance with no change. [`RobustExpectedReturns`](@ref) reads the `mu` of the fit. [`forecast_location`](@ref) reads it too, because the scatter is about that location and not about the sample mean.
+The family then gives `Statistics.cov(ce, X; dims, mean)`, which returns the `sigma` of the fit, and `Statistics.cor(ce, X; dims, mean)`, which rescales it to a correlation matrix. The fallbacks of `var` and `std` read the diagonal of `cov`. So every consumer of a covariance estimator, such as a prior, a distance or an uncertainty set, reads the robust covariance with no change. [`RobustExpectedReturns`](@ref) reads the `mu` of the fit. [`forecast_location`](@ref) reads it too, because the scatter is about that location and not about the sample mean. A subtype needs no method of `forecast_location` or of [`robust_fit_keywords`](@ref).
 
 # Related
 
@@ -333,7 +333,7 @@ end
     robust_fit_keywords(me::Union{EquilibriumExpectedReturns, StandardDeviationExpectedReturns,
                                   VarianceExpectedReturns}) -> NamedTuple
     robust_fit_keywords(me::ShrunkExpectedReturns) -> NamedTuple
-    robust_fit_keywords(me::PriorExpectedReturns{<:EmpiricalPrior}) -> NamedTuple
+    robust_fit_keywords(me::PriorExpectedReturns) -> NamedTuple
     robust_fit_keywords(pe::EmpiricalPrior) -> NamedTuple
     robust_fit_keywords(pe::Union{FactorPrior, HighOrderPriorEstimator,
                                   HighOrderFactorPriorEstimator}) -> NamedTuple
@@ -351,7 +351,13 @@ A record gives itself, so a prior passes on the record that it got. Every other 
 
 # Interfaces
 
-A wrapper of your own around a robust estimator gives no keyword, and each of the two verbs fits the robust estimator. Add a method that returns the answer of the estimator that the wrapper holds, and pass `kwargs...` to that estimator in `cov` and in [`forecast_location`](@ref).
+An estimator of your own with no method gives no keyword. Each of the two verbs then fits a robust part for itself. A random search with no seed can then give a matrix and a location of two different fits. A subtype of [`AbstractRobustCovarianceEstimator`](@ref) needs no method, because the method of the family gives the keyword.
+
+A wrapper of your own around another estimator adds one method:
+
+  - `robust_fit_keywords(ce::MyWrapper) -> NamedTuple`: Returns the answer of the estimator that the wrapper holds, without change. A wrapper with two parts returns the answer of the form with two arguments.
+
+The library calls the method one time for each read of a matrix and of its location. It then passes the keyword `robust_fits` to `cov` and to [`forecast_location`](@ref) of the wrapper: with data, with an Asset Panel, and with no data. Those methods of the wrapper take `kwargs...` and pass them to the estimator that the wrapper holds. A method that does not pass them on fits the robust part again.
 
 # Arguments
 
@@ -860,4 +866,5 @@ function needs_general_position(::Any)
 end
 
 export RobustCovarianceResult, ExactFitHyperplane
-public AbstractRobustCovarianceEstimator, needs_general_position, centre_in_affine_hull
+public AbstractRobustCovarianceEstimator, needs_general_position, centre_in_affine_hull,
+       robust_fit_keywords

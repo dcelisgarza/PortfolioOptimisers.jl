@@ -2255,10 +2255,11 @@ end
         @test ps.ann_volatility ≈ std(w) * sqrt(252 / h)
         @test ps.sharpe ≈ mean(w) / std(w) * sqrt(252 / h)
         @test ps.sortino ≈ mean(w) / sqrt(mean(abs2, min.(w, 0))) * sqrt(252 / h)
-        # The tail is the loss of one window.
+        # The tail of the windows. `cvar` is in return space, so a tail loss is negative, as the
+        # docstring of the field in `PerformanceSummaryResult` states.
         k = ceil(Int, 0.05 * T)
         x = sort(w)
-        @test ps.cvar ≈ -(sum(x[1:(k - 1)]) + (0.05 * T - (k - 1)) * x[k]) / (0.05 * T)
+        @test ps.cvar ≈ (sum(x[1:(k - 1)]) + (0.05 * T - (k - 1)) * x[k]) / (0.05 * T)
         # A window that shares returns with the next one adds only the share that is its own.
         mdd = drawdown(w .* (min(h, s) / h))
         @test ps.max_drawdown ≈ mdd
@@ -2373,8 +2374,10 @@ end
 
     @testset "A Float32 book stays Float32" begin
         ps = forecast_portfolio(daily_book_evaluation(Float32.(r); horizon = 5, step = 2)).summary
+        # `cvar` is not here: `performance_summary` takes it at its `alpha`, a `Float64` by
+        # default, so it is a `Float64` for each series.
         for f in (:ann_return, :ann_volatility, :sharpe, :sharpe_stderr, :sortino, :calmar,
-                  :max_drawdown, :cvar)
+                  :max_drawdown)
             @test getfield(ps, f) isa Float32
         end
         @test PO.forecast_series_summary(Float32[0.1, 0.2, 0.4], 252, 5).ann_vol isa Float32

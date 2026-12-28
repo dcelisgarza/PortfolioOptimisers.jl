@@ -68,6 +68,44 @@ function StatsBase.fit(::ViewRobust, X::FL.MatNum; dims::Int = 1, kwargs...)
                                      d2 = ones(n), w = ones(n), outlier = falses(n),
                                      intensity = nothing)
 end
+# The state of an online estimator after a fold of the rows of `X`. `Online` is a declaration that
+# `update_online_estimator` resolves, as `covariance_forecast_evaluation` does before its first step.
+function buffered(est, X)
+    return partial_fit!(FL.update_online_estimator(FL.Online(est; max_history = FL_T)), X)
+end
+# The types of a user, which extend the two public names by their qualified names. `MyCovariance` is about
+# the column medians, and the two wrappers forward. `MySilentWrapper` states no shared fit.
+struct MyCovariance{C} <: PortfolioOptimisers.AbstractCovarianceEstimator
+    cache::C
+end
+MyCovariance(; cache = nothing) = MyCovariance(cache)
+struct MyWrapper{C} <: PortfolioOptimisers.AbstractCovarianceEstimator
+    ce::C
+end
+struct MySilentWrapper{C} <: PortfolioOptimisers.AbstractCovarianceEstimator
+    ce::C
+end
+function Statistics.cov(::MyCovariance, X::PortfolioOptimisers.MatNum; dims::Int = 1,
+                        kwargs...)
+    X = isone(dims) ? X : permutedims(X)
+    return scatter_about(X, column_medians(X))
+end
+function PortfolioOptimisers.forecast_location(::MyCovariance,
+                                               X::PortfolioOptimisers.MatNum; dims::Int = 1,
+                                               kwargs...)
+    return column_medians(isone(dims) ? X : permutedims(X))
+end
+function Statistics.cov(ce::Union{MyWrapper, MySilentWrapper},
+                        X::PortfolioOptimisers.MatNum; kwargs...)
+    return cov(ce.ce, X; kwargs...)
+end
+function PortfolioOptimisers.forecast_location(ce::Union{MyWrapper, MySilentWrapper},
+                                               X::PortfolioOptimisers.MatNum; kwargs...)
+    return PortfolioOptimisers.forecast_location(ce.ce, X; kwargs...)
+end
+function PortfolioOptimisers.robust_fit_keywords(ce::MyWrapper)
+    return PortfolioOptimisers.robust_fit_keywords(ce.ce)
+end
 column_medians(X) = vec(median(X; dims = 1))
 scatter_about(X, c) = (X .- c')' * (X .- c') ./ size(X, 1)
 
@@ -110,7 +148,7 @@ end
     st, ct = FL.covariance_and_location(ce, permutedims(Z), pnl; dims = 2)
     @test fl_same(st, sigma) && fl_same(ct, c)
     # The buffer of an online estimator gives the batch location over its rows.
-    on = partial_fit!(FL.Online(ce; max_history = FL_T), FL_TRAIN)
+    on = buffered(ce, FL_TRAIN)
     @test fl_same(FL.forecast_location(on), mu)
     batch = covariance_forecast_evaluation(ce, FL_RD, FL_CV)
     online = covariance_forecast_evaluation(FL.Online(ce; max_history = FL_T), FL_RD,
@@ -193,7 +231,7 @@ end
         @test st ≈ sigma && mt ≈ c
         # The read of a buffer.
         ce = drifting()
-        on = partial_fit!(FL.Online(wrap(ce); max_history = FL_T), X)
+        on = buffered(wrap(ce), X)
         so, mo = FL.covariance_and_location(on)
         @test 1 <= ce.fits[] <= alone.fits[]
         @test so ≈ sigma && mo ≈ c
@@ -220,7 +258,7 @@ end
     for wrap in (ce -> PortfolioOptimisersCovariance(; ce = ce),
                  ce -> GeodesicShrinkageCovariance(; ce = ce))
         ce = drifting()
-        folded = partial_fit!(FL.Online(ce; max_history = FL_T), X)
+        folded = buffered(ce, X)
         sigma, mu = FL.covariance_and_location(wrap(folded))
         @test ce.fits[] == 1 && mu ≈ c
         @test sigma ≈ cov(wrap(drifting()), X, nothing)
@@ -254,15 +292,17 @@ end
         ce = drifting()
         pr, mu = FL.prior_and_location(make(ce), rd)
         @test ce.fits[] == 1
-        @test pr.fpr.sigma ≈ scatter_about(F, cf)
+        # `f_sigma` reads the factor block of the low order prior. The `fpr` of a high order
+        # prior is `nothing` with no factor co-moments, as the docstring of `HighOrderPrior` states.
+        @test pr.f_sigma ≈ scatter_about(F, cf)
         @test mu ≈ pr.rr.M * cf .+ pr.rr.b
     end
     # The state of an online prior: a buffer, and rows that the prior carries.
-    for make in (ce -> FL.Online(empirical(ce); max_history = FL_T), empirical,
-                 ce -> EmpiricalPrior(; ce = PortfolioOptimisersCovariance(; ce = ce)))
+    wrapped(ce) = empirical(PortfolioOptimisersCovariance(; ce = ce))
+    for fold in (ce -> buffered(empirical(ce), X), ce -> partial_fit!(empirical(ce), X),
+                 ce -> partial_fit!(wrapped(ce), X))
         ce = drifting()
-        pe = partial_fit!(make(ce), X)
-        pr, mu = FL.prior_and_location(pe)
+        pr, mu = FL.prior_and_location(fold(ce))
         @test ce.fits[] == 1 && mu ≈ c
         @test pr.sigma ≈ scatter_about(X, c)
     end
@@ -294,7 +334,7 @@ end
     w = eweights(1:FL_T, 0.01; scale = true)
     kw = FL.robust_fit_keywords(TylerCovariance(; w = w))
     cov(TylerCovariance(; w = w), X; kw...)
-    cov(TylerCovariance(; w = copy(w)), X; kw...)
+    cov(TylerCovariance(; w = deepcopy(w)), X; kw...)
     @test length(kw.robust_fits.fits) == 1
     # The read from the record has the type of the fit, and so has the fit that writes it.
     rec = FL.RobustFitRecord()
@@ -352,7 +392,7 @@ end
         @test all(≈(ratio[1]), ratio) && 1 <= ratio[1] < 1.02
         # The read of a buffer.
         ce = drifting()
-        on = partial_fit!(FL.Online(Covariance(; me = centre(ce)); max_history = FL_T), X)
+        on = buffered(Covariance(; me = centre(ce)), X)
         so, mo = FL.covariance_and_location(on)
         @test ce.fits[] == 1
         @test so ≈ sigma && mo ≈ mu
@@ -410,11 +450,14 @@ end
               EmpiricalPrior(; ce = GerberCovariance(; ve = centred)),
               EmpiricalPrior(; ce = Covariance(; me = RobustExpectedReturns(; ce = ce))),
               HighOrderPriorEstimator(; pe = EmpiricalPrior(; ce = ce)))
+    # The buffer of a high order prior is that of the prior that it holds.
+    refit(pe) = FL.Online(pe; max_history = 200)
+    refit(pe::HighOrderPriorEstimator) = HighOrderPriorEstimator(; pe = refit(pe.pe))
     # A first window of three rows is below the limit of the fit.
     for (rd, w) in ((constant, 60), (short, 3)), pe in priors
         batch = covariance_forecast_evaluation(pe, rd,
                                                IndexWalkForward(w, 20; expand_train = true))
-        for est in (pe, FL.Online(pe; max_history = 200))
+        for est in (pe, refit(pe))
             online = covariance_forecast_evaluation(est, rd, OnlineIndexWalkForward(w, 20))
             @test first(batch.n_valid) == first(online.n_valid) == 0
             @test last(batch.n_valid) == 3
@@ -548,6 +591,46 @@ end
     ref = FL.covariance_forecast_step(cov(FL_TRAIN), FL_TEST, column_means(FL_TRAIN),
                                       nothing, FL.RealisedCovariance())
     @test only(res.mahalanobis_ratio) ≈ ref.mahalanobis_ratio
+end
+
+@testset "A type of a user states its location by the public names (#3187)" begin
+    @test Base.ispublic(PortfolioOptimisers, :forecast_location)
+    @test Base.ispublic(PortfolioOptimisers, :robust_fit_keywords)
+    c = column_medians(FL_TRAIN)
+    S = scatter_about(FL_TRAIN, c)
+    step(c) = covariance_forecast_step(S, FL_TEST, c, nothing, RealisedCovariance())
+    ref, old = step(c), step(column_means(FL_TRAIN))
+    @test !isapprox(ref.mahalanobis_ratio, old.mahalanobis_ratio; rtol = 1e-3)
+    # Alone, in a buffer, in a wrapper of the library and in a prior, the score is about the
+    # medians.
+    online = OnlineIndexWalkForward(FL_T, 20)
+    my = MyCovariance()
+    for (est, cv) in
+        ((my, FL_CV), (Online(my; max_history = FL_T), online), (MyWrapper(my), FL_CV),
+         (PortfolioOptimisersCovariance(; ce = my), FL_CV),
+         (EmpiricalPrior(; ce = my), FL_CV), (EmpiricalPrior(; ce = my), online))
+        res = covariance_forecast_evaluation(est, FL_RD, cv; store_forecasts = true)
+        @test only(res.location) ≈ c
+        @test only(res.sigma) ≈ S
+        @test only(res.mahalanobis_ratio) ≈ ref.mahalanobis_ratio
+        @test only(res.qlike) ≈ ref.qlike
+    end
+    # The default panel method calls the first method over the Coverage Universe.
+    Z = copy(FL_TRAIN)
+    Z[5, 2] = NaN
+    pnl = AssetPanel(; amsk = trues(FL_T, FL_N), emsk = trues(FL_T, FL_N))
+    cz = PortfolioOptimisers.forecast_location(my, Z, pnl)
+    @test isnan(cz[2]) && cz[[1, 3]] ≈ c[[1, 3]]
+    # A wrapper that states the keywords has one fit, and one that states none has two.
+    for (wrap, fits) in
+        ((MyWrapper, 1), (ce -> PortfolioOptimisersCovariance(; ce = MyWrapper(ce)), 1),
+         (MySilentWrapper, 2))
+        ce = drifting()
+        res = covariance_forecast_evaluation(wrap(ce), FL_RD, FL_CV; store_forecasts = true)
+        @test ce.fits[] == fits
+        @test only(res.sigma) ≈ scatter_about(FL_TRAIN, c .+ FL_DRIFT)
+        @test only(res.location) ≈ c .+ fits * FL_DRIFT
+    end
 end
 
 @testset "Census: each covariance estimator of the library states its location (#3187)" begin

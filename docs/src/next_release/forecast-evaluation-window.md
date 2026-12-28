@@ -14,7 +14,7 @@ These numbers move at a horizon above one, written `h`.
 | --- | --- |
 | `ann_volatility` of the books, `ann_vol` of the spreads | larger by `sqrt(h)` |
 | `sharpe` and `sortino` of the books, `ann_ir` of the spreads | smaller by `sqrt(h)` |
-| `cvar` of the books | larger by `h`: it is the loss of one window |
+| `cvar` of the books | larger by `h`: it is the tail return of one window |
 | `max_drawdown` of the books | larger by the smaller of `h` and `step`, so overlapping windows count no return twice |
 | `calmar` of the books | smaller by the same number |
 | `sharpe_stderr` of the books | smaller by `sqrt(h)` when no windows overlap. With `step < h` it reads the number of independent windows, so it falls less, keeps its value, or rises in a short sample |

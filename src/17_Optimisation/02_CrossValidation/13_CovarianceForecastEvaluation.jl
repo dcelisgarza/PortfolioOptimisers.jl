@@ -276,11 +276,25 @@ Each family has two arities. The data form answers for a batch fit over `X`. The
   - An [`AbstractRobustCovarianceEstimator`](@ref) answers the `mu` of its fit, the location that its scatter is about. A caller that reads the matrix too gets the two moments of one fit from [`covariance_and_location`](@ref) or from [`prior_and_location`](@ref).
   - The rank, Gerber, Smyth-Broby, Gerber IQ, lower tail dependence and mutual information estimators answer the location of their `ve`. They scale a correlation by the deviations of `ve`, so each variance of their matrix is the one of `ve`.
   - [`SimpleVariance`](@ref), [`ExpWeightedVariance`](@ref), [`RegimeAdjustedExpWeightedVariance`](@ref) and [`WindowedVariance`](@ref) answer as the covariance estimators of the same rule do.
-  - Any other [`AbstractCovarianceEstimator`](@ref) answers the sample mean of the window, over the finite rows of each column. Its data-less form reads the state through the state methods of this function, which refuse a state of a shape that they do not know. An estimator of your own that centres on another vector adds a method `forecast_location(ce::MyCovariance, X::MatNum; dims::Int = 1, kwargs...)`.
+  - Any other [`AbstractCovarianceEstimator`](@ref) answers the sample mean of the window, over the finite rows of each column. Its data-less form reads the state through the state methods of this function, which refuse a state of a shape that they do not know.
   - Under [`Online`](@ref), every family answers its data form over the rows and masks of the buffer, because a buffer means the batch verb over its rows each time the estimate is made from the state.
   - An [`AbstractPriorEstimator`](@ref) answers the centre of its `sigma` through [`prior_forecast_location`](@ref). That is the `mu` it publishes for a family that forms both moments about one mean. An [`EmpiricalPrior`](@ref) whose `me` shrinks the mean publishes the shrunk `mu`, but its `ce` centres the covariance on its own estimate of the mean, so it answers the location of its `ce`. A factor prior and a high-order prior answer the centre of the prior that they lift or wrap. The keyword `strict` reaches [`prior`](@ref) alone. The location reads the returns in the frame that the prior fits on, the source that `pe` states through [`returns_source`](@ref). Before the fit and before the location, [`shared_series_fit`](@ref) drops the observations of a gap in a vector benchmark under [`ExcessSource`](@ref), and the observations at which a factor return is not finite when the tree of the prior reads the factor returns. It drops the fixed observation weights of the same observations from the tree of the prior. So the fit and the location read the same observations.
 
 The Asset Panel form follows the Asset Panel method of the estimator's own `cov`. It reads the policy with [`coverage_policy`](@ref), which answers `nothing` for an estimator that holds no policy. Under no policy it reduces the window to its Coverage Universe and frames the answer with `NaN` outside it. Under a policy, and for the two mask-aware exponentially weighted families, it hands the active mask of the panel to the estimator. A [`PortfolioOptimisersCovariance`](@ref), a [`CorrelationCovariance`](@ref), a [`GeodesicShrinkageCovariance`](@ref), a [`GraphicalLassoCovariance`](@ref) and a [`WindowedCovariance`](@ref) hand the panel to the estimator that they hold, as their `cov` does.
+
+# Interfaces
+
+An estimator of your own that centres on the sample mean needs no method. A subtype of [`AbstractRobustCovarianceEstimator`](@ref) needs none either, because the method of the family reads the `mu` of its fit. Any other [`AbstractCovarianceEstimator`](@ref) of your own adds the first method below:
+
+  - `forecast_location(ce::MyCovariance, X::MatNum; dims::Int = 1, kwargs...) -> VecNum`: The location of a batch fit over `X`.
+  - `forecast_location(ce::MyCovariance, X::MatNum, pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...) -> VecNum`: The location over an Asset Panel. Add it only when `cov` of the estimator has a method for a panel. The default reduces the window to its Coverage Universe and calls the first method, as the default of `cov` does.
+  - `forecast_location(ce::MyCovariance; kwargs...) -> VecNum`: The location of the state that `ce` holds after [`partial_fit!`](@ref). Add it only when the estimator has a state type of its own, because the default raises an `ArgumentError` there. Over a [`SampleBufferState`](@ref), which [`Online`](@ref) gives, the default calls the first method on the rows of the buffer.
+
+Each method returns one entry for each asset, and `NaN` for an asset with no location. The evaluation does not score such an asset.
+
+The library passes to each method the keywords that it passes to `cov` in the same form. They can be `dims`, `iv`, `ivpa`, `active_mask`, `strict`, and the `robust_fits` of [`robust_fit_keywords`](@ref). A method takes `kwargs...` and ignores the keywords that it does not read. It states `X::PortfolioOptimisers.MatNum`, because a wider type makes the call ambiguous with the default. The method of a wrapper passes `kwargs...` to the estimator that the wrapper holds.
+
+A `StatsBase.CovarianceEstimator` that is not an [`AbstractCovarianceEstimator`](@ref) is read as a [`GeneralCovariance`](@ref). The library calls no method of this function for it, and its location is the sample mean.
 
 # Arguments
 
@@ -1496,5 +1510,6 @@ end
 export RealisedCovariance, HorizonReturn, covariance_forecast_step,
        CovarianceForecastStepResult, covariance_forecast_evaluation,
        CovarianceForecastEvaluationResult
-# The `# Interfaces`-marked type and verbs of #1138 (ADR 0154).
-public AbstractRealisedTarget, realised_target, target_dof, target_step_dof
+# The names that a type of a user extends (ADR 0154).
+public AbstractRealisedTarget, realised_target, target_dof, target_step_dof,
+       forecast_location

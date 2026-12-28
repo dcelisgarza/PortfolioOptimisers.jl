@@ -1,5 +1,5 @@
 ```@meta
-Description = "Base robust covariance, private API of PortfolioOptimisers.jl: RobustFitEntry, RobustFitRecord, robust_moments, robust_fit_keywords, robust_centre, …"
+Description = "Base robust covariance, private API of PortfolioOptimisers.jl: RobustFitEntry, RobustFitRecord, robust_moments, robust_centre, centre_off_hull, …"
 ```
 
 # Base robust covariance: private API
@@ -8,7 +8,6 @@ Description = "Base robust covariance, private API of PortfolioOptimisers.jl: Ro
 PortfolioOptimisers.RobustFitEntry
 PortfolioOptimisers.RobustFitRecord
 PortfolioOptimisers.robust_moments
-PortfolioOptimisers.robust_fit_keywords
 PortfolioOptimisers.robust_centre
 PortfolioOptimisers.centre_off_hull
 PortfolioOptimisers.robust_rows_message
