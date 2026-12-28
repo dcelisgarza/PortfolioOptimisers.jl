@@ -951,7 +951,7 @@ c &= \\sum_{i : w_i > l_i} u_i + \\sum_{i : w_i \\leq l_i} l_i\\,, \\\\
 
 Where:
 
-  - ``w_i``: Weight of asset ``i``.
+  - $(math_dict[:w_i_asset])
   - $(math_dict[:lu_i_aset]) They are the bounds that the projection reads, see [`geometry_weight_bounds`](@ref).
   - ``c``: The largest sum that the bounds permit. An asset at its floor counts at the floor. A zero entry of a raw step stays there in the entropic and the barrier geometries.
   - ``\\beta``: The sum nearest to one that the bounds permit.
