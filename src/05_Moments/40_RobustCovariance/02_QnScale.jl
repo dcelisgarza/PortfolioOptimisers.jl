@@ -343,7 +343,7 @@ The limit does not hold the rounding of a price ratio less one. A return that co
 
   - `z`: The values, centred by their median or by a fixed centre.
   - `w`: The observation weights, or `nothing`.
-  - `centre`: The centre, in the units of `z`.
+  - `centre`: The centre, in the units of `z`. The function reads its absolute value alone, as the size of the values, so a caller can add the size of an earlier centre.
 
 # Returns
 
@@ -384,7 +384,7 @@ The limit does not hold the rounding of a price ratio less one, which has the si
 # Arguments
 
   - `z`: The column, centred by its median or by a fixed centre.
-  - `centre`: The centre, in the units of `z`.
+  - `centre`: The centre, in the units of `z`. The function reads its absolute value alone, as the size of the values, so a caller can add the size of an earlier centre.
 
 # Returns
 
