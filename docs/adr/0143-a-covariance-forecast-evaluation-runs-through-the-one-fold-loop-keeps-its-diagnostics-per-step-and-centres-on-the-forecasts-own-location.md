@@ -366,3 +366,22 @@ was then judged at the column means and not at zero. They now forward, as
 library. A `WindowedCovariance` first cuts the sample, the panel and the masks to its window,
 because the rows before the window are not in its forecast. Under a `SeedWindow`, its data-less form
 reads the state of the inner estimator.
+
+## Amendment (2026-12-28, #3187)
+
+**An estimator that holds no covariance estimator states its own centre too.** The amendment above
+covers the wrappers. The robust family still took the sample mean of the fallback, which the
+outliers move and which its scatter does not read. On a window with 5 % of outliers, a right matrix
+then had a Mahalanobis ratio of 3.2, and it has 0.94 at the location of its fit. The robust family
+now answers the `mu` of its fit. The estimators that scale a correlation by the deviations of a
+`ve` answer the location of that `ve`, and each variance estimator answers its own centre.
+
+A robust fit is the whole cost of a robust estimator. So `forecast_moments` reads both moments
+through `covariance_and_location`, which fits a bare robust estimator once. A prior or a wrapper
+over one still fits it twice.
+
+The fallback keeps the sample mean, because an estimator of a user can state no centre and must
+keep working. An error there would find each gap, but it would break each such estimator. The test
+suite finds a gap of the library in its place: a census lists the two estimators for which the
+sample mean is right, `RankOneCovariance` and `DistanceCovariance`, and each other one needs a
+method.

@@ -2296,6 +2296,22 @@ function variance_series(ce::RegimeAdjustedExpWeightedVariance, X::MatNum,
                            kwargs...)
 end
 
+# `forecast_location` documents every method. The pass of the batch fit writes the location.
+function forecast_location(ve::Union{ExpWeightedVariance,
+                                     RegimeAdjustedExpWeightedVariance}, X::MatNum;
+                           dims::Int = 1, kwargs...)
+    ve = rebuild_struct(ve, (; cache = nothing))
+    return forecast_location(partial_fit!(ve, X; dims = dims, kwargs...))
+end
+function forecast_location(ve::Union{ExpWeightedVariance,
+                                     RegimeAdjustedExpWeightedVariance})
+    return centring_report_location(ve.centring, forecast_location(ve, ve.cache))
+end
+function forecast_location(::Any,
+                           state::Union{ExpWeightedVarianceState,
+                                        RegimeAdjustedVarianceState})
+    return state.location
+end
 # Folds in every configuration; only its merge refuses (see [`supports_partial_fit`](@ref)).
 function supports_partial_fit(::RegimeAdjustedExpWeightedVariance)
     return true

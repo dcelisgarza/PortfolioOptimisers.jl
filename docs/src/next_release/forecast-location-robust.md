@@ -1,0 +1,45 @@
+```@meta
+Description = "The next release of PortfolioOptimisers.jl centres a covariance forecast evaluation on the location of a robust fit, and not on the sample mean of the window."
+```
+
+# [Next release: the forecast location of a robust estimator](@id migration-next-forecast-location-robust)
+
+Read this section if you use [`covariance_forecast_evaluation`](@ref) with one of these estimators, alone, in a wrapper or as the `ce` of an [`EmpiricalPrior`](@ref):
+
+- a robust estimator: [`MinimumCovarianceDeterminant`](@ref), [`TylerCovariance`](@ref), [`SCovariance`](@ref) or [`MMCovariance`](@ref);
+- an estimator that takes its variances from a `ve` field, such as [`GerberCovariance`](@ref) or [`KendallCovariance`](@ref), when that `ve` does not centre on the sample mean;
+- a variance estimator that does not centre on the sample mean, such as [`ExpWeightedVariance`](@ref).
+
+Each other evaluation keeps its values, up to rounding.
+
+## Scores that move
+
+The evaluation centres the test rows on the location that the forecast is about. For these estimators it used the sample mean of the window. Outliers move the sample mean, and the robust scatter does not read it, so the score blamed a right matrix for a wrong centre.
+
+The evaluation now reads the location of the fit. For a `ve`, it reads the centre of the `ve`, which is zero under [`PreCentred`](@ref).
+
+This window has 400 rows, and 5 % of them are outliers at +0.30. The next 20 rows have no outlier.
+
+```julia
+ce = MinimumCovarianceDeterminant()
+res = covariance_forecast_evaluation(ce, rd, IndexWalkForward(400, 20))
+```
+
+| Diagnostic of the step | Before | Now |
+| --- | --- | --- |
+| `mahalanobis_ratio` | 3.163 | 0.945 |
+| `standardised_return` | -11.50 | -0.15 |
+| `qlike` | -365.5 | -498.6 |
+
+A right forecast has a ratio near 1. A comparison of a robust estimator with another one can change its order, so run it again.
+
+## An estimator of your own
+
+An estimator that states no location keeps the sample mean, and it needs no change. If it centres on another vector, add a method that returns that vector:
+
+```julia
+function PortfolioOptimisers.forecast_location(ce::MyCovariance, X::PortfolioOptimisers.MatNum;
+                                               dims::Int = 1, kwargs...)
+    return my_centre(ce, X, dims)
+end
+```

@@ -240,6 +240,11 @@ end
     forecast_location(ce::Union{PortfolioOptimisersCovariance, CorrelationCovariance, GeodesicShrinkageCovariance, GraphicalLassoCovariance, ImpliedVolatility, GeneralCovariance{<:AbstractCovarianceEstimator}}, X::MatNum; kwargs...)
     forecast_location(ce::WindowedCovariance, X::MatNum; dims::Int = 1, mean = nothing, kwargs...)
     forecast_location(ce::BlockDiagonalCovariance, X::MatNum; groups = nothing, kwargs...)
+    forecast_location(ce::AbstractRobustCovarianceEstimator, X::MatNum; kwargs...)
+    forecast_location(ce::Union{RankCovarianceEstimator, GerberCovariance, SmythBrobyCovariance, GerberIQCovariance, LowerTailDependenceCovariance, MutualInformationCovariance}, X::MatNum; kwargs...)
+    forecast_location(ve::SimpleVariance, X::MatNum; kwargs...)
+    forecast_location(ve::Union{ExpWeightedVariance, RegimeAdjustedExpWeightedVariance}, X::MatNum; dims::Int = 1, kwargs...)
+    forecast_location(ve::WindowedVariance, X::MatNum; dims::Int = 1, mean = nothing, kwargs...)
     forecast_location(ce::AbstractCovarianceEstimator, X::MatNum; dims::Int = 1, kwargs...)
     forecast_location(ce::AbstractCovarianceEstimator, X::MatNum, pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)
     forecast_location(ce::Union{ExpWeightedCovariance, RegimeAdjustedExpWeightedCovariance}, X::MatNum, pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)
@@ -249,6 +254,7 @@ end
     forecast_location(ce::Covariance)
     forecast_location(ce::GeneralCovariance)
     forecast_location(ce::Union{ExpWeightedCovariance, RegimeAdjustedExpWeightedCovariance})
+    forecast_location(ve::Union{ExpWeightedVariance, RegimeAdjustedExpWeightedVariance})
     forecast_location(ce::Union{PortfolioOptimisersCovariance, GeodesicShrinkageCovariance, GraphicalLassoCovariance})
     forecast_location(ce::WindowedCovariance{<:Any, <:Any, <:Any, <:SeedWindow})
     forecast_location(ce::CorrelationCovariance{<:Any, Nothing})
@@ -268,7 +274,10 @@ Each family has two arities. The data form answers for a batch fit over `X`. The
   - [`PortfolioOptimisersCovariance`](@ref), [`CorrelationCovariance`](@ref), [`GeodesicShrinkageCovariance`](@ref), [`GraphicalLassoCovariance`](@ref) and [`ImpliedVolatility`](@ref) answer what the estimator that they hold answers, because a matrix transform moves no centre. A [`GeneralCovariance`](@ref) that holds an estimator of the library does the same. A `StatsBase.CovarianceEstimator` that they hold is read as a [`GeneralCovariance`](@ref), as `cov` reads it.
   - [`WindowedCovariance`](@ref) cuts the sample, the panel, the masks and the observation weights to its window, as its `cov` does. It answers what its inner estimator answers over those rows. Under a [`SeedWindow`](@ref) the inner estimator holds the state of the fold, so the data-less form reads it there.
   - [`BlockDiagonalCovariance`](@ref) answers what its inner estimator answers, because the blocks move no variance and no centre. It drops the keyword `groups`.
-  - Any other [`AbstractCovarianceEstimator`](@ref) answers the sample mean of the window, over the finite rows of each column. Its data-less form reads the state through the state methods of this function, which refuse a state of a shape that they do not know.
+  - An [`AbstractRobustCovarianceEstimator`](@ref) answers the `mu` of its fit, the location that its scatter is about.
+  - The rank, Gerber, Smyth-Broby, Gerber IQ, lower tail dependence and mutual information estimators answer the location of their `ve`. They scale a correlation by the deviations of `ve`, so each variance of their matrix is the one of `ve`.
+  - [`SimpleVariance`](@ref), [`ExpWeightedVariance`](@ref), [`RegimeAdjustedExpWeightedVariance`](@ref) and [`WindowedVariance`](@ref) answer as the covariance estimators of the same rule do.
+  - Any other [`AbstractCovarianceEstimator`](@ref) answers the sample mean of the window, over the finite rows of each column. Its data-less form reads the state through the state methods of this function, which refuse a state of a shape that they do not know. An estimator of your own that centres on another vector adds a method `forecast_location(ce::MyCovariance, X::MatNum; dims::Int = 1, kwargs...)`.
   - Under [`Online`](@ref), every family answers its data form over the rows and masks of the buffer, because a buffer means the batch verb over its rows each time the estimate is made from the state.
   - An [`AbstractPriorEstimator`](@ref) answers the centre of its `sigma` through [`prior_forecast_location`](@ref). That is the `mu` it publishes for a family that forms both moments about one mean. An [`EmpiricalPrior`](@ref) whose `me` shrinks the mean publishes the shrunk `mu`, but its `ce` centres the covariance on its own estimate of the mean, so it answers the location of its `ce`. A factor prior and a high-order prior answer the centre of the prior that they lift or wrap. The keyword `strict` reaches [`prior`](@ref) alone. The location reads the returns in the frame that the prior fits on, the source that `pe` states through [`returns_source`](@ref). Before the fit and before the location, [`shared_series_fit`](@ref) drops the observations of a gap in a vector benchmark under [`ExcessSource`](@ref), and the observations at which a factor return is not finite when the tree of the prior reads the factor returns. It drops the fixed observation weights of the same observations from the tree of the prior. So the fit and the location read the same observations.
 
@@ -1160,7 +1169,7 @@ These are the two arms of the callback of [`covariance_forecast_evaluation`](@re
 
 # Algorithm
 
- 1. With a training window, take the view of `rd` on its rows, giving `rdt`. Fit a covariance estimator through the Asset Panel methods of the moment verbs, `cov(ce, rdt.X, rdt.pnl)` and [`forecast_location`](@ref)`(ce, rdt.X, rdt.pnl)`. Both calls take `iv = rdt.iv` and `ivpa = rdt.ivpa`, as [`prior`](@ref) gives them to its members, so an [`ImpliedVolatility`](@ref) reads its surface and every other estimator ignores it. Fit a prior once over the view, giving `pr`.
+ 1. With a training window, take the view of `rd` on its rows, giving `rdt`. Fit a covariance estimator with [`covariance_and_location`](@ref), which gives its Asset Panel moments. The call takes `iv = rdt.iv` and `ivpa = rdt.ivpa`, as [`prior`](@ref) gives them to its members, so an [`ImpliedVolatility`](@ref) reads its surface and every other estimator ignores it. Fit a prior once over the view, giving `pr`.
  2. With `nothing`, read `cov(ce)` and `forecast_location(ce)` out of the state of a covariance estimator, or `pr = prior(pe)` out of the state of a prior.
  3. Return the forecast and the location. For a prior they are `pr.sigma` and [`prior_forecast_location`](@ref) of `pr`, which reads the centre of `pr.sigma` without a second fit.
 
@@ -1180,6 +1189,7 @@ These are the two arms of the callback of [`covariance_forecast_evaluation`](@re
 
   - [`covariance_forecast_evaluation`](@ref)
   - [`forecast_location`](@ref)
+  - [`covariance_and_location`](@ref)
   - [`fit_fold_result`](@ref)
   - [`Fold`](@ref)
 """
@@ -1189,8 +1199,7 @@ function forecast_moments(ce::AbstractCovarianceEstimator, rd::ReturnsResult,
     # A fit that cannot fit the values of the window forecasts nothing, so the step is
     # unscored, as over the `NaN` estimate of a prior (#2647, #2707).
     return try
-        Statistics.cov(ce, rdt.X, rdt.pnl; dims = 1, iv = rdt.iv, ivpa = rdt.ivpa),
-        forecast_location(ce, rdt.X, rdt.pnl; dims = 1, iv = rdt.iv, ivpa = rdt.ivpa)
+        covariance_and_location(ce, rdt.X, rdt.pnl; dims = 1, iv = rdt.iv, ivpa = rdt.ivpa)
     catch err
         if !isa(err, SingularFitError)
             rethrow()

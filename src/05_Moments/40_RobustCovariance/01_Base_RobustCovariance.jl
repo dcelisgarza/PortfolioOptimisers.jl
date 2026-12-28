@@ -11,7 +11,7 @@ A subtype implements one method:
 
   - `StatsAPI.fit(ce, X::MatNum; dims::Int = 1, mean = nothing, kwargs...) -> RobustCovarianceResult`: Fits the robust location and scatter, and returns them with the distance, the weight and the outlier flag of each observation in a [`RobustCovarianceResult`](@ref).
 
-The family then gives `Statistics.cov(ce, X; dims, mean)`, which returns the `sigma` of the fit, and `Statistics.cor(ce, X; dims, mean)`, which rescales it to a correlation matrix. The fallbacks of `var` and `std` read the diagonal of `cov`. So every consumer of a covariance estimator, such as a prior, a distance or an uncertainty set, reads the robust covariance with no change. [`RobustExpectedReturns`](@ref) reads the `mu` of the fit.
+The family then gives `Statistics.cov(ce, X; dims, mean)`, which returns the `sigma` of the fit, and `Statistics.cor(ce, X; dims, mean)`, which rescales it to a correlation matrix. The fallbacks of `var` and `std` read the diagonal of `cov`. So every consumer of a covariance estimator, such as a prior, a distance or an uncertainty set, reads the robust covariance with no change. [`RobustExpectedReturns`](@ref) reads the `mu` of the fit. [`forecast_location`](@ref) reads it too, because the scatter is about that location and not about the sample mean.
 
 # Related
 
@@ -19,6 +19,7 @@ The family then gives `Statistics.cov(ce, X; dims, mean)`, which returns the `si
   - [`TylerCovariance`](@ref)
   - [`RobustCovarianceResult`](@ref)
   - [`RobustExpectedReturns`](@ref)
+  - [`forecast_location`](@ref)
   - [`AbstractCovarianceEstimator`](@ref)
 """
 abstract type AbstractRobustCovarianceEstimator <: AbstractCovarianceEstimator end
@@ -237,6 +238,19 @@ Returns the robust correlation matrix, the robust covariance matrix rescaled wit
 function Statistics.cor(ce::AbstractRobustCovarianceEstimator, X::MatNum; dims::Int = 1,
                         mean = nothing, kwargs...)
     return cov2cor_nan!(Statistics.cov(ce, X; dims = dims, mean = mean, kwargs...))
+end
+# The fit solves for the location that its scatter is about. `forecast_location` documents every
+# method.
+function forecast_location(ce::AbstractRobustCovarianceEstimator, X::MatNum; kwargs...)
+    return StatsAPI.fit(ce, X; kwargs...).mu
+end
+# `covariance_and_location` documents every method.
+function covariance_and_location(ce::AbstractRobustCovarianceEstimator, X::MatNum,
+                                 pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)
+    return coverage_panel_moment(StatsAPI.fit, ce, nothing, X, pnl,
+                                 (fit, cmsk) -> (expand_moment(fit.sigma, cmsk),
+                                                 expand_moment(fit.mu, cmsk, 1));
+                                 dims = dims, kwargs...)
 end
 """
     robust_centre(me::Option{<:AbstractExpectedReturnsEstimator}, X::MatNum; mean = nothing,

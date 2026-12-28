@@ -622,6 +622,14 @@ function forecast_location(ce::Covariance{<:Any, <:Any, <:Any, <:ObsWeights},
     assert_weighted_assets(Xo, msk, ce.w)
     return weighted_coverage_centres(Xo, msk, ce.w)
 end
+function forecast_location(ve::SimpleVariance{<:Any, <:ObsWeights}, cvg::CoveragePolicy,
+                           X::MatNum; dims::Int = 1,
+                           active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
+                           kwargs...)
+    Xo, msk = coverage_valid_block(X, active_mask, cvg.alg; dims = dims)
+    assert_weighted_assets(Xo, msk, ve.w)
+    return weighted_coverage_centres(Xo, msk, ve.w)
+end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 

@@ -878,4 +878,48 @@ end
 function Statistics.std(ve::AbstractVarianceEstimator)
     return Statistics.std(ve, partial_fit_cache(ve))
 end
+"""
+    covariance_and_location(ce::AbstractCovarianceEstimator, X::MatNum, pnl::Option{<:AssetPanel};
+                            dims::Int = 1, kwargs...) -> Tuple
+    covariance_and_location(ce::AbstractRobustCovarianceEstimator, X::MatNum,
+                            pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...) -> Tuple
+
+Returns the covariance matrix of a window and the location that it is about.
+
+A robust estimator solves for both in one fit, and that fit is its whole cost. The second method therefore fits it once and reads the two moments off the fit. The two values are those of `cov` and of [`forecast_location`](@ref). An estimator that holds a robust one gets the first method, which fits the robust estimator twice.
+
+# Arguments
+
+  - $(arg_dict[:ce])
+  - $(arg_dict[:X])
+  - $(arg_dict[:pnl_moment])
+  - $(arg_dict[:dims])
+  - `kwargs...`: More keyword arguments for the fit.
+
+# Returns
+
+  - `sigma::MatNum`: The covariance matrix, `assets × assets`.
+  - `c::VecNum`: The location, `assets × 1`.
+
+# Related
+
+  - [`forecast_location`](@ref)
+  - [`forecast_moments`](@ref)
+  - [`coverage_panel_moment`](@ref)
+  - [`AbstractRobustCovarianceEstimator`](@ref)
+"""
+function covariance_and_location(ce::AbstractCovarianceEstimator, X::MatNum,
+                                 pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)
+    return Statistics.cov(ce, X, pnl; dims = dims, kwargs...),
+           forecast_location(ce, X, pnl; dims = dims, kwargs...)
+end
+# These estimators scale a correlation by the deviations of `ve`. So the diagonal of their matrix
+# is the variance of `ve`, and it is about the centre of `ve`.
+# `forecast_location` documents every method.
+function forecast_location(ce::Union{RankCovarianceEstimator, GerberCovariance,
+                                     SmythBrobyCovariance, GerberIQCovariance,
+                                     LowerTailDependenceCovariance,
+                                     MutualInformationCovariance}, X::MatNum; kwargs...)
+    return forecast_location(library_covariance_estimator(ce.ve), X; kwargs...)
+end
 public effective_observation_count, reads_active_mask, restarts_history, fit_rows_message
