@@ -531,7 +531,7 @@ Compute opinion pooling prior moments for asset returns.
 
 # Algorithm
 
- 1. Orient `X` and `F` by `dims`.
+ 1. Orient `X` and `F` by `dims`. Orient the keywords with [`dims_oriented_keywords`](@ref).
  2. When `pe.pe1` is not `nothing`, replace `X` with the returns of that estimator's prior.
  3. Pool the opinions of `pe.pes` over `X` with [`opinion_pooling_weights`](@ref), which returns the consensus weights `w`, the penalised opinion probabilities `ow` and the weights `pw` of each opinion.
  4. Refit `pe.pe2` under `w` through [`factory`](@ref). The moments of the result come from this refit. Check that the refit answered on the observation axis of the pool, see `# Validation`.
@@ -577,6 +577,7 @@ function prior(pe::OpinionPoolingPrior, X::MatNum, F::Option{<:MatNum} = nothing
                pnl::Option{<:AssetPanel} = nothing; dims::Int = 1, strict::Bool = false,
                cache_reg::Bool = false, kwargs...)
     X, F = dims_oriented(dims, X, F)
+    kwargs = dims_oriented_keywords(dims; kwargs...)
     X1 = if isnothing(pe.pe1)
         nothing
     else

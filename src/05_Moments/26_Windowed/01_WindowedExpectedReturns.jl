@@ -18,7 +18,7 @@ function effective_observation_count(me::WindowedExpectedReturns, X::MatNum; kwa
 end
 function mean_with_count(me::WindowedExpectedReturns, X::MatNum, pnl::Option{<:AssetPanel};
                          dims::Int = 1, kwargs...)
-    pnl = windowed_panel(pnl, get_window(me.window, X, dims))
+    pnl = windowed_panel(pnl, get_window(me.window, X, dims), X, dims)
     inner, X, iv, kw = windowed_preamble(me.me, me.w, me.window, X; dims = dims, kwargs...)
     return mean_with_count(inner, X, pnl; dims = dims, iv = iv, kw...)
 end

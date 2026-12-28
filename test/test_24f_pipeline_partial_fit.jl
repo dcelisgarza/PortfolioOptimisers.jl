@@ -1057,4 +1057,19 @@ what keeps the JuMP families cheap.
         @test_throws DimensionMismatch cross_val_predict(po.Online(inner), rd4, cv4)
         @test_throws DimensionMismatch cross_val_predict(outer, rd4, cv4)
     end
+
+    @testset "An optimiser with no step of its own in the Pipeline takes the step of partial_fit!" begin
+        # The method of any other optimiser: `PreviousWeights` folds its fallback, and it
+        # ignores the source of the group and the mask that a reader outside it needs.
+        rdf = ReturnsResult(; nx = ["a", "b", "c", "d"],
+                            X = 0.01 .* randn(StableRNG(7), 40, 4))
+        opt = PreviousWeights(; w = nothing, fb = InverseVolatility())
+        own = PortfolioOptimisers.partial_fit!(opt, rdf)
+        for emsk in (false, true)
+            folded = PortfolioOptimisers.fold_optimiser(opt, rdf, nothing, emsk)
+            @test isa(folded, PreviousWeights)
+            @test optimise(folded.fb).w == optimise(own.fb).w
+            @test isapprox(optimise(folded.fb).w, optimise(opt.fb, rdf).w; rtol = 1e-12)
+        end
+    end
 end

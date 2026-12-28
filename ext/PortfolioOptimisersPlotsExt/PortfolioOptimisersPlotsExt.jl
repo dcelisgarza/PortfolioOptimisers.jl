@@ -18,7 +18,7 @@ import PortfolioOptimisers: ArrNum, VecNum, MatNum, Arr3Num, Option, VecNum_VecV
                             investable_reduction, AbstractPredictionResult,
                             PredRes_MultiPredRes, regret_series, member_vector,
                             prediction_weights, DocStringExtensions, @concrete, @argcheck,
-                            Graphs, VecInt, GraphUnion, OutEdges, consumer_graph,
+                            Graphs, VecInt, VecStr, GraphUnion, OutEdges, consumer_graph,
                             graph_entry_label, stored_entries, ObsWeights
 
 # A result carries its weights on the caller's universe and its prior and fee on the one
@@ -44,15 +44,19 @@ function result_prior_view(res::OptimisationResult, nx::Option{<:AbstractVector}
 end
 # The data of a contribution figure, and the default names of its asset axis. A value-level
 # verb filters the gaps of a returns result and reduces a prior itself, and it reads a matrix
-# as it is, so a matrix is filtered here.
-function contribution_figure_data(w::VecNum, X::MatNum, strict::Bool)
-    return filter_held_gaps(w, X, strict), 1:length(w)
+# as it is, so a matrix is filtered here. The message of that filter names the assets by `nx`,
+# the names that the figure of a result views at the mask.
+function contribution_figure_data(w::VecNum, X::MatNum, strict::Bool,
+                                  nx::Option{<:AbstractVector} = nothing)
+    names = isnothing(nx) ? nothing : string.(nx)
+    return filter_held_gaps(w, X, strict; nx = names), 1:length(w)
 end
-function contribution_figure_data(::VecNum, rd::ReturnsResult, ::Bool)
+function contribution_figure_data(::VecNum, rd::ReturnsResult, ::Bool,
+                                  ::Option{<:AbstractVector} = nothing)
     return rd, rd.nx
 end
 function contribution_figure_data(w::VecNum, pr::PortfolioOptimisers.AbstractPriorResult,
-                                  ::Bool)
+                                  ::Bool, ::Option{<:AbstractVector} = nothing)
     return pr, 1:length(w)
 end
 

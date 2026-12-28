@@ -186,6 +186,63 @@ Compute the correlation matrix with the wrapped estimator.
 function Statistics.cor(ce::CorrelationCovariance, X::MatNum; dims::Int = 1, kwargs...)
     return Statistics.cor(library_covariance_estimator(ce.ce), X; dims = dims, kwargs...)
 end
+"""
+    Statistics.cov(ce::CorrelationCovariance, X::MatNum, pnl::Option{<:AssetPanel};
+                   dims::Int = 1, kwargs...) -> MatNum
+    Statistics.cor(ce::CorrelationCovariance, X::MatNum, pnl::Option{<:AssetPanel};
+                   dims::Int = 1, kwargs...) -> MatNum
+
+Compute the correlation matrix with the wrapped estimator over an Asset Panel, and return it.
+
+The estimator gives the sample, the panel and the keywords to `ce.ce`, and `ce.ce` alone decides what a gap does. A mask-aware `ce.ce` reads the window itself, and a windowed one cuts the panel to its window. A plain one reduces the window to its Coverage Universe. The reduce-and-expand root of the verb reduces the window for every `ce.ce`, so this method overrides it.
+
+# Algorithm
+
+ 1. Call `Statistics.cor(library_covariance_estimator(ce.ce), X, pnl; dims = dims, kwargs...)` and return its result.
+
+# Arguments
+
+  - `ce`: The correlation covariance estimator.
+  - $(arg_dict[:X])
+  - $(arg_dict[:pnl_moment])
+  - $(arg_dict[:dims])
+  - `kwargs...`: More keyword arguments for the wrapped estimator.
+
+# Returns
+
+  - `rho::MatNum`: The correlation matrix on the full asset universe, `NaN` outside the assets that `ce.ce` fits.
+
+# Related
+
+  - [`CorrelationCovariance`](@ref)
+  - [`cor(ce::CorrelationCovariance, X::MatNum; dims::Int = 1, kwargs...)`](@ref)
+  - [`reads_active_mask`](@ref)
+"""
+function Statistics.cov(ce::CorrelationCovariance, X::MatNum, pnl::Option{<:AssetPanel};
+                        dims::Int = 1, kwargs...)
+    return Statistics.cor(library_covariance_estimator(ce.ce), X, pnl; dims = dims,
+                          kwargs...)
+end
+function Statistics.cor(ce::CorrelationCovariance, X::MatNum, pnl::Option{<:AssetPanel};
+                        dims::Int = 1, kwargs...)
+    return Statistics.cor(library_covariance_estimator(ce.ce), X, pnl; dims = dims,
+                          kwargs...)
+end
+# The estimator passes `X`, the panel and the keywords to `ce.ce` without change, so `ce.ce`
+# answers each question about a gap, a window or a mask.
+function reads_active_mask(ce::CorrelationCovariance)
+    return reads_active_mask(ce.ce)
+end
+function reduces_each_window(ce::CorrelationCovariance)
+    return reduces_each_window(ce.ce)
+end
+function covers_an_asset(ce::CorrelationCovariance, X::MatNum, pnl::Option{<:AssetPanel};
+                         kwargs...)
+    return covers_an_asset(library_covariance_estimator(ce.ce), X, pnl; kwargs...)
+end
+function fold_mask_keywords(ce::CorrelationCovariance, amsk, emsk)
+    return fold_mask_keywords(ce.ce, amsk, emsk)
+end
 # The estimator passes `X` to `ce.ce` without change, so the count is the count of `ce.ce`.
 function effective_observation_count(ce::CorrelationCovariance, X::MatNum; kwargs...)
     return effective_observation_count(ce.ce, X; kwargs...)

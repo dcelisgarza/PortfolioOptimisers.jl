@@ -211,7 +211,7 @@ function PortfolioOptimisers.plot_risk_contribution(r::PortfolioOptimisers.BaseR
     if !isnothing(N) && !(N > zero(N))
         throw(DomainError(N, "N must be > 0"))
     end
-    X, names = contribution_figure_data(w, X, strict)
+    X, names = contribution_figure_data(w, X, strict, nx)
     rc = risk_contribution(r, w, X, fees; delta = delta, marginal = marginal, sca = sca,
                            strict = strict)
     if percentage

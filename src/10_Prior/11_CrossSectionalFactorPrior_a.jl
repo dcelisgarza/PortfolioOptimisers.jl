@@ -322,6 +322,10 @@ A Scenario Cap is a route through `pe`. The prior builds its asset scenarios fro
 
 `l1mask` is the Leverage-One Mask. The residual of a Leverage-One Pair is zero by construction, and the default [`MaskedLeverageOne`](@ref) reads it as a gap in the standardised idiosyncratic returns, as the forecast fit, the idiosyncratic diagnostics and the attribution do. [`UnmaskedLeverageOne`](@ref) standardises it as it stands.
 
+`residual_fill` is the rule that states a missing standardised residual in the scenarios. An asset that lists late, or that comes back, has no residual at the observations at which it is not listed. Its factor part is known there, through its latest loadings. The default [`MeanResidualFill`](@ref) gives it the average standardised residual of the other assets at the same observation, and [`ZeroResidualFill`](@ref) gives it zero. The same rule states an active asset with no finite standardised residual. The scenarios of every investable asset are thus finite, and an entropy pooling view and a scenario risk measure read no gap.
+
+The idiosyncratic correlation reads no filled value.
+
 `ufmask` is the Unfitted Return Mask. The regression of an observation states the return of a factor that no asset of its sample loads on, of an Unseen Member, and of a column that [`DependentColumnDrop`](@ref) dropped, with no data. The default [`MaskedUnfittedReturn`](@ref) gives the factor prior `pe` a gap there, so `pe` does not read the stated value as an observation of the factor. [`UnmaskedUnfittedReturn`](@ref) gives `pe` the stated value.
 
 `lambda` and `c` are Calibration Slots. Each holds a number, or a rule that computes the number from the fit: `lambda` takes a rule of [`AbstractSpannedShrinkageCalibrationAlgorithm`](@ref), and `c` takes a rule of [`AbstractOrthogonalForecastScaleCalibrationAlgorithm`](@ref). Each fit, each refit and each online step resolves the rules with [`cross_sectional_calibration`](@ref), after the split of the Return Forecast and before the mean. The block records the resolved numbers in its fields `lambda` and `c`.
@@ -356,6 +360,7 @@ $(DocStringExtensions.FIELDS)
                               c::Num_OrthFcScaleCal = 1.0,
                               ofit::AbstractOrthogonalForecastFit = ScoreNeutralisation(),
                               l1mask::AbstractLeverageOneMask = MaskedLeverageOne(),
+                              residual_fill::AbstractResidualFillRule = MeanResidualFill(),
                               ufmask::AbstractUnfittedReturnMask = MaskedUnfittedReturn(),
                               lx::Option{<:AbstractString} = nothing,
                               mtx_sqrt::Option{<:AbstractMatrixSquareRootAlgorithm} = EigenFallbackSquareRoot(),
@@ -554,9 +559,13 @@ julia> CrossSectionalFactorPrior(; factors = ["mkt" => ConstantExposure()], lag 
     """
     ofit
     """
-    Leverage-One Mask, the rule by which the prior reads the residual of a Leverage-One Pair when it standardises the idiosyncratic returns. [`MaskedLeverageOne`](@ref), the default, reads it as a gap, so the scenarios give the pair the average standardised return of its observation and the idiosyncratic correlation leaves it out. [`UnmaskedLeverageOne`](@ref) reads the zero residual as it stands: zero over a positive variance, and the average over a zero variance.
+    Leverage-One Mask, the rule by which the prior reads the residual of a Leverage-One Pair when it standardises the idiosyncratic returns. [`MaskedLeverageOne`](@ref), the default, reads it as a gap, so `residual_fill` states the pair in the scenarios and the idiosyncratic correlation leaves it out. [`UnmaskedLeverageOne`](@ref) reads the zero residual as it stands: zero over a positive variance, and a gap over a zero variance.
     """
     l1mask
+    """
+    Rule for a missing standardised residual, a member of [`AbstractResidualFillRule`](@ref). It states the residual of each asset with no finite standardised residual at an observation, whether the asset is active there or is not listed. [`MeanResidualFill`](@ref), the default, states the average standardised residual of the other assets at the observation. [`ZeroResidualFill`](@ref) states zero, so the scenario is the factor part alone. The rule changes no moment, and the idiosyncratic correlation reads no filled value.
+    """
+    residual_fill
     """
     Unfitted Return Mask, the rule by which the factor prior `pe` reads a factor return that the regression of an observation states with no data, which the `uf` field of the regression marks. [`MaskedUnfittedReturn`](@ref), the default, reads it as a gap, so a mask-aware `pe` estimates the factor from the observations it has. [`UnmaskedUnfittedReturn`](@ref) reads the stated value as an observation.
     """
@@ -610,6 +619,7 @@ julia> CrossSectionalFactorPrior(; factors = ["mkt" => ConstantExposure()], lag 
                                        lambda::Num_SpanShrinkCal, c::Num_OrthFcScaleCal,
                                        ofit::AbstractOrthogonalForecastFit,
                                        l1mask::AbstractLeverageOneMask,
+                                       residual_fill::AbstractResidualFillRule,
                                        ufmask::AbstractUnfittedReturnMask,
                                        lx::Option{<:AbstractString},
                                        mtx_sqrt::Option{<:AbstractMatrixSquareRootAlgorithm},
@@ -655,7 +665,7 @@ julia> CrossSectionalFactorPrior(; factors = ["mkt" => ConstantExposure()], lag 
         # One tuple of the fields gives both the type parameters and the values.
         fs = (factors, neutralise, families, unseen, cre, wa, pe, ve, ce, pdm, scomp,
               mincore, f_mp, mp, srep, t, bp, mcap, bw, lag, minra, rfe, lambda, c, ofit,
-              l1mask, ufmask, lx, mtx_sqrt, ex, choice, carry, cache)
+              l1mask, residual_fill, ufmask, lx, mtx_sqrt, ex, choice, carry, cache)
         return new{map(typeof, fs)..., typeof(x_src)}(fs..., x_src)
     end
 end
@@ -690,6 +700,7 @@ function CrossSectionalFactorPrior(; factors::Dict_VecPair,
                                    c::Num_OrthFcScaleCal = 1.0,
                                    ofit::AbstractOrthogonalForecastFit = ScoreNeutralisation(),
                                    l1mask::AbstractLeverageOneMask = MaskedLeverageOne(),
+                                   residual_fill::AbstractResidualFillRule = MeanResidualFill(),
                                    ufmask::AbstractUnfittedReturnMask = MaskedUnfittedReturn(),
                                    lx::Option{<:AbstractString} = nothing,
                                    mtx_sqrt::Option{<:AbstractMatrixSquareRootAlgorithm} = EigenFallbackSquareRoot(),
@@ -703,53 +714,13 @@ function CrossSectionalFactorPrior(; factors::Dict_VecPair,
                                      cross_sectional_prior_pairs(families, :families),
                                      unseen, cre, wa, pe, ve, ce, pdm, scomp, mincore, f_mp,
                                      mp, srep, t, bp, mcap, bw, lag, minra, rfe, lambda, c,
-                                     ofit, l1mask, ufmask, lx, mtx_sqrt, ex, choice, carry,
-                                     cache, x_src)
+                                     ofit, l1mask, residual_fill, ufmask, lx, mtx_sqrt, ex,
+                                     choice, carry, cache, x_src)
 end
 # `lambda` and `c` are the two Calibration Slots of the prior. The prior resolves them itself,
 # inside `cross_sectional_assemble`, so the declaration serves the two `assert_` walks alone.
 function calibration_slots(pe::CrossSectionalFactorPrior)
     return (; lambda = pe.lambda, c = pe.c)
-end
-"""
-    string_key_pairs(x::AbstractVector{<:Pair{String}}) -> x
-    string_key_pairs(x::Dict_VecPair) -> Vector{<:Pair{String}}
-
-Return the Pairs of a vector or a dictionary as a vector of Pairs with `String` keys.
-
-A vector whose keys are already `String` is returned itself, not a copy. So a rebuild of a [`CrossSectionalFactorPrior`](@ref) through its keyword constructor holds the vectors it was built from, and allocates nothing for them. Any other vector, and every dictionary, is collected into a new vector in its order of iteration. The fields of the prior are read by position, so a dictionary cannot be held as it is.
-
-# Arguments
-
-  - `x`: The Pairs or the dictionary.
-
-# Returns
-
-  - `pr::AbstractVector{<:Pair{String}}`: `x` itself, or the collected Pairs.
-
-# Examples
-
-```jldoctest
-julia> x = ["style" => "industry"];
-
-julia> PortfolioOptimisers.string_key_pairs(x) === x
-true
-
-julia> PortfolioOptimisers.string_key_pairs([:style => "industry"])
-1-element Vector{Pair{String, String}}:
- "style" => "industry"
-```
-
-# Related
-
-  - [`cross_sectional_prior_pairs`](@ref)
-  - [`Dict_VecPair`](@ref)
-"""
-function string_key_pairs(x::AbstractVector{<:Pair{String}})
-    return x
-end
-function string_key_pairs(x::Dict_VecPair)
-    return [String(first(p)) => last(p) for p in x]
 end
 """
     prior(pe::CrossSectionalFactorPrior, X::MatNum, F::Option{<:MatNum} = nothing,
@@ -804,7 +775,7 @@ The prior states an entry exactly when the model determines it. An asset of ``\\
 
 # Algorithm
 
- 1. Orient `X`, `F` and `E` by `dims`, rebuild the returns data that the Descriptors read, from `X`, `F`, `ne`, `E`, `pnl`, `iv` and `ivpa`, and take the two universe masks off `pnl` with [`cross_sectional_panel_masks`](@ref). Split the factor list into estimated and observed members with [`cross_sectional_factor_partition`](@ref).
+ 1. Orient `X`, `F`, `E` and `iv` by `dims`, rebuild the returns data that the Descriptors read, from `X`, `F`, `ne`, `E`, `pnl`, `iv` and `ivpa`, and take the two universe masks off `pnl` with [`cross_sectional_panel_masks`](@ref). Split the factor list into estimated and observed members with [`cross_sectional_factor_partition`](@ref).
  2. Build the benchmark weights `BW` with [`cross_sectional_cap_weights`](@ref), over the assets of the estimation universe whose return and market capitalisation are finite, and write them onto a copy of the Asset Panel with [`cross_sectional_benchmark_returns`](@ref). The universe and the warm-up read `X`, or the named net returns under `lx`, so a gap in an observed series does not move them. A benchmark power of zero reads no market capitalisation.
  3. Read the observed factors from the copy with [`cross_sectional_observed`](@ref), so an observed member that wraps a [`CompositeExposure`](@ref) reads the benchmark weights. Take the returns the regression reads, `Xl`, with [`cross_sectional_local_returns`](@ref). Build every estimated Factor Exposure with [`cross_sectional_exposure_history`](@ref), one dependency layer after another and the members of a layer under `ex`, giving `Ms`, `nf` and `fam`. Under observed factors the estimated members read `Xl` in place of `X`, so a Descriptor of the returns measures the returns the regression explains. The first `pe.lag` rows of the derived `Xl` have no lagged exposure, so the derivation takes the exposure of the same observation there. An observed member cannot read `Xl`, because `Xl` is derived from its exposures. So the observed members that can read returns read `X` net of the observed members that read none, as [`cross_sectional_observed`](@ref) states.
  4. Drop the leading observations the Descriptors warm up over, with [`cross_sectional_warmup`](@ref) on the estimated and the observed exposures together, giving the rows `rw`. [`cross_sectional_exposure_stage`](@ref) runs steps 1 to 4. The window can lie wholly inside the Descriptor warm-up, or leave fewer than two factor returns after the exposure lag, see [`cross_sectional_rows_message`](@ref). Then warn and return the `NaN` estimate over `X` with [`cross_sectional_no_asset_prior`](@ref).
@@ -812,7 +783,7 @@ The prior states an entry exactly when the model determines it. An asset of ``\\
  6. Build the Factor Family Basis `fb` with [`cross_sectional_family_basis`](@ref), and reduce the exposures through it.
  7. Lag the reduced exposures and the market capitalisation by `pe.lag`, giving `Zl` and `mcl`. Trim the observed factors to the fitted observations with [`cross_sectional_observed_block`](@ref), which refuses an infinite observed return among them and keeps a `NaN` as a gap. Take the eligibility mask `msk` of the fit with [`cross_sectional_eligible`](@ref) on `Xl`, and drop from it every pair whose lagged market capitalisation is not finite.
  8. Take the design of the regression under the Unseen Member rule `unseen` with [`unseen_member_design`](@ref). Regress each observation's `Xl` on the design it gives with [`cross_sectional_live_regression`](@ref), and map the coefficients back with [`unseen_member_returns`](@ref), giving `csr` and the mask `lv` of the factors that are not empty, under the weights `W` of [`cs_weights_initial`](@ref). Refuse a `csr` that carries an intercept with [`assert_cross_sectional_no_intercept`](@ref). When [`needs_second_pass`](@ref) answers `true`, refine the weights with [`cs_weights_refine`](@ref) and regress again. The refinement reads the idiosyncratic variance under the two universe masks, as step 9 does, and the leverage-one mask of the first pass. Mark the Unfitted Factor Returns of the last pass in `csr.uf` with [`cross_sectional_unfitted`](@ref).
- 9. Take the idiosyncratic variance history `vs` with [`variance_series`](@ref), under the active mask and the estimation mask of the fitted observations. An estimator that reads the masks resets an asset that the active mask turns off, and measures its regime over the estimation universe alone. An estimator that reads no mask ignores them. Standardise the idiosyncratic returns by `vs` with [`cross_sectional_standardised_residuals`](@ref), giving `S`, and take the latest idiosyncratic covariance `esigma` with [`cross_sectional_idiosyncratic_covariance`](@ref), from the same residuals with no fill, so a gap stays a gap for the correlation. Record the degrees of freedom and the divisor of each variance with [`variance_count`](@ref) and [`cross_sectional_variance_counts`](@ref).
+ 9. Take the idiosyncratic variance history `vs` with [`variance_series`](@ref), under the active mask and the estimation mask of the fitted observations. An estimator that reads the masks resets an asset that the active mask turns off, and measures its regime over the estimation universe alone. An estimator that reads no mask ignores them. Standardise the idiosyncratic returns by `vs` with [`cross_sectional_standardised_residuals`](@ref) under the rule `pe.residual_fill`, giving `S`. Take the latest idiosyncratic covariance `esigma` with [`cross_sectional_idiosyncratic_covariance`](@ref), from the same residuals with no fill, so a gap stays a gap for the correlation. Record the degrees of freedom and the divisor of each variance with [`variance_count`](@ref) and [`cross_sectional_variance_counts`](@ref).
 10. Append the observed factors after the estimated ones with [`cross_sectional_observed_append`](@ref): the observed returns after the factor returns, the observed exposures after the loadings and the exposure history, the names and the family labels, and pass-through factors on the Factor Family Basis. Fit `pe.pe` on the combined reduced factor returns of the factors that are not empty with [`cross_sectional_factor_moments`](@ref), read under the Unfitted Return Mask `pe.ufmask` with [`unfitted_factor_returns`](@ref), giving `f_pr`, which refuses a non-finite factor moment, divides the scenario weights by their sum, and processes the factor covariance under `pe.f_mp`, the matrix processing estimator of the factor axis and not the asset one. An Observed Factor is never empty. The method passes `strict` to `pe.pe`, as [`FactorPrior`](@ref) does, because the slot admits [`BlackLittermanPrior`](@ref) and [`EntropyPoolingPrior`](@ref), which resolve view names against a universe. [`cross_sectional_assemble`](@ref) runs the standardisation and the counts of step 9 and the steps 11 to 17, and the call with no data of the carry fold runs it too.
 11. Build the [`CrossSectionalFactorModel`](@ref) block `csfm`, with the raw exposures of the latest observation in `M`, the reduced ones `L` beside them, a zero `b`, and the observed returns in `fx`. Record the rows of `X` that the fit covers, `rw[r]`, in `idx`, and their timestamps in `ts` when `ts` is given. Under a family re-basis, expand the combined factor returns onto the raw axis with [`cross_sectional_expand`](@ref), each row with the basis of its lagged exposures, and store them in `fr`.
 12. Fit the Return Forecast with [`cross_sectional_return_forecast`](@ref), on the full returns data that the estimated members read, so that a Descriptor of the forecast warms up over every observation the panel has, giving the spanned coefficients `g` and the unscaled orthogonal part `ap`. Under observed factors the forecast thus reads `Xl`, and it forecasts the net return of each asset, which the split measures against loadings of the same returns. When the factor prior determines the factor moments of no asset, warn and return the `NaN` estimate with [`cross_sectional_no_asset_prior`](@ref). Resolve `lambda` and `c` with [`cross_sectional_calibration`](@ref), and write `b = c ap`, the Result and the two numbers onto the block `rr` with [`cross_sectional_forecast_block`](@ref). Blend the spanned part into the mean of the estimated factors with [`cross_sectional_forecast_mu`](@ref), and keep the mean of the observed factors, giving `f_mu`.
@@ -873,7 +844,7 @@ function prior(pe::CrossSectionalFactorPrior, X::MatNum, F::Option{<:MatNum} = n
                iv::Option{<:MatNum} = nothing, ivpa::Option{<:Num_VecNum} = nothing,
                ts::Option{<:VecDate} = nothing, nx::Option{<:VecStr} = nothing,
                strict::Bool = false, cache_reg::Bool = false, kwargs...)
-    X, F, E = dims_oriented(dims, X, F, E)
+    X, F, E, iv = dims_oriented(dims, X, F, E, iv)
     # Checked before the early return below, so a short window refuses a wrong `ts` too.
     @argcheck(isnothing(ts) || length(ts) == size(X, 1),
               DimensionMismatch("ts ($(length(something(ts, ())))) must have one entry for each observation of X ($(size(X, 1)))"))
@@ -954,7 +925,7 @@ The returns-matrix method of [`prior`](@ref) calls it after the variance history
 # Algorithm
 
  1. Record the degrees of freedom and the divisor of each variance with [`cross_sectional_variance_counts`](@ref), from the count `cnt`.
- 2. Standardise the idiosyncratic returns by `vs` with [`cross_sectional_standardised_residuals`](@ref), giving `S`, unless `fit` carries them. Rebuild the asset return scenarios `Xs` with [`cross_sectional_scenarios`](@ref), and take the base-currency returns of the rows that they keep. The covariance estimator `ce` can need more observations than the residuals hold, see [`cross_sectional_scatter_message`](@ref). Then return the `NaN` estimate over `Xs` with a warning that names the cause, through [`cross_sectional_no_asset_prior`](@ref). Otherwise, take the latest idiosyncratic covariance `esigma` with [`cross_sectional_idiosyncratic_covariance`](@ref), from the same residuals with no fill, so a gap stays a gap for the correlation, and repair it under `pe.pdm`. When `fit` carries the `ce` that the carry fold folded over those residuals, read the covariance from its state instead.
+ 2. Standardise the idiosyncratic returns by `vs` with [`cross_sectional_standardised_residuals`](@ref) under the rule `pe.residual_fill`, giving `S`, unless `fit` carries them. Rebuild the asset return scenarios `Xs` with [`cross_sectional_scenarios`](@ref), and take the base-currency returns of the rows that they keep. The covariance estimator `ce` can need more observations than the residuals hold, see [`cross_sectional_scatter_message`](@ref). Then return the `NaN` estimate over `Xs` with a warning that names the cause, through [`cross_sectional_no_asset_prior`](@ref). Otherwise, take the latest idiosyncratic covariance `esigma` with [`cross_sectional_idiosyncratic_covariance`](@ref), from the same residuals with no fill, so a gap stays a gap for the correlation, and repair it under `pe.pdm`. When `fit` carries the `ce` that the carry fold folded over those residuals, read the covariance from its state instead.
  3. Build the [`CrossSectionalFactorModel`](@ref) block `csfm`, with the raw exposures of the latest observation in `M`, the reduced ones `L` beside them, a zero `b`, the Unseen Member rule `pe.unseen`, which the diagnostics and the attribution read, and the active mask `amr`, which each reader of the variances needs. Under a family re-basis, expand the factor returns onto the raw axis with [`cross_sectional_expand`](@ref), each row with the basis of its lagged exposures, and store them in `fr`.
  4. Fit the Return Forecast under the Orthogonal Forecast Fit `pe.ofit` with [`cross_sectional_return_forecast`](@ref) on `rde`, giving the spanned coefficients `g`, the orthogonal part `ap` before `c`, and the history when a slot answers `true` to [`reads_forecast_history`](@ref). The history extends the rows `hist` of `fit` when the carry fold carries them. The forecast is the Result `rf` of `fit` when the carry fold carries it. Store the history on the block with [`cross_sectional_stored_cache`](@ref) when `cache_reg` is `true`.
  5. Run the steps that read the factor moments with [`cross_sectional_moment_prior`](@ref): the refusal of a fit that determines no asset, the Calibration Slots, the blend, the expansion, the investable assets and the lift.
@@ -994,20 +965,21 @@ function cross_sectional_assemble(pe::CrossSectionalFactorPrior, f_pr::FactorPri
     # (#1720).
     S = if isnothing(fit.S)
         cross_sectional_standardised_residuals(leverage_one_residuals(pe.l1mask, csr.h1,
-                                                                      csr.eps), vs, amr)
+                                                                      csr.eps), vs, amr,
+                                               pe.residual_fill)
     else
         fit.S
     end
-    # The correlation reads the residuals with no fill: the fill of the scenarios writes the
-    # mean of the other assets of an observation into a gap, and that value correlates the
-    # asset with each of them (#1384). The threshold of zero reads no residual, and a `ce`
+    # The correlation reads the residuals with no fill: the value of the rule is no
+    # observation of the pair, and the mean of the other assets of an observation correlates
+    # the asset with each of them (#1384). The threshold of zero reads no residual, and a `ce`
     # that the carry fold folded reads its state alone (#1594).
     Sc = if iszero(pe.t) || !isnothing(fit.ce)
         nothing
     elseif isnothing(fit.Sc)
         cross_sectional_standardised_residuals(leverage_one_residuals(pe.l1mask, csr.h1,
-                                                                      csr.eps), vs, amr;
-                                               filled = false)
+                                                                      csr.eps), vs, amr,
+                                               nothing)
     else
         fit.Sc
     end
@@ -1910,8 +1882,8 @@ The state a `cache` holds is the running detail of an incremental fit, not the c
 function show_fields(::CrossSectionalFactorPrior)
     return (:factors, :neutralise, :families, :unseen, :cre, :wa, :pe, :ve, :ce, :pdm,
             :scomp, :mincore, :f_mp, :mp, :srep, :t, :bp, :mcap, :bw, :lag, :minra, :rfe,
-            :lambda, :c, :ofit, :l1mask, :ufmask, :lx, :mtx_sqrt, :ex, :choice, :carry,
-            :x_src)
+            :lambda, :c, :ofit, :l1mask, :residual_fill, :ufmask, :lx, :mtx_sqrt, :ex,
+            :choice, :carry, :x_src)
 end
 function factor_residual_config(::CrossSectionalFactorPrior)
     # The declaration names a variance estimator that a consumer re-runs on the

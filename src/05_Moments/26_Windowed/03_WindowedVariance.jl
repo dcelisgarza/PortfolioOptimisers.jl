@@ -92,3 +92,9 @@ function variance_series(ve::WindowedVariance, X::MatNum, pnl::Option{<:AssetPan
                          dims::Int = 1, kwargs...)
     return variance_series(ve.ve, ve.w, ve.window, X, pnl; dims = dims, kwargs...)
 end
+# With no panel, a window drops an asset at its gap, as the panel method of `var` does.
+function variance_series(ve::WindowedVariance, X::MatNum, ::Nothing; dims::Int = 1,
+                         kwargs...)
+    return variance_series(ve.ve, ve.w, ve.window, X, nothing; dims = dims,
+                           series_row = panel_series_row, kwargs...)
+end

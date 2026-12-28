@@ -120,6 +120,35 @@ end
     @test iszero(ps.max_drawdown) && !signbit(ps.max_drawdown)
 end
 
+@testset "#3146: a series with a failed fold has no figure of its returns" begin
+    # The tail figure and a drawdown measure were finite, and counted the absent rows.
+    ret = [0.01, -0.02, 0.03, -0.01, 0.02, -0.03, 0.01, 0.02]
+    ms = [:cvar90 => ConditionalValueatRisk(; alpha = 0.1), :mdd => MaximumDrawdown(),
+          :mean => MeanReturn()]
+    gapped = copy(ret)
+    gapped[3:4] .= NaN
+    s = performance_summary(gapped; measures = ms)
+    for f in (:ann_return, :ann_volatility, :sharpe, :sharpe_stderr, :sortino, :calmar,
+              :max_drawdown, :cvar)
+        @test isnan(getproperty(s, f))
+    end
+    @test all(isnan, values(s.risk)) && s.n_periods == 8
+    full = performance_summary(ret; measures = ms)
+    @test full.cvar == -ConditionalValueatRisk()(ret)
+    @test all(isfinite, values(full.risk))
+    # Each entry of a call has its own answer.
+    @test isnan.(performance_summary([ret, gapped]).cvar) == [false, true]
+    # The level of the measure is a `Float64`, and the `NaN` of a gapped `Float32` series is a
+    # `Float32`. The columns of the entries have one number type.
+    ret32 = Float32.(ret)
+    gapped32 = Float32.(gapped)
+    s32 = performance_summary([ret32, gapped32]; measures = ms)
+    @test eltype(s32.cvar) === Float64
+    @test eltype(s32.risk.cvar90) === Float64
+    @test all(v -> isconcretetype(eltype(v)), values(s32.risk))
+    @test isnan.(s32.cvar) == [false, true]
+    @test s32.cvar[1] == performance_summary(ret32; measures = ms).cvar
+end
 @testset "#1333: a constant series and a constant excess series give NaN ratios" begin
     # The mean of equal values can round off them: `mean(fill(0.1, 3))` is
     # `0.10000000000000002`. `std` about that mean was a tiny positive number, so the guards
