@@ -11,4 +11,4 @@ commit = "71d5873361"
 glossary_terms = 321
 
 [file]
-"docs/src/migration.md" = { glossary = 1, comment = 2, words = 92754 }
+"docs/src/migration.md" = { glossary = 1, comment = 2, words = 92984 }
