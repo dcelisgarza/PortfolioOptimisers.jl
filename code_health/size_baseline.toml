@@ -6,7 +6,7 @@
 [provenance]
 julia = "1.13.5"
 julia_syntax = "1.0.2"
-commit = "f9716497a7"
+commit = "942b4b8886"
 
 [file]
 "ext/PortfolioOptimisersCovarianceEstimationExt.jl" = { code = 144 }
@@ -160,9 +160,9 @@ commit = "f9716497a7"
 "src/05_Moments/30_RegimeAdjusted/09_MahalanobisLevelClosure.jl" = { code = 301 }
 "src/05_Moments/31_HigherMomentPartialFit.jl" = { code = 207 }
 "src/05_Moments/32_CrossSectionalFactorModel/01_CrossSectionalRegression_a.jl" = { code = 493 }
-"src/05_Moments/32_CrossSectionalFactorModel/01_CrossSectionalRegression_b.jl" = { code = 24 }
-"src/05_Moments/32_CrossSectionalFactorModel/02_CrossSectionalWeights.jl" = { code = 167 }
-"src/05_Moments/32_CrossSectionalFactorModel/03_CrossSectionalFactorModel.jl" = { code = 419 }
+"src/05_Moments/32_CrossSectionalFactorModel/01_CrossSectionalRegression_b.jl" = { code = 45 }
+"src/05_Moments/32_CrossSectionalFactorModel/02_CrossSectionalWeights.jl" = { code = 185 }
+"src/05_Moments/32_CrossSectionalFactorModel/03_CrossSectionalFactorModel.jl" = { code = 423 }
 "src/05_Moments/32_CrossSectionalFactorModel/04_FactorExposures/01_Base_Descriptor.jl" = { code = 436 }
 "src/05_Moments/32_CrossSectionalFactorModel/04_FactorExposures/02_PanelFieldDescriptors.jl" = { code = 287 }
 "src/05_Moments/32_CrossSectionalFactorModel/04_FactorExposures/03_LagDescriptors.jl" = { code = 190 }
@@ -180,14 +180,14 @@ commit = "f9716497a7"
 "src/05_Moments/32_CrossSectionalFactorModel/04_FactorExposures/14_ObservedExposure.jl" = { code = 358 }
 "src/05_Moments/32_CrossSectionalFactorModel/05_FactorFamilyBasis.jl" = { code = 216 }
 "src/05_Moments/32_CrossSectionalFactorModel/06_FactorFamilyBasisTransforms.jl" = { code = 368 }
-"src/05_Moments/32_CrossSectionalFactorModel/07_ReturnForecasts/01_Base_ReturnForecast.jl" = { code = 198 }
+"src/05_Moments/32_CrossSectionalFactorModel/07_ReturnForecasts/01_Base_ReturnForecast.jl" = { code = 201 }
 "src/05_Moments/32_CrossSectionalFactorModel/07_ReturnForecasts/02_DescriptorScores.jl" = { code = 180 }
 "src/05_Moments/32_CrossSectionalFactorModel/07_ReturnForecasts/03_CustomValueReturnForecast.jl" = { code = 41 }
 "src/05_Moments/32_CrossSectionalFactorModel/07_ReturnForecasts/04_FixedWeightedReturnForecast.jl" = { code = 123 }
 "src/05_Moments/32_CrossSectionalFactorModel/07_ReturnForecasts/05_ExpWeightedReturnForecast.jl" = { code = 207 }
 "src/05_Moments/32_CrossSectionalFactorModel/07_ReturnForecasts/06_TargetReturnForecast.jl" = { code = 457 }
 "src/05_Moments/32_CrossSectionalFactorModel/07_ReturnForecasts/07_ForecastEvaluation.jl" = { code = 165 }
-"src/05_Moments/32_CrossSectionalFactorModel/07_ReturnForecasts/08_ForecastHistory.jl" = { code = 76 }
+"src/05_Moments/32_CrossSectionalFactorModel/07_ReturnForecasts/08_ForecastHistory.jl" = { code = 79 }
 "src/05_Moments/32_CrossSectionalFactorModel/07_ReturnForecasts/09_ForecastInformationCoefficient.jl" = { code = 142 }
 "src/05_Moments/32_CrossSectionalFactorModel/07_ReturnForecasts/10_ForecastPortfolios.jl" = { code = 223 }
 "src/05_Moments/32_CrossSectionalFactorModel/07_ReturnForecasts/11_ForecastFactorCorrelation.jl" = { code = 45 }
@@ -200,9 +200,9 @@ commit = "f9716497a7"
 "src/05_Moments/32_CrossSectionalFactorModel/08_CrossSectionalRegressionDiagnostics_b.jl" = { code = 30 }
 "src/05_Moments/32_CrossSectionalFactorModel/09_CrossSectionalExposureDiagnostics.jl" = { code = 382 }
 "src/05_Moments/32_CrossSectionalFactorModel/10_FactorModelSummary.jl" = { code = 290 }
-"src/05_Moments/32_CrossSectionalFactorModel/11_CrossSectionalIdiosyncraticDiagnostics.jl" = { code = 276 }
+"src/05_Moments/32_CrossSectionalFactorModel/11_CrossSectionalIdiosyncraticDiagnostics.jl" = { code = 280 }
 "src/05_Moments/32_CrossSectionalFactorModel/12_CrossSectionalExposureIC.jl" = { code = 233 }
-"src/05_Moments/32_CrossSectionalFactorModel/13_CrossSectionalFactorisation.jl" = { code = 175 }
+"src/05_Moments/32_CrossSectionalFactorModel/13_CrossSectionalFactorisation.jl" = { code = 268 }
 "src/05_Moments/33_CoverageUniverse.jl" = { code = 495 }
 "src/05_Moments/34_PriceLevelExpectedReturns.jl" = { code = 362 }
 "src/05_Moments/35_CompositePriceLevelStatistics.jl" = { code = 276 }
@@ -313,19 +313,19 @@ commit = "f9716497a7"
 "src/10_Prior/07_OpinionPoolingPrior.jl" = { code = 200 }
 "src/10_Prior/08_HighOrderFactorPriorEstimator.jl" = { code = 307 }
 "src/10_Prior/09_AssetPanelEstimators.jl" = { code = 406 }
-"src/10_Prior/10_Base_CrossSectionalFactorPrior.jl" = { code = 469 }
-"src/10_Prior/11_CrossSectionalFactorPrior_a.jl" = { code = 491 }
+"src/10_Prior/10_Base_CrossSectionalFactorPrior.jl" = { code = 472 }
+"src/10_Prior/11_CrossSectionalFactorPrior_a.jl" = { code = 494 }
 "src/10_Prior/11_CrossSectionalFactorPrior_b.jl" = { code = 158 }
 "src/10_Prior/12_PriorPartialFit_a.jl" = { code = 496 }
 "src/10_Prior/12_PriorPartialFit_b.jl" = { code = 448 }
 "src/10_Prior/13_PriorExpectedReturns.jl" = { code = 56 }
 "src/10_Prior/14_LowDimensionEnsemblePrior.jl" = { code = 100 }
-"src/10_Prior/15_CrossSectionalPriorFold_a.jl" = { code = 497 }
-"src/10_Prior/15_CrossSectionalPriorFold_b.jl" = { code = 41 }
-"src/10_Prior/16_CrossSectionalForecastHistoryCarry.jl" = { code = 387 }
+"src/10_Prior/15_CrossSectionalPriorFold_a.jl" = { code = 499 }
+"src/10_Prior/15_CrossSectionalPriorFold_b.jl" = { code = 64 }
+"src/10_Prior/16_CrossSectionalForecastHistoryCarry.jl" = { code = 399 }
 "src/10_Prior/17_CrossSectionalCalibrationRules.jl" = { code = 364 }
 "src/10_Prior/18_CrossSectionalCarryHistories.jl" = { code = 323 }
-"src/10_Prior/19_PriorScenarios_a.jl" = { code = 500 }
+"src/10_Prior/19_PriorScenarios_a.jl" = { code = 492 }
 "src/10_Prior/19_PriorScenarios_b.jl" = { code = 74 }
 "src/10_Prior/20_PriorReturnsSource.jl" = { code = 351 }
 "src/11_UncertaintySets/01_Base_UncertaintySets.jl" = { code = 427 }
@@ -337,7 +337,7 @@ commit = "f9716497a7"
 "src/11_UncertaintySets/06_CalibrationRules_b.jl" = { code = 174 }
 "src/11_UncertaintySets/07_CompactUncertaintySets.jl" = { code = 65 }
 "src/11_UncertaintySets/08_NormBallUncertaintySets.jl" = { code = 167 }
-"src/11_UncertaintySets/09_OrthogonalUncertaintySets.jl" = { code = 181 }
+"src/11_UncertaintySets/09_OrthogonalUncertaintySets.jl" = { code = 268 }
 "src/11_UncertaintySets/10_CompactRadiusRules.jl" = { code = 88 }
 "src/12_Turnover.jl" = { code = 84 }
 "src/13_Fees.jl" = { code = 422 }

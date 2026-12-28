@@ -988,110 +988,6 @@ end
 """
 $(DocStringExtensions.TYPEDEF)
 
-Abstract supertype for the Leverage-One Mask rules of a [`CrossSectionalFactorPrior`](@ref).
-
-A Leverage-One Pair, which the `h1` field of [`CrossSectionalRegression`](@ref) marks, has a residual that is zero by construction. A rule of this family states how the prior reads that residual when it standardises the idiosyncratic returns into the standardised residuals `S` of the scenarios and the residuals with no fill of the idiosyncratic correlation. The variance history `vs` of the prior does not change under either rule.
-
-# Interfaces
-
-A rule is a marker for dispatch, and it holds no data. The prior holds it in its `l1mask` field. In order to implement a new rule, subtype `AbstractLeverageOneMask` and implement the following method:
-
-## `leverage_one_residuals`
-
-  - `leverage_one_residuals(l1mask::MyLeverageOneMask, h1::Option{<:AbstractMatrix{Bool}}, eps::MatNum) -> MatNum`: The idiosyncratic returns that the prior standardises. The batch fit and the carry fold both call it before `cross_sectional_standardised_residuals`.
-
-### Arguments
-
-  - `l1mask`: The concrete subtype instance.
-  - `h1`: The leverage-one mask of [`CrossSectionalRegression`](@ref), `observations × assets`, or `nothing`.
-  - `eps`: Idiosyncratic returns, `observations × assets`.
-
-### Returns
-
-  - `eps::MatNum`: The idiosyncratic returns that the prior standardises.
-
-# Related
-
-  - [`MaskedLeverageOne`](@ref)
-  - [`UnmaskedLeverageOne`](@ref)
-  - [`leverage_one_residuals`](@ref)
-  - [`CrossSectionalFactorPrior`](@ref)
-  - [`AbstractAlgorithm`](@ref)
-"""
-abstract type AbstractLeverageOneMask <: AbstractAlgorithm end
-"""
-$(DocStringExtensions.TYPEDEF)
-
-Read the residual of a Leverage-One Pair as a gap in the standardised idiosyncratic returns.
-
-This is the default Leverage-One Mask of a [`CrossSectionalFactorPrior`](@ref). The residual of a marked pair is not an observation of its idiosyncratic return, so the prior writes `NaN` over it with [`leverage_one_nan`](@ref) before the standardisation. The rule `residual_fill` of the prior then states the residual of the pair in the scenarios. The idiosyncratic correlation leaves the pair out, as every other reader of a marked pair does. The rule does not depend on the history of the variance of the pair.
-
-# Related
-
-  - [`AbstractLeverageOneMask`](@ref)
-  - [`UnmaskedLeverageOne`](@ref)
-  - [`leverage_one_nan`](@ref)
-"""
-struct MaskedLeverageOne <: AbstractLeverageOneMask end
-"""
-$(DocStringExtensions.TYPEDEF)
-
-Read the residual of a Leverage-One Pair as it stands.
-
-The prior standardises the zero residual of a marked pair by its variance. Where the variance is positive, which happens when the asset had a sibling in its level before, the standardised return is zero, and the scenarios and the idiosyncratic correlation read it as data. Where the variance is zero, the ratio is not finite, and the rule `residual_fill` of the prior states the residual of the pair. This is the form of the oracle that the library is measured against. It stays one keyword away.
-
-# Related
-
-  - [`AbstractLeverageOneMask`](@ref)
-  - [`MaskedLeverageOne`](@ref)
-"""
-struct UnmaskedLeverageOne <: AbstractLeverageOneMask end
-"""
-    leverage_one_residuals(l1mask::MaskedLeverageOne, h1::Option{<:AbstractMatrix{Bool}},
-                           eps::MatNum) -> MatNum
-    leverage_one_residuals(l1mask::UnmaskedLeverageOne, h1::Option{<:AbstractMatrix{Bool}},
-                           eps::MatNum) -> MatNum
-
-Return the idiosyncratic returns that a Cross-Sectional Factor Prior standardises, under its Leverage-One Mask.
-
-# Algorithm
-
-The method that Julia selects is the algorithm.
-
- 1. [`MaskedLeverageOne`](@ref): return `eps` with `NaN` at every pair that `h1` marks, through [`leverage_one_nan`](@ref).
- 2. [`UnmaskedLeverageOne`](@ref): return `eps`.
-
-# Arguments
-
-  - `l1mask`: The Leverage-One Mask of the prior.
-  - `h1`: The leverage-one mask of [`CrossSectionalRegression`](@ref), `observations × assets`, or `nothing`.
-  - `eps`: Idiosyncratic returns, `observations × assets`.
-
-# Validation
-
-  - `size(h1) == size(eps)` under [`MaskedLeverageOne`](@ref). Raises a `DimensionMismatch`.
-
-# Returns
-
-  - `eps::MatNum`: The idiosyncratic returns that the prior standardises.
-
-# Related
-
-  - [`AbstractLeverageOneMask`](@ref)
-  - [`leverage_one_nan`](@ref)
-  - [`cross_sectional_standardised_residuals`](@ref)
-"""
-function leverage_one_residuals(::MaskedLeverageOne, h1::Option{<:AbstractMatrix{Bool}},
-                                eps::MatNum)::MatNum
-    return leverage_one_nan(h1, eps)
-end
-function leverage_one_residuals(::UnmaskedLeverageOne, ::Option{<:AbstractMatrix{Bool}},
-                                eps::MatNum)::MatNum
-    return eps
-end
-"""
-$(DocStringExtensions.TYPEDEF)
-
 Abstract supertype for the Unfitted Return Mask rules of a [`CrossSectionalFactorPrior`](@ref).
 
 An Unfitted Factor Return, which the `uf` field of [`CrossSectionalRegression`](@ref) marks, is a factor return that the regression of one observation states with no data. A rule of this family states how the factor prior `pe` of the prior reads it. The block, the factor returns `fr` and the scenarios of the assets keep the stated value, so the exposures times the factor returns still give the fitted returns.
@@ -2121,8 +2017,7 @@ function cross_sectional_lift(srep::Option{<:AbstractSystematicRepair},
     return LiftedMoments(mu, sigma, chol)
 end
 
-export MaskedLeverageOne, UnmaskedLeverageOne, MaskedUnfittedReturn, UnmaskedUnfittedReturn,
-       MeanResidualFill, ZeroResidualFill, DiagonalCompletion, PairwiseCompletion
-public AbstractLeverageOneMask, leverage_one_residuals, AbstractUnfittedReturnMask,
-       unfitted_factor_returns, AbstractResidualFillRule, residual_fill_value,
-       AbstractScatterCompletion
+export MaskedUnfittedReturn, UnmaskedUnfittedReturn, MeanResidualFill, ZeroResidualFill,
+       DiagonalCompletion, PairwiseCompletion
+public AbstractUnfittedReturnMask, unfitted_factor_returns, AbstractResidualFillRule,
+       residual_fill_value, AbstractScatterCompletion

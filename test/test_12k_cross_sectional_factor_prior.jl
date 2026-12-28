@@ -3887,3 +3887,183 @@ end
     @test_throws "`ve` (SimpleVariance)" CrossSectionalFactorPrior(; kw..., ve = ve,
                                                                    carry = FoldOnly())
 end
+
+@testset "An asset that was alone in its industry has a weight of its true residuals (#3165)" begin
+    PO = PortfolioOptimisers
+    # The weights, the residuals and the variances below come from a weighted fit, an expanding
+    # sample variance and a blend that this testset writes itself. Asset 1 is alone in "A" from
+    # the first row. Asset 2 is alone in "B" at rows 101 to 220. A sibling joins each of the two
+    # at row 221. Row `t` of the fit reads the exposures of row `t` and the returns of `t + 1`.
+    T, n, back = 400, 40, 221
+    rng = StableRNG(1)
+    lvl = repeat(permutedims([a == 1 ? "A" : a == 2 ? "B" : isodd(a) ? "C" : "D"
+                              for a in 1:n]), T)
+    lvl[1:100, 4] .= "B"
+    lvl[back:T, 3] .= "A"
+    lvl[back:T, 4] .= "B"
+    X = 0.01 .* randn(rng, T, n)
+    s1 = randn(rng, T, n)
+    mcap = exp.(20 .+ 0.5 .* randn(rng, 1, n))
+    function data(l)
+        return ReturnsResult(; nx = ["a$a" for a in 1:n], X = X,
+                             pnl = asset_panel([NumericPanelInput(; name = "market_cap",
+                                                                  vals = repeat(mcap, T)),
+                                                NumericPanelInput(; name = "s1", vals = s1),
+                                                CategoricalPanelInput(; name = "industry",
+                                                                      vals = l)]))
+    end
+    rd = data(lvl)
+    style = CompositeExposure(; descriptors = [Passthrough(; field = "s1")],
+                              outlier = nothing, scoring = nothing)
+    fc = ["market" => ConstantExposure(), "s1" => style,
+          "industry" => OneHotExposure(; field = "industry", family = "industry")]
+    function est(wa, ve; kw...)
+        return CrossSectionalFactorPrior(; minra = 5, wa = wa, ve = ve, factors = fc,
+                                         families = ["industry" => nothing], kw...)
+    end
+    blend(lambda) = BlendedInverseVarianceWeights(; lambda = lambda)
+    m = T - 1
+    lone = falses(m, n)
+    lone[1:(back - 1), 1] .= true
+    lone[101:(back - 1), 2] .= true
+    # The residuals and the return of the style of a weighted fit with the weights of `W`.
+    function fit(W)
+        E, f = similar(X, m, n), zeros(m)
+        for t in 1:m
+            D = hcat(s1[t, :], [lvl[t, j] == l for j in 1:n, l in ("A", "B", "C", "D")])
+            r = sqrt.(W[t, :])
+            b = (r .* D) \ (r .* X[t + 1, :])
+            E[t, :] = X[t + 1, :] .- D * b
+            f[t] = b[1]
+        end
+        return ifelse.(lone, 0.0, E), f
+    end
+    # The sample variance of the entries of each column up to a row, with no answer below two.
+    function expanding(E)
+        return [(u = filter(isfinite, E[1:t, i]); length(u) < 2 ? NaN : var(u))
+                for t in 1:m, i in 1:n]
+    end
+    # The weights of the second pass: a lone asset, and one that was alone and has no variance
+    # since, take their capitalisation share. The others share the rest by the blend.
+    function weights(g, V, lambda)
+        W, mark = zeros(m, n), falses(n)
+        for t in 1:m
+            v = t == 1 ? fill(NaN, n) : V[t - 1, :]
+            mark = lone[t, :] .| (mark .& isnan.(v))
+            iv = [i for i in 1:n if !mark[i] && !isnan(v[i])]
+            W[t, :] = g
+            if !isempty(iv)
+                o = .!mark
+                u = inv.(v[iv])
+                u = clamp.(u, quantile(u, 0.025), quantile(u, 0.975))
+                u = min.(u, 20 * median(u))
+                x = zeros(n)
+                x[iv] = u ./ sum(u) .* sum(g[o])
+                W[t, o] = lambda .* x[o] .+ (1 - lambda) .* g[o]
+            end
+        end
+        return W
+    end
+    share(W) = W ./ sum(W; dims = 2)
+    g = vec(sqrt.(mcap) ./ sum(sqrt.(mcap)))
+    sv = SimpleVariance(; cvg = CoveragePolicy())
+    gap(E) = ifelse.(lone, NaN, E)
+    E1, _ = fit(repeat(transpose(g), m))
+    for lambda in (0.5, 1.0)
+        W = weights(g, expanding(gap(E1)), lambda)
+        E2, f = fit(W)
+        for rule in (UnmaskedLeverageOne(), MaskedLeverageOne())
+            rr = prior(est(blend(lambda), sv; variance_l1mask = rule), rd).rr
+            @test rr.csr.h1 == lone
+            @test isapprox(share(rr.rw), W; rtol = 1e-8)
+            @test isapprox(rr.csr.f[:, 2], f; rtol = 1e-8)
+            V = expanding(isa(rule, MaskedLeverageOne) ? gap(E2) : E2)
+            @test isnan.(rr.vs) == isnan.(V)
+            @test isapprox(filter(!isnan, rr.vs), filter(!isnan, V); rtol = 1e-7)
+        end
+    end
+    # The default variance needs more true residuals, so asset 1 keeps its share for longer.
+    # The variance of asset 2 rests on the residuals before row 101.
+    dflt = RegimeAdjustedExpWeightedVariance(; centring = PreCentred())
+    for lambda in (0.5, 1.0)
+        rr = prior(est(blend(lambda), dflt), rd).rr
+        W = share(rr.rw)
+        @test W[[back, back + 1, back + 20], 1] ≈ fill(g[1], 3) rtol = 1e-10
+        @test W[1:back, 1] ≈ fill(g[1], back) rtol = 1e-10
+        @test all(<(2 * g[2]), W[back:(back + 40), 2])
+        # The variance that the prior reports reads the zeros by default, and is too small.
+        gp = prior(est(blend(lambda), dflt; variance_l1mask = MaskedLeverageOne()), rd).rr
+        @test gp.rw == rr.rw && gp.csr.f == rr.csr.f
+        @test gp.vs[back + 1, 2] > 4 * rr.vs[back + 1, 2]
+        @test iszero(rr.vs[back - 1, 1]) && isnan(gp.vs[back - 1, 1])
+        # The readers leave out each default variance of a lone asset, and keep the others.
+        @test isnan(PO.forecast_idiosyncratic_variances(rr)[back - 1, 2])
+        @test PO.forecast_idiosyncratic_variances(gp) === gp.vs
+    end
+    # An asset with no true residual has no variance under the gap rule, so it is not
+    # investable. It is after its variance has enough of them.
+    early = PO.port_opt_view(rd, 1:back, :)
+    for (rule, held) in ((UnmaskedLeverageOne(), true), (MaskedLeverageOne(), false))
+        pe = est(MarketCapWeights(), sv; variance_l1mask = rule)
+        @test isfinite(prior(pe, early).sigma[1, 1]) == held
+        @test isfinite(prior(pe, rd).sigma[1, 1])
+        @test all(isfinite, diag(prior(pe, early).sigma)[2:n])
+    end
+    # A plain estimator reads no gap. The refusal needs a lone asset and a series with a gap.
+    plain = SimpleVariance()
+    msg = "asset 1 is alone in a level of a factor at observation 1"
+    @test_throws PO.IsNonFiniteError prior(est(blend(0.5), plain), rd)
+    @test_throws msg prior(est(blend(0.5), plain), rd)
+    @test_throws msg partial_fit!(est(blend(0.5), plain), rd)
+    @test_throws msg prior(est(MarketCapWeights(), plain;
+                               variance_l1mask = MaskedLeverageOne()), rd)
+    @test isa(prior(est(MarketCapWeights(), plain), rd), LowOrderPrior)
+    # With no lone asset the rule changes nothing.
+    full = copy(lvl)
+    full[:, 3] .= "A"
+    full[:, 4] .= "B"
+    a, b = (prior(est(blend(0.5), plain; variance_l1mask = rule), data(full))
+            for rule in (UnmaskedLeverageOne(), MaskedLeverageOne()))
+    @test !any(a.rr.csr.h1)
+    @test a.sigma == b.sigma && a.rr.vs == b.rr.vs && a.rr.rw == b.rr.rw
+end
+
+@testset "A window of indices that reads a lone asset alone gives no weight and no error (#3166)" begin
+    PO = PortfolioOptimisers
+    T, n = 120, 12
+    rng = StableRNG(3121)
+    lvl = repeat(permutedims([a == 1 ? "A" : (a <= 3 ? "B" : "C") for a in 1:n]), T)
+    lvl[61:T, 3] .= "A"
+    X = 0.01 .* randn(rng, T, n)
+    mcap = repeat(exp.(20 .+ randn(rng, 1, n)), T)
+    rd = ReturnsResult(; nx = ["a$a" for a in 1:n], X = X,
+                       pnl = asset_panel([NumericPanelInput(; name = "market_cap",
+                                                            vals = mcap),
+                                          CategoricalPanelInput(; name = "industry",
+                                                                vals = lvl)]))
+    g = sqrt(mcap[1, 1]) / sum(sqrt, mcap[1, :])
+    sv = SimpleVariance(; cvg = CoveragePolicy())
+    for lambda in (0.5, 1.0), rule in (UnmaskedLeverageOne(), MaskedLeverageOne())
+        pe = CrossSectionalFactorPrior(; minra = 5, families = ["industry" => nothing],
+                                       wa = BlendedInverseVarianceWeights(;
+                                                                          lambda = lambda),
+                                       ve = WindowedVariance(; ve = sv,
+                                                             window = collect(1:50)),
+                                       variance_l1mask = rule,
+                                       factors = ["market" => ConstantExposure(),
+                                                  "industry" =>
+                                                      OneHotExposure(; field = "industry",
+                                                                     family = "industry")])
+        rr = prior(pe, rd).rr
+        for t in (60, 61, 62, 100)
+            @test rr.rw[t, 1] / sum(rr.rw[t, :]) ≈ g rtol = 1e-10
+        end
+        # The zero of the default is no variance of the asset, so each reader leaves it out.
+        @test isequal(rr.vs[100, 1], isa(rule, MaskedLeverageOne) ? NaN : 0.0)
+        v = PO.forecast_idiosyncratic_variances(rr)
+        @test all(isnan, v[:, 1]) && all(isfinite, v[60:end, 2:n])
+        @test all(isnan, PO.idio_diagnostic_data(rr)[2][:, 1])
+        @test something(PO.leverage_one_assets(rr), falses(n))[1] ==
+              isa(rule, UnmaskedLeverageOne)
+    end
+end

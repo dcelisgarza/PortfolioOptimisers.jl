@@ -130,15 +130,15 @@ Keywords correspond to the struct's fields, and every field but `buf` and `tip` 
     """
     vs
     """
-    The variance estimator `ve` of the prior, folded over the residuals of the last pass.
+    The variance estimator `ve` of the prior, folded over the residuals of the last pass, which it reads under the rule `variance_l1mask` of the prior.
     """
     ve
     """
-    The variance estimator `ve` of the prior, folded over the residuals of the first pass, or `nothing` when the weight policy needs no second pass.
+    The variance estimator `ve` of the prior, folded over the residuals of the first pass. It reads a gap at each Leverage-One Pair. It is `nothing` when the weight policy needs no second pass.
     """
     ve1
     """
-    One entry per asset: `true` when the last residual of the asset that `ve1` read is of a Leverage-One Pair. A step reads the entry only where `ve1` has a variance of the asset. It is the last row of [`leverage_one_lagged_mask`](@ref). It is `nothing` when `ve1` is `nothing` or the regression states no mask.
+    One entry per asset: `true` when the asset was a Leverage-One Pair and `ve1` has given it no variance since. It is the last row of [`leverage_one_lagged_mask`](@ref). It is `nothing` when `ve1` is `nothing` or the regression states no mask.
     """
     mark1
     """
@@ -657,7 +657,7 @@ $(DocStringExtensions.FIELDS)
     """
     ve1
     """
-    `mark1`: One entry per asset, `true` when the last residual of the asset that `ve1` read is of a Leverage-One Pair. It is `nothing` with one pass or no leverage-one mask.
+    `mark1`: One entry per asset, `true` when the asset was a Leverage-One Pair and `ve1` has given it no variance since. It is `nothing` with one pass or no leverage-one mask.
     """
     mark1
 end
@@ -672,13 +672,13 @@ The batch fit runs the same passes over every observation. Each observation is f
 
  1. Take the eligibility mask `msk` with [`cross_sectional_eligible`](@ref), drop every pair whose lagged market capitalisation is not finite, and refuse an observation below [`cross_sectional_minra`](@ref).
  2. Take the first-pass weights with [`cs_weights_initial`](@ref), and run the first pass with [`cross_sectional_fold_pass`](@ref).
- 3. When [`needs_second_pass`](@ref) answers `true`, fold `ve1` over the first-pass residuals with [`cross_sectional_fold_variance`](@ref). Invert the variance of the row before each observation with [`cross_sectional_lagged_inverse`](@ref), and take its marks with [`leverage_one_lagged_mask`](@ref). Blend the weights with [`cs_weights_blend`](@ref), and run the second pass with [`cross_sectional_fold_pass`](@ref).
+ 3. When [`needs_second_pass`](@ref) answers `true`, fold `ve1` over the first-pass residuals, with a gap at each Leverage-One Pair, with [`leverage_one_variance_residuals`](@ref) and [`cross_sectional_fold_variance`](@ref). Invert the variance of the row before each observation with [`cross_sectional_lagged_inverse`](@ref), and take the assets whose variance rests on no true residual with [`leverage_one_lagged_mask`](@ref). Blend the weights with [`cs_weights_blend`](@ref), and run the second pass with [`cross_sectional_fold_pass`](@ref).
 
 # Arguments
 
   - `pe`: Cross-Sectional Factor Prior estimator.
   - `blk`: The observations: `Zl`, the lagged reduced exposures; `Xr`, the returns; `em` and `am`, the masks; `mcl`, the lagged market capitalisation or `nothing`; `cb`, the observed factors of the block or `nothing`; `fcb`, the Factor Family Basis of the lagged exposures or `nothing`; `B`, the lagged exposures on the raw axis; and `t0`, the number of fitted observations before the block, which a refusal adds to the row of the block it names.
-  - `prev`: The marks `lv1` and `lv`, the folded estimator `ve1` and the marks `mark1` of its variances. Its `seed` is the number of rows to fold as one block.
+  - `prev`: The marks `lv1` and `lv`, the folded estimator `ve1` and the marks `mark1` of the assets that wait for a variance of it. Its `seed` is the number of rows to fold as one block.
 
 # Validation
 
@@ -686,7 +686,7 @@ The batch fit runs the same passes over every observation. Each observation is f
 
 # Returns
 
-  - `fit::Option{<:FoldRegression}`: The regression `csr`, its weights `W`, the marks `lv1` and `lv` of the two passes, the folded first-pass estimator `ve1` and the marks `mark1` of its variances. It is `nothing` when a factor comes alive and the regression estimator does not fold it.
+  - `fit::Option{<:FoldRegression}`: The regression `csr`, its weights `W`, the marks `lv1` and `lv` of the two passes, the folded first-pass estimator `ve1` and the marks `mark1`. A mark of `mark1` is that of an asset that waits for a variance of `ve1`. It is `nothing` when a factor comes alive and the regression estimator does not fold it.
 
 # Related
 
@@ -704,19 +704,18 @@ function cross_sectional_fold_regression(pe::CrossSectionalFactorPrior, blk::Nam
                                     cb)
     W = cs_weights_initial(pe.wa, mcl, msk)
     p1 = cross_sectional_fold_pass(pe, blk, W, prev.lv1)
-    if isnothing(p1) || !needs_second_pass(pe.wa)
-        return if isnothing(p1)
-            nothing
-        else
-            FoldRegression(p1.csr, W, p1.lv, p1.lv, nothing, nothing)
-        end
+    if isnothing(p1)
+        return nothing
+    elseif !needs_second_pass(pe.wa)
+        return FoldRegression(p1.csr, W, p1.lv, p1.lv, nothing, nothing)
     end
     # The variance of the row before the block, read before the fold writes into the state.
     v0 = cross_sectional_previous_variance(prev.ve1)
-    V1, ve1 = cross_sectional_fold_variance(something(prev.ve1, pe.ve), p1.csr.eps, em, am,
-                                            prev.seed)
-    # The last row marks the last residuals of the block, which the next step reads.
-    marks = leverage_one_lagged_mask(p1.csr.h1, p1.csr.eps, V1, am, prev.mark1, v0)
+    ve = something(prev.ve1, pe.ve)
+    E1 = leverage_one_variance_residuals(MaskedLeverageOne(), ve, p1.csr.h1, p1.csr.eps)
+    V1, ve1 = cross_sectional_fold_variance(ve, E1, em, am, prev.seed)
+    # The last row marks the assets that wait for a variance, which the next step reads.
+    marks = leverage_one_lagged_mask(p1.csr.h1, V1, prev.mark1)
     W = cs_weights_blend(pe.wa, W, cross_sectional_lagged_inverse(V1, msk, v0), msk, marks)
     p2 = cross_sectional_fold_pass(pe, blk, W, prev.lv)
     return if isnothing(p2)
@@ -1149,7 +1148,7 @@ This is the first fit, and the fit after a step where a factor comes alive and t
  1. Build the Factor Family Basis of every observation with [`cross_sectional_family_basis`](@ref), under `families`, or under the families of `pe` at the first fit, and name its dropped members with [`cross_sectional_dropped_names`](@ref).
  2. Take the observed factors of every fitted observation with [`cross_sectional_observed_block`](@ref), which refuses an infinite observed return.
  3. Run the regression passes over every fitted observation with [`cross_sectional_fold_regression`](@ref), on the returns net of the observed factors.
- 4. Fold `ve` over the residuals with [`cross_sectional_fold_variance`](@ref), and the factor prior over the factor returns of [`cross_sectional_fold_factor_returns`](@ref) with [`cross_sectional_fold_factors`](@ref). The factor prior reads the factor returns under the Unfitted Return Mask of `pe`, with [`unfitted_factor_returns`](@ref) and the mark that each regression pass writes with [`cross_sectional_unfitted`](@ref).
+ 4. Read the residuals under the rule `variance_l1mask` of `pe` with [`leverage_one_variance_residuals`](@ref). Fold `ve` over them with [`cross_sectional_fold_variance`](@ref), and the factor prior over the factor returns of [`cross_sectional_fold_factor_returns`](@ref) with [`cross_sectional_fold_factors`](@ref). The factor prior reads the factor returns under the Unfitted Return Mask of `pe`, with [`unfitted_factor_returns`](@ref) and the mark that each regression pass writes with [`cross_sectional_unfitted`](@ref).
 
 # Arguments
 
@@ -1183,7 +1182,8 @@ function cross_sectional_fold_refit(pe::CrossSectionalFactorPrior,
     reg = cross_sectional_fold_regression(pe, blk,
                                           (; lv1 = nothing, lv = nothing, ve1 = nothing,
                                            mark1 = nothing, seed = seed))
-    V, ve = cross_sectional_fold_variance(pe.ve, reg.csr.eps, blk.em, blk.am, seed)
+    E = leverage_one_variance_residuals(pe.variance_l1mask, pe.ve, reg.csr.h1, reg.csr.eps)
+    V, ve = cross_sectional_fold_variance(pe.ve, E, blk.em, blk.am, seed)
     f = cross_sectional_fold_factor_returns(unfitted_factor_returns(pe.ufmask, reg.csr.uf,
                                                                     reg.csr.f), reg.lv, cb)
     pf = cross_sectional_refold_factors(pe.pe, f, seed)
@@ -1209,7 +1209,7 @@ Each output of a fitted observation reads no later observation, so the step fits
  1. Reduce the exposures of the new observations with [`cross_sectional_family_basis`](@ref) under `families`, and lag them behind the reduced exposures of the last `lag` observations.
  2. Take the observed factors of the new observations with [`cross_sectional_observed_block`](@ref), which refuses an infinite observed return.
  3. Run the regression passes over the new observations with [`cross_sectional_fold_regression`](@ref), under the marks of the fitted observations, on the returns net of the observed factors.
- 4. Fold `ve` over the new residuals with [`cross_sectional_fold_variance`](@ref), and fold the factor prior with [`cross_sectional_step_factors`](@ref).
+ 4. Read the new residuals under the rule `variance_l1mask` of `pe` with [`leverage_one_variance_residuals`](@ref). Fold `ve` over them with [`cross_sectional_fold_variance`](@ref), and fold the factor prior with [`cross_sectional_step_factors`](@ref).
  5. Append every output to the state with [`cross_sectional_fold_append`](@ref), and record the marks of the step.
 
 # Arguments
@@ -1247,7 +1247,8 @@ function cross_sectional_fold_step(pe::CrossSectionalFactorPrior,
     if isnothing(reg)
         return nothing
     end
-    V, ve = cross_sectional_fold_variance(st.ve, reg.csr.eps, blk.em, blk.am, 0)
+    E = leverage_one_variance_residuals(pe.variance_l1mask, st.ve, reg.csr.h1, reg.csr.eps)
+    V, ve = cross_sectional_fold_variance(st.ve, E, blk.em, blk.am, 0)
     csr = cross_sectional_fold_append(st.csr, reg.csr)
     return cross_sectional_carry_with(st,
                                       (; fcb = fcb, Z = Zc[:, :, (m + 1):end], csr = csr,
