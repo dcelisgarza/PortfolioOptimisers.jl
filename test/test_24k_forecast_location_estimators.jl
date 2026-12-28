@@ -51,7 +51,7 @@ function StatsBase.fit(ce::CountedRobust, X::FL.MatNum; dims::Int = 1, mean = no
     ce.fits[] += 1
     X = isone(dims) ? X : permutedims(X)
     n = size(X, 1)
-    mu = vec(median(X; dims = 1)) .+ ce.drift * ce.fits[]
+    mu = [median(view(X, :, j)) for j in axes(X, 2)] .+ ce.drift * ce.fits[]
     return FL.RobustCovarianceResult(; mu = mu, sigma = (X .- mu')' * (X .- mu') ./ n,
                                      d2 = ones(n), w = ones(n), outlier = falses(n),
                                      intensity = nothing)
@@ -284,6 +284,13 @@ end
     cov(TylerCovariance(; w = w), X; kw...)
     cov(TylerCovariance(; w = copy(w)), X; kw...)
     @test length(kw.robust_fits.fits) == 1
+    # The read from the record has the type of the fit, and so has the fit that writes it.
+    rec = FL.RobustFitRecord()
+    for _ in 1:2
+        @test (@inferred FL.robust_moments(rec, other, X)) isa
+              Tuple{Matrix{Float64}, Vector{Float64}}
+    end
+    @test length(rec.fits) == 1
     # With no record, each call is a fit. An estimator with no robust part gets no keyword.
     n = ce.fits[]
     cov(ce, X)
@@ -296,18 +303,150 @@ end
     end
 end
 
-@testset "A prior forecast drops the observations of a Shared Series gap once (#3187)" begin
-    B = 0.002 .* randn(StableRNG(31873), FL_T + 20)
-    B[7] = NaN
-    rd = ReturnsResult(; nx = ["a", "b", "c"], X = FL_X, nb = ["bench"], B = B)
-    keep = setdiff(1:FL_T, 7)
-    E = FL_X[keep, :] .- B[keep]
+@testset "A robust centre in `me` is one fit too (#3187)" begin
+    X = FL_TRAIN
+    c = column_medians(X) .+ FL_DRIFT
+    rob(ce) = RobustExpectedReturns(; ce = ce)
+    # Each `me` that holds a robust fit, and the centre that it gives where a formula states it.
+    centres = ((rob, c),
+               (ce -> ExcessExpectedReturns(; me = rob(ce), rf = 0.01), c .- 0.01),
+               (ce -> WindowedExpectedReturns(; me = rob(ce)), c),
+               (ce -> VarianceExpectedReturns(; ce = ce), diag(scatter_about(X, c))),
+               (ce -> StandardDeviationExpectedReturns(; ce = ce),
+                sqrt.(diag(scatter_about(X, c)))),
+               (ce -> EquilibriumExpectedReturns(; ce = ce), nothing),
+               (ce -> ShrunkExpectedReturns(; me = rob(ce)), nothing),
+               (ce -> ShrunkExpectedReturns(; ce = ce), nothing),
+               (ce -> ShrunkExpectedReturns(; me = rob(ce), ce = ce), nothing),
+               (ce -> PriorExpectedReturns(; pe = EmpiricalPrior(; me = rob(ce))), c))
+    for (centre, ref) in centres
+        ce = drifting()
+        sigma, mu = FL.covariance_and_location(Covariance(; me = centre(ce)), X, nothing)
+        @test ce.fits[] == 1
+        @test isnothing(ref) || mu ≈ ref
+        # The matrix is about the location that comes with it, up to the divisor of the counts.
+        ratio = sigma ./ scatter_about(X, mu)
+        @test all(≈(ratio[1]), ratio) && 1 <= ratio[1] < 1.02
+        # The read of a buffer.
+        ce = drifting()
+        on = partial_fit!(FL.Online(Covariance(; me = centre(ce)); max_history = FL_T), X)
+        so, mo = FL.covariance_and_location(on)
+        @test ce.fits[] == 1
+        @test so ≈ sigma && mo ≈ mu
+    end
+    # The wrappers, and the estimators that scale by the deviations of a `ve`.
+    simple(ce) = SimpleVariance(; me = rob(ce))
+    for wrap in (ce -> PortfolioOptimisersCovariance(; ce = Covariance(; me = rob(ce))),
+                 ce -> GeneralCovariance(; ce = Covariance(; me = rob(ce))),
+                 ce -> WindowedCovariance(; ce = Covariance(; me = rob(ce))),
+                 ce -> GerberCovariance(; ve = simple(ce)),
+                 ce -> KendallCovariance(; ve = WindowedVariance(; ve = simple(ce))))
+        alone = drifting()
+        cov(wrap(alone), X, nothing)
+        ce = drifting()
+        _, mu = FL.covariance_and_location(wrap(ce), X, nothing)
+        @test 1 <= ce.fits[] <= alone.fits[]
+        @test mu ≈ c
+    end
+    # Three steps of an evaluation, in the two arms. The carry of a bare prior expands.
+    batch_cv = IndexWalkForward(160, 20; expand_train = true)
+    online_cv = OnlineIndexWalkForward(160, 20)
+    single(ce) = Covariance(; me = rob(ce))
+    priors = (ce -> EmpiricalPrior(; ce = single(ce)),
+              ce -> EmpiricalPrior(; me = rob(ce), ce = ce),
+              ce -> EmpiricalPrior(; me = rob(ce), ce = single(ce)))
+    for (f, online) in ((single, ce -> FL.Online(single(ce); max_history = FL_T + 20)),
+                        zip(priors, priors)...)
+        for (est, cv) in ((f, batch_cv), (online, online_cv))
+            ce = drifting()
+            res = covariance_forecast_evaluation(est(ce), FL_RD, cv; store_forecasts = true)
+            @test ce.fits[] == length(res.sigma) == 3
+            for k in 1:3
+                ck = column_medians(FL_X[1:(20k + 140), :]) .+ k * FL_DRIFT
+                @test res.location[k] ≈ ck
+                r = res.sigma[k] ./ scatter_about(FL_X[1:(20k + 140), :], ck)
+                @test all(≈(r[1]), r)
+            end
+        end
+    end
+end
+
+@testset "A window that a robust fit cannot read is unscored in the two arms (#3187)" begin
+    ce = MinimumCovarianceDeterminant()
+    # Asset 2 is constant over the first window, and it trades from row 61.
+    X = 0.01 .* randn(StableRNG(31874), 200, 3) .+ 0.001
+    Z = copy(X)
+    Z[1:60, 2] .= 0
+    names = ["a", "b", "c"]
+    constant, short = ReturnsResult(; nx = names, X = Z), ReturnsResult(; nx = names,
+                                                                        X = X)
+    centred = SimpleVariance(; me = RobustExpectedReturns(; ce = ce))
+    # A bare prior folds and carries its rows, and it is not the refit of `Online`.
+    priors = (EmpiricalPrior(; ce = ce), EmpiricalPrior(; ce = ce, horizon = 5),
+              EmpiricalPrior(; ce = PortfolioOptimisersCovariance(; ce = ce)),
+              EmpiricalPrior(; ce = GerberCovariance(; ve = centred)),
+              EmpiricalPrior(; ce = Covariance(; me = RobustExpectedReturns(; ce = ce))),
+              HighOrderPriorEstimator(; pe = EmpiricalPrior(; ce = ce)))
+    # A first window of three rows is below the limit of the fit.
+    for (rd, w) in ((constant, 60), (short, 3)), pe in priors
+        batch = covariance_forecast_evaluation(pe, rd,
+                                               IndexWalkForward(w, 20; expand_train = true))
+        for est in (pe, FL.Online(pe; max_history = 200))
+            online = covariance_forecast_evaluation(est, rd, OnlineIndexWalkForward(w, 20))
+            @test first(batch.n_valid) == first(online.n_valid) == 0
+            @test last(batch.n_valid) == 3
+            @test online.n_valid == batch.n_valid
+            @test fl_same(online.mahalanobis_ratio, batch.mahalanobis_ratio)
+        end
+    end
+    # A bare estimator and its wrappers give a singular window the same outcome.
+    for est in (ce, PortfolioOptimisersCovariance(; ce = ce),
+                GeodesicShrinkageCovariance(; ce = ce), GerberCovariance(; ve = centred),
+                Covariance(; me = RobustExpectedReturns(; ce = ce)))
+        batch = covariance_forecast_evaluation(est, constant,
+                                               IndexWalkForward(60, 20;
+                                                                expand_train = true))
+        online = covariance_forecast_evaluation(FL.Online(est; max_history = 200), constant,
+                                                OnlineIndexWalkForward(60, 20))
+        @test first(batch.n_valid) == 0 && last(batch.n_valid) == 3
+        @test online.n_valid == batch.n_valid
+        @test fl_same(online.mahalanobis_ratio, batch.mahalanobis_ratio)
+    end
+end
+
+@testset "A gap in a factor return leaves the step scored (#3187)" begin
+    rng = StableRNG(31872)
+    F = 0.01 .* randn(rng, FL_T + 20, 2)
+    X = F * [1.0 0.5 0.2; 0.1 0.8 0.4] .+ 0.002 .* randn(rng, FL_T + 20, FL_N)
+    data(X, F) = ReturnsResult(; nx = ["a", "b", "c"], X = X, nf = ["f", "g"], F = F)
+    keep = setdiff(1:(FL_T + 20), 7)
+    # The forecast over the gap is the one of the window with no such row.
+    for pe in (FactorPrior(), HighOrderPriorEstimator(; pe = FactorPrior()),
+               HighOrderFactorPriorEstimator())
+        ref = covariance_forecast_evaluation(pe, data(X[keep, :], F[keep, :]),
+                                             IndexWalkForward(FL_T - 1, 20);
+                                             store_forecasts = true)
+        # A gap in one factor, and in each factor of the row.
+        for gap in (1:1, 1:2)
+            G = copy(F)
+            G[7, gap] .= NaN
+            res = covariance_forecast_evaluation(pe, data(X, G), FL_CV;
+                                                 store_forecasts = true)
+            @test only(res.n_valid) == FL_N
+            @test only(res.location) ≈ only(ref.location)
+            @test only(res.sigma) ≈ only(ref.sigma)
+            @test res.mahalanobis_ratio ≈ ref.mahalanobis_ratio
+        end
+    end
+    # A robust factor prior is fitted once, over the rows that the prior kept.
+    G = copy(F)
+    G[7, 1] = NaN
     ce = drifting()
-    sigma, c = FL.forecast_moments(EmpiricalPrior(; ce = ce, x_src = ExcessSource()), rd,
-                                   1:FL_T)
+    pe = FactorPrior(; pe = EmpiricalPrior(; ce = ce))
+    pr, mu = FL.prior_and_location(pe, FL.port_opt_view(data(X, G), 1:FL_T, :))
     @test ce.fits[] == 1
-    @test c ≈ column_medians(E) .+ FL_DRIFT
-    @test sigma ≈ scatter_about(E, c)
+    cf = column_medians(F[setdiff(1:FL_T, 7), :]) .+ FL_DRIFT
+    @test mu ≈ pr.rr.M * cf .+ pr.rr.b
 end
 
 @testset "A variance estimator answers its own centre (#3187)" begin

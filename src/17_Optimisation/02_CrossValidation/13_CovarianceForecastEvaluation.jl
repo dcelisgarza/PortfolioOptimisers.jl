@@ -422,7 +422,7 @@ The rule is the same for every family. The location is the `mu` that the prior w
   - [`HighOrderPriorEstimator`](@ref) and [`HighOrderFactorPriorEstimator`](@ref) answer the location of the prior that they wrap, because they publish its `mu` and `sigma` unchanged.
   - Every other family answers `pr.mu`. The Black–Litterman and entropy pooling families and [`OpinionPoolingPrior`](@ref) form `sigma` about their posterior or pooled `mu`. [`CrossSectionalFactorPrior`](@ref) and [`LowDimensionEnsemblePrior`](@ref) publish a forecast of the next return as `mu`.
 
-For the default [`EmpiricalPrior`](@ref), the mean estimator is the centring estimator of `ce`, so every family answers `pr.mu`. The returns data form reads the asset returns in the frame that `pe` fits on, through [`benchmark_relative_returns`](@ref) under the source of `pe`, as [`prior`](@ref) reads them. The data-less form reads the state as [`prior`](@ref) does, through [`prior_state_location`](@ref).
+For the default [`EmpiricalPrior`](@ref), the mean estimator is the centring estimator of `ce`, so every family answers `pr.mu`. The returns data form reads the asset returns in the frame that `pe` fits on, through [`benchmark_relative_returns`](@ref) under the source of `pe`, as [`prior`](@ref) reads them. The data-less form answers `pr.mu` for a `NaN` estimate of every family. Otherwise it reads the state as [`prior`](@ref) does, through [`prior_state_location`](@ref).
 
 # Arguments
 
@@ -501,8 +501,9 @@ function prior_forecast_location(pe::Union{HighOrderPriorEstimator,
 end
 function prior_forecast_location(pe::AbstractPriorEstimator, pr::AbstractPriorResult;
                                  kwargs...)
+    # As in the data form, the `NaN` estimate is about its own `mu`, whatever the state is.
     cache = hasfield(typeof(pe), :cache) ? getfield(pe, :cache) : nothing
-    return prior_state_location(pe, pr, cache; kwargs...)
+    return prices_no_asset(pr) ? pr.mu : prior_state_location(pe, pr, cache; kwargs...)
 end
 function prior_forecast_location(pe::HighOrderPriorEstimator, pr::HighOrderPrior; kwargs...)
     # `pe` owns no buffer, and `prior(pe)` reads the prior that it wraps.
@@ -515,7 +516,7 @@ end
 
 Read the location of a prior out of the state that its estimator carries, by the type of the state.
 
-This is the data-less arm of [`prior_forecast_location`](@ref), and it takes the routes that the data-less [`prior`](@ref) takes. Each route reads the rows of [`shared_series_buffer`](@ref), which drops the observations of a Shared Series gap, as the data-less [`prior`](@ref) does:
+This is the data-less arm of [`prior_forecast_location`](@ref) for a `pr` that prices an asset, and it takes the routes that the data-less [`prior`](@ref) takes. Each route reads the rows of [`shared_series_buffer`](@ref), which drops the observations of a Shared Series gap, as the data-less [`prior`](@ref) does:
 
   - A [`SampleBufferState`](@ref) is a refit, so the method answers the data form over the rows, the factor rows and the masks of the buffer.
   - The [`PriorCarryState`](@ref) of an [`EmpiricalPrior`](@ref) answers the location of `ce`. A `ce` that folds answers [`forecast_location`](@ref) of its state. A `ce` that does not fold answers the data form over the carried rows, as [`read_member`](@ref) refits it. The horizon arm reads the log-returns of the rows, and maps the location as the data form does.

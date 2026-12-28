@@ -382,7 +382,11 @@ both through `covariance_and_location`, or through `prior_and_location` for a pr
 and in the online arm. Each of them makes one `RobustFitRecord` and passes it to the two verbs as the
 keyword `robust_fits`. A wrapper and a prior pass the keyword on, as they pass `iv`, so the record
 reaches the robust estimator at any depth. The first verb writes its fit there, and the second verb
-reads it. An estimator with no robust part gets no keyword.
+reads it. An estimator with no robust part gets no keyword. An estimator that centres on its `me`
+gets the record too when that `me` holds a robust fit, as `RobustExpectedReturns` does.
+
+The state of an online prior follows the data form: a prior that prices no asset answers its own
+`mu`, because the fit that its `NaN` estimate stands for can raise again.
 
 We rejected a memo in the estimator, because an estimator is configuration and holds no result. We
 rejected a method of `covariance_and_location` for each wrapper, because each of them would repeat

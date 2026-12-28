@@ -9,7 +9,7 @@ Read this section if you use [`covariance_forecast_evaluation`](@ref) with one o
 - a robust estimator: [`MinimumCovarianceDeterminant`](@ref), [`TylerCovariance`](@ref), [`SCovariance`](@ref) or [`MMCovariance`](@ref);
 - an estimator that takes its variances from a `ve` field, such as [`GerberCovariance`](@ref) or [`KendallCovariance`](@ref), when that `ve` does not centre on the sample mean.
 
-An evaluation of a prior also moves when its window has a gap in a vector benchmark or in the factor returns that the prior reads. Its location now reads the rows that the prior kept.
+An evaluation of a [`FactorPrior`](@ref) or a [`HighOrderFactorPriorEstimator`](@ref) also moves when a window has a gap in a factor return. The section [*A gap in a factor return*](@ref migration-next-forecast-location-factor-gap) below states it.
 
 Each other evaluation keeps its values, up to rounding.
 
@@ -33,6 +33,12 @@ res = covariance_forecast_evaluation(ce, rd, IndexWalkForward(400, 20))
 | `qlike` | -365.5 | -498.6 |
 
 A right forecast has a ratio near 1. A comparison of a robust estimator with another one can change its order, so run it again.
+
+## [A gap in a factor return](@id migration-next-forecast-location-factor-gap)
+
+A prior that reads factor returns drops each observation with a missing factor return. The evaluation did not drop it when it read the location. So a gap in one factor gave a location of `NaN`, and the step had no score. A gap in each factor at one observation raised an `IsEmptyError`.
+
+The location now reads the observations that the prior kept, so each such step has a score. A [`HighOrderPriorEstimator`](@ref) over a [`FactorPrior`](@ref) moves in the same way. A summary over these steps reads more steps than before. The online schemes already dropped the observation, so their values do not move.
 
 ## An estimator of your own
 

@@ -1031,7 +1031,8 @@ function factor_residual_config(pe::HighOrderFactorPriorEstimator)
 end
 # `robust_fit_keywords` documents every method.
 function robust_fit_keywords(pe::EmpiricalPrior)
-    return robust_fit_keywords(pe.ce)
+    # The location is that of `ce`. A `PriorExpectedReturns` reads the mean, which is that of `me`.
+    return robust_fit_keywords(pe.ce, pe.me)
 end
 function robust_fit_keywords(pe::Union{FactorPrior, HighOrderPriorEstimator,
                                        HighOrderFactorPriorEstimator})
