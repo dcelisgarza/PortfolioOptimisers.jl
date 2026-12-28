@@ -374,7 +374,7 @@ end
                                                # src/01_Base (#2088).
                                                :observed_weights => "a per-form method sends a `DynamicAbstractWeights` to `get_observation_weights`, a shared public verb (rule 3, #2088)",
                                                :online_state_seed => "each form seeds a buffer through the constructor of its state type, `SampleBufferState`, `ReturnsBufferState` or `PipelineBufferState` (rule 3, #2088)",
-                                               :seed_window_path => "its vector method walks the elements through `element_path`, which four walks share (rule 3, #2088)",
+                                               :seed_window_path => "its vector method walks the elements through `element_path`, which four walks share, and its method of a schedule calls `schedule_wrapper_path`, which three walks share (rule 3, #2088, #3164)",
                                                :online_entry_state => "its vector method walks the elements through `element_path`, which four walks share (rule 3, #2088)",
                                                :count_or_fraction => "its `Integer` method calls the constructor of `CountOf` (rule 3, #2088)",
                                                :cardinality_cap => "one method for each form of a cap: its method on a real number that is not an `Integer` calls `count_or_fraction`, which the constructor of each field of a part of a set shares (rule 3, #2305)",
