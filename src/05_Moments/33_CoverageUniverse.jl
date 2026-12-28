@@ -1728,7 +1728,7 @@ A [`CoveragePolicy`](@ref) is a field of one estimator, so a fit has no single f
 
 [`resolve_fill_limit`](@ref) reads the floor, and turns it into the share of a [`scenario_fill`](@ref) that fills without a warning. An estimator with no method of its own returns `nothing` through the method of its root type. So a policy inside a wrapper that this function does not forward through gives a warning for every fill, not for none, which is the conservative result. A windowed estimator is such a wrapper: its policy admits an asset by its share of the window, which is no share of the sample.
 
-The two-argument methods choose by dispatch, not by a branch, so a call site that holds two `Option` values finds a method for each member of its union split.
+The two-argument methods choose by dispatch, not by a branch, so a call site that holds two `Option` values finds a method for each member of its union split. The larger of two floors keeps its own number type, because [`coverage_admission`](@ref) compares the share of an asset with that floor in that type.
 
 # Arguments
 
@@ -1782,5 +1782,5 @@ function coverage_floor(a::Real, ::Nothing)
     return a
 end
 function coverage_floor(a::Real, b::Real)
-    return max(a, b)
+    return a < b ? b : a
 end

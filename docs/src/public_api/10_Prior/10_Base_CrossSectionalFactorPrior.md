@@ -34,6 +34,15 @@ UnmaskedUnfittedReturn
 PortfolioOptimisers.unfitted_factor_returns
 ```
 
+The residual fill rule of a [`CrossSectionalFactorPrior`](@ref) says what standardised residual an asset takes in the scenarios of the observations where it has none, such as those before its listing. [`MeanResidualFill`](@ref), the default, gives it the average of the other assets at that observation, and [`ZeroResidualFill`](@ref) gives it zero.
+
+```@docs
+AbstractResidualFillRule
+MeanResidualFill
+ZeroResidualFill
+PortfolioOptimisers.residual_fill_value
+```
+
 The scatter completion rule of a [`CrossSectionalFactorPrior`](@ref) says what correlation a pair takes when a robust idiosyncratic scatter leaves out one of its assets. [`DiagonalCompletion`](@ref), the default, gives it none, and [`PairwiseCompletion`](@ref) fits the pair on the rows that it shares. [`cross_sectional_complete_scatter`](@ref) applies the rule.
 
 ```@docs

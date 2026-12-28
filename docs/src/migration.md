@@ -3883,3 +3883,76 @@ function PortfolioOptimisers.cs_weights_refine(alg::MyWeights, W0, eps, ve, mask
     return my_weights(alg, W0, V, mask, h1)
 end
 ```
+
+## From v0.78.1 to v0.78.2
+
+### [An asset exactly at the coverage floor is admitted](@id migration-next-coverage-floor)
+
+A [`CoveragePolicy`](@ref) admits an asset whose share of observations is at least `min_coverage`. Before, the share was a `Float64` for every type of the floor. `6 / 10` is less than `0.6f0`, so a `Float32` floor of `0.6f0` refused an asset with 6 observations of 10. Now the share has the number type of the floor, and the asset is in the universe.
+
+**These results move, for a `min_coverage` that is not a `Float64` and an asset exactly at the floor.** Its mean and its variance were `NaN`, and are now a number. An optimiser left the asset out, and can now give it a weight, so the weights of the other assets can move too. With a `Float32` floor of two decimals, 46 of the 99 floors had this error. A `Float64` floor admits the same assets as before.
+
+An [`EmpiricalPrior`](@ref) also accepts a `fill_limit` equal to `1 - min_coverage`, such as `fill_limit = 0.2` with `min_coverage = 0.8`. Before, rounding refused it with a `DomainError`.
+
+### [A measure of a path with a failed fold is `NaN`](@id migration-next-failed-fold-measures)
+
+A fold that failed to solve has `NaN` returns, and the series of its path keeps them. Before, a moment measure of the path gave `NaN`, and a tail measure such as [`ConditionalValueatRisk`](@ref) gave a finite number. That number was wrong, because it counted the rows of the failed fold as observations. Now every measure of such a path is `NaN`.
+
+**These results move, for a return series with a `NaN`.** A path in which a fold failed is such a series. So is a series of your own with a gap, and a weight path over a matrix with a gap, also at an asset that the path does not hold.
+
+- [`expected_risk`](@ref) of a prediction, for a tail measure, was a finite number and is now `NaN`.
+- [`expected_risk`](@ref) of a weight path that holds the `NaN` weights of a failed fold, for a tail measure, moves in the same way.
+- [`rolling_window_measure`](@ref) of a series, and [`plot_rolling_measure`](@ref), give `NaN` at each window that holds a `NaN`, such as a row of a failed fold. The other windows keep their values. A population draws a gap only where no member has a return.
+- A search over a [`CombinatorialCrossValidation`](@ref) scores a whole path. A candidate with a failed fold had a finite score under a tail measure, and it could win the search. Its score is now `NaN`, so it cannot win. A search in which every candidate has a failed path now raises an error that names the failure, as it did for a moment measure.
+- `cvar` and the measures of `measures` in a [`performance_summary`](@ref) are `NaN`, as the other figures of the returns were.
+
+**The figures of a population keep every observation.** [`plot_drawdowns`](@ref), [`plot_histogram`](@ref) and [`plot_rolling_measure`](@ref) of a [`PopulationPredictionResult`](@ref) draw the mean return of the members at each observation. Before, one failed fold of one member removed its observations from the figure of the whole population. Now the mean at an observation is over the members that have a finite return there. So these three figures move for a population in which a fold of a member failed, and for no other population.
+
+To read a measure over the folds that solved, give it their returns:
+
+```julia
+x = mpred.mrd.X
+r = ConditionalValueatRisk()
+r(x[isfinite.(x)])
+```
+
+### [The scenarios of a late listing are complete](@id migration-next-residual-fill)
+
+An asset can list inside the window of a [`CrossSectionalFactorPrior`](@ref), or leave and come back. Before, its scenarios in `pr.X` were `NaN` at the observations at which it was not listed, although the prior gave it a mean and a variance. An asset view of an [`EntropyPoolingPrior`](@ref) raised a `DomainError`, a solve with [`ConditionalValueatRisk`](@ref) failed, and `expected_risk` gave `NaN` or a finite wrong number. Now every asset with a finite mean and variance has finite scenarios.
+
+A scenario is the factor part plus a standardised residual at the latest volatility of the asset. The factor part is known before the listing, and the new field `residual_fill` states the residual:
+
+| Rule | The missing standardised residual is |
+| --- | --- |
+| [`MeanResidualFill`](@ref), the default | the mean of the standardised residuals of the other assets at that observation |
+| [`ZeroResidualFill`](@ref) | zero, so the scenario is the factor part alone |
+
+```julia
+CrossSectionalFactorPrior(; residual_fill = ZeroResidualFill(), kwargs...)
+```
+
+The factor returns can have a gap too. The factor prior can state no moments for a factor and keep the gaps of its returns. Before, such a gap made the scenarios of that observation `NaN` for every asset, also for an asset with a loading of zero on the factor. Now the gap reaches only the assets that load on the factor. An asset with a loading of zero on it has finite scenarios. An asset that loads on it keeps its `NaN` at the gap, and the prior gives it no variance, so it is not investable.
+
+**These results move, for a panel with an asset that lists late or comes back, or with a factor that has a gap and no moments.** On any other panel, no result moves.
+
+- `pr.X` holds a number at each cell that was `NaN` at an investable asset. No cell that was finite changes, and neither do `mu` and the factor block.
+- `sigma` does not change, with one exception. The matrix processing `mp` of the prior gets the scenarios, and a [`LoGo`](@ref) under a [`VariationOfInformationDistance`](@ref) reads their values. `sigma` can then differ, or a fit that failed now gives a result.
+- With a factor gap, a solve or a risk measure that gave `NaN` or failed because of it now gives a number.
+- A risk measure of the scenarios reads the full sample. On a panel of 40 assets, of which two have 61 and 42 such rows out of 249, equal weights moved so:
+
+| Measure | Before | Now |
+| --- | --- | --- |
+| [`ValueatRisk`](@ref) | 0.009807 | 0.011375 |
+| [`ConditionalValueatRisk`](@ref) | 0.011825 | 0.013981 |
+| [`ValueatRiskRange`](@ref) | 0.020247 | 0.022332 |
+| [`ConditionalValueatRiskRange`](@ref) and [`GenericValueatRiskRange`](@ref) | 0.025087 | 0.028118 |
+| [`RiskRatio`](@ref) and [`NonOptimisationRiskRatio`](@ref) | 0.004768 | 0.004033 |
+
+- `risk_contribution` moves for the same measures. Most other measures of the scenarios were `NaN`, and are now a number.
+- A solve that failed on such a panel now gives weights. A hierarchical optimiser that clusters on the scenarios of the prior now holds the asset. Before, it left the asset out.
+
+**A positional call of the constructor takes one more argument.** `residual_fill` comes after `l1mask`, so the constructor takes 35 arguments and not 34. The keyword constructor keeps every call.
+
+**The factor co-moments of a [`HighOrderFactorPriorEstimator`](@ref) read no keyword of the assets.** `iv` and `ivpa` describe the assets. Before, a mean of `ske` or `kte` that reads an [`ImpliedVolatility`](@ref) took them for the factors when the sizes agreed. Now such a fit raises an `IsNothingError`, also when you gave the implied volatilities of the factors.
+
+**A value-level verb names a gap in the scenarios of a prior result.** A prior result that you build by hand can still hold a `NaN` at an asset with a finite mean and variance. Before, `expected_risk(r, w, pr)` read it, and gave `NaN` or a finite wrong number. Now the verb sets the gap to zero, as it does for a [`ReturnsResult`](@ref). It names the asset in a warning when the weights hold it, and it raises an `ArgumentError` under `strict = true`. The verbs are [`expected_risk`](@ref), [`risk_contribution`](@ref), [`risk_gradient`](@ref), [`factor_risk_contribution`](@ref), [`expected_return`](@ref), [`expected_ratio`](@ref), [`expected_risk_ret_ratio`](@ref), [`expected_sric`](@ref) and [`expected_risk_ret_sric`](@ref), and the plots that read a prior result. [`plot_efficient_frontier`](@ref) takes `strict` with a vector of results and a [`ReturnsResult`](@ref) too.

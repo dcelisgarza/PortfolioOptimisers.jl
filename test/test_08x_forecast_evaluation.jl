@@ -2299,12 +2299,13 @@ end
     end
 
     @testset "The uncompressed series is what the compression avoids" begin
-        # `performance_summary`'s Precomputed-returns contract: a `NaN` makes the mean and
-        # the drawdown non-finite, and the tail figure answers a number rather than a `NaN`.
+        # A series with a `NaN` has no figure of its returns, the tail figure among them
+        # (#3146).
         raw = performance_summary(p.ret; ppy = 1)
         @test isnan(raw.ann_return)
         @test isnan(raw.max_drawdown)
-        @test isfinite(raw.cvar)
+        @test isnan(raw.cvar)
+        @test isfinite(p.summary.cvar)
         @test isfinite(p.summary.max_drawdown)
         @test p.summary.max_drawdown < 0
     end

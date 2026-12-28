@@ -1241,6 +1241,33 @@ end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
+Return the share `k / n` in the number type of the threshold `t` that the caller compares it with.
+
+A decimal threshold rounds when its type stores it, and the share rounds in the same way only when it has the same type. `6 / 10` is `0.6` in `Float64`, which is below `0.6f0`. A comparison of the two refuses an asset with six observations of ten at a floor of `0.6f0`. The share in `Float32` is `0.6f0`, and the comparison is right. A `Rational` threshold divides exactly.
+
+# Arguments
+
+  - `k`: The count of the entries that the share measures.
+  - `n`: The count of all the entries, positive.
+  - `t`: The threshold. Only its type is read.
+
+# Returns
+
+  - `share::Real`: The share `k / n`.
+
+# Related
+
+  - [`admits`](@ref)
+  - [`coverage_admission`](@ref)
+  - [`share_at_most`](@ref)
+  - [`scenario_fill`](@ref)
+"""
+function count_share(k::Integer, n::Integer, t::Real)
+    return k * one(t) / n
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
 Reads the universe of an available-case fit out of its per-cell counts.
 
 It makes the mask of the estimate from the state, and it is the one place that calls [`admits`](@ref). It collapses onto the `nothing` sentinel exactly as [`coverage_sentinel`](@ref) does, so an answer that admits every asset allocates no mask. Unlike [`coverage_sentinel`](@ref) it refuses no sample. An available-case fit whose window admits nothing answers all `NaN` and does not raise, because the fit is opt-in and its caller asked for the gaps.
@@ -1262,7 +1289,7 @@ Where:
 # Algorithm
 
  1. Take the per-asset observation count `nu`, which is the diagonal when the counts are per pair.
- 2. Take the coverage share of each asset.
+ 2. Take the coverage share of each asset in the type of `cvg.min_coverage`, with [`count_share`](@ref).
  3. Call [`admits`](@ref) once per asset, giving the mask `cmsk`.
  4. Return `nothing` when every asset is admitted, and `cmsk` otherwise.
 
@@ -1279,6 +1306,7 @@ Where:
 # Related
 
   - [`admits`](@ref)
+  - [`count_share`](@ref)
   - [`CoveragePolicy`](@ref)
   - [`CoverageCounts`](@ref)
   - [`coverage_divide`](@ref)
@@ -1288,8 +1316,8 @@ function coverage_admission(cvg::CoveragePolicy, counts::CoverageCounts, n::Inte
     cmsk = BitVector(undef, length(nu))
     d = max(n, one(n))
     for i in eachindex(nu, cmsk)
-        cmsk[i] = admits(cvg.alg, nu[i] / d, counts.active[i], counts.stale[i],
-                         cvg.min_coverage)
+        cmsk[i] = admits(cvg.alg, count_share(nu[i], d, cvg.min_coverage), counts.active[i],
+                         counts.stale[i], cvg.min_coverage)
     end
     return all(cmsk) ? nothing : cmsk
 end

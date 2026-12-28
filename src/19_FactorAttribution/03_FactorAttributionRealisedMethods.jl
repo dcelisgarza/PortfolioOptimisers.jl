@@ -1,6 +1,7 @@
 """
     attribution_net_returns(w::VecNum, X::MatNum, fees::Option{<:Fees}, strict::Bool,
-                            amsk::Option{<:AbstractMatrix{Bool}} = nothing)
+                            amsk::Option{<:AbstractMatrix{Bool}} = nothing;
+                            nx::Option{<:Union{VecStr, VecInt}} = nothing)
 
 Return the net portfolio return series over the finite entries of the asset returns.
 
@@ -30,6 +31,7 @@ Where:
   - `fees`: Fees the net series is formed against, or `nothing`.
   - `strict`: Whether a non-finite return at an inactive held pair raises rather than warns.
   - `amsk`: The active mask of the asset returns, `observations × assets`, or `nothing` when the returns carry none.
+  - `nx`: The name that the message gives to each column of `X`, a string or a position, or `nothing` for its position in `X`.
 
 # Validation
 
@@ -48,13 +50,15 @@ Where:
   - [`held_gap_pairs`](@ref)
 """
 function attribution_net_returns(w::VecNum, X::MatNum, fees::Option{<:Fees}, strict::Bool,
-                                 amsk::Option{<:AbstractMatrix{Bool}} = nothing)
+                                 amsk::Option{<:AbstractMatrix{Bool}} = nothing;
+                                 nx::Option{<:Union{VecStr, VecInt}} = nothing)
     if all(isfinite, X)
         return calc_net_returns(w, X, fees)
     end
     held = filter(p -> isnothing(amsk) || !amsk[p[1], p[2]], held_gap_pairs(w, X))
     if !isempty(held)
-        assets = unique(last.(held))
+        cols = unique(last.(held))
+        assets = isnothing(nx) ? cols : nx[cols]
         strict_diagnostic("a factor attribution cannot decompose a holding that earns no return. Assets $(assets) carry a non-finite return at $(length(held)) held (observation, asset) pair(s) outside their active span, the first at observation $(first(held)[1]). Those pairs contribute zero to the net series, so the total understates the portfolio by whatever they earned. A pair inside the active span is a holiday and fills zero with no message, which only returns that carry an active mask can show. Pass `strict = true` to refuse instead, zero the weights over the observations the asset is inactive, or pass a weight history.",
                           strict; id = @log_id())
     end
@@ -63,17 +67,18 @@ function attribution_net_returns(w::VecNum, X::MatNum, fees::Option{<:Fees}, str
 end
 function factor_attribution(w::VecNum, pr::AbstractPriorResult, X::MatNum,
                             fees::Option{<:Fees} = nothing; strict::Bool = false,
+                            nx::Option{<:Union{VecStr, VecInt}} = nothing,
                             kwargs...)::FactorAttributionResult
     assert_attribution_assets(w, length(pr.mu))
-    ret = attribution_net_returns(w, X, fees, strict)
-    return factor_attribution(w, pr, ret; strict = strict, kwargs...)
+    ret = attribution_net_returns(w, X, fees, strict; nx = nx)
+    return factor_attribution(w, pr, ret; strict = strict, nx = nx, kwargs...)
 end
 function factor_attribution(w::VecNum, pr::AbstractPriorResult, X::MatNum,
                             fees::Option{<:Fees}, window::Integer; strict::Bool = false,
-                            kwargs...)
+                            nx::Option{<:Union{VecStr, VecInt}} = nothing, kwargs...)
     assert_attribution_assets(w, length(pr.mu))
-    ret = attribution_net_returns(w, X, fees, strict)
-    return factor_attribution(w, pr, ret, window; strict = strict, kwargs...)
+    ret = attribution_net_returns(w, X, fees, strict; nx = nx)
+    return factor_attribution(w, pr, ret, window; strict = strict, nx = nx, kwargs...)
 end
 function factor_attribution(w::VecNum, pr::AbstractPriorResult, X::MatNum, window::Integer;
                             kwargs...)
@@ -81,17 +86,20 @@ function factor_attribution(w::VecNum, pr::AbstractPriorResult, X::MatNum, windo
 end
 function factor_attribution(w::VecNum, pr::AbstractPriorResult, rd::ReturnsResult,
                             fees::Option{<:Fees} = nothing; strict::Bool = false,
+                            nx::Option{<:Union{VecStr, VecInt}} = nothing,
                             kwargs...)::FactorAttributionResult
     assert_attribution_assets(w, length(pr.mu))
-    ret = attribution_net_returns(w, rd.X, fees, strict, panel_active_cells(rd.pnl))
-    return factor_attribution(w, pr, ret; strict = strict, kwargs...)
+    ret = attribution_net_returns(w, rd.X, fees, strict, panel_active_cells(rd.pnl);
+                                  nx = nx)
+    return factor_attribution(w, pr, ret; strict = strict, nx = nx, kwargs...)
 end
 function factor_attribution(w::VecNum, pr::AbstractPriorResult, rd::ReturnsResult,
                             fees::Option{<:Fees}, window::Integer; strict::Bool = false,
-                            kwargs...)
+                            nx::Option{<:Union{VecStr, VecInt}} = nothing, kwargs...)
     assert_attribution_assets(w, length(pr.mu))
-    ret = attribution_net_returns(w, rd.X, fees, strict, panel_active_cells(rd.pnl))
-    return factor_attribution(w, pr, ret, window; strict = strict, kwargs...)
+    ret = attribution_net_returns(w, rd.X, fees, strict, panel_active_cells(rd.pnl);
+                                  nx = nx)
+    return factor_attribution(w, pr, ret, window; strict = strict, nx = nx, kwargs...)
 end
 function factor_attribution(w::VecNum, pr::AbstractPriorResult, rd::ReturnsResult,
                             window::Integer; kwargs...)
@@ -100,26 +108,31 @@ end
 function factor_attribution(res::OptimisationResult, pr::Option{<:Pr_RR}, rd::ReturnsResult;
                             kwargs...)::FactorAttributionResult
     # The caller's `rd` is on the universe of `res.w`, as a caller's `pr` is, so it takes
-    # the same view the prior and the weights take, its Asset Panel with it.
+    # the same view the prior and the weights take, its Asset Panel with it. The view moved
+    # each asset, so a message takes the positions of the caller as the names.
     imsk, w, pr, fees = result_investable_view(res, pr)
-    return factor_attribution(w, pr, investable_returns_view(imsk, rd), fees; kwargs...)
+    return factor_attribution(w, pr, investable_returns_view(imsk, rd), fees;
+                              nx = isnothing(imsk) ? nothing : findall(imsk), kwargs...)
 end
 function factor_attribution(res::OptimisationResult, pr::Option{<:Pr_RR}, rd::ReturnsResult,
                             window::Integer; kwargs...)
     imsk, w, pr, fees = result_investable_view(res, pr)
     return factor_attribution(w, pr, investable_returns_view(imsk, rd), fees, window;
-                              kwargs...)
+                              nx = isnothing(imsk) ? nothing : findall(imsk), kwargs...)
 end
 function factor_attribution(W::VecNum_MatNum, pr::AbstractPriorResult, ret::VecNum;
-                            strict::Bool = false, kwargs...)::FactorAttributionResult
+                            strict::Bool = false,
+                            nx::Option{<:Union{VecStr, VecInt}} = nothing,
+                            kwargs...)::FactorAttributionResult
     rr, _ = attribution_prior_block(pr)
-    attribution_investable_diagnostic(W, pr, strict)
+    attribution_investable_diagnostic(W, pr, strict; nx = nx)
     return attribution_realised_entry(W, attribution_block_arrays(rr, pr), ret; kwargs...)
 end
 function factor_attribution(W::VecNum_MatNum, pr::AbstractPriorResult, ret::VecNum,
-                            window::Integer; strict::Bool = false, kwargs...)
+                            window::Integer; strict::Bool = false,
+                            nx::Option{<:Union{VecStr, VecInt}} = nothing, kwargs...)
     rr, _ = attribution_prior_block(pr)
-    attribution_investable_diagnostic(W, pr, strict)
+    attribution_investable_diagnostic(W, pr, strict; nx = nx)
     return attribution_rolling_entry(W, attribution_block_arrays(rr, pr), ret, window;
                                      kwargs...)
 end
