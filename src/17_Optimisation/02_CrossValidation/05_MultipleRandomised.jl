@@ -782,7 +782,7 @@ end
 
 Count the rows that a window size asks for, before any check against the rows of `rd`.
 
-A count in another type converts to `Int`, so that the arithmetic of the windows does not wrap.
+[`size_in_rows`](@ref) converts a count in another type, so that the arithmetic of the windows does not wrap. A count larger than the number of rows gives that number plus one, which the caller refuses.
 
 # Algorithm
 
@@ -809,11 +809,12 @@ The method that Julia selects is the algorithm.
 
   - [`get_window_size`](@ref)
   - [`fraction_count`](@ref)
+  - [`size_in_rows`](@ref)
   - [`calibrates_on_windows`](@ref)
 """
-function window_row_count(window_size::CountOf, ::Union{Pr_RR, AbstractPricesResult})
+function window_row_count(window_size::CountOf, rd::Union{Pr_RR, AbstractPricesResult})
     assert_least_count(window_size.val, 2, "window_size")
-    return Int(window_size.val)
+    return size_in_rows(window_size.val, size(rd.X, 1))
 end
 function window_row_count(window_size::FractionOf, rd::Union{Pr_RR, AbstractPricesResult})
     return max(fraction_count(window_size, size(rd.X, 1), RoundNearestTiesUp), 2)
@@ -821,7 +822,7 @@ end
 function window_row_count(window_size::WindowSizeEC, rd::Union{Pr_RR, AbstractPricesResult})
     n = window_size(rd)
     assert_least_count(n, 2, "window_size")
-    return Int(n)
+    return size_in_rows(n, size(rd.X, 1))
 end
 """
     get_n_subsets(n_subsets, args...)

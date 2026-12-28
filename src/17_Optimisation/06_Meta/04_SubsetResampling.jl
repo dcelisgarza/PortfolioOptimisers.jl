@@ -258,7 +258,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Averages the weights of one base optimiser over random subsets of the assets.
 
-The estimator draws `n_subsets` distinct subsets of `subset_size` assets, solves `opt` on each subset, and averages the subset weights. The average then goes through the weight finaliser `wf` under the bounds `wb`. Algorithm 1 of [shen2017](@cite) states the method. It solves the mean-variance problem on each subset, and this type takes any base optimiser. It samples the assets of each subset without replacement, and it does not require the subsets to differ. This type draws distinct subsets. When the number of possible subsets is larger than `max_comb`, the draw is approximate, and two subsets can be equal.
+The estimator draws `n_subsets` distinct subsets of `subset_size` assets, solves `opt` on each subset, and averages the subset weights. The average then goes through the weight finaliser `wf` under the bounds `wb`. Algorithm 1 of [shen2017](@cite) states the method. It solves the mean-variance problem on each subset, and this type takes any base optimiser. It samples the assets of each subset without replacement, and it does not require the subsets to differ. This type draws distinct subsets. `max_comb` chooses between two methods of the draw, and both give distinct subsets.
 
 # Mathematical definition
 

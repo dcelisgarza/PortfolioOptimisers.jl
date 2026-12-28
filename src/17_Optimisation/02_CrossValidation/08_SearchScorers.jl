@@ -28,7 +28,7 @@ A failed fold scores `NaN`. The search, through `finite_candidate_order`, hands 
 
 A scorer can receive an infinite score. A ratio of return to risk is `Inf` in a fold with a gain and a risk of exactly zero. A [`MaximumDrawdown`](@ref) over a fold in which the portfolio only rises is an example. It is `-Inf` in a fold with a loss and a risk of exactly zero. A risk that is zero but for rounding is not this case: the ratio is then a large finite number.
 
-A mean of a column with `Inf` is `Inf`, so the candidate ranks first, and a mean of a column with `-Inf` ranks last. A mean of a column with both signs is `NaN`, and so is a spread of a column with an infinite score. Such a candidate has no place in the order, and the search leaves it out. The other candidates keep their order.
+A mean of a column with `Inf` is `Inf`, so the candidate ranks first, and a mean of a column with `-Inf` ranks last. A mean of a column with both signs is `NaN`, and so is a standard deviation of a column with an infinite score. Such a candidate has no place in the order, and the search leaves it out. The other candidates keep their order.
 
 # Examples
 
@@ -236,8 +236,8 @@ end
                            test_scores::MatNum, n_best::Integer)
     finite_candidate_order(r_sca, ::EachValue, scorers::AbstractVector, test_scores::MatNum,
                            n_best::Integer)
-    finite_candidate_order(::EachValue, s_sca, scorer, test_scores::AbstractVector{<:MatNum},
-                           n_best::Integer)
+    finite_candidate_order(::EachValue, s_sca::Union{Option{<:Sca_VecToScaM}, EachValue},
+                           scorer, test_scores::AbstractVector{<:MatNum}, n_best::Integer)
     finite_candidate_order(r_sca::PerCandidate,
                            s_sca::Union{Option{<:Sca_VecToScaM}, EachValue}, scorer,
                            test_scores::AbstractVector{<:MatNum}, n_best::Integer)
@@ -248,7 +248,7 @@ Order the candidates of a search, best first, keep the first `n_best`, and never
 
 A candidate that did not finish every fold carries a `NaN` in its column of the score matrix, and `argmax` over `[0.80, NaN, 0.50]` returns the position of the `NaN`. So the scorer receives the columns that hold **no** `NaN`, and the order that it gives, in positions of the matrix that it received, maps back to the grid through the list of those columns. The scorer therefore never sees a failed candidate.
 
-An infinite score is a true value and no mark of a failure, see [`CrossValidationSearchScorer`](@ref). `Inf` ranks first and `-Inf` ranks last. A scorer can give `NaN` for a column with an infinite score, for example a spread, or a mean of both signs. That candidate has no place in the order, so it is left out, and the other candidates keep theirs.
+An infinite score is a true value and no mark of a failure, see [`CrossValidationSearchScorer`](@ref). `Inf` ranks first and `-Inf` ranks last. A scorer can give `NaN` for a column with an infinite score, for example a standard deviation, or a mean of both signs. That candidate has no place in the order, so it is left out, and the other candidates keep theirs.
 
 The **raw** matrix stays on the result, so its columns agree with the grid and a reader sees which fold failed.
 
@@ -347,7 +347,8 @@ function finite_candidate_order(r_sca, ::EachValue, scorers::AbstractVector,
                                X) for s in scorers]
     return [r[1] for r in rankings], [r[2] for r in rankings]
 end
-function finite_candidate_order(::EachValue, s_sca, scorer,
+function finite_candidate_order(::EachValue,
+                                s_sca::Union{Option{<:Sca_VecToScaM}, EachValue}, scorer,
                                 test_scores::AbstractVector{<:MatNum}, n_best::Integer)
     full = [any(c -> !any(isnan, c), eachcol(S)) for S in test_scores]
     @argcheck(any(full),
@@ -456,7 +457,7 @@ A candidate is left out of the order when it failed a fold, or when the scorer g
 """
 function assert_ranked_candidate(rank_idx::AbstractVector{<:Integer})::Nothing
     @argcheck(!isempty(rank_idx),
-              IsNonFiniteError("the search ranks no candidate: every candidate that finished every fold has an infinite score, and its value is NaN. A mean of `Inf` and `-Inf` is NaN, and so is a spread of a column with an infinite score. Use a scorer that gives a value for these columns, such as the median or the worst score of each candidate, or a risk measure that is not zero in a fold."))
+              IsNonFiniteError("the search ranks no candidate: every candidate that finished every fold has an infinite score, and its value is NaN. A mean of `Inf` and `-Inf` is NaN, and so is a standard deviation of a column with an infinite score. Use a scorer that gives a value for these columns, such as the worst score of each candidate, `X -> vec(minimum(X; dims = 1))`, or a risk measure that is not zero in a fold."))
     return nothing
 end
 function assert_ranked_candidate(rank_idx::AbstractArray{<:AbstractVector{<:Integer}})::Nothing

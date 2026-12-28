@@ -96,3 +96,9 @@ Under the per-value form, `rank_scores` holds one entry for each scorer.**
   scorer does not reach it.
 - **ADR 0226 is not on `main`, so its function rules are rewritten in place.** Its fallback now
   reads the return of a function, and its `n_best` refusal of a function moves to the run.
+
+## Amendment (2026-12-28, #3173)
+
+**Every scorer reads the columns that hold no `NaN`.** The row *ADR 0120* of the decision speaks of
+finite columns. The amendment of ADR 0120 of this date makes an infinite score a true value, so
+only a candidate with a `NaN` enters no order.

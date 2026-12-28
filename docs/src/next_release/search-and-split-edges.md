@@ -20,8 +20,9 @@ These calls now raise an error:
 - [`PricesResult`](@ref) and [`price_ingestion`](@ref) with a repeated timestamp in `F`, `B`, `E` or `iv`. Before, the join kept the first of the two rows and dropped the other with no message.
 - [`brinson_attribution`](@ref) with a repeated timestamp in the prices. Before, the start of the window read the first of the two rows and the end read the last.
 - [`price_ingestion`](@ref) with a repeated timestamp in `X` and a `collapse_args`. The check now runs before the collapse, which put the two rows into one period.
-- [`KFold`](@ref), [`CombinatorialCrossValidation`](@ref) and [`DateWalkForward`](@ref) with a purge or an embargo that leaves a fold no training row, when the size has a narrow or an unsigned type. The same size in `Int` raised this error before.
-- [`MultipleRandomised`](@ref) and [`SubsetResampling`](@ref) with a count below the least one in an unsigned type, such as `CountOf(UInt64(0))`. Before, the subtraction wrapped and the check passed.
+- [`KFold`](@ref) and [`CombinatorialCrossValidation`](@ref) with a purge and an embargo whose sum is not smaller than the smallest fold, when a size has a narrow or an unsigned type. The same size in `Int` raised this error before.
+- [`DateWalkForward`](@ref) with a purge in such a type that leaves a fold no training row. The same purge in `Int` raised this error before.
+- [`MultipleRandomised`](@ref) and [`SubsetResampling`](@ref) with a count below the least one in an unsigned type, such as `n_subsets = UInt64(1)`. Before, the subtraction wrapped and the check passed.
 
 Keep one row for each timestamp before you build the prices. The message names the series and the first timestamp that repeats:
 
@@ -29,6 +30,6 @@ Keep one row for each timestamp before you build the prices. The message names t
 F = F[unique(i -> timestamp(F)[i], eachindex(timestamp(F)))]
 ```
 
-**A fold size in a narrow or an unsigned type gives the folds of the same size in `Int`.** The schemes added and subtracted their sizes in the type that you gave, so a sum above its largest value wrapped. `KFold(; n = Int8(3), purged_size = Int8(70), embargo_size = Int8(70))` accepted a gap of 140 rows over folds of 84 rows, and [`IndexWalkForward`](@ref) with such a size raised a `BoundsError`. Each scheme still holds the size in your type.
+**A fold size in a narrow or an unsigned type gives the folds of the same size in `Int`.** The schemes added and subtracted their sizes in the type that you gave, so a sum above its largest value wrapped. `KFold(; n = Int8(3), purged_size = Int8(70), embargo_size = Int8(70))` accepted a gap of 140 rows over folds of 84 rows, and [`IndexWalkForward`](@ref) with such a size raised a `BoundsError`. Each scheme still holds the size in your type. `n_splits` of a [`HindsightSplit`](@ref) whose `start` is more than one row after the last row is now zero. It was a negative number.
 
 **The subsets of one draw are always distinct.** Above `max_comb` possible subsets, [`SubsetResampling`](@ref) drew each subset alone, and two of them could be equal. It draws a repeated subset again now, and it gives no warning. A `seed` gives the same subsets as before while no subset repeats, and other subsets from the first repeat on. With the default `max_comb` a repeat is very unlikely. `max_comb` can be a `BigInt` above `typemax(Int)`, which raised an `InexactError` before.

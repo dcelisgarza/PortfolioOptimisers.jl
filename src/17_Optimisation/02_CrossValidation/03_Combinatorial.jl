@@ -256,16 +256,15 @@ function n_splits(ccv::CombinatorialCrossValidation, ::Option{<:Prices_RR} = not
 end
 function calibrates_out_of_fold(ccv::CombinatorialCrossValidation, rd::ReturnsResult)::Bool
     T = cv_nobs(rd)
-    n_folds, n_test_folds, purged_size, embargo_size = convert.(typeof(T),
-                                                                (ccv.n_folds,
-                                                                 ccv.n_test_folds,
-                                                                 ccv.purged_size,
-                                                                 ccv.embargo_size))
+    n_folds, n_test_folds, purged_size, embargo_size = size_in_rows.((ccv.n_folds,
+                                                                      ccv.n_test_folds,
+                                                                      ccv.purged_size,
+                                                                      ccv.embargo_size), T)
     s = div(T, n_folds)
     # A training fold between two test folds loses the purge on both sides. With more test folds
     # than training folds, a split can have no other training fold.
     sides = n_test_folds > n_folds - n_test_folds ? 2 : 1
-    return s >= 2 && s > sides * purged_size + embargo_size
+    return s >= 2 && sides * purged_size < s - embargo_size
 end
 """
     n_test_paths(n_folds, n_test_folds)
@@ -490,15 +489,13 @@ combinatorial cross-validation with optional purging and embargoing.
 """
 function Base.split(ccv::CombinatorialCrossValidation, rd::Prices_RR)
     T = cv_nobs(rd)
-    # The caller can give a size in a narrow or an unsigned type, whose sums wrap.
-    n_folds, purged_size, embargo_size, num_splits = convert.(typeof(T),
-                                                              (ccv.n_folds, ccv.purged_size,
-                                                               ccv.embargo_size,
-                                                               n_splits(ccv)))
+    n_folds, purged_size, embargo_size = size_in_rows.((ccv.n_folds, ccv.purged_size,
+                                                        ccv.embargo_size), T)
     min_fold_size = div(T, n_folds)
     @argcheck(purged_size < min_fold_size - embargo_size,
-              DomainError((purged_size, embargo_size),
-                          "purged_size + embargo_size ($purged_size + $embargo_size) must be less than the minimum fold size ($min_fold_size)"))
+              DomainError((ccv.purged_size, ccv.embargo_size),
+                          "purged_size + embargo_size ($(ccv.purged_size) + $(ccv.embargo_size)) must be less than the minimum fold size ($min_fold_size)"))
+    num_splits = convert(typeof(T), n_splits(ccv))
     fold_idx_num = min.(div.(0:(T - 1), min_fold_size), n_folds - 1) .+ 1
     test_set_idx = test_set_index(ccv)
     rcp = recombined_paths(ccv)

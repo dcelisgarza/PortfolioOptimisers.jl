@@ -176,6 +176,30 @@ Return the number of observations (rows) cross-validation folds index into.
 cv_nobs(rd::AbstractReturnsResult) = size(rd.X, 1)
 cv_nobs(pr::AbstractPricesResult) = size(TimeSeries.values(pr.X), 1)
 """
+    size_in_rows(n::Number, T::Integer) -> Integer
+
+Give a size of a cross-validation scheme in the type of the row count `T`, and at most `T + 1`.
+
+A caller can give a size in any integer type. The sums and the differences of a narrow or an unsigned type wrap, so a scheme converts each size before it computes with it. A size larger than `T` gives `T + 1`. It does not fit in the sample either, so each comparison with `T` keeps its answer. A size that the type of `T` cannot hold needs no conversion.
+
+# Arguments
+
+  - `n`: The size, in rows. It is finite and not negative.
+  - `T`: The number of rows, or of positions, that the scheme cuts into folds.
+
+# Returns
+
+  - `n`: The size, or `T + 1` when it is larger than `T`.
+
+# Related
+
+  - [`cv_nobs`](@ref)
+  - [`Base.split`](@ref)
+"""
+function size_in_rows(n::Number, T::Integer)
+    return convert(typeof(T), min(n, T + 1))
+end
+"""
 $(DocStringExtensions.TYPEDSIGNATURES)
 
 Return the positions of the assets in the Coverage Universe of a cross-validation window.

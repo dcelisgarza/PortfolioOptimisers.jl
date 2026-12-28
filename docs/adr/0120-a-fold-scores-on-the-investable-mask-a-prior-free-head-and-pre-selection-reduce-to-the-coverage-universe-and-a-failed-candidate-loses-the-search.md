@@ -197,7 +197,7 @@ had one such fold. The rule now reads:
 - The search hands its scorer the columns that hold no `NaN`. `Inf` ranks first, and `-Inf` ranks
   last.
 - A scorer can give `NaN` for a column with an infinite score: the mean of `Inf` and `-Inf`, or
-  each spread. That candidate has no place in the order, and the search leaves it out. A `NaN` for
+  each standard deviation. That candidate has no place in the order, and the search leaves it out. A `NaN` for
   a column with finite scores is a fault of the scorer, and it raises, as before. When no
   candidate has a place, the search raises `IsNonFiniteError`.
 - A `NaN` of one member of a vector of scorers, or of one measure under `PerCandidate`, leaves the

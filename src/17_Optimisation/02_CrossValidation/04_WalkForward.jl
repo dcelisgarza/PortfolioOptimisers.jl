@@ -355,12 +355,11 @@ indices. Each fold advances the test window by `test_size` observations.
 function Base.split(iwf::IndexWalkForward, rd::Prices_RR)
     (; expand_train, reduce_test) = iwf
     T = cv_nobs(rd)
-    # The caller can give a size in a narrow or an unsigned type, whose sums wrap.
-    train_size, test_size, purged_size = convert.(typeof(T),
-                                                  (iwf.train_size, iwf.test_size,
-                                                   iwf.purged_size))
+    train_size, test_size, purged_size = size_in_rows.((iwf.train_size, iwf.test_size,
+                                                        iwf.purged_size), T)
     @argcheck(train_size < T,
-              DomainError(train_size, "train_size ($train_size) must be less than T ($T)"))
+              DomainError(iwf.train_size,
+                          "train_size ($(iwf.train_size)) must be less than T ($T)"))
     idx = 1:T
     test_start = train_size
     train_indices = Vector{typeof(idx)}(undef, 0)
@@ -408,17 +407,14 @@ Return the number of cross-validation splits (folds) that would be produced by `
 """
 function n_splits(iwf::IndexWalkForward, rd::Prices_RR)
     T = cv_nobs(rd)
-    train_size, test_size = convert.(typeof(T), (iwf.train_size, iwf.test_size))
+    train_size, test_size = size_in_rows.((iwf.train_size, iwf.test_size), T)
     # The same rule `split` checks, so the two never disagree on short data: without it a
     # `train_size` of `T` or more gives a count of zero or less where `split` refuses.
     @argcheck(train_size < T,
-              DomainError(train_size, "train_size ($train_size) must be less than T ($T)"))
+              DomainError(iwf.train_size,
+                          "train_size ($(iwf.train_size)) must be less than T ($T)"))
     N = T - train_size
-    val = div(N, test_size)
-    if iwf.reduce_test && N % test_size != 0
-        val += 1
-    end
-    return val
+    return iwf.reduce_test ? cld(N, test_size) : div(N, test_size)
 end
 function calibrates_out_of_fold(iwf::IndexWalkForward, rd::ReturnsResult)::Bool
     T = cv_nobs(rd)
@@ -1156,7 +1152,8 @@ Compute the rows of every fold that the date walk-forward `dwf` makes over the r
 
 Fold `k` trains on `train_lo[k]:train_hi[k]` and tests on `test_lo[k]:test_hi[k]`. `train_lo` already
 holds the start that `expand_train` sets, and `train_hi` is `test_lo` less `purged_size + 1`. Both
-sizes take the type of the row count, so a narrow or an unsigned size does not wrap. The first test
+sizes take the type of the row count through [`size_in_rows`](@ref). `test_size` compares with the
+count of the dates of the range, and `purged_size` with the count of the rows. The first test
 starts at the first position whose training window starts inside the data
 ([`date_walk_forward_train_starts`](@ref)).
 
@@ -1195,10 +1192,12 @@ function date_walk_forward_rows(dwf::DateWalkForward, rd::Prices_RR)
     (; train_size, period, period_offset, adjuster, previous, expand_train, reduce_test) = dwf
     T = cv_nobs(rd)
     tt = typeof(T)
-    test_size, purged_size = convert.(tt, (dwf.test_size, dwf.purged_size))
     date_range = walk_forward_date_range(ts, period, period_offset, adjuster)
     idx = date_index_positions(ts, date_range, previous, tt)
     N = length(idx)
+    # The range can hold more dates than the data holds rows.
+    test_size = size_in_rows(dwf.test_size, N)
+    purged_size = size_in_rows(dwf.purged_size, T)
     starts = date_walk_forward_train_starts(train_size, ts, date_range, idx)
     train_lo, train_hi, test_lo, test_hi = empty(idx), empty(idx), empty(idx), empty(idx)
     first_p = findfirst(!iszero, starts)
@@ -1524,8 +1523,9 @@ row `t` and trains on rows `1:t` under `prefix = true`, on row `t` alone otherwi
 function Base.split(hs::HindsightSplit, rd::Prices_RR)
     prefix = hs.prefix
     T = cv_nobs(rd)
-    start = convert(typeof(T), hs.start)
-    @argcheck(start <= T, DomainError(start, "start ($start) must not exceed T ($T)"))
+    start = size_in_rows(hs.start, T)
+    @argcheck(start <= T,
+              DomainError(hs.start, "start ($(hs.start)) must not exceed T ($T)"))
     idx = 1:T
     train_idx = [prefix ? idx[1:t] : idx[t:t] for t in start:T]
     test_idx = [idx[t:t] for t in start:T]
@@ -1533,7 +1533,7 @@ function Base.split(hs::HindsightSplit, rd::Prices_RR)
 end
 function n_splits(hs::HindsightSplit, rd::Prices_RR)
     T = cv_nobs(rd)
-    return T - convert(typeof(T), hs.start) + 1
+    return T - size_in_rows(hs.start, T) + 1
 end
 function calibrates_out_of_fold(hs::HindsightSplit, rd::ReturnsResult)::Bool
     return cv_nobs(rd) >= hs.start

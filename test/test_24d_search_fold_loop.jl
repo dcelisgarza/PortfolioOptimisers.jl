@@ -1179,7 +1179,7 @@ The fixture is the online fold loop's, because the identities are structural.
         @test es.rank_scores[2] ≈ sort(byscorer[2]; rev = true)[1:3]
         @test all(es.opt[l] === es.ranked[l][1] for l in 1:2)
 
-        # ADR 0120: a candidate enters only when it is finite in every matrix.
+        # ADR 0120: a candidate enters only when it holds no `NaN` in every matrix.
         A = [0.1 0.2 0.3 NaN; 0.2 0.1 0.4 0.5]
         B = [0.3 NaN 0.1 0.2; 0.1 0.2 0.0 0.2]
         @test po.finite_candidate_order(PerCandidate(), nothing, hms, [A, B], 4)[1] ==
@@ -1477,6 +1477,12 @@ The fixture is the online fold loop's, because the identities are structural.
         # is `NaN`.
         @test order(PerCandidate(first), nothing, spread, [B[:, 2:3], A[:, [1, 3]]], 2)[1] ==
               [2]
+        # An input of no valid form is refused by name. Two methods took this call, so it was
+        # ambiguous.
+        @test_throws ArgumentError order(EachValue(), [1], 1, [zeros(1, 1)], 1)
+        # The worst score has a value for a column with both signs, as the message says.
+        @test order(nothing, nothing, worst, [Inf 1.0; -Inf 0.5], 2) ==
+              ([2, 1], [0.5, -Inf])
         # A measure whose only finished column has both signs gives an empty ranking.
         ri, rs = order(EachValue(), nothing, hms, [S[:, [3, 5]], S[:, [2, 7]]], 2)
         @test ri == [Int[], [1, 2]] && rs == [Float64[], [0.625, 0.25]]

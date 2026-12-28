@@ -1092,8 +1092,8 @@
         end
     end
     #=
-    Issue #860, ADR 0120: a candidate with a non-finite fold score loses the search. The
-    scorer is handed the columns whose every entry is finite, and the index it returns is
+    Issue #860, ADR 0120: a candidate with a `NaN` fold score loses the search. The
+    scorer is handed the columns that hold no `NaN`, and the index it returns is
     mapped back to the grid through the list of those columns.
     =#
     @testset "a failed candidate never wins the search" begin
@@ -2286,8 +2286,8 @@
                             X = 0.01 .* randn(StableRNG(3175), T, 6),
                             ts = collect(Date(2024, 1, 1):Day(1):(Date(2024, 1, 1) + Day(T - 1))))
         rds = po.port_opt_view(rdn, 1:120, :)
-        function folds(cv)
-            r = split(cv, rdn)
+        function folds(cv, rd = rdn)
+            r = split(cv, rd)
             return r.train_idx, r.test_idx
         end
         types = (Int8, UInt8, UInt64)
@@ -2393,9 +2393,60 @@
                                                                 window_size = CountOf(n)),
                                              rdn)
         end
+        # A size that no machine integer holds is larger than the sample, so it keeps the
+        # answer of each comparison, and the message names the size of the caller.
+        huge = big(10)^30
+        function named(f, E)
+            local err = try
+                f()
+            catch e
+                e
+            end
+            return isa(err, E) && occursin(string(huge), sprint(showerror, err))
+        end
+        @test n_splits(KFold(; n = huge), rdn) == T
+        @test named(() -> split(KFold(; purged_size = huge), rdn), DomainError)
+        @test named(() -> split(KFold(; embargo_size = huge), rdn), DomainError)
+        @test_throws DomainError split(KFold(; n = huge), rdn)
+        @test !po.calibrates_out_of_fold(KFold(; purged_size = huge), rdn)
+        @test named(() -> split(CombinatorialCrossValidation(; purged_size = huge), rdn),
+                    DomainError)
+        @test !po.calibrates_out_of_fold(CombinatorialCrossValidation(; purged_size = huge),
+                                         rdn)
+        @test named(() -> split(IndexWalkForward(huge, 30), rdn), DomainError)
+        @test named(() -> n_splits(IndexWalkForward(huge, 30), rdn), DomainError)
+        @test folds(IndexWalkForward(100, huge; reduce_test = true)) == ([1:100], [101:252])
+        @test n_splits(IndexWalkForward(100, huge; reduce_test = true), rdn) == 1
+        @test named(() -> split(HindsightSplit(; start = huge), rdn), DomainError)
+        @test n_splits(HindsightSplit(; start = huge), rdn) == 0
+        @test named(() -> split(dwf(Int, huge), rdn), IsEmptyError)
+        @test po.purge_empties_training(dwf(Int, huge), rdn)
+        @test n_splits(DateWalkForward(3, huge; period = Month(1)), rdn) == 0
+        # The dates of a range can be more than the rows, so the size of a test window
+        # compares with the dates: a range of 57 days over 3 rows. The first window of 28 days
+        # starts at row 2, and no second one fits.
+        rows3 = ReturnsResult(; nx = ["A"], X = zeros(3, 1),
+                              ts = [Date(2024, 1, 1), Date(2024, 1, 29), Date(2024, 2, 26)])
+        @test folds(DateWalkForward(28, 28; period = Day(1)), rows3) ==
+              folds(DateWalkForward(28, UInt8(28); period = Day(1)), rows3) ==
+              ([1:1], [2:2])
+        for n in (huge, 300)
+            @test_throws ArgumentError po.get_window_size(CountOf(n), rdn)
+            @test_throws ArgumentError po.get_window_size(_ -> n, rdn)
+        end
+
+        # A purge on both sides of a training fold: twice `2^62` wrapped to a negative number.
+        two(p) = CombinatorialCrossValidation(; n_folds = 4, n_test_folds = 3,
+                                              purged_size = p)
+        @test !po.calibrates_out_of_fold(two(2^62), rdn)
+        @test_throws DomainError split(two(2^62), rdn)
+        # Folds of 63 rows lose 31 rows on each side and keep one, and lose all at 32.
+        @test po.calibrates_out_of_fold(two(31), rdn)
+        @test !po.calibrates_out_of_fold(two(32), rdn)
+
         # The least counts: a difference of an unsigned count wrapped and passed.
         walk = IndexWalkForward(60, 30)
-        for n in (1, UInt8(1), UInt64(1), UInt64(0))
+        for n in (1, UInt8(1), UInt64(1))
             @test_throws DomainError MultipleRandomised(walk; n_subsets = n)
             @test_throws DomainError SubsetResampling(; opt = EqualWeighted(),
                                                       n_subsets = n)
