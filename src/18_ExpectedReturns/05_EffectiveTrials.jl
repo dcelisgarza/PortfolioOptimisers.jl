@@ -298,7 +298,7 @@ Counts one trial for each eigenvalue of one or more, and adds the fraction of ev
 
 The count of [liji2005](@cite) is exact for groups of equal trials that are independent of each other. It is not continuous. An eigenvalue just below two counts almost two, and an eigenvalue of two counts one. The source adjusts a test of many genetic markers, and not a maximum of Sharpe ratios.
 
-An eigenvalue within the rounding error of an integer counts as the integer. Trials that [`trials_are_equal`](@ref) finds equal count as one, also when their returns come from prices. The rounding of a price ratio moves other eigenvalues by about ``\\epsilon`` over the volatility of a period, and the error does not hold it. Groups with a sample correlation of exactly zero can then be on either side of a jump.
+An eigenvalue within the rounding error of an integer of two or more counts as the integer. The count is continuous at zero and at one. Trials that [`trials_are_equal`](@ref) finds equal count as one, also when their returns come from prices. The rounding of a price ratio moves other eigenvalues by about ``\\epsilon`` over the volatility of a period, and the error does not hold it. Groups with a sample correlation of exactly zero can then be on either side of a jump.
 
 !!! warning
 
@@ -535,7 +535,9 @@ Where:
 
 A return from prices has a round-off of the size of the price ratio, which is near one. In a column of `L` it has the size ``\\epsilon / v_{i}``. The reference trial has the largest ``v``, so its column has the least round-off. A trial with a small volatility is thus never the reference for the others, and ``c_{i}`` is at most two.
 
-Under [`PriceRatioRoundOff`](@ref) the bound is at most about ``6 \\epsilon`` for each return. The round-off of the two price ratios can take back up to ``3 \\epsilon`` of a real difference. The function thus hides a real difference of at most about ``9 \\epsilon`` in a return, which is ``2 \\times 10^{-15}`` in `Float64` and ``1.1 \\times 10^{-6}`` in `Float32`. A larger difference in one return is enough for the answer `false`. Another rule gives its own bound.
+Under [`PriceRatioRoundOff`](@ref) the bound is at most about ``6 \\epsilon`` for each return. The round-off of the two price ratios can take back up to ``3 \\epsilon`` of a real difference. The function thus hides a real difference of at most about ``9 \\epsilon`` in a return from the reference trial, and twice that between two other trials. In `Float64`, ``9 \\epsilon`` is ``2 \\times 10^{-15}``, and in `Float32` it is ``1.1 \\times 10^{-6}``. A larger difference from the reference trial in one return is enough for the answer `false`.
+
+Another rule gives its own bound. The bound of [`EntryCountRoundOff`](@ref) in `Float32` can be wider than the returns of a trial. When the largest centred return of a trial is inside the bound, the rule cannot tell the trial from a constant. The trial is then equal to the reference trial only when ``d_{i}`` is zero.
 
 # Arguments
 
@@ -559,7 +561,11 @@ function trials_are_equal(L::MatNum, v::VecNum, constant::AbstractConstantSeries
     k = argmax(v)
     return all(axes(L, 2)) do i
         d = v[i] * maximum(t -> abs(L[t, i] - L[t, k]), axes(L, 1))
-        return is_round_off_spread(constant, d, d, one(d) + v[i] / v[k], size(L, 1))
+        e = v[i] * maximum(abs, view(L, :, i))
+        c = one(d) + v[i] / v[k]
+        n = size(L, 1)
+        return iszero(d) || (is_round_off_spread(constant, d, d, c, n) &&
+                             !is_round_off_spread(constant, e, e, c, n))
     end
 end
 """
@@ -798,12 +804,13 @@ function number_effective_trials(::LiJiTrials, R::MatNum;
         return one(eltype(L))
     end
     l = trial_spectrum(trial_correlation(L))
-    # The count jumps at each integer, so an eigenvalue within the noise of one is it. The
-    # noise holds the one of the products of `L`, which grows with the observations.
-    tol = maximum(size(L)) * eps(eltype(l)) * last(l)
+    # The count jumps at each integer from two on, so an eigenvalue within the noise of one is
+    # it. The errors of the products of `L` add at random, as the root of the observations.
+    T, M = size(L)
+    tol = (M + sqrt(T)) * eps(eltype(l)) * last(l)
     return sum(l) do x
         y = round(x)
-        z = abs(x - y) <= tol ? y : x
+        z = y >= 2 && abs(x - y) <= tol ? y : x
         return (z >= one(z)) + z - floor(z)
     end
 end

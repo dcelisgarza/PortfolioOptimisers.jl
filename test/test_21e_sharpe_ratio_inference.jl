@@ -471,6 +471,11 @@ end
                    rtol = 1e-8)
     @test isapprox(number_effective_trials(GalweyTrials(), R),
                    (sqrt(1 + (M - 1) * r) + (M - 1) * sqrt(1 - r))^2 / M; rtol = 1e-8)
+    # A long sample in `Float32` keeps the eigenvalues below one. The volatility is 0.001.
+    T = 60_000
+    X = trials_with_correlation(StableRNG(T), T, grouped_correlation(1, M, 0.9, 0.0))
+    X = Float32.(0.1 * sqrt(T) .* X)
+    @test isapprox(number_effective_trials(LiJiTrials(), X), 11; rtol = 1e-3)
     # The centred form does not see a common correlation.
     @test isapprox(number_effective_trials(CentredGalweyTrials(), R), M - 1; rtol = 1e-8)
 
@@ -582,6 +587,10 @@ end
     @test isapprox(number_effective_trials(matched, [a b]), 2.4835167; atol = 1e-6)
     @test number_effective_trials(matched, [a b];
                                   constant = ConstantBelowDistance(1e-13)) === 1.0
+    # A small copy of one of them does not hide the difference. The reference is the trial with
+    # the least round-off for its size.
+    b = returns_from_prices(r .- 1e-4) .+ 2e-14 .* e
+    @test number_effective_trials(matched, [a b returns_from_prices(r ./ 100)]) > 2
     # A rule that finds no series constant leaves the limit of the draws, which the
     # round-off of a price ratio exceeds.
     b = returns_from_prices(r .- 1e-4)
@@ -599,12 +608,21 @@ end
         @test number_effective_trials(matched, X) > 2
         @test number_effective_trials(CentredGalweyTrials(), X) > 1.5
     end
-    # Opposite trials, and two groups with a sample correlation of zero, at the jumps of the
-    # count of Li and Ji.
-    h = 0.001 .* repeat([1 1; 1 -1; -1 1; -1 -1], 15)
-    X = hcat(returns_from_prices(h[:, 1]), returns_from_prices(h[:, 1] .- 1e-4),
-             returns_from_prices(h[:, 2]), returns_from_prices(2 .* h[:, 2]))
-    @test isapprox(number_effective_trials(LiJiTrials(), X), 2; atol = 1e-10)
+    # Two independent trials, each with two returns that are not zero. The bound that grows
+    # with the count of the entries keeps each trial, and at the size of two price ratios it
+    # is wider than the returns of both.
+    X = zeros(Float32, 2500, 2)
+    X[1:2, 1] .= (4.0f-4, -4.0f-4)
+    X[3:4, 2] .= (4.0f-4, -4.0f-4)
+    count = EntryCountRoundOff()
+    @test number_effective_trials(AllTrials(), X; constant = count) == 2
+    @test isapprox(number_effective_trials(matched, X; constant = count), 2.4835167;
+                   atol = 1e-3)
+    @test isapprox(number_effective_trials(LiJiTrials(), X; constant = count), 2;
+                   atol = 1e-3)
+    # One series given two times stays one trial there.
+    @test number_effective_trials(matched, X[:, [1, 1]]; constant = count) === 1.0f0
+    # Opposite trials, at a jump of the count of Li and Ji.
     for g in 1:200
         r = Float32.(0.001 .* randn(StableRNG(g), 1000))
         X = [returns_from_prices(r) returns_from_prices(-r)]
