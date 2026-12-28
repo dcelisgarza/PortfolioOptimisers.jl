@@ -1,5 +1,5 @@
 ```@meta
-Description = "Forecast Portfolios, private API of PortfolioOptimisers.jl: SeriesFigures, forecast_hit_rate, forecast_series_summary, forecast_cross_section!, …"
+Description = "Forecast Portfolios, private API of PortfolioOptimisers.jl: SeriesFigures, forecast_hit_rate, forecast_series_summary, forecast_path_span, …"
 ```
 
 # Forecast Portfolios: private API
@@ -15,6 +15,9 @@ SeriesFigures
 ```@docs
 forecast_hit_rate
 forecast_series_summary
+forecast_path_span
+forecast_overlap_factor
+forecast_book_summary
 forecast_cross_section!
 forecast_centred_weights!
 forecast_portfolio_weights

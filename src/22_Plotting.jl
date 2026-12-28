@@ -3710,7 +3710,7 @@ function plot_forecast_rolling_ic end
 
 Plot the cumulative return of the books a Return Forecast states on its own: both books of one forecast, or one book of several forecasts overlaid.
 
-The figure draws [`cumulative_returns`](@ref) of the return series of [`forecast_portfolio`](@ref): their running sum, or their running product when `compound` is `true`. It computes nothing else of its own. The reference line of the vector method is the break-even level: zero for a running sum, and one under `compound`. The package extension `PortfolioOptimisersPlotsExt` implements the methods, and it loads after `using StatsPlots`.
+The figure draws [`cumulative_returns`](@ref) of the return series of [`forecast_portfolio`](@ref): their running sum, or their running product when `compound` is `true`. Each entry of the series is the mean return of a forward window. A date adds [`forecast_path_span`](@ref) times its entry, which counts no return twice. It computes nothing else of its own. The reference line of the vector method is the break-even level: zero for a running sum, and one under `compound`. The package extension `PortfolioOptimisersPlotsExt` implements the methods, and it loads after `using StatsPlots`.
 
 Both books are centred and rescaled to the same gross exposure, so the two series are read against each other and against the same series of another forecast. An evaluation date whose cross-section carried no book is held flat, which is what [`plot_factor_cumulative_returns`](@ref) does to an absent factor return.
 
@@ -3761,7 +3761,7 @@ function plot_forecast_cumulative_returns end
 
 Plot the cumulative top-minus-bottom spread of a Return Forecast, one series per quantile.
 
-The figure draws [`cumulative_returns`](@ref) of the spread series of [`forecast_quantile_spread`](@ref): their running sum, or their running product when `compound` is `true`. It computes nothing else of its own. The package extension `PortfolioOptimisersPlotsExt` implements the methods, and it loads after `using StatsPlots`.
+The figure draws [`cumulative_returns`](@ref) of the spread series of [`forecast_quantile_spread`](@ref): their running sum, or their running product when `compound` is `true`. Each entry of the series is the mean return of a forward window. A date adds [`forecast_path_span`](@ref) times its entry, which counts no return twice. It computes nothing else of its own. The package extension `PortfolioOptimisersPlotsExt` implements the methods, and it loads after `using StatsPlots`.
 
 A spread that keeps rising as the tail narrows is a forecast whose ordering is sharpest at its ends, and one that flattens is a forecast whose ordering is spread across the whole cross-section. An evaluation date whose cross-section carried no spread is held flat.
 

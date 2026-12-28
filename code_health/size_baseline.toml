@@ -6,7 +6,7 @@
 [provenance]
 julia = "1.13.5"
 julia_syntax = "1.0.2"
-commit = "f9716497a7"
+commit = "43ef5e37c4"
 
 [file]
 "ext/PortfolioOptimisersCovarianceEstimationExt.jl" = { code = 144 }
@@ -22,7 +22,7 @@ commit = "f9716497a7"
 "ext/PortfolioOptimisersPlotsExt/09_CrossValidationPlots.jl" = { code = 70 }
 "ext/PortfolioOptimisersPlotsExt/10_FrontierPlots.jl" = { code = 156 }
 "ext/PortfolioOptimisersPlotsExt/11_FactorDiagnosticsPlots.jl" = { code = 494 }
-"ext/PortfolioOptimisersPlotsExt/12_ForecastEvaluationPlots.jl" = { code = 460 }
+"ext/PortfolioOptimisersPlotsExt/12_ForecastEvaluationPlots.jl" = { code = 464 }
 "ext/PortfolioOptimisersPlotsExt/13_CovarianceForecastPlots.jl" = { code = 326 }
 "ext/PortfolioOptimisersPlotsExt/14_ReportFigures.jl" = { code = 78 }
 "ext/PortfolioOptimisersPlotsExt/15_ExogenousGraphPlots.jl" = { code = 191 }
@@ -189,7 +189,7 @@ commit = "f9716497a7"
 "src/05_Moments/32_CrossSectionalFactorModel/07_ReturnForecasts/07_ForecastEvaluation.jl" = { code = 165 }
 "src/05_Moments/32_CrossSectionalFactorModel/07_ReturnForecasts/08_ForecastHistory.jl" = { code = 76 }
 "src/05_Moments/32_CrossSectionalFactorModel/07_ReturnForecasts/09_ForecastInformationCoefficient.jl" = { code = 142 }
-"src/05_Moments/32_CrossSectionalFactorModel/07_ReturnForecasts/10_ForecastPortfolios.jl" = { code = 223 }
+"src/05_Moments/32_CrossSectionalFactorModel/07_ReturnForecasts/10_ForecastPortfolios.jl" = { code = 251 }
 "src/05_Moments/32_CrossSectionalFactorModel/07_ReturnForecasts/11_ForecastFactorCorrelation.jl" = { code = 45 }
 "src/05_Moments/32_CrossSectionalFactorModel/07_ReturnForecasts/12_ForecastForwardWindows.jl" = { code = 263 }
 "src/05_Moments/32_CrossSectionalFactorModel/07_ReturnForecasts/13_ForecastCalibration.jl" = { code = 150 }

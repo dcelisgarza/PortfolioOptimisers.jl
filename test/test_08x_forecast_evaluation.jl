@@ -2199,7 +2199,8 @@ end
     @testset "The portfolio summary scales and the turnover does not" begin
         p1 = forecast_portfolio(fe1)
         p4 = forecast_portfolio(fe4)
-        @test p4.summary.ppy == 4
+        # A year of four observations holds two windows of two observations.
+        @test p4.summary.ppy == 2
         @test p4.summary.ann_return ≈ 4 * p1.summary.ann_return
         @test p4.summary.ann_volatility ≈ 2 * p1.summary.ann_volatility
         @test p4.summary.sharpe ≈ 2 * p1.summary.sharpe
@@ -2218,6 +2219,131 @@ end
         @test q4.ann_vol ≈ 2 * q1.ann_vol
         @test q4.ann_ir ≈ 2 * q1.ann_ir
         @test q4.hit_rate == q1.hit_rate
+    end
+end
+
+# A forecast whose rank book holds `-1` of the first asset and `1` of the second at every date,
+# over the daily returns `r` of the second asset. So the book earns `r`, and every expected
+# figure below is a plain formula on `r` (#3186).
+function daily_book_evaluation(r; horizon, step = horizon, ppy = 252)
+    X = hcat(zero(r), r)
+    alpha = repeat(eltype(r)[1 2], length(r))
+    return forecast_evaluation(alpha,
+                               PortfolioOptimisers.forward_mean_returns(X, horizon, 1);
+                               horizon = horizon, step = step, min_count = 2, ppy = ppy)
+end
+
+@testset "A book of forward means is annualised by the length of its window (#3186)" begin
+    PO = PortfolioOptimisers
+    r = 0.0006 .+ 0.01 .* randn(StableRNG(3186), 1261)
+    # The return of the window that opens after observation `t`, from the daily returns.
+    window(t, h) = sum(view(r, (t + 1):(t + h)))
+    drawdown(x) = minimum(cumsum(x) .- max.(0, accumulate(max, cumsum(x))))
+
+    @testset "horizon $h, step $s" for (h, s) in
+                                       ((5, 5), (21, 21), (5, 10), (5, 1), (5, 2))
+        fe = daily_book_evaluation(r; horizon = h, step = s)
+        ps = forecast_portfolio(fe).summary
+        w = [window(t, h) for t in 1:s:(length(r) - h)]
+        T = length(w)
+        @test ps.n_periods == T
+        @test ps.ppy == 252 / h
+        # A window earns `mean(w)`, and a year holds `252 / h` windows.
+        @test ps.ann_return ≈ mean(w) * 252 / h
+        @test ps.ann_volatility ≈ std(w) * sqrt(252 / h)
+        @test ps.sharpe ≈ mean(w) / std(w) * sqrt(252 / h)
+        @test ps.sortino ≈ mean(w) / sqrt(mean(abs2, min.(w, 0))) * sqrt(252 / h)
+        # The tail is the loss of one window.
+        k = ceil(Int, 0.05 * T)
+        x = sort(w)
+        @test ps.cvar ≈ -(sum(x[1:(k - 1)]) + (0.05 * T - (k - 1)) * x[k]) / (0.05 * T)
+        # A window that shares returns with the next one adds only the share that is its own.
+        mdd = drawdown(w .* (min(h, s) / h))
+        @test ps.max_drawdown ≈ mdd
+        @test ps.calmar ≈ mean(w) * 252 / h / abs(mdd)
+        # `T` overlapping windows hold the information of `T / omega` disjoint ones, where
+        # `omega` sums the correlations of one window with every other one.
+        omega = sum(max(0, h - abs(k) * s) // h for k in (-h):h)
+        sr = mean(w) / std(w)
+        z = (w .- mean(w)) ./ std(w; corrected = false)
+        factor = 1 - mean(z .^ 3) * sr + (mean(z .^ 4) - 1) / 4 * sr^2
+        @test ps.sharpe_stderr ≈ sqrt(factor / (T / omega - 1) * 252 / h)
+        @test PO.forecast_overlap_factor(h, s) == omega
+        @test PO.forecast_path_span(fe) == min(h, s)
+        # The spread of two assets is the same series.
+        q = forecast_quantile_spread(fe; quantiles = (0.5,))
+        @test q.ann_mean[1] ≈ ps.ann_return
+        @test q.ann_vol[1] ≈ ps.ann_volatility
+        @test q.ann_ir[1] ≈ ps.sharpe
+        fs = forecast_evaluation_summary(fe; quantiles = (0.5,), mt = OverlapMeanTest())
+        @test fs.rank_ann_volatility == ps.ann_volatility && fs.rank_sharpe == ps.sharpe
+        @test fs.spread_sharpe[1] ≈ ps.sharpe
+        @test fs.ppy == 252
+    end
+
+    @testset "The overlap factor sums the correlations at every horizon and step" begin
+        for h in 1:12, s in 1:15
+            @test PO.forecast_overlap_factor(h, s) ==
+                  sum(max(0, h - abs(k) * s) // h for k in (-h):h)
+        end
+        @test_throws DomainError PO.forecast_overlap_factor(0, 1)
+        @test_throws DomainError PO.forecast_overlap_factor(1, 0)
+    end
+
+    @testset "The ratio of a book of independent returns does not depend on the window" begin
+        x = 0.0006 .+ 0.01 .* randn(StableRNG(31860), 50_000)
+        daily = mean(x) / std(x) * sqrt(252)
+        fe = daily_book_evaluation(x; horizon = 5)
+        h = forecast_holding_period(fe, hcat(zero(x), x); n = 4, mt = OverlapMeanTest())
+        @test h.horizon == [5, 10, 15, 20]
+        @test all(v -> isapprox(v, daily; rtol = 0.06), h.rank_sharpe)
+        # Without the length of the window, the last ratio is `sqrt(20)` times the daily one.
+        @test all(<(1.1), h.rank_sharpe ./ h.rank_sharpe[1])
+        @test all(v -> isapprox(v, mean(x) * 252; rtol = 0.01), h.rank_ann_return)
+    end
+
+    @testset "A horizon of one keeps every bit" begin
+        for s in (1, 3)
+            p = forecast_portfolio(daily_book_evaluation(r; horizon = 1, step = s))
+            @test p.summary == performance_summary(p.ret; ppy = 252)
+        end
+        q = forecast_quantile_spread(daily_book_evaluation(r; horizon = 1);
+                                     quantiles = (0.5,))
+        @test q.ann_vol[1] == PO.sample_mean_std(q.spread[:, 1])[2] * sqrt(252.0)
+    end
+
+    @testset "A constant book has no volatility and no ratio at each horizon" begin
+        c = [100 * 1.001^t for t in 0:260]
+        for h in (1, 5, 21)
+            ps = forecast_portfolio(daily_book_evaluation(c[2:end] ./ c[1:(end - 1)] .- 1;
+                                                          horizon = h)).summary
+            @test iszero(ps.ann_volatility) && isnan(ps.sharpe)
+            @test ps.ann_return ≈ 0.252
+        end
+    end
+
+    @testset "Too few independent windows give no standard error" begin
+        # Five dates that share every return with a neighbour count as one window.
+        ps = forecast_portfolio(daily_book_evaluation(r[1:10]; horizon = 5, step = 1)).summary
+        @test ps.n_periods == 5
+        @test isnan(ps.sharpe_stderr) && isfinite(ps.sharpe)
+    end
+
+    @testset "A Float32 book stays Float32" begin
+        ps = forecast_portfolio(daily_book_evaluation(Float32.(r); horizon = 5, step = 2)).summary
+        for f in (:ann_return, :ann_volatility, :sharpe, :sharpe_stderr, :sortino, :calmar,
+                  :max_drawdown, :cvar)
+            @test getfield(ps, f) isa Float32
+        end
+        @test PO.forecast_series_summary(Float32[0.1, 0.2, 0.4], 252, 5).ann_vol isa Float32
+    end
+
+    @testset "The series summary takes the observations of one entry" begin
+        x = [0.01, 0.02, -0.01, 0.03]
+        sm = PO.forecast_series_summary(x, 12, 4)
+        @test sm.ann_mean ≈ 12 * mean(x)
+        @test sm.ann_vol ≈ sqrt(48) * std(x)
+        @test sm.ann_ir ≈ sqrt(12 / 4) * mean(x) / std(x)
     end
 end
 
@@ -3013,9 +3139,11 @@ end
         nd = hand_overlap_law(trues(5), 2)[1]
         @test [h.spearman_t_stat[2], h.pearson_t_stat[2]] ≈
               [hb.spearman_t_stat[2], hb.pearson_t_stat[2]] .* sqrt(nd / 2)
+        # The oracle reads a forward mean as the return of one observation, so its ratio is
+        # `sqrt(horizon)` times ours (#3186).
         @test parity_compare(hcat(h.rank_ann_return, h.rank_sharpe),
-                             [1.0 1.414213562373095; 0.55 0.7928249671720919;
-                              0.7333333333333332 0.964763821237732]; rtol = 1e-14,
+                             [1.0 1.414213562373095; 0.55 0.7928249671720919/sqrt(2);
+                              0.7333333333333332 0.964763821237732/sqrt(3)]; rtol = 1e-14,
                              name = "holding rank book").ok
         @test parity_compare(hcat(h.zscore_ann_return, h.zscore_sharpe),
                              hcat(h.rank_ann_return, h.rank_sharpe); rtol = 1e-14,
@@ -5145,7 +5273,7 @@ compares the forecast of this process with it at `rtol = 1e-12` of its largest e
 process under `--check-bounds=yes`, as `Pkg.test` runs, sums in another order: its forecast moves by
 an ulp, a tie of the winsoriser breaks, and a rank or a calibration bin moves with it (#1475).
 
-THE TWO DIFFERENCES THAT ADR 0149 RULES.
+THE THREE DIFFERENCES THAT ADR 0149 RULES.
 
   1. The t-statistic. The oracle scales the ratio by the root of the date count wherever it reads
      it. Our standard error reads the overlap of the forward windows (`forecast_ic_lags`), so the
@@ -5158,6 +5286,10 @@ THE TWO DIFFERENCES THAT ADR 0149 RULES.
      coverage (#1512). The book carries its weights
      over such a date, because the forecast states nothing there: before #1389 the turnover out
      of it read a trade out of an empty book (Defect found).
+  3. The volatility of a book and of a spread. The oracle annualises the mean of a window of `h`
+     returns as the return of one observation. That mean has `1 / h` of the variance of one
+     observation, so the oracle's volatility is too small by `sqrt(h)` and its ratio too large by
+     `sqrt(h)`. Ours reads the window (#3186). `at_window!` puts the oracle on our scale.
 
 The coefficients, the books, the spreads, the coverage, the calibration and the curve compare cell
 by cell at `rtol = 1e-12`. Measured 3.9e-14 at most on a series and 5.5e-15 on a table. The factor
@@ -5260,6 +5392,13 @@ end
                     t.pearson_mean_ic, t.pearson_ic_ir, t.pearson_t_stat, t.rank_ann_return,
                     t.rank_sharpe, t.zscore_ann_return, t.zscore_sharpe, t.mean_coverage)
     load(c, o) = parity_load("ForecastEvaluation", c, o)
+    # The oracle's summary with each volatility and each ratio read at the window: the rank
+    # book, the z-score book and the two spreads.
+    function at_window!(ss, h)
+        ss[[12, 17, 22, 26]] .*= sqrt(h)
+        ss[[13, 18, 23, 27]] ./= sqrt(h)
+        return ss
+    end
     # The oracle's t-statistic is our ratio times the root of a whole count of dates.
     # Measured 2.5e-14 at most under the flags of `Pkg.test` and 1.1e-14 without them (H5,
     # Pearson; #1558): the square of a ratio of the oracle's value and ours, each summed in
@@ -5284,11 +5423,11 @@ end
             fc = forecast_factor_correlation(o.fe, c.B, c.W; rank = c.rank)
             @test parity_compare(fc, load(case, "Factor"); scale = :array,
                                  name = "$(case) factor").ok
-            tabs = vcat(table(forecast_holding_period(o.fe, c.X, c.W; n = c.nfp,
-                                                      mt = OverlapMeanTest())),
-                        table(forecast_decay(o.fe, c.X, c.W; n = c.nfp,
-                                             mt = OverlapMeanTest())))
+            hp = forecast_holding_period(o.fe, c.X, c.W; n = c.nfp, mt = OverlapMeanTest())
+            dc = forecast_decay(o.fe, c.X, c.W; n = c.nfp, mt = OverlapMeanTest())
+            tabs = vcat(table(hp), table(dc))
             st = load(case, "Tables")
+            st[:, [8, 10]] ./= sqrt.([hp.horizon; dc.horizon])
             @test parity_compare(tabs[:, [1, 2, 4, 5, 7, 8, 9, 10, 11]],
                                  st[:, [1, 2, 4, 5, 7, 8, 9, 10, 11]];
                                  name = "$(case) tables").ok
@@ -5322,7 +5461,7 @@ end
             cb = forecast_calibration(o.fe, c.W)
             curve = hcat(cb.curve.bin, cb.curve.mean_alpha, cb.curve.mean_y, cb.curve.count)
             @test parity_compare(curve, load(case, "Curve"); name = "$(case) curve").ok
-            ss = vec(load(case, "Summary"))
+            ss = at_window!(vec(load(case, "Summary")), c.h)
             s = o.summary
             n = length(s)
             @test n == length(ss)
@@ -5374,7 +5513,7 @@ end
         stored = load("TiesOrdinal", "Series")
         ours, _ = on_oracle_dates(o.series, stored)
         @test parity_compare(ours, stored; name = "TiesOrdinal series").ok
-        ss = vec(load("TiesOrdinal", "Summary"))
+        ss = at_window!(vec(load("TiesOrdinal", "Summary")), c.h)
         @test parity_compare(o.summary[nonT], ss[nonT]; name = "TiesOrdinal summary").ok
         # The midrank moves the rank statistics of a tied forecast, and nothing else.
         a = score(c)
