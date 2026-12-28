@@ -171,6 +171,8 @@ end
             @test size(st.S) == size(st.csr.eps)
             @test isnothing(st.Sc)
             @test isa(st.ce.cache, po.ExpWeightedCovarianceState)
+            # The rebuild of the state has an inferred type, so no field boxes the state.
+            @test @inferred(po.cross_sectional_carry_with(st, (; tip = st.tip))).S === st.S
         end
         # A `ce` that does not fold makes the state keep the rows with no fill, and the call
         # with no data estimates the correlation over them again.

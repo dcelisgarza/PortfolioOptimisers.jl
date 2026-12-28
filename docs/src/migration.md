@@ -4322,6 +4322,25 @@ Any other covariance estimator gives its correlations with no repair. When that 
 
 **The refusal of a part that does not fold.** [`FoldOnly`](@ref) refuses a `ce` that does not fold, and its message names `ce`, not `t`. A [`BlockDiagonalCovariance`](@ref) does not fold.
 
+## From v0.82.0 to v0.82.1
+
+### [The direction of a value at risk view](@id migration-next-var-view-direction)
+
+A [`ValueatRiskView`](@ref) now reads its direction from the coefficient of the asset. The view `0 >= A` states that the value at risk of `A` is at most zero. Before, it read the direction from the sign of the target, and a target of zero has no sign. So an upper bound of zero was a lower bound, and it usually had no effect. This reaches [`EntropyPoolingPrior`](@ref) and [`MeucciEntropyPoolingPrior`](@ref).
+
+```julia
+views = LinearConstraintEstimator(; val = "0 >= A")
+var_views = ValueatRiskView(; views = views, alpha = 0.05)
+prior(EntropyPoolingPrior(; sets, var_views), rd)
+```
+
+**A call that now raises.** No probabilities on the sample can meet `0 >= A` when each return of `A` is a loss, at each observation of positive prior probability. The prior now raises a `DomainError`. Before, it returned a result, and the view had no effect. Remove the view to get that result again, or state a bound that the sample can meet. The same is true for `-A >= 0`, and for `prior(B) >= A` when the prior value at risk of `B` is zero.
+
+**Posteriors that move.**
+
+- An upper bound of zero is now an upper bound. In the example above, the posterior puts a mass of at most `alpha` on the losses of `A`, to the tolerance of the solve.
+- An upper bound now counts only the losses above the target. Before, it also counted a loss that is equal to the target. So the posterior can move when the target is exactly a loss of the asset. For example, `prior(A) >= A` now keeps the prior.
+
 ## From v0.82.2 to v0.82.3
 
 ### [An absent lower bound under an entropic geometry](@id migration-next-absent-lower-bound)
