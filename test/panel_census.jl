@@ -496,6 +496,8 @@ function census_cases(rd::ReturnsResult)
                 ((:cokurtosis,), "cokurtosis", r -> cokurtosis(Cokurtosis(), r.X, r.pnl)),
                 ((:forecast_location,), "forecast_location",
                  r -> CENSUS_PO.forecast_location(Covariance(), r.X, r.pnl)),
+                ((:covariance_and_location,), "covariance_and_location",
+                 r -> CENSUS_PO.covariance_and_location(Covariance(; cvg = cvg), r.X, r.pnl)),
                 ((:coverage_mask, :coverage_reduction), "the Coverage Universe",
                  r -> CENSUS_PO.coverage_reduction(r.X, r.pnl)),
                 ((:cross_sectional_panel_masks, :panel_moment_masks, :last_active_mask),
