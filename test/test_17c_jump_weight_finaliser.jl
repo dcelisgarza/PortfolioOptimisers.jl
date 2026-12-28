@@ -113,6 +113,31 @@ end
     end
 end
 
+@testset "A relative deviation reads a rational book with a zero (#3161)" begin
+    rel = RelativeWeightDeviation()
+    x = [1 // 2, 1 // 2]
+    for w0 in ([1 // 1, 0 // 1], [1, 0])
+        wc = copy(w0)
+        d = PO.weight_deviation(rel, x, w0, 1)
+        @test d == [-0.5, 2.0^51 - 1] && eltype(d) == Float64
+        @test w0 == wc && eltype(w0) == eltype(wc)
+    end
+    # The rows of a programme are the ones of the same book in `Float64`.
+    model = JuMP.Model()
+    JuMP.@variable(model, w[1:2])
+    @test PO.weight_deviation(rel, w, [1 // 1, 0 // 1], 1 // 1) ==
+          PO.weight_deviation(rel, w, [1.0, 0.0], 1.0)
+    # A book with no zero stays exact.
+    d = PO.weight_deviation(rel, x, [1 // 4, 3 // 4], 1)
+    @test d == [1 // 1, -1 // 3] && eltype(d) == Rational{Int}
+    # A floating-point book keeps its type and each bit.
+    for T in (Float32, Float64)
+        d = PO.weight_deviation(rel, T[0.3, 0.7], T[0.9, 0], T(3))
+        @test d == [T(0.3) / (T(0.9) * 3) - 1, T(0.7) / (eps(T) * 3) - 1]
+        @test eltype(d) == T
+    end
+end
+
 @testset "The constructors refuse what the block cannot hold" begin
     @test_throws r"State `wb` on the optimiser" JuMPWeightFinaliser(; slv = cslv,
                                                                     wb = WeightBounds())

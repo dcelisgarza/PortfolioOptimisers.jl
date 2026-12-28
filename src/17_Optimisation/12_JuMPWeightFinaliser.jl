@@ -690,7 +690,7 @@ end
 
 Adds the objective of a [`JuMPWeightFinaliser`](@ref) to its programme.
 
-[`opt_weight_bounds`](@ref) adds the weights `w` and the rows before it calls this function. A [`RelativeWeightDeviation`](@ref) divides by `wi`, so [`weight_deviation`](@ref) replaces each zero entry of a copy of `wi` with `eps(eltype(wi))`. It does not change `wi`. The method for a geometry is [`set_projection_objective!`](@ref), which states its rows.
+[`opt_weight_bounds`](@ref) adds the weights `w` and the rows before it calls this function. A [`RelativeWeightDeviation`](@ref) divides by `wi`, so [`weight_deviation`](@ref) replaces each zero entry of a copy of `wi` with the `eps` of its floating-point type. It does not change `wi`. The method for a geometry is [`set_projection_objective!`](@ref), which states its rows.
 
 # JuMP formulation
 
@@ -715,7 +715,7 @@ Where:
   - $(math_dict[:w_port])
   - $(math_dict[:w_0_finaliser])
   - ``\\boldsymbol{d}``: The residual of [`weight_deviation`](@ref) for `alg.dev`, ``\\boldsymbol{w} \\oslash \\tilde{\\boldsymbol{w}}_{0} - \\boldsymbol{1}`` for a [`RelativeWeightDeviation`](@ref), and ``\\boldsymbol{w} - \\boldsymbol{w}_{0}`` for an [`AbsoluteWeightDeviation`](@ref).
-  - ``\\tilde{\\boldsymbol{w}}_{0}``: ``\\boldsymbol{w}_{0}`` with each zero entry replaced by `eps(eltype(wi))`, so that the division is defined.
+  - ``\\tilde{\\boldsymbol{w}}_{0}``: ``\\boldsymbol{w}_{0}`` with each zero entry replaced by the `eps` of its floating-point type, so that the division is defined.
   - ``t``: Bound on the norm of the deviation, or on its square.
   - ``\\pi``: The Objective Penalty of the block, zero when the model holds none.
   - ``\\mathcal{K}_{\\mathrm{RSOC}}``: Rotated second-order cone.
