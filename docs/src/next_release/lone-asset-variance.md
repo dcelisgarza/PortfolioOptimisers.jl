@@ -14,11 +14,15 @@ A cross-sectional regression reproduces the return of an asset that is the only 
 | 0.5 | 20 | 5.83 % | 2.66 % |
 | 1 | 1 | 25.51 % | 2.66 % |
 
-The asset keeps its capitalisation share until the variance estimator `ve` has enough true residuals. After that the blend weighs it as each other asset. [`MarketCapWeights`](@ref), the default, has one pass, so its weights and factor returns do not move.
+The asset keeps its capitalisation share until the variance estimator `ve` has enough true residuals. After that the blend weighs it as each other asset. A new listing that was never alone does not change: it has the share `1 - lambda` of its capitalisation weight until it has a variance.
 
-**A window of indices.** A [`WindowedVariance`](@ref) with a vector of indices as its window can read only observations at which the asset was alone. The asset then keeps its capitalisation share, where the blend gave it a weight that no residual supported. [`forecast_idiosyncratic_variances`](@ref) and the idiosyncratic diagnostics leave out the zero variance of such an asset, where they raised a `DomainError`.
+An asset that was alone, was delisted before it had a variance, and lists again beside another asset takes its capitalisation share too. Before, it had the share `1 - lambda` of it.
 
-**A variance estimator that reads no gap now raises.** A plain [`SimpleVariance`](@ref) as `ve`, with [`BlendedInverseVarianceWeights`](@ref) and an asset that is alone in a level, raises an [`IsNonFiniteError`](@ref) that names the asset. Give the estimator a coverage policy:
+[`MarketCapWeights`](@ref), the default, has one pass, so its weights and factor returns do not move.
+
+**A window of indices.** A [`WindowedVariance`](@ref) with a vector of indices as its window can read only observations at which the asset was alone. With an inner estimator that reads a gap, such as `SimpleVariance(; cvg = CoveragePolicy())`, the asset then keeps its capitalisation share. The blend gave it a weight that no residual supported. [`forecast_idiosyncratic_variances`](@ref) and the idiosyncratic diagnostics leave out the zero variance of such an asset, where they raised a `DomainError`.
+
+**A variance estimator that reads no gap now raises.** A plain [`SimpleVariance`](@ref) as `ve`, with [`BlendedInverseVarianceWeights`](@ref) and an asset that is alone in a level, raises an [`IsNonFiniteError`](@ref) that names the asset and the observation. The same holds for a [`WindowedVariance`](@ref) around it. A fit on a part of the assets can leave an asset alone, so a model that fits on every asset can raise there. Give the estimator a coverage policy:
 
 ```julia
 # Before
@@ -33,7 +37,7 @@ CrossSectionalFactorPrior(; factors, wa = BlendedInverseVarianceWeights(; lambda
 
 | `variance_l1mask` | While the asset is alone | After a sibling joins |
 | --- | --- | --- |
-| [`UnmaskedLeverageOne`](@ref), the default and the old answer | The variance falls to zero, because the variance of its industry holds the whole risk | The variance is too small until `ve` forgets the zeros |
+| [`UnmaskedLeverageOne`](@ref), the default and the old answer | The variance falls to zero, because the variance of its industry holds the whole risk | The idiosyncratic variance is too small until `ve` forgets the zeros. The variance of the industry holds the rest while the factor prior remembers the same observations |
 | [`MaskedLeverageOne`](@ref) | The variance keeps the last value that true residuals gave. An asset that never had one is not investable | The variance rests on true residuals alone |
 
 **Positional constructors.** [`CrossSectionalFactorPrior`](@ref) takes `variance_l1mask` directly after `l1mask`, and [`CrossSectionalFactorModel`](@ref) takes it as its last argument. A keyword call does not change. A carry state that you saved with an earlier version does not load, so fit the prior again.

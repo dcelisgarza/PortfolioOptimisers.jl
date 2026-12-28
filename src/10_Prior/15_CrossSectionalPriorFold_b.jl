@@ -70,7 +70,7 @@ function prior(pe::CrossSectionalFactorPrior, st::CrossSectionalCarryState;
     # observation with its mark, so the record of the cut maps each position to its
     # observation, as it does after a batch fit.
     amr = view(st.amsk, r, :)
-    Ev = leverage_one_variance_residuals(pe.variance_l1mask, st.ve, csr.h1, csr.eps)
+    Ev = leverage_one_variance_residuals(pe.variance_l1mask, st.ve, csr.h1, csr.eps, 0)
     fit = (; csr = csr, W = st.W, vs = st.vs, cnt = variance_count(st.ve, Ev, amr),
            amr = amr, bwr = view(st.bw, r, :), Xo = view(st.X, r, :), r = r, hist = st.hist,
            S = st.S, Sc = st.Sc, ce = st.ce, idx = (buffer_fit_count(st.buf) - Tf) .+ r,

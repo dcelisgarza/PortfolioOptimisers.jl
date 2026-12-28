@@ -233,7 +233,9 @@ Over ``\\mathcal{M}_{t} \\setminus \\mathcal{L}_{t}`` each component sums to the
 
 The fit reproduces the return of a Leverage-One Pair, so its residual is zero by construction. The variance ``v_{t,i}`` reads such a residual as a gap, so each variance rests on true residuals alone. A variance estimator that reads no gap raises an [`IsNonFiniteError`](@ref) when a pair has a mark.
 
-An asset that was alone in its level from its first observation has no variance when a sibling lists. It stays in ``\\mathcal{L}_{t}`` until its variance rests on enough true residuals. The other assets have the weights of a universe without the assets of ``\\mathcal{L}_{t}``, scaled by one factor. The fit of an observation reads the ratios of its weights alone, so the factor returns do not depend on that variance. An asset of ``\\mathcal{L}_{t}`` keeps its capitalisation weight, so its level keeps a return at each ``\\lambda``. After a sibling lists, the level holds two assets, and their weights share it.
+An asset that was alone in its level from its first observation has no variance when a sibling lists. It stays in ``\\mathcal{L}_{t}`` until its variance rests on enough true residuals. The other assets have the weights of a universe without the assets of ``\\mathcal{L}_{t}``, scaled by one factor. The fit of an observation reads the ratios of its weights alone, so the factor returns do not depend on that variance. An asset of ``\\mathcal{L}_{t}`` keeps its capitalisation weight, so its level keeps a return at each ``\\lambda``. After a sibling with a variance joins, the weights of the two assets share the level.
+
+A new listing has no variance and was never a Leverage-One Pair, so it is not in ``\\mathcal{L}_{t}``. It has the share ``1 - \\lambda`` of its capitalisation weight. Beside an asset of ``\\mathcal{L}_{t}`` it has the smaller weight at the same capitalisation. At ``\\lambda = 1`` it has none until its variance is finite, and the asset of ``\\mathcal{L}_{t}`` alone gives the return of the level.
 
 The mask of the first pass gives ``\\mathcal{L}_{t}``. A regression estimator with `leverage = false` states no mask, and ``\\mathcal{L}_{t}`` is then empty.
 
@@ -715,7 +717,7 @@ function cs_weights_refine(alg::BlendedInverseVarianceWeights, W0::MatNum, eps::
               DimensionMismatch("W0 ($(size(W0, 1))×$(size(W0, 2))) must match eps ($(size(eps, 1))×$(size(eps, 2)))"))
     @argcheck(all(isfinite, W0), IsNonFiniteError("all entries of W0 must be finite"))
     @argcheck(all(x -> x >= zero(x), W0), DomainError(W0, "all entries of W0 must be >= 0"))
-    E = leverage_one_variance_residuals(MaskedLeverageOne(), ve, h1, eps)
+    E = leverage_one_variance_residuals(MaskedLeverageOne(), ve, h1, eps, 0)
     V = variance_series(ve, E; dims = 1, kwargs...)
     IV = cross_sectional_lagged_inverse(V, mask, nothing)
     return cs_weights_blend(alg, W0, IV, mask, leverage_one_lagged_mask(h1, V, nothing))

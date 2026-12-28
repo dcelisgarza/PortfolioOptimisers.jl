@@ -325,7 +325,8 @@ The rule states whether the variance reads the residual of a Leverage-One Pair a
 # Algorithm
 
  1. Take the residuals of the rule with [`leverage_one_residuals`](@ref).
- 2. When `ve` is plain, refuse the first pair that `h1` marks and that is not finite in the residuals of step 1.
+ 2. Return them when they are `eps` itself, so the rule wrote no gap, or when `ve` reads a gap.
+ 3. Refuse the first pair that `h1` marks and that is not finite in the residuals of step 1. Its observation is its row plus `t0`.
 
 # Arguments
 
@@ -333,6 +334,7 @@ The rule states whether the variance reads the residual of a Leverage-One Pair a
   - `ve`: The variance estimator.
   - `h1`: The leverage-one mask of [`CrossSectionalRegression`](@ref), `observations × assets`, or `nothing`.
   - `eps`: The residuals of the same fit, `observations × assets`.
+  - `t0`: Number of fitted observations before the first row of `eps`. It is zero for a batch fit.
 
 # Validation
 
@@ -352,15 +354,16 @@ The rule states whether the variance reads the residual of a Leverage-One Pair a
 """
 function leverage_one_variance_residuals(rule::AbstractLeverageOneMask,
                                          ve::StatsBase.CovarianceEstimator,
-                                         h1::Option{<:AbstractMatrix{Bool}},
-                                         eps::MatNum)::MatNum
+                                         h1::Option{<:AbstractMatrix{Bool}}, eps::MatNum,
+                                         t0::Integer)::MatNum
     E = leverage_one_residuals(rule, h1, eps)
-    if isnothing(h1) || reads_active_mask(ve)
+    # The rule gives `eps` itself when it writes no gap, so a panel with no pair pays no scan.
+    if isnothing(h1) || E === eps || reads_active_mask(ve)
         return E
     end
     k = findfirst(h1 .& .!isfinite.(E))
     if !isnothing(k)
-        throw(IsNonFiniteError("the variance estimator `ve` reads no gap, and asset $(k[2]) is alone in a level of a factor at observation $(k[1]) of the fit. The fit reproduces the return of such an asset, so its residual is zero by construction, and the variance reads it as a gap. Give the prior a `ve` that reads a gap, for example SimpleVariance(; cvg = CoveragePolicy()) or ExpWeightedVariance()."))
+        throw(IsNonFiniteError("the variance estimator `ve` reads no gap, and asset $(k[2]) is alone in a level of a factor at observation $(t0 + k[1]) of the fit. The fit reproduces the return of such an asset, so its residual is zero by construction, and the variance reads it as a gap. Give the prior a `ve` that reads a gap, for example SimpleVariance(; cvg = CoveragePolicy()) or ExpWeightedVariance()."))
     end
     return E
 end

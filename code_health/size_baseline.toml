@@ -6,7 +6,7 @@
 [provenance]
 julia = "1.13.5"
 julia_syntax = "1.0.2"
-commit = "942b4b8886"
+commit = "d1fe23ae95"
 
 [file]
 "ext/PortfolioOptimisersCovarianceEstimationExt.jl" = { code = 144 }
@@ -320,7 +320,7 @@ commit = "942b4b8886"
 "src/10_Prior/12_PriorPartialFit_b.jl" = { code = 448 }
 "src/10_Prior/13_PriorExpectedReturns.jl" = { code = 56 }
 "src/10_Prior/14_LowDimensionEnsemblePrior.jl" = { code = 100 }
-"src/10_Prior/15_CrossSectionalPriorFold_a.jl" = { code = 499 }
+"src/10_Prior/15_CrossSectionalPriorFold_a.jl" = { code = 500 }
 "src/10_Prior/15_CrossSectionalPriorFold_b.jl" = { code = 64 }
 "src/10_Prior/16_CrossSectionalForecastHistoryCarry.jl" = { code = 399 }
 "src/10_Prior/17_CrossSectionalCalibrationRules.jl" = { code = 364 }

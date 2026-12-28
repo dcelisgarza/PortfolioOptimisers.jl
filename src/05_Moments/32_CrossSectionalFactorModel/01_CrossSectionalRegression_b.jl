@@ -226,7 +226,9 @@ Read the residual of a Leverage-One Pair as it stands.
 
 In the field `l1mask` of a [`CrossSectionalFactorPrior`](@ref), the prior standardises the zero residual of a marked pair by its variance. The variance is positive when the asset had a sibling in its level before. The standardised return is then zero, and the scenarios and the idiosyncratic correlation read it as data. Where the variance is zero, the ratio is not finite, and the rule `residual_fill` of the prior states the residual of the pair. This is the form of the oracle that the library is measured against. It stays one keyword away.
 
-This is the default of the field `variance_l1mask`. The variance of the history `vs` reads the zeros, so it is zero, or it decays towards zero, while the asset is alone. The risk of the asset is then the risk of its exposures, whose level return holds the return of the asset. After a sibling lists, the variance still holds the zeros, so it states too little risk until the estimator forgets them. [`MaskedLeverageOne`](@ref) leaves them out.
+This is the default of the field `variance_l1mask`. The variance of the history `vs` reads the zeros, so it is zero, or it decays towards zero, while the asset is alone. The risk of the asset is then the risk of its exposures, whose level return holds the return of the asset.
+
+After a sibling lists, the variance still holds the zeros, so the idiosyncratic part of the risk is too small until the estimator forgets them. The variance of the level holds the rest while the factor prior remembers the same observations. [`MaskedLeverageOne`](@ref) leaves the zeros out. By default the scenarios read a gap and this variance reads the zero, so each one has a field of its own.
 
 # Related
 

@@ -635,7 +635,7 @@ function cross_sectional_regression_stage(pe::CrossSectionalFactorPrior, st::Exp
                           uf = cross_sectional_unfitted(cs_dropped_design(ud.Z, ud.P,
                                                                           csr.dc), W)))
     # The rule of the prior states how the reported variance reads a Leverage-One Pair (#3165).
-    Ev = leverage_one_variance_residuals(pe.variance_l1mask, pe.ve, csr.h1, csr.eps)
+    Ev = leverage_one_variance_residuals(pe.variance_l1mask, pe.ve, csr.h1, csr.eps, 0)
     vs = variance_series(pe.ve, Ev; dims = 1, estimation_mask = emr, active_mask = amr)
     ca = cross_sectional_observed_append(cb, csr.f, view(fb.Ms, :, :, r[end]),
                                          view(Msw, :, :, r), nf, fam, fb.fcb)

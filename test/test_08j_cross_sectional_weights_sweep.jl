@@ -202,6 +202,42 @@ end
         end
     end
 
+    @testset "An asset that was alone and a new listing both have no variance (#3165)" begin
+        # Asset 7 is alone at rows 1 to 4. Asset 8 lists at row 5 in the same level, with the
+        # same capitalisation. The variance needs two residuals, so neither has one at rows 5
+        # and 6. Asset 7 keeps its capitalisation weight, and the new listing has the share
+        # `1 - lambda` of it. With returns of 2 % and -1 %, the level return is their mean by
+        # those weights: 0.5 % at `lambda = 0`, 1 % at 0.5 and 2 % at 1.
+        T, N = size(CSWS_EPS)
+        i, j = 7, 8
+        mask, eps, mcap = copy(CSWS_MASK), copy(CSWS_EPS), copy(CSWS_MCAP)
+        mask[:, i] .= true
+        mask[1:4, j] .= false
+        mask[5:T, j] .= true
+        eps[1:4, i] .= 0
+        eps[1:4, j] .= NaN
+        mcap[:, j] .= mcap[:, i]
+        h1 = falses(T, N)
+        h1[1:4, i] .= true
+        ve = ExpWeightedVariance(; decay = 0.9, min_obs = 2)
+        for (lambda, level) in ((0.0, 0.005), (0.5, 0.01), (1.0, 0.02))
+            alg = BlendedInverseVarianceWeights(; lambda = lambda)
+            W0 = PO.cs_weights_initial(alg, mcap, mask)
+            g = W0 ./ sum(W0; dims = 2)
+            W1 = PO.cs_weights_refine(alg, W0, eps, ve, mask; h1 = h1)
+            for t in 5:6
+                @test W1[t, i] ≈ g[t, i] rtol = 1e-13
+                @test W1[t, j] ≈ (1 - lambda) * g[t, i] atol = 1e-15
+                @test (0.02 * W1[t, i] - 0.01 * W1[t, j]) / (W1[t, i] + W1[t, j]) ≈ level rtol = 1e-12
+            end
+            @test all(isapprox(1; rtol = 1e-13), sum(W1; dims = 2))
+            # Each of the two has a variance from row 7 on.
+            gaps = copy(eps)
+            gaps[1:4, i] .= NaN
+            @test W1[7:T, :] == PO.cs_weights_refine(alg, W0, gaps, ve, mask)[7:T, :]
+        end
+    end
+
     @testset "A mark ends with the variance that it marks (#3128)" begin
         # Asset 7 is a Leverage-One Pair at rows 4 and 5, and it is delisted at rows 6 and 7. The
         # variance reads the active mask, so it is `NaN` after the delisting.

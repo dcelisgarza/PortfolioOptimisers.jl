@@ -4018,10 +4018,29 @@ end
     @test_throws msg prior(est(MarketCapWeights(), plain;
                                variance_l1mask = MaskedLeverageOne()), rd)
     @test isa(prior(est(MarketCapWeights(), plain), rd), LowOrderPrior)
-    # With no lone asset the rule changes nothing.
+    # The refusal of a step names the observation of the whole fit, as that of the batch does.
+    # Asset 1 loses its sibling at row 101, which is a row of the second step.
     full = copy(lvl)
     full[:, 3] .= "A"
     full[:, 4] .= "B"
+    late = copy(full)
+    late[101:T, 3] .= "C"
+    ld = data(late)
+    msg = "asset 1 is alone in a level of a factor at observation 101 of the fit"
+    for pe in (est(blend(0.5), plain),
+               est(MarketCapWeights(), plain; variance_l1mask = MaskedLeverageOne()))
+        @test_throws msg prior(pe, ld)
+        st = partial_fit!(pe, PO.port_opt_view(ld, 1:90, :))
+        @test_throws msg partial_fit!(st, PO.port_opt_view(ld, 91:110, :))
+    end
+    # A rule that writes no gap gives the residuals themselves, so the check scans nothing.
+    E = randn(rng, 3, 2)
+    for (rule, h1) in
+        ((MaskedLeverageOne(), falses(3, 2)), (UnmaskedLeverageOne(), trues(3, 2)),
+         (MaskedLeverageOne(), nothing))
+        @test PO.leverage_one_variance_residuals(rule, plain, h1, E, 0) === E
+    end
+    # With no lone asset the rule changes nothing.
     a, b = (prior(est(blend(0.5), plain; variance_l1mask = rule), data(full))
             for rule in (UnmaskedLeverageOne(), MaskedLeverageOne()))
     @test !any(a.rr.csr.h1)
