@@ -974,6 +974,15 @@ definition = "fold_statistic_row"
 misses = 1
 rationale = "a-signature-line-counter-on-a-method-whose-body-is-reached"
 
+# Run 52218542536 (v0.79.0): the `function` line of the `BitVector` method reads 0 while its body
+# runs 121 times, by each estimator that fits a set outside an optimiser. The line had no counter
+# before v0.78.1, and no code of the file changed there.
+[[coverage_exemption]]
+path = "src/11_UncertaintySets/01_Base_UncertaintySets.jl"
+definition = "investable_ucs_reduction"
+misses = 1
+rationale = "a-signature-line-counter-on-a-method-whose-body-is-reached"
+
 # Two constants of one shape, one row each. The `const` line of each holds the `map` closure that
 # builds the union, and the count of 1 is the synthetic zero that the line draws.
 [[coverage_exemption]]

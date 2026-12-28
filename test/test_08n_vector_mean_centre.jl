@@ -140,12 +140,12 @@ end
     tall, square = vector_mean_sample(40, 6), vector_mean_sample(6, 6)
     @testset "The shape" begin
         v = [1.0, 2.0, 3.0]
-        @test VMC.asset_axis_mean(v, 1) == [1.0 2.0 3.0]
-        @test VMC.asset_axis_mean(v, 2) == reshape(v, 3, 1)
+        @test VMC.asset_axis_moment(v, 1) == [1.0 2.0 3.0]
+        @test VMC.asset_axis_moment(v, 2) == reshape(v, 3, 1)
         row = [1.0 2.0 3.0]
-        @test VMC.asset_axis_mean(row, 1) === row
-        @test VMC.asset_axis_mean(0.5, 1) === 0.5
-        @test isnothing(VMC.asset_axis_mean(nothing, 1))
+        @test VMC.asset_axis_moment(row, 1) === row
+        @test VMC.asset_axis_moment(0.5, 1) === 0.5
+        @test isnothing(VMC.asset_axis_moment(nothing, 1))
         me = ExpWeightedExpectedReturns(; min_obs = 1)
         for X in (tall, square)
             Xt = permutedims(X)

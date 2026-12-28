@@ -750,21 +750,38 @@ end
         same = UniverseSets(; dict = Dict("nx" => rdo.nx))
         n3 = NestedClustered(; opti = InverseVolatility(),
                              opto = InverseVolatility(; sets = same))
-        @test PO._update_asset_sets(n3, rdo) === n3
-        @test PO._update_asset_sets(nco, rdo) === nco
+        @test PO._update_asset_sets(n3, rdo.nx) === n3
+        @test PO._update_asset_sets(nco, rdo.nx) === nco
         # Sets whose dictionary holds views take the vector of the synthetic names (#2469).
         # A viewed inner `NestedClustered` holds such sets, and a copy typed by the view
         # raised a `MethodError`.
         vsets = UniverseSets(; dict = Dict("nx" => view(["X", "Y"], :)))
         n4 = PO._update_asset_sets(NestedClustered(; opti = InverseVolatility(),
                                                    opto = InverseVolatility(; sets = vsets)),
-                                   rdo)
+                                   rdo.nx)
         @test n4.opto.sets.dict["nx"] === rdo.nx
         @test vsets.dict["nx"] == ["X", "Y"]
         vopt = MeanRisk(; opt = JuMPOptimiser(; slv = slv, sets = vsets))
         n5 = PO._update_asset_sets(NestedClustered(; opti = InverseVolatility(),
-                                                   opto = vopt), rdo)
+                                                   opto = vopt), rdo.nx)
         @test n5.opto.opt.sets.dict["nx"] === rdo.nx
+        # Outer sets that the synthetic names make invalid raise before an inner solve
+        # (#3139): the inner bound names no asset, so an inner solve gives another message.
+        bad_inner = InverseVolatility(; strict = true,
+                                      sets = UniverseSets(; dict = Dict("nx" => nx)),
+                                      wb = WeightBoundsEstimator(; ub = ["Q" => 0.5]))
+        solve_o(d) = optimise(NestedClustered(; opti = bad_inner, ex = seq,
+                                              opto = InverseVolatility(;
+                                                                       sets = UniverseSets(;
+                                                                                           dict = d))),
+                              rd)
+        for (d, msg) in
+            ((Dict("nx" => ["X", "Y"], "_1" => ["X"]), "`_1` is a name on the axis `nx`"),
+             (Dict("nx" => nx, "ux" => nx), "the unique-entry group `ux`"),
+             (Dict("nx" => ["X", "Y"]), "`Q`"))
+            e = @test_throws ArgumentError solve_o(d)
+            @test occursin(msg, e.value.msg)
+        end
     end
 
     @testset "the weight bounds of the meta-optimiser bind the final weights" begin

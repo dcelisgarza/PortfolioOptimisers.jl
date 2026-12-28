@@ -5,7 +5,7 @@
 julia = "1.13.5"
 code_complexity = "0.2.0"
 julia_syntax = "1.0.2"
-commit = "6ddbe54d3d"
+commit = "cb4b30fe69"
 
 [file]
 "ext/PortfolioOptimisersCovarianceEstimationExt.jl" = { cyc = 7, cog = 6, arg = 5, macros = [] }
@@ -160,8 +160,8 @@ commit = "6ddbe54d3d"
 "src/05_Moments/31_HigherMomentPartialFit.jl" = { cyc = 4, cog = 3, arg = 6, macros = [] }
 "src/05_Moments/32_CrossSectionalFactorModel/01_CrossSectionalRegression_a.jl" = { cyc = 6, cog = 9, arg = 9, macros = [] }
 "src/05_Moments/32_CrossSectionalFactorModel/01_CrossSectionalRegression_b.jl" = { cyc = 4, cog = 6, arg = 0, macros = [] }
-"src/05_Moments/32_CrossSectionalFactorModel/02_CrossSectionalWeights.jl" = { cyc = 5, cog = 6, arg = 4, macros = [] }
-"src/05_Moments/32_CrossSectionalFactorModel/03_CrossSectionalFactorModel.jl" = { cyc = 8, cog = 15, arg = 25, macros = ["@forward_properties"] }
+"src/05_Moments/32_CrossSectionalFactorModel/02_CrossSectionalWeights.jl" = { cyc = 5, cog = 6, arg = 5, macros = [] }
+"src/05_Moments/32_CrossSectionalFactorModel/03_CrossSectionalFactorModel.jl" = { cyc = 8, cog = 15, arg = 26, macros = ["@forward_properties"] }
 "src/05_Moments/32_CrossSectionalFactorModel/04_FactorExposures/01_Base_Descriptor.jl" = { cyc = 6, cog = 7, arg = 8, macros = [] }
 "src/05_Moments/32_CrossSectionalFactorModel/04_FactorExposures/02_PanelFieldDescriptors.jl" = { cyc = 6, cog = 11, arg = 5, macros = [] }
 "src/05_Moments/32_CrossSectionalFactorModel/04_FactorExposures/03_LagDescriptors.jl" = { cyc = 4, cog = 5, arg = 5, macros = [] }
@@ -276,19 +276,21 @@ commit = "6ddbe54d3d"
 "src/08_Phylogeny/15_BlockDiagonalCovariance/01_CorrelationLinks.jl" = { cyc = 4, cog = 6, arg = 4, macros = [] }
 "src/08_Phylogeny/15_BlockDiagonalCovariance/02_KnownGroups.jl" = { cyc = 9, cog = 9, arg = 6, macros = [] }
 "src/08_Phylogeny/15_BlockDiagonalCovariance/03_BlockCorrelation.jl" = { cyc = 9, cog = 12, arg = 6, macros = [] }
-"src/08_Phylogeny/15_BlockDiagonalCovariance/04_BlockDiagonalCovariance.jl" = { cyc = 7, cog = 9, arg = 10, macros = ["@propagatable"] }
+"src/08_Phylogeny/15_BlockDiagonalCovariance/04_BlockDiagonalCovariance.jl" = { cyc = 8, cog = 11, arg = 10, macros = ["@propagatable"] }
+"src/08_Phylogeny/15_BlockDiagonalCovariance/05_CommonCorrelation.jl" = { cyc = 5, cog = 4, arg = 6, macros = [] }
+"src/08_Phylogeny/15_BlockDiagonalCovariance/06_BlockAverageCorrelation.jl" = { cyc = 2, cog = 3, arg = 4, macros = [] }
 "src/09_ConstraintGeneration/01_Base_ConstraintGeneration.jl" = { cyc = 4, cog = 4, arg = 4, macros = [] }
 "src/09_ConstraintGeneration/02_LinearConstraintGeneration_a.jl" = { cyc = 15, cog = 27, arg = 6, macros = ["@forward_properties"] }
 "src/09_ConstraintGeneration/02_LinearConstraintGeneration_b.jl" = { cyc = 15, cog = 31, arg = 7, macros = [] }
 "src/09_ConstraintGeneration/03_RiskBudgetConstraintGeneration.jl" = { cyc = 2, cog = 1, arg = 0, macros = ["@propagatable"] }
 "src/09_ConstraintGeneration/04_PhylogenyConstraintGeneration.jl" = { cyc = 13, cog = 21, arg = 5, macros = [] }
 "src/09_ConstraintGeneration/05_WeightBoundsConstraintGeneration.jl" = { cyc = 7, cog = 6, arg = 3, macros = ["@propagatable"] }
-"src/09_ConstraintGeneration/06_AssetSetsMatrix.jl" = { cyc = 3, cog = 2, arg = 7, macros = [] }
+"src/09_ConstraintGeneration/06_AssetSetsMatrix.jl" = { cyc = 3, cog = 3, arg = 7, macros = [] }
 "src/09_ConstraintGeneration/07_ThresholdConstraintGeneration.jl" = { cyc = 2, cog = 1, arg = 3, macros = ["@propagatable"] }
 "src/09_ConstraintGeneration/08_ExposureConstraintGeneration.jl" = { cyc = 3, cog = 4, arg = 7, macros = [] }
-"src/09_ConstraintGeneration/09_CrossSectionalFactorAxis.jl" = { cyc = 5, cog = 5, arg = 3, macros = [] }
+"src/09_ConstraintGeneration/09_CrossSectionalFactorAxis.jl" = { cyc = 4, cog = 4, arg = 3, macros = [] }
 "src/09_ConstraintGeneration/10_LotUnitConstraintGeneration.jl" = { cyc = 2, cog = 2, arg = 3, macros = ["@propagatable"] }
-"src/09_ConstraintGeneration/11_ConcentrationLimitGeneration.jl" = { cyc = 3, cog = 2, arg = 4, macros = ["@propagatable"] }
+"src/09_ConstraintGeneration/11_ConcentrationLimitGeneration.jl" = { cyc = 4, cog = 3, arg = 4, macros = ["@propagatable"] }
 "src/09_ConstraintGeneration/12_PositionConstraintGeneration.jl" = { cyc = 2, cog = 2, arg = 3, macros = [] }
 "src/10_Prior/01_Base_Prior.jl" = { cyc = 10, cog = 7, arg = 15, macros = ["@forward_properties"] }
 "src/10_Prior/02_EmpiricalPrior.jl" = { cyc = 4, cog = 4, arg = 8, macros = ["@propagatable"] }
@@ -313,7 +315,7 @@ commit = "6ddbe54d3d"
 "src/10_Prior/08_HighOrderFactorPriorEstimator.jl" = { cyc = 29, cog = 48, arg = 7, macros = ["@forward_properties", "@propagatable"] }
 "src/10_Prior/09_AssetPanelEstimators.jl" = { cyc = 5, cog = 7, arg = 8, macros = ["@propagatable"] }
 "src/10_Prior/10_Base_CrossSectionalFactorPrior.jl" = { cyc = 8, cog = 11, arg = 11, macros = [] }
-"src/10_Prior/11_CrossSectionalFactorPrior_a.jl" = { cyc = 9, cog = 11, arg = 35, macros = ["@propagatable"] }
+"src/10_Prior/11_CrossSectionalFactorPrior_a.jl" = { cyc = 9, cog = 11, arg = 36, macros = ["@propagatable"] }
 "src/10_Prior/11_CrossSectionalFactorPrior_b.jl" = { cyc = 7, cog = 11, arg = 8, macros = [] }
 "src/10_Prior/12_PriorPartialFit_a.jl" = { cyc = 4, cog = 4, arg = 10, macros = [] }
 "src/10_Prior/12_PriorPartialFit_b.jl" = { cyc = 10, cog = 15, arg = 6, macros = [] }
@@ -348,12 +350,12 @@ commit = "6ddbe54d3d"
 "src/16_RiskMeasures/04_Kurtosis.jl" = { cyc = 3, cog = 2, arg = 5, macros = [] }
 "src/16_RiskMeasures/05_NegativeSkewness.jl" = { cyc = 4, cog = 6, arg = 7, macros = [] }
 "src/16_RiskMeasures/06_XatRisk/01_XatRisk.jl" = { cyc = 5, cog = 4, arg = 6, macros = ["@propagatable"] }
-"src/16_RiskMeasures/06_XatRisk/02_ConditionalXatRisk.jl" = { cyc = 3, cog = 4, arg = 9, macros = ["@propagatable"] }
+"src/16_RiskMeasures/06_XatRisk/02_ConditionalXatRisk.jl" = { cyc = 5, cog = 6, arg = 9, macros = ["@propagatable"] }
 "src/16_RiskMeasures/06_XatRisk/03_EntropicXatRisk.jl" = { cyc = 5, cog = 4, arg = 5, macros = ["@propagatable"] }
 "src/16_RiskMeasures/06_XatRisk/04_RelativisticXatRisk.jl" = { cyc = 7, cog = 6, arg = 6, macros = ["@propagatable"] }
 "src/16_RiskMeasures/06_XatRisk/05_PowerNormXatRisk.jl" = { cyc = 5, cog = 5, arg = 7, macros = ["@propagatable"] }
 "src/16_RiskMeasures/06_XatRisk/06_RobustConditionalXatRisk.jl" = { cyc = 7, cog = 9, arg = 8, macros = [] }
-"src/16_RiskMeasures/07_OWARiskMeasures_a.jl" = { cyc = 3, cog = 3, arg = 7, macros = ["@propagatable"] }
+"src/16_RiskMeasures/07_OWARiskMeasures_a.jl" = { cyc = 3, cog = 3, arg = 7, macros = [] }
 "src/16_RiskMeasures/07_OWARiskMeasures_b.jl" = { cyc = 7, cog = 8, arg = 5, macros = ["@propagatable"] }
 "src/16_RiskMeasures/07_OWARiskMeasures_c.jl" = { cyc = 4, cog = 4, arg = 5, macros = [] }
 "src/16_RiskMeasures/08_AverageDrawdown.jl" = { cyc = 1, cog = 1, arg = 2, macros = ["@propagatable"] }
@@ -419,7 +421,7 @@ commit = "6ddbe54d3d"
 "src/17_Optimisation/05_JuMP/02_JuMPConstraints/05_SDPConstraints.jl" = { cyc = 10, cog = 12, arg = 3, macros = [] }
 "src/17_Optimisation/05_JuMP/02_JuMPConstraints/06_IntegerPhylogenyConstraints.jl" = { cyc = 7, cog = 7, arg = 5, macros = [] }
 "src/17_Optimisation/05_JuMP/02_JuMPConstraints/07_CardinalityConstraints.jl" = { cyc = 15, cog = 19, arg = 12, macros = [] }
-"src/17_Optimisation/05_JuMP/02_JuMPConstraints/08_ThresholdConstraints.jl" = { cyc = 5, cog = 4, arg = 10, macros = [] }
+"src/17_Optimisation/05_JuMP/02_JuMPConstraints/08_ThresholdConstraints.jl" = { cyc = 7, cog = 5, arg = 10, macros = [] }
 "src/17_Optimisation/05_JuMP/02_JuMPConstraints/09_TurnoverConstraints.jl" = { cyc = 2, cog = 1, arg = 4, macros = [] }
 "src/17_Optimisation/05_JuMP/02_JuMPConstraints/10_FeesConstraints.jl" = { cyc = 5, cog = 4, arg = 7, macros = [] }
 "src/17_Optimisation/05_JuMP/02_JuMPConstraints/11_TrackingErrorConstraints.jl" = { cyc = 2, cog = 2, arg = 10, macros = [] }
@@ -441,11 +443,11 @@ commit = "6ddbe54d3d"
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/03_MomentRiskMeasureConstraints.jl" = { cyc = 6, cog = 11, arg = 9, macros = [] }
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/04_KurtosisConstraints.jl" = { cyc = 2, cog = 2, arg = 9, macros = [] }
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/05_NegativeSkewnessConstraints.jl" = { cyc = 2, cog = 2, arg = 8, macros = [] }
-"src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/06_XatRisk/01_XatRiskConstraints.jl" = { cyc = 3, cog = 4, arg = 11, macros = [] }
+"src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/06_XatRisk/01_XatRiskConstraints.jl" = { cyc = 5, cog = 6, arg = 11, macros = [] }
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/06_XatRisk/02_ConditionalXatRiskConstraints.jl" = { cyc = 4, cog = 4, arg = 11, macros = [] }
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/06_XatRisk/03_EntropicXatRiskConstraints.jl" = { cyc = 4, cog = 4, arg = 9, macros = [] }
-"src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/06_XatRisk/04_RelativisticXatRiskConstraints.jl" = { cyc = 3, cog = 3, arg = 9, macros = [] }
-"src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/06_XatRisk/05_PowerNormXatRiskConstraints.jl" = { cyc = 3, cog = 3, arg = 9, macros = [] }
+"src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/06_XatRisk/04_RelativisticXatRiskConstraints.jl" = { cyc = 4, cog = 4, arg = 9, macros = [] }
+"src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/06_XatRisk/05_PowerNormXatRiskConstraints.jl" = { cyc = 4, cog = 4, arg = 9, macros = [] }
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/07_OWARiskMeasuresConstraints.jl" = { cyc = 6, cog = 7, arg = 9, macros = [] }
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/08_AverageDrawdownConstraints.jl" = { cyc = 2, cog = 2, arg = 8, macros = [] }
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/09_UlcerIndexConstraints.jl" = { cyc = 2, cog = 2, arg = 8, macros = [] }

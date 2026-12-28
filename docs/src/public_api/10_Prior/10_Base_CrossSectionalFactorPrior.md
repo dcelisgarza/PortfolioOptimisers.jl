@@ -1,5 +1,5 @@
 ```@meta
-Description = "Base cross-sectional factor Prior, public API of PortfolioOptimisers.jl: AbstractSystematicRepair, AbstractCarryRule, AbstractLeverageOneMask, …"
+Description = "Base cross-sectional factor Prior, public API of PortfolioOptimisers.jl: AbstractSystematicRepair, AbstractCarryRule, AbstractUnfittedReturnMask, …"
 ```
 
 # Base cross-sectional factor Prior
@@ -14,15 +14,6 @@ The carry rule of a [`CrossSectionalFactorPrior`](@ref) says whether the carry f
 
 ```@docs
 AbstractCarryRule
-```
-
-The leverage-one rule of a [`CrossSectionalFactorPrior`](@ref) says how the prior reads the residual of an asset that is the only member of its level at an observation, when it scales the idiosyncratic returns. [`MaskedLeverageOne`](@ref), the default, reads it as a gap, and [`UnmaskedLeverageOne`](@ref) reads it as it stands.
-
-```@docs
-AbstractLeverageOneMask
-MaskedLeverageOne
-UnmaskedLeverageOne
-PortfolioOptimisers.leverage_one_residuals
 ```
 
 The unfitted-return rule of a [`CrossSectionalFactorPrior`](@ref) says how its factor prior reads a factor return that the regression of an observation states with no data, such as the return of an industry after its last asset delists. [`MaskedUnfittedReturn`](@ref), the default, reads it as a gap, and [`UnmaskedUnfittedReturn`](@ref) reads the stated value as an observation.

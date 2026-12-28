@@ -55,6 +55,10 @@ For the check of a Gate Leak, each row raises the scales of its gates and binari
 
 The held method and the long-short method with ten arguments take the big-M constant `ss` of the caller and the weight bounds `wb` of the call. `ss` is a number or `nothing`. The held method adds its rows at once, because they read no big-M constant, and it ignores both. The long-short method adds its rows through [`big_m_rows!`](@ref), so they wait for the ceiling of a variable ``k``. A held call can read a long-short bundle of the weights, which an earlier call declared ([`mip_indicators!`](@ref)), so the bundle picks the method.
 
+# Validation
+
+  - A threshold of the held method is one number, or it has one number for each entry of `wx`. A `DimensionMismatch` is thrown otherwise.
+
 # Returns
 
   - `nothing`.
@@ -70,6 +74,11 @@ function set_threshold_constraints!(model::JuMP.Model, sp::AbstractMIPSpace,
                                     ind::HeldIndicators, wx, lt::Option{<:Threshold},
                                     lt_flag::Bool, st::Option{<:Threshold}, st_flag::Bool,
                                     ::Option{<:Num_BoundBigM}, ::WeightBounds)
+    # The rows read the numbers at the positions of one side, so a vector that is too long
+    # gives a position the number of another one, with no error.
+    @argcheck(all(t -> isnothing(t) || isa(t.val, Number) || length(t.val) == length(wx),
+                  (lt, st)),
+              DimensionMismatch("a threshold has one number, or one number for each of the $(length(wx)) positions that it limits. A position is an asset, or a row of the selection matrix for a sub-group threshold"))
     sc = get_constraint_scale(model)
     g = held(ind)
     il = findall(!, ind.sht)
