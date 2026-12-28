@@ -14,6 +14,8 @@ resolve_factor_risk_inputs
 source_loadings
 resolve_factor_regression
 refit_factor_regression
+has_gap
+realised_risk
 adjusted_risk
 finite_difference_gradient
 measure_gradient

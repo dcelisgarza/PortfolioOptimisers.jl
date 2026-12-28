@@ -599,6 +599,73 @@ fit and in the fold, with a warning that names each factor with no finite Factor
 It replaced the `ArgumentError` that #956 and #2135 named. A direct call of `cross_sectional_warmup`
 keeps that error.
 
+## Amendment (2026-12-23, #3040 and #3031)
+
+**Each wrapper passes every question about a gap to its inner estimator.** The section "A composite
+forwards the panel" names `PortfolioOptimisersCovariance`. The rule holds for each estimator that
+gives the sample to an inner estimator and reads no cell of it: `CorrelationCovariance`,
+`GeodesicShrinkageCovariance`, `GraphicalLassoCovariance` and `WindowedCovariance` too. A
+`BlockDiagonalCovariance` (ADR 0256) answers for its inner estimator by the same rule. Such a wrapper forwards the panel
+methods of `cov`, `cor`, `var` and `std`, and the traits `gap_fill_value`, `reads_active_mask` and
+`covers_an_asset`. Before, `var` and `std` of a `WindowedCovariance` took the reduce-and-expand
+root. The root reads the whole sample, so a gap before the window removed an asset that `cov` kept.
+Each verb of a `CorrelationCovariance` took the root too, so an asset with one gap left the matrix
+of a mask-aware inner estimator.
+
+**A window is gap-aware when its inner estimator is.** `gap_fill_value` of a `WindowedCovariance` is
+the value of its inner estimator. The window selects observations and reads no cell. So a consumer
+of a gapped sample keeps the gaps and gives the active mask, and does not write a zero in each gap.
+
+**`reduces_each_window` selects the series of a wrapper.** A wrapper over a windowed estimator that
+is plain is not mask-aware, and its row `t` is still not the fit over the Coverage Universe of the
+rows `1` to `t`. So its series refits each row, and only a wrapper over a plain leaf takes the
+reduce-and-expand series.
+
+**A wrapper gives its keywords the orientation that it gives the sample.** The masks, the implied
+volatilities, a matrix of the codes `groups` and the `mean` have the axes of the sample. A wrapper
+that turns the sample, as `PortfolioOptimisersCovariance`, `GeodesicShrinkageCovariance`,
+`GraphicalLassoCovariance` and `BlockDiagonalCovariance` do, turns them with
+`dims_oriented_keywords`. The matrix method of `cov` of these four names no `dims` in the inner call, so an estimator whose `cov` takes the matrix alone
+is a valid inner estimator. `CorrelationCovariance`
+gives the sample and `dims` to its inner estimator as they are, and turns nothing.
+
+**A mask that excludes no cell is read as no mask.** The panel of a universe with no gap has a mask
+that is `true` at every cell. The masked route gives the same bits for it as the route with no mask,
+and costs a pass over the mask at each observation. So each masked fit checks the size of the mask,
+and then drops it with `excluding_mask`. A panel with no gap then costs what the matrix costs.
+
+## Amendment (2026-12-24, #3042)
+
+**A reduced fit gets each keyword reduced, and one function does it.** The reduce-and-expand methods
+cut the sample to the covered assets. `coverage_keyword_columns` cuts every keyword that has an
+asset axis with it: `iv`, `ivpa`, `estimation_mask`, `mean` and `groups`. The roots of the moment
+verbs, the panel methods of `ImpliedVolatility` and both forms of the variance series call it, so
+the next such keyword has one place. `ImpliedVolatility` cut its own keywords before, and missed
+`mean` and `groups`.
+
+**Row `t` of a variance series is the fit of the rows `1` to `t`, in its keywords too.**
+`windowed_keywords` cuts the rows of `iv` as it cuts the rows of a mask. The cut pairs rows by position,
+so `assert_keyword_rows` refuses a keyword with another number of rows than the returns before any cut,
+and `assert_panel_rows` refuses a panel. A Scenario Cap makes the same two checks. A window of `nothing`
+cuts nothing, so it checks nothing.
+A longer keyword otherwise gives the wrong rows with no message. The Coverage Universe of
+the row reads the implied volatilities when the estimator does, and a keyword `active_mask` takes
+the place of the mask of the panel. A row whose codes give a part of the estimator no fit is `NaN`.
+
+**A reduced fit passes a panel only to an estimator that reads a Panel Field.** An
+`ImpliedVolatility` around a `BlockDiagonalCovariance` that names a `group` gives it the fields of
+the covered assets, with masks that exclude no cell. The field then gives the matrix that the same
+codes give in `groups`. A `Covariance` or a `GeneralCovariance` around such an estimator passes no
+panel, so its fit still raises an `ArgumentError`, which names the keyword `groups`.
+Issue #3088 holds the decision that each plain estimator is to pass the cut panel.
+
+**A cut to the scenarios of a prior cuts the keywords too, and a fit over the factors reads none of
+them.** A `HighOrderPriorEstimator` over a prior with a Scenario Cap fits its co-moments on the last
+rows. `scenario_rows` cuts the returns and the panel, and `scenario_keywords` cuts the masks and `iv`
+to the same rows, so a keyword mask gives what a panel gives. The keywords of a prior describe the asset
+axis. `HighOrderFactorPriorEstimator` gave them to the co-moments of the factors, and gives them none now,
+as `FactorPrior` gives none to its factor prior.
+
 ## Amendment (2026-12-24, #3035)
 
 **The available-case covariance normalises a pair by the variances of its shared observations.** The

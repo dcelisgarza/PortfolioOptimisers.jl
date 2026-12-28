@@ -530,7 +530,7 @@ A Welford update reads one observation at a time, so the block arm of [`partial_
 
 # Algorithm
 
- 1. Orient `X` and `active_mask` to `observations × assets` with [`dims_oriented`](@ref), and check that their sizes agree.
+ 1. Orient `X` and `active_mask` to `observations × assets` with [`dims_oriented`](@ref), and check that their sizes agree. Take no mask when `active_mask` excludes no cell, by [`excluding_mask`](@ref).
  2. Fold each row in order with the single-observation arm of [`partial_fit!`](@ref). Rebind the estimator after each row.
 
 # Arguments
@@ -560,6 +560,7 @@ function fold_rows(est, X::MatNum, dims::Integer,
         @argcheck(size(amsk) == size(X),
                   DimensionMismatch("size(X) ($(size(X))) must match size(active_mask) ($(size(amsk)))"))
     end
+    amsk = excluding_mask(amsk)
     for i in axes(X, 1)
         est = partial_fit!(est, view(X, i, :);
                            active_mask = isnothing(amsk) ? nothing : view(amsk, i, :))

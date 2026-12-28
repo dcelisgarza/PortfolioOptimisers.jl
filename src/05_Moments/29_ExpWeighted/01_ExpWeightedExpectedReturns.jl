@@ -421,13 +421,13 @@ function exp_weighted_pass!(f, est::ExpWeightedExpectedReturns, X::MatNum, dims:
                             active_mask::Option{<:AbstractMatrix{<:Bool}},
                             state::Option{<:ExpWeightedExpectedReturnsState} = nothing)
     assert_dims(dims)
-    act_flag = !isnothing(active_mask)
     itr, v = ifelse(isone(dims), (eachrow, (x, y) -> view(x, y, :)),
                     (eachcol, (x, y) -> view(x, :, y)))
-    if act_flag
+    if !isnothing(active_mask)
         @argcheck(size(X) == size(active_mask),
                   DimensionMismatch("size(X) ($(size(X))) must match size(active_mask) ($(size(active_mask)))"))
     end
+    amsk = excluding_mask(active_mask)
     N = size(X, setdiff((1, 2), (dims,))[1])
 
     cache = if isnothing(state)
@@ -439,7 +439,7 @@ function exp_weighted_pass!(f, est::ExpWeightedExpectedReturns, X::MatNum, dims:
         state
     end
     for (i, Xi) in enumerate(itr(X))
-        ami = act_flag ? v(active_mask, i) : nothing
+        ami = isnothing(amsk) ? nothing : v(amsk, i)
         cache = process_observation!(cache, est, Xi, ami)
         f(i, cache)
     end
@@ -498,7 +498,7 @@ end
         dims::Int = 1,
         active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
         kwargs...
-    ) -> Vector{<:Number}
+    ) -> Matrix{<:Number}
 
 Compute the exponentially weighted expected returns of each asset.
 
@@ -507,7 +507,8 @@ Compute the exponentially weighted expected returns of each asset.
 # Algorithm
 
  1. Fold every observation of `X` into a cold state with [`exp_weighted_pass!`](@ref).
- 2. Read the mean out of the last state with [`exp_weighted_moment`](@ref).
+ 2. Read the vector of the means out of the last state with [`exp_weighted_moment`](@ref).
+ 3. Shape the vector along the axis of the assets with [`asset_axis_mean`](@ref).
 
 # Arguments
 
@@ -524,7 +525,7 @@ Compute the exponentially weighted expected returns of each asset.
 
 # Returns
 
-  - `mu::Vector{<:Number}`: Per-asset expected returns vector of length `assets`. An asset with fewer than `me.min_obs` valid observations is `NaN`, and so is an asset that is inactive at the last observation.
+  - `mu::Matrix{<:Number}`: The expected returns, a `(1, N)` matrix if `dims == 1` or an `(N, 1)` matrix if `dims == 2`. An asset with fewer than `me.min_obs` valid observations is `NaN`, and so is an asset that is inactive at the last observation.
 
 # Examples
 
@@ -533,8 +534,11 @@ julia> X = [0.01 -0.02; -0.015 0.03; 0.02 -0.01; -0.005 0.012];
 
 julia> me = ExpWeightedExpectedReturns(; decay = 0.9, min_obs = 2);
 
-julia> length(mean(me, X))
-2
+julia> size(mean(me, X))
+(1, 2)
+
+julia> size(mean(me, X'; dims = 2))
+(2, 1)
 ```
 
 # Related
@@ -546,7 +550,7 @@ julia> length(mean(me, X))
 function Statistics.mean(me::ExpWeightedExpectedReturns, X::MatNum; dims::Int = 1,
                          active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
     cache = exp_weighted_pass!(Returns(nothing), me, X, dims, active_mask)
-    return exp_weighted_moment(cache, me)
+    return asset_axis_mean(exp_weighted_moment(cache, me), dims)
 end
 # The weights of the mean are proportional to `decay^k` over the rows, so the count is their
 # Kish count, the closed form of `exp_weighted_kish_count`.
@@ -560,7 +564,7 @@ end
         pnl::Option{<:AssetPanel};
         dims::Int = 1,
         kwargs...
-    ) -> Vector{<:Number}
+    ) -> Matrix{<:Number}
 
 Compute the exponentially weighted expected returns from a window of an Asset Panel.
 
@@ -576,7 +580,7 @@ The estimator reads the active mask of the panel itself. So this method replaces
 
 # Returns
 
-  - `mu::Vector{<:Number}`: Per-asset expected returns vector of length `assets`. An asset with fewer than `me.min_obs` valid observations is `NaN`, and so is an asset that is inactive at the last observation.
+  - `mu::Matrix{<:Number}`: The expected returns, a `(1, N)` matrix if `dims == 1` or an `(N, 1)` matrix if `dims == 2`. An asset with fewer than `me.min_obs` valid observations is `NaN`, and so is an asset that is inactive at the last observation.
 
 # Related
 
@@ -696,11 +700,11 @@ end
         me::ExpWeightedExpectedReturns,
         state::ExpWeightedExpectedReturnsState;
         kwargs...
-    ) -> Vector{<:Number}
+    ) -> Matrix{<:Number}
 
 Read the exponentially weighted expected returns out of a state the caller holds.
 
-The method calls [`exp_weighted_moment`](@ref), and [`ExpWeightedExpectedReturns`](@ref) states the mathematics.
+The method calls [`exp_weighted_moment`](@ref), and shapes its vector as one row with [`asset_axis_mean`](@ref). [`ExpWeightedExpectedReturns`](@ref) states the mathematics.
 
 # Arguments
 
@@ -710,7 +714,7 @@ The method calls [`exp_weighted_moment`](@ref), and [`ExpWeightedExpectedReturns
 
 # Returns
 
-  - `mu::Vector{<:Number}`: Per-asset expected returns vector. An asset that is inactive, or that has fewer than `me.min_obs` valid observations, is `NaN`.
+  - `mu::Matrix{<:Number}`: The expected returns, a `(1, N)` matrix, the shape of `mean(me, X)`. An asset that is inactive, or that has fewer than `me.min_obs` valid observations, is `NaN`.
 
 # Related
 
@@ -720,10 +724,10 @@ The method calls [`exp_weighted_moment`](@ref), and [`ExpWeightedExpectedReturns
 """
 function Statistics.mean(me::ExpWeightedExpectedReturns,
                          state::ExpWeightedExpectedReturnsState; kwargs...)
-    return exp_weighted_moment(state, me)
+    return asset_axis_mean(exp_weighted_moment(state, me), 1)
 end
 """
-    Statistics.mean(me::ExpWeightedExpectedReturns; kwargs...) -> Vector{<:Number}
+    Statistics.mean(me::ExpWeightedExpectedReturns; kwargs...) -> Matrix{<:Number}
 
 Read the exponentially weighted expected returns out of the estimator's own state.
 
@@ -740,7 +744,7 @@ Read the exponentially weighted expected returns out of the estimator's own stat
 
 # Returns
 
-  - `mu::Vector{<:Number}`: Per-asset expected returns vector of length `assets`. An asset that is inactive, or that has fewer than `me.min_obs` valid observations, is `NaN`.
+  - `mu::Matrix{<:Number}`: The expected returns, a `(1, N)` matrix, the shape of `mean(me, X)`. An asset that is inactive, or that has fewer than `me.min_obs` valid observations, is `NaN`.
 
 # Examples
 
@@ -749,8 +753,8 @@ julia> X = [0.01 -0.02; -0.015 0.03; 0.02 -0.01; -0.005 0.012];
 
 julia> me = partial_fit!(ExpWeightedExpectedReturns(; decay = 0.9, min_obs = 2), X);
 
-julia> length(mean(me))
-2
+julia> size(mean(me))
+(1, 2)
 
 julia> mean(ExpWeightedExpectedReturns())
 ERROR: ArgumentError: `me` holds no partial-fit state, so there is nothing to read. Call `partial_fit!(me, X)` first, or `mean(me, X)` for a fit over a whole sample.
