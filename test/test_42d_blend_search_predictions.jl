@@ -53,6 +53,8 @@
         @test_throws DomainError cw(ProportionalScoreWeight(), [0.3, 0.0, 0.1], r, 5)
         # A ratio at a risk of exactly zero is `Inf`, and it gives no proportion (#3173).
         @test_throws DomainError cw(ProportionalScoreWeight(), [Inf, 0.2, 0.1], r, 5)
+        @test_throws DomainError cw(ExponentialScoreWeight(; eta = 1), [Inf, 0.2, 0.1], r,
+                                    5)
         @test_throws DomainError cw(ExponentialScoreWeight(; eta = 1), [0.1, NaN, 0.0], r,
                                     5)
         @test_throws IsNothingError cw(ExponentialScoreWeight(; eta = 1), nothing, r, 5)

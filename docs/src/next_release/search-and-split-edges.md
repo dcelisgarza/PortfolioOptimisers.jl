@@ -17,7 +17,7 @@ Each part of this page corrects a result that was wrong, or refuses an input tha
 These calls now raise an error:
 
 - A search in which each candidate that finished has the value `NaN`, or holds both `Inf` and `-Inf` under a scorer that returns an index.
-- A blend that weights its candidates with [`ProportionalScoreWeight`](@ref), when a candidate has an infinite score. An infinite score has no share. Use [`LinearRankWeight`](@ref), [`InverseRankWeight`](@ref) or the default `scale = nothing`.
+- A blend that weights its candidates with [`ProportionalScoreWeight`](@ref) or [`ExponentialScoreWeight`](@ref), when a candidate that it keeps has an infinite score. An infinite score has no share. Use [`LinearRankWeight`](@ref), [`InverseRankWeight`](@ref) or the default `scale = nothing`, or leave the candidate out of `ranks`.
 - [`PricesResult`](@ref) and [`price_ingestion`](@ref) with a repeated timestamp in `F`, `B`, `E` or `iv`. Before, the join kept the first of the two rows and dropped the other with no message.
 - [`brinson_attribution`](@ref) with a repeated timestamp in the prices. Before, the start of the window read the first of the two rows and the end read the last.
 - [`price_ingestion`](@ref) with a repeated timestamp in `X` and a `collapse_args`. The check now runs before the collapse, which put the two rows into one period.
