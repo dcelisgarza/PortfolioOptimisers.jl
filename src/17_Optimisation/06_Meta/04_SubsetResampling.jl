@@ -481,7 +481,7 @@ $(val_dict[:count_fraction_grid])
         min_solved = count_or_fraction(min_solved)
         subset_size = count_or_fraction(subset_size)
         if isa(n_subsets, Integer)
-            assert_nonempty_nonneg_finite_val(n_subsets - 2, "n_subsets - 2")
+            assert_least_count(n_subsets, 2, "n_subsets")
         end
         assert_nonempty_gt0_finite_val(max_comb, :max_comb)
         assert_time_dependent_substitution(SubsetResampling,

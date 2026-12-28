@@ -266,12 +266,12 @@ $(val_dict[:count_fraction_grid])
                                 seed::Option{<:Integer})
         subset_size = count_or_fraction(subset_size)
         if isa(n_subsets, Integer)
-            assert_nonempty_nonneg_finite_val(n_subsets - 2, "n_subsets - 2")
+            assert_least_count(n_subsets, 2, "n_subsets")
         end
         assert_nonempty_gt0_finite_val(max_comb, :max_comb)
         window_size = count_or_fraction(window_size)
         if isa(window_size, CountOf)
-            assert_nonempty_nonneg_finite_val(window_size.val - 2, "window_size - 2")
+            assert_least_count(window_size.val, 2, "window_size")
         end
         return new{typeof(cv), typeof(subset_size), typeof(n_subsets), typeof(max_comb),
                    typeof(window_size), typeof(rng), typeof(seed)}(cv, subset_size,
@@ -440,10 +440,9 @@ function calibrates_on_windows(window_size::CountOf, ::WalkForward_Onl,
 end
 function calibrates_on_windows(window_size::Union{FractionOf, WindowSizeEC},
                                cv::WalkForward_Onl, rd::ReturnsResult)::Bool
-    n = window_row_count(window_size, rd)
     # A size below two breaks the contract of a window size, so it is an error on every count
     # of rows. A window that is too long is not, because more rows cure it.
-    assert_nonempty_nonneg_finite_val(n - 2, "window_size - 2")
+    n = window_row_count(window_size, rd)
     return n <= cv_nobs(rd) && calibrates_out_of_fold(cv, port_opt_view(rd, 1:n, :))
 end
 """
@@ -489,7 +488,6 @@ function any_calibration_window(f::F,
                                 window_size::Union{AbstractCountOrFraction, WindowSizeEC},
                                 rd::ReturnsResult)::Bool where {F}
     n = window_row_count(window_size, rd)
-    assert_nonempty_nonneg_finite_val(n - 2, "window_size - 2")
     return any(s -> f(port_opt_view(rd, s:(s + n - 1), :)), 1:(cv_nobs(rd) - n + 1))
 end
 function calibration_split(mre::MultipleRandomised, rd::ReturnsResult,
@@ -648,6 +646,38 @@ function sample_unique_assets(N::Integer, k::Integer, n_subsets::Integer;
     return subsets
 end
 """
+    assert_least_count(n::Number, lo::Integer, what::Sym_Str) -> Nothing
+
+Refuse a count of a [`MultipleRandomised`](@ref) or a [`SubsetResampling`](@ref) that is smaller than its least value.
+
+The check compares `n` with `lo`, and it does not subtract, because a difference of an unsigned count wraps to a large number and passes.
+
+# Arguments
+
+  - `n`: The count, as the caller or a callable gives it.
+  - `lo`: The least value.
+  - `what`: The name of the count in the message.
+
+# Validation
+
+  - `n` is finite, and `n >= lo`. Raises a `DomainError`.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`get_subset_size`](@ref)
+  - [`window_row_count`](@ref)
+  - [`get_n_subsets`](@ref)
+"""
+function assert_least_count(n::Number, lo::Integer, what::Sym_Str)::Nothing
+    assert_nonempty_finite_val(n, what)
+    @argcheck(n >= lo, DomainError(n, "$what must be at least $lo, got $n"))
+    return nothing
+end
+"""
     get_subset_size(subset_size, rd)
 
 Get the actual asset subset size for multiple-randomised cross-validation.
@@ -661,7 +691,7 @@ Resolves the subset size from a [`CountOf`](@ref) of assets, a [`FractionOf`](@r
 
 # Returns
 
-  - Integer subset size.
+  - `n::Int`: The subset size. A count in another type converts to `Int`, so that the arithmetic of the draw does not wrap.
 
 # Related
 
@@ -672,17 +702,17 @@ Resolves the subset size from a [`CountOf`](@ref) of assets, a [`FractionOf`](@r
 function get_subset_size(subset_size::CountOf, rd::Union{Pr_RR, AbstractPricesResult})
     @argcheck(subset_size.val <= size(rd.X, 2),
               "subset_size must not be greater than the number of assets")
-    return subset_size.val
+    return Int(subset_size.val)
 end
 function get_subset_size(subset_size::FractionOf, rd::Union{Pr_RR, AbstractPricesResult})
     return max(fraction_count(subset_size, size(rd.X, 2), RoundNearestTiesUp), 1)
 end
 function get_subset_size(subset_size::SubsetSizeEC, rd::Union{Pr_RR, AbstractPricesResult})
     res = subset_size(rd)
-    assert_nonempty_nonneg_finite_val(res - 1, "subset_size - 1")
+    assert_least_count(res, 1, "subset_size")
     @argcheck(res <= size(rd.X, 2),
               "subset_size must not be greater than the number of assets")
-    return res
+    return Int(res)
 end
 """
     get_window_size(window_size, rd)
@@ -715,7 +745,6 @@ function get_window_size(window_size::Union{AbstractCountOrFraction, WindowSizeE
     # Every row count in this file is the whole sample a cross-validation window is cut out
     # of. It is not the model-wide `:T` of any one fit, which covers a single window.
     res = window_row_count(window_size, rd)
-    assert_nonempty_nonneg_finite_val(res - 2, "window_size - 2")
     @argcheck(res <= size(rd.X, 1),
               "window_size must not be greater than the number of observations")
     return res
@@ -726,6 +755,8 @@ end
     window_row_count(window_size::WindowSizeEC, rd)
 
 Count the rows that a window size asks for, before any check against the rows of `rd`.
+
+A count in another type converts to `Int`, so that the arithmetic of the windows does not wrap.
 
 # Algorithm
 
@@ -740,9 +771,13 @@ The method that Julia selects is the algorithm.
   - `window_size`: The window size.
   - `rd`: Returns result, prior result or prices result.
 
+# Validation
+
+  - A window holds at least two rows, through [`assert_least_count`](@ref). Raises a `DomainError`.
+
 # Returns
 
-  - `n::Integer`: The number of rows of a window.
+  - `n::Int`: The number of rows of a window.
 
 # Related
 
@@ -751,13 +786,16 @@ The method that Julia selects is the algorithm.
   - [`calibrates_on_windows`](@ref)
 """
 function window_row_count(window_size::CountOf, ::Union{Pr_RR, AbstractPricesResult})
-    return window_size.val
+    assert_least_count(window_size.val, 2, "window_size")
+    return Int(window_size.val)
 end
 function window_row_count(window_size::FractionOf, rd::Union{Pr_RR, AbstractPricesResult})
     return max(fraction_count(window_size, size(rd.X, 1), RoundNearestTiesUp), 2)
 end
 function window_row_count(window_size::WindowSizeEC, rd::Union{Pr_RR, AbstractPricesResult})
-    return window_size(rd)
+    n = window_size(rd)
+    assert_least_count(n, 2, "window_size")
+    return Int(n)
 end
 """
     get_n_subsets(n_subsets, args...)
@@ -775,7 +813,7 @@ This is the single point at which the (possibly [`TimeDependent`](@ref) or calla
 
 # Returns
 
-  - Integer number of subsets.
+  - `n::Int`: The number of subsets. A count in another type converts to `Int`.
 
 # Related
 
@@ -786,13 +824,13 @@ This is the single point at which the (possibly [`TimeDependent`](@ref) or calla
 function get_n_subsets(n_subsets::Integer, args...)
     assert_resource_cap(n_subsets, RESOURCE_LIMITS[].max_n_subsets, :n_subsets,
                         :max_n_subsets)
-    return n_subsets
+    return Int(n_subsets)
 end
 function get_n_subsets(n_subsets::NumberSubsetsEC, rd::Union{Pr_RR, AbstractPricesResult})
     res = n_subsets(rd)
-    assert_nonempty_nonneg_finite_val(res - 2, "n_subsets - 2")
+    assert_least_count(res, 2, "n_subsets")
     assert_resource_cap(res, RESOURCE_LIMITS[].max_n_subsets, :n_subsets, :max_n_subsets)
-    return res
+    return Int(res)
 end
 """
     Base.split(mrcv::MultipleRandomised, rd::Prices_RR, reader = nothing) -> MultipleRandomisedResult

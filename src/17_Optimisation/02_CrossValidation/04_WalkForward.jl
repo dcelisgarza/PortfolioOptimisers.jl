@@ -353,30 +353,27 @@ indices. Each fold advances the test window by `test_size` observations.
   - [`n_splits`](@ref)
 """
 function Base.split(iwf::IndexWalkForward, rd::Prices_RR)
-    (; train_size, test_size, purged_size, expand_train, reduce_test) = iwf
+    (; expand_train, reduce_test) = iwf
     T = cv_nobs(rd)
+    # The caller can give a size in a narrow or an unsigned type, whose sums wrap.
+    train_size, test_size, purged_size = convert.(typeof(T),
+                                                  (iwf.train_size, iwf.test_size,
+                                                   iwf.purged_size))
     @argcheck(train_size < T,
               DomainError(train_size, "train_size ($train_size) must be less than T ($T)"))
     idx = 1:T
     test_start = train_size
     train_indices = Vector{typeof(idx)}(undef, 0)
     test_indices = Vector{typeof(idx)}(undef, 0)
-    while true
-        if test_start >= T
+    while test_start < T
+        full = test_size <= T - test_start
+        if !full && !reduce_test
             break
         end
-        test_end = test_start + test_size
-        train_end = test_start - purged_size
+        test_end = full ? test_start + test_size : T
         train_start = expand_train ? 1 : test_start - train_size + 1
-        if test_end > T
-            if !reduce_test
-                break
-            end
-            push!(test_indices, idx[(test_start + 1):end])
-        else
-            push!(test_indices, idx[(test_start + 1):test_end])
-        end
-        push!(train_indices, idx[train_start:train_end])
+        push!(test_indices, idx[(test_start + 1):test_end])
+        push!(train_indices, idx[train_start:(test_start - purged_size)])
         test_start = test_end
     end
 
@@ -410,21 +407,22 @@ Return the number of cross-validation splits (folds) that would be produced by `
   - [`CombinatorialCrossValidation`](@ref)
 """
 function n_splits(iwf::IndexWalkForward, rd::Prices_RR)
-    (; train_size, test_size, reduce_test) = iwf
     T = cv_nobs(rd)
+    train_size, test_size = convert.(typeof(T), (iwf.train_size, iwf.test_size))
     # The same rule `split` checks, so the two never disagree on short data: without it a
     # `train_size` of `T` or more gives a count of zero or less where `split` refuses.
     @argcheck(train_size < T,
               DomainError(train_size, "train_size ($train_size) must be less than T ($T)"))
     N = T - train_size
     val = div(N, test_size)
-    if reduce_test && N % test_size != 0
+    if iwf.reduce_test && N % test_size != 0
         val += 1
     end
     return val
 end
 function calibrates_out_of_fold(iwf::IndexWalkForward, rd::ReturnsResult)::Bool
-    return cv_nobs(rd) >= iwf.train_size + (iwf.reduce_test ? 1 : iwf.test_size)
+    T = cv_nobs(rd)
+    return iwf.train_size < T && (iwf.reduce_test || iwf.test_size <= T - iwf.train_size)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -1152,12 +1150,13 @@ function date_walk_forward_train_starts(train_size::DatesUnionPeriod, ts::Abstra
             for date in Iterators.take(date_range, length(idx))]
 end
 """
-    date_walk_forward_rows(dwf::DateWalkForward, rd::Prices_RR) -> Tuple
+    date_walk_forward_rows(dwf::DateWalkForward, rd::Prices_RR) -> NTuple{4, <:AbstractVector}
 
 Compute the rows of every fold that the date walk-forward `dwf` makes over the returns data `rd`, with no check of the training windows.
 
-Fold `k` trains on `train_lo[k]:(test_lo[k] - purged_size - 1)` and tests on
-`test_lo[k]:test_hi[k]`. `train_lo` already holds the start that `expand_train` sets. The first test
+Fold `k` trains on `train_lo[k]:train_hi[k]` and tests on `test_lo[k]:test_hi[k]`. `train_lo` already
+holds the start that `expand_train` sets, and `train_hi` is `test_lo` less `purged_size + 1`. Both
+sizes take the type of the row count, so a narrow or an unsigned size does not wrap. The first test
 starts at the first position whose training window starts inside the data
 ([`date_walk_forward_train_starts`](@ref)).
 
@@ -1179,7 +1178,7 @@ it: [`date_walk_forward_bounds`](@ref) raises, and [`calibration_split`](@ref) l
 
 # Returns
 
-  - `(train_lo, test_lo, test_hi)`: Three vectors with one entry per fold.
+  - `(train_lo, train_hi, test_lo, test_hi)`: Four vectors with one entry per fold.
 
 # Related
 
@@ -1193,17 +1192,18 @@ function date_walk_forward_rows(dwf::DateWalkForward, rd::Prices_RR)
     @argcheck(!isnothing(ts), IsNothingError)
     @argcheck(issorted(ts),
               ArgumentError("a DateWalkForward finds the rows of a date by a search over the timestamps, so the timestamps (ts) must be in increasing order. Sort the observations from the oldest to the newest."))
-    (; train_size, test_size, period, period_offset, adjuster, previous, expand_train, reduce_test) = dwf
+    (; train_size, period, period_offset, adjuster, previous, expand_train, reduce_test) = dwf
     T = cv_nobs(rd)
     tt = typeof(T)
+    test_size, purged_size = convert.(tt, (dwf.test_size, dwf.purged_size))
     date_range = walk_forward_date_range(ts, period, period_offset, adjuster)
     idx = date_index_positions(ts, date_range, previous, tt)
     N = length(idx)
     starts = date_walk_forward_train_starts(train_size, ts, date_range, idx)
-    train_lo, test_lo, test_hi = empty(idx), empty(idx), empty(idx)
+    train_lo, train_hi, test_lo, test_hi = empty(idx), empty(idx), empty(idx), empty(idx)
     first_p = findfirst(!iszero, starts)
     if isnothing(first_p)
-        return train_lo, test_lo, test_hi
+        return train_lo, train_hi, test_lo, test_hi
     end
     last_p = reduce_test ? N : N - test_size
     for p in first_p:test_size:last_p
@@ -1213,13 +1213,14 @@ function date_walk_forward_rows(dwf::DateWalkForward, rd::Prices_RR)
             continue
         end
         push!(train_lo, expand_train ? one(tt) : starts[p])
+        push!(train_hi, lo - purged_size - 1)
         push!(test_lo, lo)
         push!(test_hi, hi)
     end
-    return train_lo, test_lo, test_hi
+    return train_lo, train_hi, test_lo, test_hi
 end
 """
-    date_walk_forward_bounds(dwf::DateWalkForward, rd::Prices_RR) -> Tuple
+    date_walk_forward_bounds(dwf::DateWalkForward, rd::Prices_RR) -> NTuple{4, <:AbstractVector}
 
 Compute the bounds of every fold that the date walk-forward `dwf` makes over the returns data `rd`, and refuse a fold with no training observation.
 
@@ -1237,7 +1238,7 @@ Compute the bounds of every fold that the date walk-forward `dwf` makes over the
 
 # Returns
 
-  - `(train_lo, test_lo, test_hi)`: Three vectors with one entry per fold.
+  - `(train_lo, train_hi, test_lo, test_hi)`: Four vectors with one entry per fold.
 
 # Related
 
@@ -1245,13 +1246,13 @@ Compute the bounds of every fold that the date walk-forward `dwf` makes over the
   - [`date_walk_forward_rows`](@ref)
 """
 function date_walk_forward_bounds(dwf::DateWalkForward, rd::Prices_RR)
-    train_lo, test_lo, test_hi = date_walk_forward_rows(dwf, rd)
+    train_lo, train_hi, test_lo, test_hi = date_walk_forward_rows(dwf, rd)
     (; train_size, period, purged_size, expand_train) = dwf
-    for (a, b) in zip(train_lo, test_lo)
-        @argcheck(b - purged_size - 1 >= a,
-                  IsEmptyError("the training window of the fold whose test starts on $(cv_timestamps(rd)[b]) holds no observation (train_size = $train_size, period = $period, expand_train = $expand_train, purged_size = $purged_size). Increase train_size, or reduce purged_size."))
+    for (a, b, c) in zip(train_lo, train_hi, test_lo)
+        @argcheck(a <= b,
+                  IsEmptyError("the training window of the fold whose test starts on $(cv_timestamps(rd)[c]) holds no observation (train_size = $train_size, period = $period, expand_train = $expand_train, purged_size = $purged_size). Increase train_size, or reduce purged_size."))
     end
-    return train_lo, test_lo, test_hi
+    return train_lo, train_hi, test_lo, test_hi
 end
 """
     Base.split(dwf::DateWalkForward, rd::Prices_RR) -> WalkForwardResult
@@ -1289,9 +1290,8 @@ computes the folds.
   - [`n_splits`](@ref)
 """
 function Base.split(dwf::DateWalkForward, rd::Prices_RR)
-    train_lo, test_lo, test_hi = date_walk_forward_bounds(dwf, rd)
-    purged_size = dwf.purged_size
-    train_indices = [a:(b - purged_size - 1) for (a, b) in zip(train_lo, test_lo)]
+    train_lo, train_hi, test_lo, test_hi = date_walk_forward_bounds(dwf, rd)
+    train_indices = [a:b for (a, b) in zip(train_lo, train_hi)]
     test_indices = [a:b for (a, b) in zip(test_lo, test_hi)]
     return WalkForwardResult(; train_idx = train_indices, test_idx = test_indices)
 end
@@ -1321,7 +1321,7 @@ window, as `split` does. Where the data holds no fold, it returns zero, and `spl
   - [`date_walk_forward_bounds`](@ref)
 """
 function n_splits(dwf::DateWalkForward, rd::Prices_RR)
-    return length(date_walk_forward_bounds(dwf, rd)[2])
+    return length(first(date_walk_forward_bounds(dwf, rd)))
 end
 function splits_by_date(::DateWalkForward)::Bool
     return true
@@ -1330,15 +1330,15 @@ function calibrates_out_of_fold(dwf::DateWalkForward, rd::ReturnsResult)::Bool
     return !isnothing(calibration_split(dwf, rd, Returns(true)))
 end
 function purge_empties_training(dwf::DateWalkForward, rd::ReturnsResult)::Bool
-    train_lo, test_lo, _ = date_walk_forward_rows(dwf, rd)
-    return any(train_lo .< test_lo .<= train_lo .+ dwf.purged_size)
+    train_lo, train_hi, test_lo, _ = date_walk_forward_rows(dwf, rd)
+    # The window holds rows before the purge, and none after it.
+    return any(((a, b, c),) -> b < a < c, zip(train_lo, train_hi, test_lo))
 end
 function calibration_split(dwf::DateWalkForward, rd::ReturnsResult,
                            usable::F)::Option{<:Tuple} where {F}
-    train_lo, test_lo, test_hi = date_walk_forward_rows(dwf, rd)
+    train_lo, train_hi, test_lo, test_hi = date_walk_forward_rows(dwf, rd)
     # A fold with no training row trains no model, whatever took its rows.
-    return usable_calibration_folds(range.(train_lo, test_lo .- dwf.purged_size .- 1),
-                                    range.(test_lo, test_hi),
+    return usable_calibration_folds(range.(train_lo, train_hi), range.(test_lo, test_hi),
                                     (tr, te) -> !isempty(tr) && usable(tr, te))
 end
 """
@@ -1522,8 +1522,9 @@ row `t` and trains on rows `1:t` under `prefix = true`, on row `t` alone otherwi
   - [`n_splits`](@ref)
 """
 function Base.split(hs::HindsightSplit, rd::Prices_RR)
-    (; prefix, start) = hs
+    prefix = hs.prefix
     T = cv_nobs(rd)
+    start = convert(typeof(T), hs.start)
     @argcheck(start <= T, DomainError(start, "start ($start) must not exceed T ($T)"))
     idx = 1:T
     train_idx = [prefix ? idx[1:t] : idx[t:t] for t in start:T]
@@ -1531,7 +1532,8 @@ function Base.split(hs::HindsightSplit, rd::Prices_RR)
     return WalkForwardResult(; train_idx = train_idx, test_idx = test_idx)
 end
 function n_splits(hs::HindsightSplit, rd::Prices_RR)
-    return cv_nobs(rd) - hs.start + 1
+    T = cv_nobs(rd)
+    return T - convert(typeof(T), hs.start) + 1
 end
 function calibrates_out_of_fold(hs::HindsightSplit, rd::ReturnsResult)::Bool
     return cv_nobs(rd) >= hs.start
