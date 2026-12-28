@@ -912,6 +912,10 @@ function adopt_pinned_choice(me::PriorExpectedReturns, pinned)
     pe = adopt_pinned_choice(me.pe, pinned.pe)
     return pe === me.pe ? me : PriorExpectedReturns(; pe = pe, rule = me.rule)
 end
+# `robust_fit_keywords` documents every method.
+function robust_fit_keywords(me::PriorExpectedReturns)
+    return robust_fit_keywords(me.pe)
+end
 """
     mean_carry_folds(me) -> Bool
     mean_carry_folds(me::PriorExpectedReturns) -> Bool
@@ -989,10 +993,10 @@ The second method answers member `k` of the record when it has the type of `est`
 
   - [`PriorCarryState`](@ref)
   - [`fold_carry_members`](@ref)
-  - [`holds_prior`](@ref)
+  - [`has_prior_member`](@ref)
 """
 function carry_spare(cache::PriorCarryState, pe::EmpiricalPrior)
-    spare = map(est -> holds_prior(est) ? nothing : est, (pe.me, pe.ce))
+    spare = map(est -> has_prior_member(est) ? nothing : est, (pe.me, pe.ce))
     return PriorCarryState(cache.buf, cache.named, cache.cmsk, spare)
 end
 function carry_spare(cache::Option{<:PriorCarryState}, ::T, k::Integer)::Option{T} where {T}
@@ -1000,7 +1004,7 @@ function carry_spare(cache::Option{<:PriorCarryState}, ::T, k::Integer)::Option{
     return isa(member, T) ? member : nothing
 end
 """
-    holds_prior(est) -> Bool
+    has_prior_member(est) -> Bool
 
 Answers whether a moment estimator holds a prior, at any depth, through [`any_member`](@ref).
 
@@ -1009,14 +1013,14 @@ Answers whether a moment estimator holds a prior, at any depth, through [`any_me
   - [`carry_spare`](@ref)
   - [`PriorExpectedReturns`](@ref)
 """
-function holds_prior(::Any)::Bool
+function has_prior_member(::Any)::Bool
     return false
 end
-function holds_prior(::AbstractPriorEstimator)::Bool
+function has_prior_member(::AbstractPriorEstimator)::Bool
     return true
 end
-function holds_prior(est::Union{AbstractEstimator, StatsBase.CovarianceEstimator})::Bool
-    return any_member(holds_prior, est)
+function has_prior_member(est::Union{AbstractEstimator, StatsBase.CovarianceEstimator})::Bool
+    return any_member(has_prior_member, est)
 end
 # A prior keeps the promise of `spare_states` in its own step.
 function spare_states(pe::AbstractPriorEstimator, ::Any)

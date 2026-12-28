@@ -1060,8 +1060,9 @@ function own_row_estimator(ce::Covariance{<:Any, <:Any, <:Any, <:Any, <:Coverage
     cvg = rebuild_struct(ce.cvg, (; pair_variance = OwnRowVariance()))
     return rebuild_struct(ce, (; cvg = cvg))
 end
-function Statistics.cov(ce::Union{GeneralCovariance, Covariance}; strict::Bool = false)
-    return Statistics.cov(ce, partial_fit_cache(ce); strict = strict)
+function Statistics.cov(ce::Union{GeneralCovariance, Covariance}; strict::Bool = false,
+                        kwargs...)
+    return Statistics.cov(ce, partial_fit_cache(ce); strict = strict, kwargs...)
 end
 """
     Statistics.cor(ce::Union{GeneralCovariance,
@@ -1100,8 +1101,9 @@ function Statistics.cor(ce::Union{GeneralCovariance,
                                 coverage_covariance(ce, coverage_policy(ce), state;
                                                     strict = strict))
 end
-function Statistics.cor(ce::Union{GeneralCovariance, Covariance}; strict::Bool = false)
-    return Statistics.cor(ce, partial_fit_cache(ce); strict = strict)
+function Statistics.cor(ce::Union{GeneralCovariance, Covariance}; strict::Bool = false,
+                        kwargs...)
+    return Statistics.cor(ce, partial_fit_cache(ce); strict = strict, kwargs...)
 end
 
 """

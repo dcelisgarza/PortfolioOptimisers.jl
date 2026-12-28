@@ -884,4 +884,54 @@ end
 function Statistics.std(ve::AbstractVarianceEstimator)
     return Statistics.std(ve, partial_fit_cache(ve))
 end
+"""
+    covariance_and_location(ce::AbstractCovarianceEstimator, X::MatNum, pnl::Option{<:AssetPanel};
+                            dims::Int = 1, kwargs...) -> Tuple
+    covariance_and_location(ce::AbstractCovarianceEstimator; kwargs...) -> Tuple
+
+Returns the covariance matrix of a window and the location that it is about.
+
+The two values are those of `cov` and of [`forecast_location`](@ref). A robust estimator solves for both in one fit, and that fit is its whole cost. The keywords of [`robust_fit_keywords`](@ref) make the two verbs read one fit, also when a wrapper holds the robust estimator. A random search with no seed therefore gives a matrix and a location of the same fit.
+
+The form with no data reads the state that `ce` holds.
+
+# Arguments
+
+  - $(arg_dict[:ce])
+  - $(arg_dict[:X])
+  - $(arg_dict[:pnl_moment])
+  - $(arg_dict[:dims])
+  - `kwargs...`: More keyword arguments for the fit.
+
+# Returns
+
+  - `sigma::MatNum`: The covariance matrix, `assets × assets`.
+  - `c::VecNum`: The location, `assets × 1`.
+
+# Related
+
+  - [`forecast_location`](@ref)
+  - [`forecast_moments`](@ref)
+  - [`robust_fit_keywords`](@ref)
+  - [`prior_and_location`](@ref)
+"""
+function covariance_and_location(ce::AbstractCovarianceEstimator, X::MatNum,
+                                 pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)
+    kw = robust_fit_keywords(ce)
+    return Statistics.cov(ce, X, pnl; dims = dims, kw..., kwargs...),
+           forecast_location(ce, X, pnl; dims = dims, kw..., kwargs...)
+end
+function covariance_and_location(ce::AbstractCovarianceEstimator; kwargs...)
+    kw = robust_fit_keywords(ce)
+    return Statistics.cov(ce; kw..., kwargs...), forecast_location(ce; kw..., kwargs...)
+end
+# These estimators scale a correlation by the deviations of `ve`. So the diagonal of their matrix
+# is the variance of `ve`, and it is about the centre of `ve`.
+# `forecast_location` documents every method.
+function forecast_location(ce::Union{RankCovarianceEstimator, GerberCovariance,
+                                     SmythBrobyCovariance, GerberIQCovariance,
+                                     LowerTailDependenceCovariance,
+                                     MutualInformationCovariance}, X::MatNum; kwargs...)
+    return forecast_location(library_covariance_estimator(ce.ve), X; kwargs...)
+end
 public effective_observation_count, reads_active_mask, restarts_history, fit_rows_message

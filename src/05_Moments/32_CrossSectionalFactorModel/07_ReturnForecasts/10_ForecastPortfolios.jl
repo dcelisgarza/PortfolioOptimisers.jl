@@ -81,7 +81,7 @@ $(DocStringExtensions.FIELDS)
     hit_rate
 end
 """
-    forecast_series_summary(x::AbstractVector{<:Real}, ppy::Real;
+    forecast_series_summary(x::AbstractVector{<:Real}, ppy::Real, horizon::Integer = 1;
                             constant::AbstractConstantSeriesRule = PriceRatioRoundOff()) -> SeriesFigures
 
 Return the annualised mean, volatility and information ratio of a series, and its hit rate.
@@ -90,30 +90,34 @@ A series of weights has a path, so it gets the whole of [`performance_summary`](
 
 Each figure reads the finite entries of the series, so a date that the evaluation could not score enters none of them.
 
+An entry can be the mean of a window of `horizon` observations. The mean of such a series is a mean for each observation, so `ppy` annualises it. Its standard deviation is smaller than that of one observation by the square root of `horizon`, when the returns of different observations are not correlated. The annualised volatility therefore takes `horizon` too.
+
 # Mathematical definition
 
 ```math
 \\begin{align}
-\\mathrm{ann\\_mean} &= p \\, \\overline{x}\\,, \\qquad \\mathrm{ann\\_vol} = \\sqrt{p} \\, \\sigma_{x}\\,, \\qquad \\mathrm{ann\\_ir} = \\dfrac{\\mathrm{ann\\_mean}}{\\mathrm{ann\\_vol}}\\,.
+\\mathrm{ann\\_mean} &= p \\, \\overline{x}\\,, \\qquad \\mathrm{ann\\_vol} = \\sqrt{p \\, h} \\, \\sigma_{x}\\,, \\qquad \\mathrm{ann\\_ir} = \\dfrac{\\mathrm{ann\\_mean}}{\\mathrm{ann\\_vol}}\\,.
 \\end{align}
 ```
 
 Where:
 
   - ``\\overline{x}`` and ``\\sigma_{x}``: Mean and standard deviation of the finite entries of ``x``, the second with one degree of freedom removed.
-  - $(math_dict[:p_ppy])
+  - $(math_dict[:p_opy])
+  - ``h``: The observations in one entry, `horizon`.
 
 # Algorithm
 
  1. Drop the non-finite entries of `x`, giving `s`.
  2. Take the mean `m` and the corrected standard deviation `v` of `s` with [`sample_mean_std`](@ref) under `constant`. An empty `s` gives two `NaN` values, and one entry gives a `NaN` in `v`. An `s` that is constant to round-off gives a `v` of exactly zero.
- 3. Annualise `m` and `v` by `ppy`, and divide. A non-positive volatility gives a `NaN` ratio.
+ 3. Annualise `m` by `ppy` and `v` by the square root of `ppy * horizon`, and divide. A non-positive volatility gives a `NaN` ratio.
  4. Read the hit rate of `x` with [`forecast_hit_rate`](@ref).
 
 # Arguments
 
   - `x`: The series.
-  - `ppy`: Periods per year. `1` reports the figures per period.
+  - `ppy`: Observations per year. `1` reports the figures per observation.
+  - `horizon`: Number of observations that each entry of `x` is the mean of.
   - $(arg_dict[:constant_series])
 
 # Returns
@@ -128,15 +132,225 @@ Where:
   - [`performance_summary`](@ref)
   - [`sample_mean_std`](@ref)
 """
-function forecast_series_summary(x::AbstractVector{<:Real}, ppy::Real;
+function forecast_series_summary(x::AbstractVector{<:Real}, ppy::Real, horizon::Integer = 1;
                                  constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
     Tf = eltype(x)
     s = x[isfinite.(x)]
     m, v = sample_mean_std(s, one(Tf); constant = constant)
     ann_mean = m * ppy
-    ann_vol = v * sqrt(Tf(ppy))
+    ann_vol = v * sqrt(Tf(ppy * horizon))
     ann_ir = ann_vol > zero(Tf) ? ann_mean / ann_vol : Tf(NaN)
     return SeriesFigures(ann_mean, ann_vol, ann_ir, forecast_hit_rate(x))
+end
+"""
+    forecast_path_span(fe::ForecastEvaluationResult) -> Integer
+
+Return the number of observations that one evaluation date adds to the path of a book.
+
+The target of a date is the mean return of a window of `fe.horizon` observations. A path adds the return of each date to the return of the date before it. When `fe.step` is less than `fe.horizon`, consecutive windows share observations, and a path that adds whole windows counts each shared return more than once. There a date adds `fe.step` observations of its mean. A date adds the whole window when the windows do not overlap.
+
+When `fe.step` is greater than `fe.horizon`, no window holds the observations between two windows, and the path does not hold them either.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+c &= \\min(h, s)\\,.
+\\end{align}
+```
+
+Where:
+
+  - ``c``: The observations that one date adds.
+  - ``h``: The forward window, in observations.
+  - $(math_dict[:s_eval_stride])
+
+# Arguments
+
+  - `fe`: The evaluation. The function reads its `horizon` and its `step`.
+
+# Returns
+
+  - `c::Integer`: The number of observations.
+
+# Related
+
+  - [`forecast_book_summary`](@ref)
+  - [`plot_forecast_cumulative_returns`](@ref)
+  - [`plot_forecast_quantile_returns`](@ref)
+  - [`ForecastEvaluationResult`](@ref)
+"""
+function forecast_path_span(fe::ForecastEvaluationResult)
+    return min(fe.horizon, fe.step)
+end
+"""
+    forecast_overlap_factor(dates::VecInt, horizon::Integer) -> Rational{Int}
+
+Return the number of overlapping evaluation dates that carry the information of one independent date.
+
+The factor compares the variance of the mean of the windows of `dates` with that of the mean of as many disjoint windows. It holds for returns that are not correlated in time, and it is exact for each number of dates. A sample of `T` dates counts as `T / factor` independent dates.
+
+The factor reads the pairs of dates that are present. A date with no score shares its window with no other date, so a gap lowers the factor. The factor is `1` when no two windows overlap.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+\\omega &= 1 + \\dfrac{2}{T} \\sum_{i < j} \\max\\left(0, 1 - \\dfrac{d_{j} - d_{i}}{h}\\right)\\,.
+\\end{align}
+```
+
+Where:
+
+  - ``\\omega``: The factor.
+  - ``d_{i}``: The observation of date ``i``. Two dates that are ``d`` observations apart share the fraction ``1 - d / h`` of their windows, which is the correlation of their means.
+  - ``T``: The number of dates.
+  - ``h``: The forward window, in observations.
+
+# Algorithm
+
+ 1. For each date, read the dates before it, from the nearest one, until the distance is `horizon`. Add the observations that the two windows share.
+ 2. Return one plus twice the sum, divided by the number of dates and by `horizon`. No dates give `1`.
+
+# Arguments
+
+  - `dates`: Row indices of the scored dates, in ascending order.
+  - `horizon`: Forward window, in observations.
+
+# Validation
+
+  - `horizon >= 1`. Raise a `DomainError`.
+
+# Returns
+
+  - `omega::Rational{Int}`: The factor, at least `1`.
+
+# Examples
+
+Five windows of five observations, one at each observation:
+
+```jldoctest
+julia> PortfolioOptimisers.forecast_overlap_factor(1:5, 5)
+17//5
+```
+
+Windows of two observations share one with the next window. With each second date missing, no two windows share an observation:
+
+```jldoctest
+julia> PortfolioOptimisers.forecast_overlap_factor(1:6, 2)
+11//6
+
+julia> PortfolioOptimisers.forecast_overlap_factor(1:2:6, 2)
+1//1
+```
+
+# Related
+
+  - [`forecast_book_summary`](@ref)
+  - [`forecast_ic_window`](@ref)
+"""
+function forecast_overlap_factor(dates::VecInt, horizon::Integer)
+    @argcheck(horizon >= 1, DomainError(horizon, "horizon must be at least one"))
+    if isempty(dates)
+        return 1 // 1
+    end
+    shared = 0
+    for j in eachindex(dates)
+        i = j - 1
+        while i >= firstindex(dates) && dates[j] - dates[i] < horizon
+            shared += horizon - (dates[j] - dates[i])
+            i -= 1
+        end
+    end
+    return 1 + 2 * shared // (length(dates) * horizon)
+end
+"""
+    forecast_book_summary(ret::VecNum, fe::ForecastEvaluationResult;
+                          constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
+        -> PerformanceSummaryResult
+
+Summarise the return series of a book whose entries are the means of forward windows.
+
+[`performance_summary`](@ref) reads each entry of a series as the return of one period. Here an entry is the mean return of a window of `fe.horizon` observations, so the period is the window. The return of a window is `fe.horizon` times the entry, and a year holds `fe.ppy / fe.horizon` windows. A summary that reads each entry as the return of one observation gives a volatility that is too small by the square root of `fe.horizon`. Its Sharpe ratio is too large by the same factor.
+
+The square root assumes that the returns of different observations are not correlated in time, as each annualised volatility does. A horizon of one gives [`performance_summary`](@ref) of the series at `fe.ppy`.
+
+The number of windows in a year does not depend on `fe.step`. The step states how often a window starts, and not how long it is. Two figures depend on the step. The path adds [`forecast_path_span`](@ref) observations for each scored date, so no return enters the drawdown twice, and a date with no score adds nothing. The standard error of the Sharpe ratio reads the number of independent dates and not the number of dates, because overlapping windows share returns.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+\\mu &= p \\, \\overline{r}\\,, \\qquad \\sigma = \\sqrt{p \\, h} \\, \\sigma_{r}\\,, \\qquad \\mathrm{SR} = \\dfrac{\\mu}{\\sigma}\\,,\\\\
+\\mathrm{se}(\\mathrm{SR}) &= \\mathrm{se}_{T}(\\mathrm{SR}) \\sqrt{\\dfrac{T - 1}{T / \\omega - 1}}\\,,\\\\
+\\mathrm{MDD} &= c \\, \\mathrm{MDD}_{r}\\,, \\qquad \\mathrm{CVaR} = h \\, \\mathrm{CVaR}_{r}\\,.
+\\end{align}
+```
+
+Where:
+
+  - ``\\overline{r}``, ``\\sigma_{r}``, ``\\mathrm{MDD}_{r}``, ``\\mathrm{CVaR}_{r}``: The mean, the standard deviation, the maximum drawdown and the conditional value at risk of the series.
+  - $(math_dict[:p_opy])
+  - ``h``: The forward window, in observations.
+  - ``\\mathrm{se}_{T}(\\mathrm{SR})``: The standard error of [`performance_summary`](@ref) over ``T`` independent windows, with ``p / h`` windows in a year.
+  - ``T``: The number of finite entries of the series.
+  - ``\\omega``: The overlap factor of [`forecast_overlap_factor`](@ref).
+  - ``c``: The observations that one date adds to the path, from [`forecast_path_span`](@ref).
+
+# Algorithm
+
+ 1. Keep the finite entries of `ret`, and their dates. A horizon of one returns [`performance_summary`](@ref) of the entries at `fe.ppy`.
+ 2. Summarise `ret` as it is with [`performance_summary`](@ref) at `fe.ppy / fe.horizon`, giving `ps`. The rule `constant` reads the round-off of a return, so the series is not scaled before the call. The Sharpe ratio and the Sortino ratio of `ps` do not change with the scale of the series.
+ 3. Multiply the annualised return, the annualised volatility and the conditional value at risk of `ps` by `fe.horizon`.
+ 4. Multiply the maximum drawdown by the span of [`forecast_path_span`](@ref), and the Calmar ratio by `fe.horizon` over that span.
+ 5. Read the overlap factor of the dates with [`forecast_overlap_factor`](@ref). Widen the standard error of the Sharpe ratio to the count of independent dates. One date gives `NaN`.
+
+# Arguments
+
+  - `ret`: The return series of the book, with one entry for each date of `fe`. A date with no score holds `NaN`.
+  - `fe`: The evaluation that the series comes from.
+  - $(arg_dict[:constant_series])
+
+# Validation
+
+  - The rules of [`performance_summary`](@ref).
+
+# Returns
+
+  - `ps::PerformanceSummaryResult`: The summary. Its `ppy` is `fe.ppy / fe.horizon`, the number of windows in a year, and its `n_periods` is the number of finite entries of `ret`.
+
+# Related
+
+  - [`forecast_portfolio`](@ref)
+  - [`forecast_path_span`](@ref)
+  - [`forecast_overlap_factor`](@ref)
+  - [`performance_summary`](@ref)
+  - [`PerformanceSummaryResult`](@ref)
+"""
+function forecast_book_summary(ret::VecNum, fe::ForecastEvaluationResult;
+                               constant::AbstractConstantSeriesRule = PriceRatioRoundOff())::PerformanceSummaryResult
+    horizon::Integer = fe.horizon
+    ppy::Real = fe.ppy
+    dates::AbstractVector{<:Integer} = fe.dates
+    keep = isfinite.(ret)
+    ret = ret[keep]
+    if isone(horizon)
+        return performance_summary(ret; ppy = ppy, constant = constant)
+    end
+    Tf = eltype(ret)
+    h = Tf(horizon)
+    c = Tf(forecast_path_span(fe))
+    ps = performance_summary(ret; ppy = ppy / h, constant = constant)
+    T = length(ret)
+    # One date gives `0 / 0`, so a book with one date has no standard error.
+    omega = Tf(forecast_overlap_factor(dates[keep], horizon))
+    widen = sqrt((T - 1) * omega / (T - omega))
+    return rebuild_struct(ps,
+                          (; ann_return = h * ps.ann_return,
+                           ann_volatility = h * ps.ann_volatility,
+                           sharpe_stderr = widen * ps.sharpe_stderr,
+                           calmar = ps.calmar * h / c, max_drawdown = c * ps.max_drawdown,
+                           cvar = h * ps.cvar))
 end
 """
     forecast_cross_section!(valid::AbstractVector{Bool}, key::AbstractVector{<:Real},
@@ -387,7 +601,7 @@ The positional constructor checks the values. The keyword constructor takes each
     """
     w
     """
-    Portfolio target return, one entry per evaluation date, `NaN` below the `min_count` of the evaluation.
+    Portfolio target return, the mean for each observation of the forward window, one entry per evaluation date, `NaN` below the `min_count` of the evaluation.
     """
     ret
     """
@@ -395,7 +609,7 @@ The positional constructor checks the values. The keyword constructor takes each
     """
     turnover
     """
-    The [`PerformanceSummaryResult`](@ref) of `ret` with its gaps dropped.
+    The [`PerformanceSummaryResult`](@ref) of `ret` with its gaps dropped. Its period is one forward window.
     """
     summary
     """
@@ -433,7 +647,9 @@ Score the long-short portfolio that a Return Forecast states by itself.
 
 The information coefficient states how well the forecast orders the cross-section. This verb states what that ordering earns as a book, which is the reading a caller acts on. The book reads no covariance, no constraint and no solver, so the forecast is the only thing it measures.
 
-The return series is the return of a portfolio, so it gets the whole of [`performance_summary`](@ref) and not only a mean and a volatility. That is a Sharpe ratio and its standard error, a Sortino ratio, a Calmar ratio, a maximum drawdown and a conditional value at risk. `fe.ppy` annualises it, as the `ppy` of that verb.
+The return series is the return of a portfolio, so it gets the whole of [`performance_summary`](@ref) and not only a mean and a volatility. That is a Sharpe ratio and its standard error, a Sortino ratio, a Calmar ratio, a maximum drawdown and a conditional value at risk. Each return is the mean of a window of `fe.horizon` observations, so [`forecast_book_summary`](@ref) reads the window as the period of the summary.
+
+The turnover is the trade between the books of two evaluation dates. No factor annualises it. When `fe.step` is less than `fe.horizon`, the windows of several books overlap. A caller who holds each book for its whole window holds `fe.horizon / fe.step` books at a time, each with its share of the capital. That caller trades less at each date than the turnover states.
 
 # Mathematical definition
 
@@ -467,7 +683,7 @@ The book of a gap date stays in `w`, because [`forecast_portfolio_weights`](@ref
  1. Build the weights of every evaluation date with [`forecast_portfolio_weights`](@ref) under `fe.ties`, giving `w`.
  2. For each date, contract its weights with its target over the assets that carry both a finite forecast and a finite target, giving `ret`. A date with fewer than `fe.min_count` such assets gets a `NaN` instead.
  3. Take the turnover of `w` with [`calc_turnover`](@ref), and write a `NaN` into every date whose return is a `NaN`, so the two series read the same dates.
- 4. Drop the gaps of `ret` and summarise the remainder with [`performance_summary`](@ref) at `ppy = fe.ppy`, under `constant`.
+ 4. Summarise `ret` with [`forecast_book_summary`](@ref), which drops its gaps, under `constant`.
  5. Read the hit rate of `ret` with [`forecast_hit_rate`](@ref), and the mean of the finite entries of the turnover.
 
 # Arguments
@@ -488,7 +704,7 @@ The book of a gap date stays in `w`, because [`forecast_portfolio_weights`](@ref
       + `w::MatNum`: Portfolio weights, `evaluation dates × assets`. A date below `fe.min_count` keeps its book, and a date with no scorable asset carries the book of the date before it.
       + `ret::VecNum`: Portfolio target return, one entry per evaluation date, `NaN` below `fe.min_count`.
       + `turnover::VecNum`: Turnover, one entry per evaluation date, `NaN` at the first and wherever `ret` is.
-      + `summary::PerformanceSummaryResult`: The summary of `ret` with its gaps dropped.
+      + `summary::PerformanceSummaryResult`: The summary of `ret` with its gaps dropped. Its `ppy` is the number of windows in a year, `fe.ppy / fe.horizon`.
       + `hit_rate::Real`: The fraction of the finite entries of `ret` that are positive.
       + `mean_turnover::Real`: The mean of the finite entries of `turnover`.
 
@@ -496,6 +712,7 @@ The book of a gap date stays in `w`, because [`forecast_portfolio_weights`](@ref
 
   - [`ForecastPortfolioResult`](@ref)
   - [`forecast_portfolio_weights`](@ref)
+  - [`forecast_book_summary`](@ref)
   - [`forecast_quantile_spread`](@ref)
   - [`forecast_evaluation`](@ref)
   - [`ForecastEvaluationResult`](@ref)
@@ -508,7 +725,6 @@ function forecast_portfolio(fe::ForecastEvaluationResult; kind::Symbol = :rank,
     y::AbstractMatrix{<:Real} = fe.y
     dates::AbstractVector{<:Integer} = fe.dates
     min_count::Integer = fe.min_count
-    ppy::Real = fe.ppy
     ties::Symbol = fe.ties
     w = forecast_portfolio_weights(alpha, y, dates, kind, ties)
     Tf = eltype(w)
@@ -529,8 +745,7 @@ function forecast_portfolio(fe::ForecastEvaluationResult; kind::Symbol = :rank,
     turnover[.!isfinite.(ret)] .= Tf(NaN)
     ftn = turnover[isfinite.(turnover)]
     return ForecastPortfolioResult(w, ret, turnover,
-                                   performance_summary(ret[isfinite.(ret)]; ppy = ppy,
-                                                       constant = constant),
+                                   forecast_book_summary(ret, fe; constant = constant),
                                    forecast_hit_rate(ret),
                                    isempty(ftn) ? Tf(NaN) : sum(ftn) / length(ftn))
 end
@@ -673,7 +888,7 @@ Score the top-minus-bottom spread of a Return Forecast, one column per quantile.
 
  1. For each evaluation date, mark its cross-section with [`forecast_cross_section!`](@ref) and take the forecasts and the targets of its assets as `av` and `yv`. A date with fewer than `fe.min_count` of them stays `NaN`.
  2. For each quantile, take the spread of that cross-section with [`forecast_tail_spread`](@ref), giving a column of `spread`.
- 3. Summarise each column with [`forecast_series_summary`](@ref) at `fe.ppy`, under `constant`.
+ 3. Summarise each column with [`forecast_series_summary`](@ref) at `fe.ppy` and `fe.horizon`, under `constant`.
 
 # Arguments
 
@@ -715,6 +930,7 @@ function forecast_quantile_spread(fe::ForecastEvaluationResult; quantiles = (0.1
     dates::AbstractVector{<:Integer} = fe.dates
     min_count::Integer = fe.min_count
     ppy::Real = fe.ppy
+    horizon::Integer = fe.horizon
     Tf = promote_type(eltype(alpha), eltype(y))
     N = size(alpha, 2)
     Q = length(quantiles)
@@ -731,8 +947,8 @@ function forecast_quantile_spread(fe::ForecastEvaluationResult; quantiles = (0.1
             end
         end
     end
-    summaries = [forecast_series_summary(view(spread, :, j), ppy; constant = constant)
-                 for j in 1:Q]
+    summaries = [forecast_series_summary(view(spread, :, j), ppy, horizon;
+                                         constant = constant) for j in 1:Q]
     return ForecastQuantileSpreadResult(spread, [s.ann_mean for s in summaries],
                                         [s.ann_vol for s in summaries],
                                         [s.ann_ir for s in summaries],
