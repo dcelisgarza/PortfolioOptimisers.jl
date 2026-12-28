@@ -2962,14 +2962,18 @@ end
             end
         end
         # The search of a shrunk fit reads centred data, which do not show the size of the values.
-        # A fixed centre at the shared value, and a target that mixes the assets, keep the size.
-        shared = [0.0002, 0, 0, 0]
-        tgt = 1e-4 .* (fill(0.3, 4, 4) + 0.7I)
-        for seed in (4, 5, 7), centre in (nothing, shared), tg in (DiagonalTarget(), tgt)
+        # Two assets have a run on the same days, and the second target mixes these two alone, so
+        # two columns of the search hold the rounding of both.
+        tgt = 1e-4 .* [1 0.3 0 0; 0.3 1 0 0; 0 0 1 0; 0 0 0 1]
+        shared = [0.0002, -0.0003, 0, 0]
+        for seed in (4, 5, 7), centre in (nothing, shared, zeros(4)),
+            tg in (DiagonalTarget(), tgt)
+
             X0 = 0.01 .* randn(StableRNG(seed), 60, 4)
-            X0[1:36, 1] .= 0.0002
+            X0[1:36, 1:2] .= transpose(shared[1:2])
             X = copy(X0)
             X[1:36, 1] .*= 1 .- eps() .* repeat(0:1, 18)
+            X[1:36, 2] .*= 1 .- eps() .* repeat([0, 0, 1], 12)
             me = isnothing(centre) ? nothing : CustomValueExpectedReturns(; val = centre)
             ce = MinimumCovarianceDeterminant(; me, alpha = 0.9,
                                               shr = MinimumCovarianceDeterminantShrinkage(;

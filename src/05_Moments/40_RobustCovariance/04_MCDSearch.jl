@@ -561,7 +561,7 @@ A value that is further than `eps^(-1/4)` scales from the median of its column, 
 
   - `X`: The data matrix, `observations × assets`.
   - `centre`: A fixed centre, or `nothing` for the median of each column.
-  - `origin`: The size of the centre that an earlier step subtracted from each column, in the units of `X`. The rounding of the values has that size, and `X` does not show it.
+  - `origin`: The size of the values of each column before an earlier step centred them, in the units of `X`. The rounding of the values has that size, and `X` does not show it.
 
 # Validation
 
@@ -1391,6 +1391,8 @@ end
     mcd_starts(alg::AbstractMinimumCovarianceDeterminantAlgorithm,
                smp::MinimumCovarianceDeterminantSample, h::Integer, fixed::Bool) -> Vector{Vector{Int}}
     mcd_starts(alg::DetMCD, smp::MinimumCovarianceDeterminantSample, h::Integer, fixed::Bool) -> Vector{Vector{Int}}
+    mcd_starts(alg::DetMCD, smp::MinimumCovarianceDeterminantSample, h::Integer, fixed::Bool,
+               intensity) -> Vector{Vector{Int}}
     mcd_starts(alg::DetMCD, Z::MatNum, h::Integer, fixed::Bool, intensity::Nothing) -> Vector{Vector{Int}}
     mcd_starts(alg::DetMCD, Z::MatNum, h::Integer, fixed::Bool,
                intensity::Union{Number, AbstractSubsetShrinkageIntensity},
@@ -1401,7 +1403,7 @@ Returns the start subsets of the search `alg`.
 
 The [`DetMCD`](@ref) method returns six starts, one for each set of directions of [`detmcd_directions`](@ref), through [`detmcd_initset`](@ref). With a shrinkage it standardises the data again with [`mcd_standardise`](@ref), because the coordinates that turn the target into the identity matrix can change the scale of a column, and the six estimates read standardised data. The [`FastMCD`](@ref) method resolves the generator from `alg.rng` and `alg.seed` with [`resolve_rng`](@ref), and draws `alg.n_starts` starts with [`fastmcd_random_start`](@ref).
 
-A search calls the methods of `smp`. The default one gives `smp.Z` and `smp.intensity` to the method of `alg`. The one of [`DetMCD`](@ref) also gives `origin` with a shrinkage. The data of the search are centred, and a column whose values were one value can hold their rounding error. The size of the values, ``\\lvert \\boldsymbol{c} \\rvert^\\intercal \\lvert \\mathbf{A}^{-1} \\rvert`` for the centre `smp.loc` and the matrix `smp.scl`, tells that rounding from a scale.
+A search calls the methods of `smp`. The default one gives `smp.Z` and `smp.intensity` to the method of `alg`. The one of [`DetMCD`](@ref) also gives `origin` with a shrinkage. The data of the search are centred, and a column whose values were one value can hold their rounding error. The size of the values, ``\\lvert \\boldsymbol{m} \\rvert^\\intercal \\lvert \\mathbf{A}^{-1} \\rvert`` for the median ``\\boldsymbol{m}`` of each asset and the matrix `smp.scl`, tells that rounding from a scale. The median is the shared value when more than half of the values are equal, also about a fixed centre at another place.
 
 # Arguments
 
@@ -1436,12 +1438,16 @@ function mcd_starts(alg::AbstractMinimumCovarianceDeterminantAlgorithm,
 end
 function mcd_starts(alg::DetMCD, smp::MinimumCovarianceDeterminantSample, h::Integer,
                     fixed::Bool)
-    return if isnothing(smp.intensity)
-        mcd_starts(alg, smp.Z, h, fixed, nothing)
-    else
-        origin = vec(transpose(abs.(smp.loc)) * abs.(inv(smp.scl)))
-        mcd_starts(alg, smp.Z, h, fixed, smp.intensity, origin)
-    end
+    return mcd_starts(alg, smp, h, fixed, smp.intensity)
+end
+function mcd_starts(alg::DetMCD, smp::MinimumCovarianceDeterminantSample, h::Integer,
+                    fixed::Bool, ::Nothing)
+    return mcd_starts(alg, smp.Z, h, fixed, nothing)
+end
+function mcd_starts(alg::DetMCD, smp::MinimumCovarianceDeterminantSample, h::Integer,
+                    fixed::Bool, intensity::Union{Number, AbstractSubsetShrinkageIntensity})
+    origin = vec(abs.(Statistics.median(smp.X; dims = 1)) * abs.(inv(smp.scl)))
+    return mcd_starts(alg, smp.Z, h, fixed, intensity, origin)
 end
 function mcd_starts(::DetMCD, Z::MatNum, h::Integer, fixed::Bool, ::Nothing)
     return [detmcd_initset(Z, P, h, fixed) for P in detmcd_directions(Z)]
