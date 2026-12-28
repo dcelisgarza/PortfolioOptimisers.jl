@@ -4147,6 +4147,38 @@ end
                                                                                             half_life = 21)))
         @test !PO.same_configuration(PanelFieldTarget(; fields = a),
                                      PanelFieldTarget(; fields = "adj_volume"))
+        # A covariance estimator is an estimator of StatsBase, and it compares by value too.
+        ce(w) = PortfolioOptimisersCovariance(; ce = Covariance(; w = aweights(w)))
+        @test !isequal(ce([1.0, 2.0]), ce([1.0, 2.0]))
+        @test PO.same_configuration(ce([1.0, 2.0]), ce([1.0, 2.0]))
+        @test !PO.same_configuration(ce([1.0, 2.0]), ce([1.0, 3.0]))
+        @test !PO.same_configuration(ce([1.0, 2.0]), Covariance())
+        # Weights of two types give two corrected covariances over the same entries.
+        kinds = (aweights, fweights, pweights, weights)
+        for (i, f) in enumerate(kinds), (j, g) in enumerate(kinds)
+            v = [1, 2, 3]
+            @test PO.same_configuration(f(v), g(copy(v))) == (i == j)
+            @test PO.same_configuration(Covariance(; w = f(v)),
+                                        Covariance(; w = g(copy(v)))) == (i == j)
+        end
+        @test !PO.same_configuration(aweights([1.0, 2.0]), aweights([1.0, 2.0, 3.0]))
+        # Two evaluations of one question go into one summary.
+        function weighted(w)
+            target = PanelFieldTarget(;
+                                      fields = ExpWeightedVolatility(;
+                                                                     ce = Covariance(;
+                                                                                     w = w)))
+            return forecast_evaluation(IC_ALPHA, PO.forward_mean_returns(IC_ALPHA, 1, 1);
+                                       target = target)
+        end
+        fe = weighted(aweights([1.0, 2.0]))
+        s = forecast_evaluation_summary([fe, weighted(aweights([1.0, 2.0]))];
+                                        mt = OverlapMeanTest())
+        @test s.spearman_mean_ic[1] == s.spearman_mean_ic[2]
+        @test_throws PO.ConflictingArgumentError forecast_evaluation_summary([fe,
+                                                                              weighted(pweights([1.0,
+                                                                                                 2.0]))];
+                                                                             mt = OverlapMeanTest())
         @test PO.same_configuration((1, [NaN, 2.0]), (1, [NaN, 2.0]))
         @test !PO.same_configuration([1.0, 2.0], [1.0, 2.0, 3.0])
     end

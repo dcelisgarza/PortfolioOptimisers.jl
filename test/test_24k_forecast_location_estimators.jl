@@ -56,6 +56,18 @@ function StatsBase.fit(ce::CountedRobust, X::FL.MatNum; dims::Int = 1, mean = no
                                      d2 = ones(n), w = ones(n), outlier = falses(n),
                                      intensity = nothing)
 end
+# A counted robust estimator that holds weights, as the estimators of the library do. A weighted
+# window gives it its own cut of the weights.
+struct WeightedRobust{W} <: FL.AbstractRobustCovarianceEstimator
+    ce::CountedRobust{Nothing}
+    w::W
+end
+function FL.factory(ce::WeightedRobust, w::StatsBase.AbstractWeights, args...; kwargs...)
+    return WeightedRobust(ce.ce, w)
+end
+function StatsBase.fit(ce::WeightedRobust, X::FL.MatNum; kwargs...)
+    return StatsBase.fit(ce.ce, X; kwargs...)
+end
 # A robust estimator of a user whose fit gives a view and a wrapped matrix, which `copy` changes.
 struct ViewRobust <: FL.AbstractRobustCovarianceEstimator end
 function StatsBase.fit(::ViewRobust, X::FL.MatNum; dims::Int = 1, kwargs...)
@@ -172,6 +184,14 @@ const FL_DRIFT = 1e-3
 drifting() = CountedRobust(; drift = FL_DRIFT)
 
 @testset "An evaluation fits a robust estimator once per step (#3187)" begin
+    # A weighted window cuts the weights one time for each verb, and the fit is one.
+    ce = drifting()
+    w = eweights(1:FL_T, 0.01; scale = true)
+    win = WindowedCovariance(; ce = WeightedRobust(ce, nothing), w = w, window = 50)
+    res = covariance_forecast_evaluation(win, FL_RD, FL_CV; store_forecasts = true)
+    @test ce.fits[] == 1
+    @test only(res.location) ≈ column_medians(FL_TRAIN[151:200, :]) .+ FL_DRIFT
+    @test only(res.sigma) ≈ scatter_about(FL_TRAIN[151:200, :], only(res.location))
     ce = CountedRobust()
     res = covariance_forecast_evaluation(ce, FL_RD, FL_CV)
     @test ce.fits[] == 1
@@ -336,6 +356,15 @@ end
     cov(TylerCovariance(; w = w), X; kw...)
     cov(TylerCovariance(; w = deepcopy(w)), X; kw...)
     @test length(kw.robust_fits.fits) == 1
+    # A weighted window gives each verb its own copy of the weights, and the fit is one.
+    win = WindowedCovariance(; ce = TylerCovariance(), w = w, window = 50)
+    kw = FL.robust_fit_keywords(win)
+    sigma = cov(win, X; kw...)
+    mu = FL.forecast_location(win, X; kw...)
+    @test length(kw.robust_fits.fits) == 1
+    fit = StatsBase.fit(TylerCovariance(; w = eweights(1:50, 0.01; scale = true)),
+                        X[151:200, :])
+    @test sigma ≈ fit.sigma && mu ≈ fit.mu
     # The read from the record has the type of the fit, and so has the fit that writes it.
     rec = FL.RobustFitRecord()
     for _ in 1:2

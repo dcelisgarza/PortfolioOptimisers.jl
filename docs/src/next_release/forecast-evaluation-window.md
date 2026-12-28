@@ -25,3 +25,9 @@ The annualised return, the hit rate, the turnover, the information coefficients 
 The same figures move in [`forecast_quantile_spread`](@ref), [`forecast_evaluation_summary`](@ref), [`forecast_holding_period`](@ref) and [`forecast_decay`](@ref), and in the figures that draw them. In a table of holding periods, each row reads its own window. Before, the Sharpe ratio grew with the depth of the row, also for a book whose returns are independent.
 
 [`plot_forecast_cumulative_returns`](@ref) and [`plot_forecast_quantile_returns`](@ref) draw the returns of the windows. Before, they added one observation for each window, so a path at `step = horizon` was too low by the factor `h`.
+
+## Two evaluations with equal targets
+
+`forecast_evaluation_summary` refused two evaluations whose forward targets are equal but hold two copies of a covariance estimator with observation weights. It named `target` as the difference. It now compares the estimators by value, and it gives the summary.
+
+Two targets whose weights have different types stay two questions. An example is `AnalyticWeights` and `FrequencyWeights` with the same entries.
