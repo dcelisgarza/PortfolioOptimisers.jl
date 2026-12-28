@@ -3956,3 +3956,30 @@ The factor returns can have a gap too. The factor prior can state no moments for
 **The factor co-moments of a [`HighOrderFactorPriorEstimator`](@ref) read no keyword of the assets.** `iv` and `ivpa` describe the assets. Before, a mean of `ske` or `kte` that reads an [`ImpliedVolatility`](@ref) took them for the factors when the sizes agreed. Now such a fit raises an `IsNothingError`, also when you gave the implied volatilities of the factors.
 
 **A value-level verb names a gap in the scenarios of a prior result.** A prior result that you build by hand can still hold a `NaN` at an asset with a finite mean and variance. Before, `expected_risk(r, w, pr)` read it, and gave `NaN` or a finite wrong number. Now the verb sets the gap to zero, as it does for a [`ReturnsResult`](@ref). It names the asset in a warning when the weights hold it, and it raises an `ArgumentError` under `strict = true`. The verbs are [`expected_risk`](@ref), [`risk_contribution`](@ref), [`risk_gradient`](@ref), [`factor_risk_contribution`](@ref), [`expected_return`](@ref), [`expected_ratio`](@ref), [`expected_risk_ret_ratio`](@ref), [`expected_sric`](@ref) and [`expected_risk_ret_sric`](@ref), and the plots that read a prior result. [`plot_efficient_frontier`](@ref) takes `strict` with a vector of results and a [`ReturnsResult`](@ref) too.
+
+## From v0.78.2 to v0.79.0
+
+### [A mean is a row or a column](@id migration-next-mean-shape)
+
+`mean(me, X; dims)` now returns the shape of `Statistics.mean(X; dims)` for each expected returns estimator of the library: `1 × N` at `dims = 1`, and `N × 1` at `dims = 2`. `mean(me)`, which reads a folded estimator with no data, returns the `1 × N` row of `mean(me, X)`.
+
+Before, these calls returned a vector of length `N`:
+
+- `mean(EquilibriumExpectedReturns(), X; dims)`
+- `mean(ExpWeightedExpectedReturns(), X; dims)`, with and without a `pnl` argument
+- `mean(VarianceExpectedReturns(; ce), X; dims)` and `mean(StandardDeviationExpectedReturns(; ce), X; dims)`, when `ce` is an [`ExpWeightedVariance`](@ref), a [`RegimeAdjustedExpWeightedVariance`](@ref), or a [`WindowedVariance`](@ref) around one of them
+- `mean(ExcessExpectedReturns(; me), X; dims)` and `mean(WindowedExpectedReturns(; me), X; dims)` around one of these estimators
+- `mean(me)` and `mean(me, state)` of a folded [`ExpWeightedExpectedReturns`](@ref) or [`SimpleExpectedReturns`](@ref), and `mean(me)` of a folded [`WindowedExpectedReturns`](@ref) with a [`SeedWindow`](@ref) around one of them
+
+**These calls change.** Code that reads the mean as a vector takes `vec` of it:
+
+```julia
+me = EquilibriumExpectedReturns()
+mu = vec(mean(me, X))
+```
+
+Before, `mean(me, X)` alone gave the vector.
+
+**An expression of your own can give another shape with no error.** `mean(me, X) .+ v`, with a vector `v` of length `N`, was a vector and is now an `N × N` matrix. `X .- mean(me, X)` threw, or gave a wrong matrix with as many observations as assets, and now subtracts the mean of each asset. An index such as `mean(me, X)[3]` gives the same number as before.
+
+No number moves. The priors, the moment estimators, the uncertainty sets and the portfolio rules read the mean of each asset as before. An expected returns estimator of your own that returns a vector still works in them.
