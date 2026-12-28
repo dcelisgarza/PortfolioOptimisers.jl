@@ -109,6 +109,8 @@ The constructor of [`ConstraintBlock`](@ref) checks each slot on its own: the va
 
   - If `tr` or `r` holds a [`DataBenchmarkTracking`](@ref): `pe` must not state `x_src = ExcessSource()`, see [`assert_data_benchmark_prior`](@ref).
 
+  - No field of `pe`, `cbe`, `r` or `ret` holds a [`SeedWindow`](@ref) at any depth, see [`assert_refit_windows`](@ref). An `ArgumentError` that names the field is thrown otherwise. The set fits its prior and its readers again over the rows at each step.
+
 ## View parameters
 
 `ProgrammeAllocationSet` defines its own [`port_opt_view`](@ref) method rather than deriving one from field tags.
@@ -273,6 +275,7 @@ ProgrammeAllocationSet
         end
         assert_data_benchmark_prior(cbe.tr, pe, :tr, :ProgrammeAllocationSet)
         assert_data_benchmark_prior(r, pe, :r, :ProgrammeAllocationSet)
+        assert_refit_windows((; pe, cbe, r, ret), "a `ProgrammeAllocationSet`")
         return new{typeof(pe), typeof(slv), typeof(cbe), typeof(r), typeof(ret), typeof(sc),
                    typeof(so), typeof(strict)}(pe, slv, cbe, r, ret, sc, so, strict)
     end

@@ -38,14 +38,15 @@ end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Refuses an [`Online`](@ref) wrapper and a [`FoldOnStep`](@ref) in the forecaster slot of a rule.
+Refuses a wrapper or a rule that the forecaster slot of a rule cannot keep: an [`Online`](@ref), a [`FoldOnStep`](@ref) or a [`SeedWindow`](@ref).
 
-The rows buffer of the head already holds the rows that the forecaster reads. A second buffer would hold them twice. The head folds the returns alone, and a prior can read more of the returns data. The head thus fits a prior again over its rows.
+The rows buffer of the head already holds the rows that the forecaster reads. A second buffer would hold them twice. The head folds the returns alone, and a prior can read more of the returns data. The head thus fits a prior again over its rows. A new fit has no first fit to remember, so it cannot keep the window of a seed window. A forecaster that folds keeps it, because each fit of the head folds the forecaster from its first row.
 
 # Validation
 
   - `me` is not an [`Online`](@ref), and holds none at any depth. An `ArgumentError` is thrown otherwise, and it names the path to the wrapper.
   - `me` holds no [`FoldOnStep`](@ref) at any depth, see [`fold_rule_path`](@ref). An `ArgumentError` is thrown otherwise, and it names the path to the rule.
+  - If [`supports_partial_fit`](@ref) answers `false` for `me`, it holds no [`SeedWindow`](@ref) at any depth, see [`assert_refit_windows`](@ref). An `ArgumentError` is thrown otherwise, and it names the path to the rule.
 
 # Returns
 
@@ -56,6 +57,7 @@ The rows buffer of the head already holds the rows that the forecaster reads. A 
   - [`ForecastReversion`](@ref)
   - [`ForecastTracking`](@ref)
   - [`Online`](@ref)
+  - [`assert_refit_windows`](@ref)
 """
 function assert_forecaster(me::AbstractExpectedReturnsEstimator)::Nothing
     path = online_wrapper_path(me)
@@ -64,6 +66,9 @@ function assert_forecaster(me::AbstractExpectedReturnsEstimator)::Nothing
     rule = fold_rule_path(me)
     @argcheck(isnothing(rule),
               ArgumentError("the forecaster `$(nameof(typeof(me)))` holds a `FoldOnStep` at `$(rule)`, and an online selection head fits a prior again over the rows that it holds. Set the rule to `RefitOnRead()`."))
+    if !supports_partial_fit(me)
+        assert_refit_windows((; me), "the forecaster slot of an online selection rule")
+    end
     return nothing
 end
 function assert_forecaster(::Online)::Nothing
@@ -454,6 +459,7 @@ Keywords correspond to the struct's fields. The rule needs the larger of the row
 
   - `eps > 0`. A `DomainError` is thrown otherwise.
   - `me` is not an [`Online`](@ref) wrapper, and holds none. An `ArgumentError` is thrown otherwise, and it names the wrapper.
+  - If `me` does not fold, no field in its tree holds a [`SeedWindow`](@ref), because the head fits it again at each row. An `ArgumentError` that names the field is thrown otherwise. A forecaster that folds keeps the window of its first fit.
 
 # Examples
 
@@ -905,6 +911,7 @@ Keywords correspond to the struct's fields. The rule needs the rows that `me` ne
 
   - `eps > 0`. A `DomainError` is thrown otherwise.
   - `me` is not an [`Online`](@ref) wrapper, and holds none. An `ArgumentError` is thrown otherwise, and it names the wrapper.
+  - If `me` does not fold, no field in its tree holds a [`SeedWindow`](@ref), because the head fits it again at each row. An `ArgumentError` that names the field is thrown otherwise. A forecaster that folds keeps the window of its first fit.
 
 # Examples
 
@@ -1172,6 +1179,7 @@ Keywords correspond to the struct's fields, and the defaults `eta = 1000` and `q
   - `eta > 0`. A `DomainError` is thrown otherwise.
   - `q > 0`. A `DomainError` is thrown otherwise.
   - `me` is not an [`Online`](@ref) wrapper, and holds none. An `ArgumentError` is thrown otherwise, and it names the wrapper.
+  - If `me` does not fold, no field in its tree holds a [`SeedWindow`](@ref), because the head fits it again at each row. An `ArgumentError` that names the field is thrown otherwise. A forecaster that folds keeps the window of its first fit.
 
 # Examples
 
@@ -1385,6 +1393,7 @@ Keywords correspond to the struct's fields. The rule needs the rows that `me` ne
   - `eta > 0`. A `DomainError` is thrown otherwise.
   - `gamma >= 0`. A `DomainError` is thrown otherwise.
   - `me` is not an [`Online`](@ref) wrapper, and holds none. An `ArgumentError` is thrown otherwise, and it names the wrapper.
+  - If `me` does not fold, no field in its tree holds a [`SeedWindow`](@ref), because the head fits it again at each row. An `ArgumentError` that names the field is thrown otherwise. A forecaster that folds keeps the window of its first fit.
 
 # Examples
 
@@ -1553,6 +1562,7 @@ Keywords correspond to the struct's fields. The defaults of `zeta` and of the pa
 
   - `zeta > 0`. A `DomainError` is thrown otherwise.
   - `me` is not an [`Online`](@ref) wrapper, and holds none. An `ArgumentError` is thrown otherwise, and it names the wrapper.
+  - If `me` does not fold, no field in its tree holds a [`SeedWindow`](@ref), because the head fits it again at each row. An `ArgumentError` that names the field is thrown otherwise. A forecaster that folds keeps the window of its first fit.
   - At the update, `x̂ > 0` in every asset that the forecaster prices, so the log is defined. A `DomainError` is thrown otherwise.
 
 # Examples
