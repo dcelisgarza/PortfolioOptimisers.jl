@@ -161,8 +161,8 @@ Keywords correspond to the struct's fields. All arguments are validated for type
 ## Validation
 
   - `pes` must be a non-empty vector of prior estimators.
-  - If `w` is not `nothing`, `!isempty(w)`, `length(w) == length(pes)`, `all(x -> 0 <= x <= 1, w)`, and `sum(w) <= 1`.
-  - The last is an inequality on purpose. When `sum(w) < 1`, [`prior`](@ref) gives the remaining weight to a uniform prior over the observations. That prior is one more opinion. It takes a column of `pw`, and the pool penalises and pools it with the other opinions.
+  - If `w` is not `nothing`, `!isempty(w)`, `length(w) == length(pes)`, `all(x -> 0 <= x <= 1, w)`, and `sum(w) <= 1` up to the rounding of the sum, [`budget_rounding`](@ref).
+  - The last is an inequality on purpose. When `sum(w)` is below one by more than that rounding, [`prior`](@ref) gives the remaining weight to a uniform prior over the observations. That prior is one more opinion. It takes a column of `pw`, and the pool penalises and pools it with the other opinions.
   - If `p` is not `nothing`, `p > 0` and `isfinite(p)`. The bound is strict, so `p = 0` raises an error. Set `p = nothing` for no penalty.
   - `x_src` is `nothing`, `DataSource()` or `ExcessSource()`, see [`assert_returns_source`](@ref).
   - The `x_src` of `pes`, `pe1`, `pe2` is `nothing`, because the prior picks the returns that it reads, see [`assert_inner_reader`](@ref).
@@ -322,9 +322,10 @@ This prior has no exact incremental recursion, so it takes the online step by **
                       DimensionMismatch("length(w) ($(length(w))) must match length(pes) ($(length(pes)))"))
             @argcheck(all(x -> zero(x) <= x <= one(x), w),
                       DomainError(w, "every entry of w must be in [0, 1]"))
-            @argcheck(sum(w) <= one(eltype(w)),
-                      DomainError(sum(w),
-                                  "`OpinionPoolingPrior.w` sums to $(sum(w)), and the weights of the pooled priors leave the remainder to the uniform prior, so they sum to at most one. State weights with `sum(w) <= 1`."))
+            s = sum(w)
+            @argcheck(s <= one(s) + budget_rounding(typeof(s), length(w)),
+                      DomainError(s,
+                                  "`OpinionPoolingPrior.w` sums to $s, and the weights of the pooled priors leave the remainder to the uniform prior, so they sum to at most one. State weights with `sum(w) <= 1`."))
         end
         return new{typeof(pes), typeof(pe1), typeof(pe2), typeof(p), typeof(w), typeof(alg),
                    typeof(ex), typeof(cache), typeof(x_src)}(pes, pe1, pe2, p, w, alg, ex,
@@ -673,7 +674,7 @@ Pools the opinions of an [`OpinionPoolingPrior`](@ref) into the consensus weight
 # Algorithm
 
  1. Read the opinion probabilities `ow`, from `pe.w` when it is set and from a uniform `range` over `length(pe.pes)` when it is `nothing`.
- 2. Compute the remainder `rw = 1 - sum(ow)`. When `rw` is more than `eps`, append it to `ow`, and fill a last column of `pw` with `1/T`, the uniform prior over the observations.
+ 2. Compute the remainder `rw = 1 - sum(ow)`. When `rw` is more than the rounding of the sum, [`budget_rounding`](@ref), append it to `ow`. Then fill a last column of `pw` with `1/T`, the uniform prior over the observations.
  3. Fit every estimator of `pe.pes` with the executor `pe.ex`. Check that each one answered on the observation axis of the pool, and write its weights into a column of `pw`.
  4. Penalise `ow` through [`robust_probabilities`](@ref), which returns `ow` as it is when `pe.p` is `nothing`.
  5. Pool the columns of `pw` under `pe.alg` through [`compute_pooling`](@ref) into the consensus weights `w`.
@@ -710,7 +711,7 @@ function opinion_pooling_weights(pe::OpinionPoolingPrior, X::MatNum, F::Option{<
     M = length(pe.pes)
     ow = isnothing(pe.w) ? range(inv(M), inv(M); length = M) : pe.w
     rw = one(eltype(ow)) - sum(ow)
-    if rw > eps(typeof(rw))
+    if rw > budget_rounding(typeof(rw), length(ow))
         pw = Matrix{eltype(X)}(undef, T, M + 1)
         # `ow` may alias the struct's `pe.w`; build a new vector instead of `push!`ing
         # into it so repeated `prior` calls do not grow the stored weights (and so the

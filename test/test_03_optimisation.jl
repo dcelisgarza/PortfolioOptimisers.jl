@@ -553,6 +553,20 @@ end
         # Where the loop reaches the bounds, the entropic projection is its exact limit.
         wbr = WeightBounds(; lb = 0.0, ub = 0.5)
         @test opt(EntropicWeightFinaliser(), wbr, [0.9, 0.09, 0.01]) ≈ [0.5, 0.45, 0.05]
+        # Six caps of `1 / 6` reach the budget up to rounding, so the projection is defined and
+        # the zero weight stays zero (#3140). The order of the weights makes their sum larger
+        # than the sum of the caps.
+        w6 = [0.1, 0.1, 0.1, 0.1, 0.1, 0.5, 0.0]
+        @test sum(w6) > sum(fill(1 / 6, 6))
+        w6 = opt(EntropicWeightFinaliser(), WeightBounds(; lb = 0.0, ub = 1 / 6), w6)
+        @test w6 ≈ [fill(1 / 6, 6); 0]
+        @test iszero(w6[7])
+        # Caps in `Float32` carry the rounding of `Float32`.
+        c32 = Float32(1 / 41)
+        w41 = opt(EntropicWeightFinaliser(), WeightBounds(; lb = 0.0f0, ub = c32),
+                  [fill(0.9 / 40, 40); 0.1; 0.0])
+        @test w41 ≈ [fill(c32, 41); 0]
+        @test iszero(w41[42])
         @test opt(EntropicWeightFinaliser(), wb, copy(w0)) ≈
               opt(IterativeWeightFinaliser(), wb, copy(w0))
         wq = [0.35, 0.3, 0.2, 0.1, 0.05]

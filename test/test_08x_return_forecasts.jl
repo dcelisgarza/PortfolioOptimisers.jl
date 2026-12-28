@@ -479,6 +479,30 @@ end
         @test r0.hist[1, 1] ≈ -b[1, 1]
     end
 
+    @testset "The rounding of the weights refuses no cell (#3140)" begin
+        function forecast(wv, mc; gap = 0)
+            K = length(wv)
+            fields = map(1:K) do k
+                v = fill(Float64(k), 2, 2)
+                k == gap && (v[1, 1] = NaN)
+                return "d$k" => v
+            end
+            dsk = DescriptorScores(;
+                                   descriptors = [Passthrough(; field = "d$k") for k in 1:K],
+                                   outlier = nothing, scoring = nothing)
+            rfe = FixedWeightedReturnForecast(; scores = dsk, scale = 1.0, weights = wv,
+                                              min_coverage = mc)
+            return return_forecast(rfe, forecast_hand_panel(fields), csfm).hist
+        end
+        @test forecast(ones(6), 1.0) ≈ fill(3.5, 2, 2)
+        @test forecast([1, -1, 1, -1, 1, -1], 1.0) ≈ fill(-0.5, 2, 2)
+        h = forecast([0.1, 0.2, 0.7], 0.8; gap = 2)
+        @test h[1, 1] ≈ 2.75
+        @test h[2, 1] ≈ 2.6
+        h = forecast([1e-6, 1 - 1e-6], 1.0; gap = 1)
+        @test isnan(h[1, 1]) && h[2, 1] ≈ 2 - 1e-6
+    end
+
     @testset "One Descriptor takes no second scoring pass" begin
         ds1 = DescriptorScores(; descriptors = [Passthrough(; field = "a")],
                                outlier = nothing,

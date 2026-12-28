@@ -259,7 +259,7 @@ Projects `w` in relative entropy onto the weights that lie in the bounds `wb` an
 
  1. Read the budget `s` as `sum(w)`.
  2. Spread the bounds over the assets as `lb` and `ub`. An absent lower bound is zero, which changes no clip of a non-negative weight. An absent upper bound is the infinity of the element type of `w`, which [`absent_weight_bound`](@ref) reads.
- 3. When the entropic projection is not defined, return the projection from [`euclidean_weight_projection`](@ref). The projection is not defined when a weight or a lower bound is negative, or when `s` is not positive. It is also not defined when `s` is at most `sum(lb)`, or above the sum of `ub` over the positive weights and `lb` over the zero weights. At `s = sum(lb)`, the only feasible vector is `lb`, and the Euclidean projection returns it.
+ 3. When the entropic projection is not defined, return the projection from [`euclidean_weight_projection`](@ref). The projection is not defined when a weight or a lower bound is negative, or when `s` is not positive. It is also not defined when `s` is at most `sum(lb)`, or above the sum of `ub` over the positive weights and `lb` over the zero weights by more than the rounding of that sum, [`budget_rounding`](@ref). At `s = sum(lb)`, the only feasible vector is `lb`, and the Euclidean projection returns it.
  4. Collect the kinks `lb ./ w` and `ub ./ w`. At a kink, one weight reaches one of its bounds. Between two neighbouring kinks, the sum of `clamp.(t .* w, lb, ub)` is linear in the scale `t` and does not decrease.
  5. Find the scale `t` at which that sum equals `s`, with [`breakpoint_root`](@ref) over the negated kinks. [`breakpoint_root`](@ref) needs a sum that does not increase, so it searches in `-t`.
  6. Return `clamp.(t .* w, lb, ub)`.
@@ -285,10 +285,13 @@ function entropic_weight_projection(w::VecNum, wb::WeightBounds)
     T = eltype(w)
     lb = isnothing(wb.lb) ? zero(w) : zero(w) .+ wb.lb
     ub = isnothing(wb.ub) ? zero(w) .+ absent_weight_bound(typemax, T) : zero(w) .+ wb.ub
+    # A zero weight stays at its lower bound, so the positive weights must reach `s` at their caps.
+    c = sum(i -> ifelse(iszero(w[i]), lb[i], ub[i]), eachindex(w, lb, ub))
+    tol = budget_rounding(length(w), s, c, something(wb.lb, s), something(wb.ub, s))
     if !(s > zero(s) &&
          all(x -> x >= zero(x), w) &&
          all(x -> x >= zero(x), lb) &&
-         sum(lb) < s <= sum(i -> ifelse(iszero(w[i]), lb[i], ub[i]), eachindex(w, lb, ub)))
+         sum(lb) < s <= c + tol * s)
         return euclidean_weight_projection(w, wb)
     end
     # `Σ clip(t w, lb, ub)` is piecewise linear and non-decreasing in the scale `t`, with its

@@ -1208,7 +1208,7 @@ function project(proj::AbstractProjectionGeometry, set::AbstractAllocationSet,
     # The unmasked entry records the hold of the projection on the viewed set, so a held
     # answer here records nothing more.
     wn = project(projr, setr, qr, w[imsk], nothing, step)
-    return if isapprox(sum(wn), one(eltype(wn)))
+    return if meets_budget(wn, setr)
         expand_investable_weights(imsk, wn)
     else
         copy(w)
