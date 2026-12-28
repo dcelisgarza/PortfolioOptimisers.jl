@@ -483,7 +483,8 @@ end
     @test isapprox(number_effective_trials(CentredGalweyTrials(), R), 34.02; atol = 0.005)
 
     # The variance form of the source and the form on the squared entries agree.
-    C = PortfolioOptimisers.trial_correlation(R)
+    L, _ = PortfolioOptimisers.trial_null_loadings(R)
+    C = PortfolioOptimisers.trial_correlation(L)
     @test isapprox(C, cor(R); atol = 1e-12)
     @test isapprox(number_effective_trials(NyholtTrials(), R),
                    1 + (M - 1) * (1 - var(eigvals(Symmetric(C))) / M); rtol = 1e-8)
@@ -526,6 +527,88 @@ end
         @test number_effective_trials(CentredGalweyTrials(), X) >= 1
         @test isapprox(deflated_sharpe_ratio(X[:, 1], X; ntrials = CentredGalweyTrials()),
                        probabilistic_sharpe_ratio(X[:, 1]))
+    end
+end
+
+# The returns of the prices that the returns `r` give. Each one is a ratio less one, so its
+# round-off has the size of the ratio and not of the return.
+function returns_from_prices(r)
+    p = cumprod(vcat(100 * one(eltype(r)), 1 .+ r))
+    return p[2:end] ./ p[1:(end - 1)] .- 1
+end
+
+@testset "number_effective_trials: equal trials whose returns come from prices" begin
+    ests(n) = (MeanCorrelationTrials(), NyholtTrials(), LiJiTrials(), GalweyTrials(),
+               CentredGalweyTrials(), MatchedMaximumTrials(; n_sim = n, seed = 1))
+    matched = last(ests(50))
+    for (F, s) in ((Float64, 1e-3), (Float32, 1e-3), (Float32, 1e-4)), n in (36, 60, 250),
+        g in 1:20
+
+        r = F.(s .* randn(StableRNG(g), n))
+        # One strategy, the same strategy after a fee, and the same strategy at two leverages.
+        R = hcat(returns_from_prices(r), returns_from_prices(r .- F(1e-4)),
+                 returns_from_prices(2 .* r), returns_from_prices(r ./ 2))
+        for est in ests(50), X in (R[:, 1:2], R)
+            @test isapprox(number_effective_trials(est, X), 1; atol = 100 * sqrt(eps(F)))
+        end
+        @test number_effective_trials(matched, R) === one(F)
+        # The best of them meets a benchmark of zero.
+        @test isapprox(deflated_sharpe_ratio(R[:, 1], R; ntrials = matched),
+                       probabilistic_sharpe_ratio(R[:, 1]))
+        # A trial with gaps is the same one when the other trials have the same gaps.
+        X = R[:, 1:2]
+        X[1:7:end, :] .= F(NaN)
+        @test number_effective_trials(matched, X) === one(F)
+        X[2, 2] = F(NaN)
+        @test isapprox(number_effective_trials(matched, X), 2.4835167; atol = 1e-3)
+    end
+
+    # The excess of an index fund, in `Float32`. The round-off moves the correlation of the
+    # trials by more than the noise of the eigenvalues, at the jumps of these two counts.
+    for g in 1:20
+        r = Float32.(6.3e-6 .* randn(StableRNG(g), 60))
+        R = hcat(returns_from_prices(r), returns_from_prices(2 .* r),
+                 returns_from_prices(r .- 1.0f-5), returns_from_prices(3 .* r))
+        for est in (LiJiTrials(), CentredGalweyTrials())
+            @test number_effective_trials(est, R) === 1.0f0
+        end
+    end
+
+    r = 0.001 .* randn(StableRNG(1), 60)
+    a = returns_from_prices(r)
+    e = [isodd(t) ? 1.0 : -1.0 for t in 1:60]
+    # A real difference of `1e-14` in each return, above the `2e-15` that the round-off can hide.
+    b = returns_from_prices(r .- 1e-4) .+ 1e-14 .* e
+    @test isapprox(number_effective_trials(matched, [a b]), 2.4835167; atol = 1e-6)
+    @test number_effective_trials(matched, [a b];
+                                  constant = ConstantBelowDistance(1e-13)) === 1.0
+    # A rule that finds no series constant leaves the limit of the draws, which the
+    # round-off of a price ratio exceeds.
+    b = returns_from_prices(r .- 1e-4)
+    none = ConstantBelowDistance(-1.0)
+    @test isapprox(number_effective_trials(matched, [a b]; constant = none), 2.4835167;
+                   atol = 1e-3)
+    @test number_effective_trials(matched, [a a]; constant = none) === 1.0
+    # A trial whose spread is near its round-off does not make the others equal, in any order.
+    # One return above the limit of the rule keeps it, where both of the others are high.
+    c = returns_from_prices(0.001 .* randn(StableRNG(2), 60))
+    d = fill(1e-4, 60)
+    d[argmax(min.(a, c))] += 3.25 * eps()
+    @test number_effective_trials(AllTrials(), [a c d]) == 3
+    for X in ([a c d], [d a c], [c d a])
+        @test number_effective_trials(matched, X) > 2
+        @test number_effective_trials(CentredGalweyTrials(), X) > 1.5
+    end
+    # Opposite trials, and two groups with a sample correlation of zero, at the jumps of the
+    # count of Li and Ji.
+    h = 0.001 .* repeat([1 1; 1 -1; -1 1; -1 -1], 15)
+    X = hcat(returns_from_prices(h[:, 1]), returns_from_prices(h[:, 1] .- 1e-4),
+             returns_from_prices(h[:, 2]), returns_from_prices(2 .* h[:, 2]))
+    @test isapprox(number_effective_trials(LiJiTrials(), X), 2; atol = 1e-10)
+    for g in 1:200
+        r = Float32.(0.001 .* randn(StableRNG(g), 1000))
+        X = [returns_from_prices(r) returns_from_prices(-r)]
+        @test isapprox(number_effective_trials(LiJiTrials(), X), 1; atol = 1e-3)
     end
 end
 
@@ -580,9 +663,12 @@ end
     X[1:2:end, 3] .= NaN   # a gap in every second observation
     X[:, 4] .= 0.03        # a constant trial
     X[3:end, 5] .= NaN     # two observations
-    L = PortfolioOptimisers.trial_null_loadings(X)
+    L, v = PortfolioOptimisers.trial_null_loadings(X)
     @test size(L) == (200, 3)
     @test !any(isnan, L)
+    # The divisor of each column is the count of its returns times their standard deviation.
+    @test isapprox(v,
+                   [200 * std(X[:, 1]), 50 * std(X[151:200, 2]), 100 * std(X[2:2:200, 3])])
     @test all(iszero, L[1:150, 2])
     # The variance of a null Sharpe ratio is `(T - 1) / T^2`, so the short trial is wide.
     @test isapprox(vec(sum(abs2, L; dims = 1)), [199 / 200^2, 49 / 50^2, 99 / 100^2])
@@ -593,7 +679,7 @@ end
     @test isapprox(sum(L[:, 1] .* L[:, 2]),
                    sum(d1 .* d2) / (200 * std(X[:, 1]) * 50 * std(X[j, 2])))
     # Pairwise correlations can be indefinite. This matrix cannot.
-    @test minimum(eigvals(Symmetric(PortfolioOptimisers.trial_correlation(X)))) > -1e-12
+    @test minimum(eigvals(Symmetric(PortfolioOptimisers.trial_correlation(L)))) > -1e-12
     # The columns that count are those that have a Sharpe ratio.
     @test number_effective_trials(AllTrials(), X) == 3
     for est in (MeanCorrelationTrials(), NyholtTrials(), LiJiTrials(), GalweyTrials(),
@@ -695,7 +781,7 @@ end
     for (r, n) in ((PriceRatioRoundOff(), 6), (count, 5))
         srs = [PO.sharpe_ratio_moments(g, 0; constant = r)[2] for g in eachcol(G)]
         @test Base.count(!isnan, srs) == n
-        @test size(PO.trial_null_loadings(G; constant = r), 2) == n
+        @test size(first(PO.trial_null_loadings(G; constant = r)), 2) == n
     end
     @test_throws PO.IsEmptyError number_effective_trials(AllTrials(), hcat(cash, cash))
 end

@@ -95,15 +95,16 @@ Where:
   - $(math_dict[:Phi_normal])
   - ``e``: Euler's number.
 
-The law of ``\\boldsymbol{z}`` is symmetric about zero, and ``\\mathbb{E}[\\max_{i} z_{i}] = \\mathbb{E}[\\max_{i} z_{i} - \\min_{i} z_{i}] / 2``. The count inverts the approximation ``b`` and not the exact expected maximum of normal numbers. The error of the approximation then cancels in the benchmark. For a small ``M`` the approximation is low, and the count can be above ``M``. Two trials whose correlation is below one always give ``2.48``.
+The law of ``\\boldsymbol{z}`` is symmetric about zero, and ``\\mathbb{E}[\\max_{i} z_{i}] = \\mathbb{E}[\\max_{i} z_{i} - \\min_{i} z_{i}] / 2``. The count inverts the approximation ``b`` and not the exact expected maximum of normal numbers. The error of the approximation then cancels in the benchmark. For a small ``M`` the approximation is low, and the count can be above ``M``. Two trials whose correlation is below one by more than round-off always give ``2.48``.
 
 # Algorithm
 
  1. Compute the matrix of the trials with [`trial_null_loadings`](@ref) under the rule `constant` of the call. When it holds one trial, the count is one.
- 2. When the matrix has more rows than columns, replace it with the triangular factor of its QR factorisation. The draws keep their law, and each one costs less.
- 3. Take `n_sim` draws with [`null_maximum_and_dispersion`](@ref), to get `a`, the expected maximum, and `s`, the expected dispersion.
- 4. When `a` is not above the rounding error of the draws, every trial has the same draws, and the count is one. This is the case for equal trials, and for trials whose returns differ by a constant or by a positive factor.
- 5. Find the count whose expected maximum is `a / s` with [`matched_trials`](@ref).
+ 2. When [`trials_are_equal`](@ref) finds one series up to a constant, a positive factor and round-off, the count is one. The rule `constant` gives the round-off. Equal trials are one case. One strategy before and after a constant fee is another, and one strategy at two leverages is the third. The returns can come from prices.
+ 3. When the matrix has more rows than columns, replace it with the triangular factor of its QR factorisation. The draws keep their law, and each one costs less.
+ 4. Take `n_sim` draws with [`null_maximum_and_dispersion`](@ref), to get `a`, the expected maximum, and `s`, the expected dispersion.
+ 5. When `a` is not above the rounding error of the draws, every trial has the same draws, and the count is one.
+ 6. Find the count whose expected maximum is `a / s` with [`matched_trials`](@ref).
 
 # Fields
 
@@ -297,6 +298,8 @@ Counts one trial for each eigenvalue of one or more, and adds the fraction of ev
 
 The count of [liji2005](@cite) is exact for groups of equal trials that are independent of each other. It is not continuous. An eigenvalue just below two counts almost two, and an eigenvalue of two counts one. The source adjusts a test of many genetic markers, and not a maximum of Sharpe ratios.
 
+An eigenvalue within the rounding error of an integer counts as the integer. Trials that [`trials_are_equal`](@ref) finds equal count as one, also when their returns come from prices. The rounding of a price ratio moves other eigenvalues by about ``\\epsilon`` over the volatility of a period, and the error does not hold it. Groups with a sample correlation of exactly zero can then be on either side of a jump.
+
 !!! warning
 
     The dispersion across the trials already holds a common correlation. With that dispersion, this count corrects for the common correlation two times, and the benchmark of [`deflated_sharpe_ratio`](@ref) is too low. Use [`MatchedMaximumTrials`](@ref) there.
@@ -422,7 +425,7 @@ Where:
   - $(math_dict[:C_trials])
   - ``\\boldsymbol{1}``: Vector of ones, ``M \\times 1``.
 
-One eigenvalue of ``\\mathbf{G}`` is zero, and the count is at most ``M - 1``. Two trials always give one, and the benchmark of [`deflated_sharpe_ratio`](@ref) is then zero. Equal trials give ``\\mathbf{G} = \\mathbf{0}``, and their count is one.
+One eigenvalue of ``\\mathbf{G}`` is zero, and the count is at most ``M - 1``. Two trials always give one, and the benchmark of [`deflated_sharpe_ratio`](@ref) is then zero. Equal trials give ``\\mathbf{G} = \\mathbf{0}``, and their count is one. [`trials_are_equal`](@ref) finds them, also when their returns come from prices.
 
 # Constructors
 
@@ -447,9 +450,9 @@ julia> round(number_effective_trials(CentredGalweyTrials(), R); digits = 4)
 struct CentredGalweyTrials <: AbstractEffectiveTrialsEstimator end
 """
     trial_null_loadings(R::MatNum;
-                        constant::AbstractConstantSeriesRule = PriceRatioRoundOff()) -> MatNum
+                        constant::AbstractConstantSeriesRule = PriceRatioRoundOff()) -> Tuple
 
-Return the matrix that maps one standard normal number for each observation to the Sharpe ratios of trials with no skill.
+Return the matrix that maps one standard normal number for each observation to the Sharpe ratios of trials with no skill. The function also returns the divisor of each column.
 
 Column ``i`` holds ``(r_{ti} - \\bar{r}_{i}) / (T_{i} s_{i})``, the terms of the first equation of [`MatchedMaximumTrials`](@ref). The product of the transpose of the matrix with itself is the covariance matrix of the Sharpe ratios of such trials. A trial with fewer observations has a wider Sharpe ratio, and two trials share the observations that both of them have. The covariance matrix is never indefinite, with gaps too.
 
@@ -473,10 +476,12 @@ Column ``i`` holds ``(r_{ti} - \\bar{r}_{i}) / (T_{i} s_{i})``, the terms of the
 # Returns
 
   - `L::MatNum`: The matrix, observations × trials, with one column for each trial that has a Sharpe ratio.
+  - `v::VecNum`: The divisor ``T_{i} s_{i}`` of each column.
 
 # Related
 
   - [`MatchedMaximumTrials`](@ref)
+  - [`trials_are_equal`](@ref)
   - [`trial_correlation`](@ref)
   - [`sharpe_ratio_moments`](@ref)
   - [`sample_mean_std`](@ref)
@@ -485,6 +490,7 @@ function trial_null_loadings(R::MatNum;
                              constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
     @argcheck(!any(isinf, R), IsNonFiniteError("R must not hold an infinite entry"))
     L = zeros(typeof(sqrt(one(eltype(R)))), size(R))
+    v = similar(L, size(L, 2))
     k = firstindex(L, 2) - 1
     for r in eachcol(R)
         x = any(isnan, r) ? filter(!isnan, r) : r
@@ -495,16 +501,69 @@ function trial_null_loadings(R::MatNum;
         m, s = sample_mean_std(x, one(eltype(R)); constant = constant)
         if s > zero(s)
             k += 1
-            view(L, :, k) .= ifelse.(isnan.(r), zero(s), (r .- m) ./ (T * s))
+            v[k] = T * s
+            view(L, :, k) .= ifelse.(isnan.(r), zero(s), (r .- m) ./ v[k])
         end
     end
     @argcheck(k > 0,
               IsEmptyError("R must hold at least one trial with a Sharpe ratio, a column with three entries that are not NaN and a spread above their round-off"))
-    return view(L, :, 1:k)
+    return view(L, :, 1:k), view(v, 1:k)
 end
 """
-    trial_correlation(R::MatNum;
-                      constant::AbstractConstantSeriesRule = PriceRatioRoundOff()) -> MatNum
+    trials_are_equal(L::MatNum, v::VecNum, constant::AbstractConstantSeriesRule) -> Bool
+
+Return whether every trial of a search has the same returns, up to a constant, a positive factor and round-off.
+
+Such trials have the same Sharpe ratio in every draw with no skill. A constant fee and a leverage are the two usual cases.
+
+# Mathematical definition
+
+The function reads the difference of each trial and the reference trial ``k``, and asks the rule whether that difference is a constant series:
+
+```math
+\\begin{align}
+d_{i} &= v_{i} \\max_{t} \\left|\\ell_{ti} - \\ell_{tk}\\right|\\,, \\quad c_{i} = 1 + \\dfrac{v_{i}}{v_{k}}\\,, \\quad k = \\arg\\max_{j} v_{j}\\,.
+\\end{align}
+```
+
+Where:
+
+  - ``\\ell_{ti}``: Entry of `L`, the centred return of trial ``i`` at observation ``t`` over ``v_{i}``.
+  - ``v_{i}``: Entry of `v`, the count of the returns of trial ``i`` times their standard deviation.
+  - ``d_{i}``: Largest deviation of the difference from its mean, in units of a return of trial ``i``.
+  - ``c_{i}``: Size of the terms of the difference. It is one for the price ratio of trial ``i``, and ``v_{i} / v_{k}`` for the one of the reference trial after its factor.
+
+A return from prices has a round-off of the size of the price ratio, which is near one. In a column of `L` it has the size ``\\epsilon / v_{i}``. The reference trial has the largest ``v``, so its column has the least round-off. A trial with a small volatility is thus never the reference for the others, and ``c_{i}`` is at most two.
+
+Under [`PriceRatioRoundOff`](@ref) the bound is at most about ``6 \\epsilon`` for each return. The round-off of the two price ratios can take back up to ``3 \\epsilon`` of a real difference. The function thus hides a real difference of at most about ``9 \\epsilon`` in a return, which is ``2 \\times 10^{-15}`` in `Float64` and ``1.1 \\times 10^{-6}`` in `Float32`. A larger difference in one return is enough for the answer `false`. Another rule gives its own bound.
+
+# Arguments
+
+  - `L`: Matrix of [`trial_null_loadings`](@ref), observations × trials.
+  - `v`: Its scales, one for each trial.
+  - $(arg_dict[:constant_series])
+
+# Returns
+
+  - `flag::Bool`: `true` when no trial differs from the reference trial by more than round-off.
+
+# Related
+
+  - [`MatchedMaximumTrials`](@ref)
+  - [`LiJiTrials`](@ref)
+  - [`CentredGalweyTrials`](@ref)
+  - [`trial_null_loadings`](@ref)
+  - [`is_round_off_spread`](@ref)
+"""
+function trials_are_equal(L::MatNum, v::VecNum, constant::AbstractConstantSeriesRule)
+    k = argmax(v)
+    return all(axes(L, 2)) do i
+        d = v[i] * maximum(t -> abs(L[t, i] - L[t, k]), axes(L, 1))
+        return is_round_off_spread(constant, d, d, one(d) + v[i] / v[k], size(L, 1))
+    end
+end
+"""
+    trial_correlation(L::MatNum) -> MatNum
 
 Return the correlation matrix of the Sharpe ratios of the trials of a search.
 
@@ -512,12 +571,7 @@ With no gap it is the sample correlation matrix of the returns. With gaps, a pai
 
 # Arguments
 
-  - $(arg_dict[:R_trials])
-  - $(arg_dict[:constant_series])
-
-# Validation
-
-  - The checks of [`trial_null_loadings`](@ref).
+  - `L`: Matrix of [`trial_null_loadings`](@ref), observations × trials.
 
 # Returns
 
@@ -530,18 +584,16 @@ With no gap it is the sample correlation matrix of the returns. With gaps, a pai
   - [`MeanCorrelationTrials`](@ref)
   - [`NyholtTrials`](@ref)
 """
-function trial_correlation(R::MatNum;
-                           constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
-    L = trial_null_loadings(R; constant = constant)
+function trial_correlation(L::MatNum)
     C = L' * L
     return StatsBase.cov2cor!(C, sqrt.(LinearAlgebra.diag(C)))
 end
 """
-    trial_spectrum(C::MatNum) -> Tuple
+    trial_spectrum(C::MatNum) -> VecNum
 
-Return the eigenvalues of a correlation matrix of trials, with rounding noise set to zero, and the size of that noise.
+Return the eigenvalues of a correlation matrix of trials, with rounding noise set to zero.
 
-The noise is the count of the eigenvalues times the machine epsilon of their type times the largest eigenvalue. The count of [`LiJiTrials`](@ref) is not continuous, and noise of either sign about zero moves it by one. The square roots of [`GalweyTrials`](@ref) make such noise larger. The noise of a narrow type, such as `Float32`, can hide a real eigenvalue of many trials. Compute in `Float64` then.
+The noise is the count of the eigenvalues times the machine epsilon of their type times the largest eigenvalue. The count of [`LiJiTrials`](@ref) is not continuous, and noise below zero moves it by one. The square roots of [`GalweyTrials`](@ref) make such noise larger. The noise of a narrow type, such as `Float32`, can hide a real eigenvalue of many trials. Compute in `Float64` then.
 
 # Arguments
 
@@ -549,7 +601,7 @@ The noise is the count of the eigenvalues times the machine epsilon of their typ
 
 # Returns
 
-  - `(l, tol)`: The eigenvalues in ascending order, and the size of the noise.
+  - `l::VecNum`: The eigenvalues in ascending order.
 
 # Related
 
@@ -561,7 +613,7 @@ The noise is the count of the eigenvalues times the machine epsilon of their typ
 function trial_spectrum(C::MatNum)
     l = LinearAlgebra.eigvals!(LinearAlgebra.Symmetric(C))
     tol = length(l) * eps(eltype(l)) * last(l)
-    return map(x -> x > tol ? x : zero(x), l), tol
+    return map(x -> x > tol ? x : zero(x), l)
 end
 """
     null_maximum_and_dispersion(F::MatNum, n_sim::Integer, rng::Random.AbstractRNG) -> Tuple
@@ -721,11 +773,11 @@ function number_effective_trials(n::Number, ::MatNum; kwargs...)
 end
 function number_effective_trials(::AllTrials, R::MatNum;
                                  constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
-    return size(trial_null_loadings(R; constant = constant), 2)
+    return size(first(trial_null_loadings(R; constant = constant)), 2)
 end
 function number_effective_trials(::MeanCorrelationTrials, R::MatNum;
                                  constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
-    C = trial_correlation(R; constant = constant)
+    C = trial_correlation(first(trial_null_loadings(R; constant = constant)))
     M = size(C, 1)
     # `rho + (1 - rho) M`, with the mean `rho` of the entries off the unit diagonal. The sum of
     # the entries is not negative, so the count needs no check at `rho = -1 / (M - 1)`.
@@ -733,7 +785,7 @@ function number_effective_trials(::MeanCorrelationTrials, R::MatNum;
 end
 function number_effective_trials(::NyholtTrials, R::MatNum;
                                  constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
-    C = trial_correlation(R; constant = constant)
+    C = trial_correlation(first(trial_null_loadings(R; constant = constant)))
     M = size(C, 1)
     # The sum of the squared entries is the sum of the squared eigenvalues, so the variance
     # of the eigenvalues needs no eigendecomposition.
@@ -741,22 +793,32 @@ function number_effective_trials(::NyholtTrials, R::MatNum;
 end
 function number_effective_trials(::LiJiTrials, R::MatNum;
                                  constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
-    l, tol = trial_spectrum(trial_correlation(R; constant = constant))
+    L, v = trial_null_loadings(R; constant = constant)
+    if trials_are_equal(L, v, constant)
+        return one(eltype(L))
+    end
+    l = trial_spectrum(trial_correlation(L))
+    # The count jumps at each integer, so an eigenvalue within the noise of one is it. The
+    # noise holds the one of the products of `L`, which grows with the observations.
+    tol = maximum(size(L)) * eps(eltype(l)) * last(l)
     return sum(l) do x
-        # The count jumps at each integer, so an eigenvalue within the noise of one is it.
         y = round(x)
-        v = abs(x - y) <= tol ? y : x
-        return (v >= one(v)) + v - floor(v)
+        z = abs(x - y) <= tol ? y : x
+        return (z >= one(z)) + z - floor(z)
     end
 end
 function number_effective_trials(::GalweyTrials, R::MatNum;
                                  constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
-    l, _ = trial_spectrum(trial_correlation(R; constant = constant))
-    return galwey_count(l)
+    L = first(trial_null_loadings(R; constant = constant))
+    return galwey_count(trial_spectrum(trial_correlation(L)))
 end
 function number_effective_trials(::CentredGalweyTrials, R::MatNum;
                                  constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
-    C = trial_correlation(R; constant = constant)
+    L, v = trial_null_loadings(R; constant = constant)
+    if trials_are_equal(L, v, constant)
+        return one(eltype(L))
+    end
+    C = trial_correlation(L)
     M = size(C, 1)
     mu = mean(C; dims = 1)
     C .= C .- mu .- mu' .+ mean(mu)
@@ -764,15 +826,14 @@ function number_effective_trials(::CentredGalweyTrials, R::MatNum;
     if LinearAlgebra.tr(C) <= M^2 * eps(eltype(C))
         return one(eltype(C))
     end
-    l, _ = trial_spectrum(C)
-    return galwey_count(l)
+    return galwey_count(trial_spectrum(C))
 end
 function number_effective_trials(est::MatchedMaximumTrials, R::MatNum;
                                  constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
-    L = trial_null_loadings(R; constant = constant)
+    L, v = trial_null_loadings(R; constant = constant)
     T, M = size(L)
     u = one(eltype(L))
-    if isone(M)
+    if isone(M) || trials_are_equal(L, v, constant)
         return u
     end
     # The factor gives the draws the same covariance with one normal number for each trial.
