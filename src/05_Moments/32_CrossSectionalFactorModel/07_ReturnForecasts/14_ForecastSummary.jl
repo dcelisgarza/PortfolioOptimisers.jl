@@ -77,11 +77,10 @@ function same_configuration(a::Union{AbstractEstimator, AbstractAlgorithm,
                             b::Union{AbstractEstimator, AbstractAlgorithm,
                                      StatsBase.CovarianceEstimator})::Bool
     A, B = typeof(a), typeof(b)
-    if Base.typename(A) !== Base.typename(B) || (iszero(nfields(a)) && A !== B)
-        return false
-    end
     # A parameter that is a type follows the type of a field, and the fields decide there.
-    if !all(isa(p, Type) || p === q for (p, q) in zip(A.parameters, B.parameters))
+    if Base.typename(A) !== Base.typename(B) ||
+       (iszero(nfields(a)) && A !== B) ||
+       !all(isa(p, Type) || p === q for (p, q) in zip(A.parameters, B.parameters))
         return false
     end
     for i in 1:nfields(a)
