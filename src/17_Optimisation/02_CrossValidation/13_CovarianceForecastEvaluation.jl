@@ -701,7 +701,7 @@ function forecast_location(ce, ::Nothing; kwargs...)
 end
 function forecast_location(ce, state::AbstractPartialFitState = partial_fit_cache(ce);
                            kwargs...)
-    return throw(ArgumentError("`$(typeof(ce).name.name)` carries a `$(typeof(state).name.name)`, and `forecast_location` has no method that reads a location out of it. Add `forecast_location(ce::$(typeof(ce).name.name))`, or wrap the estimator in `Online` so its state is a sample buffer whose column mean is the location."))
+    return throw(ArgumentError("`$(typeof(ce).name.name)` carries a `$(typeof(state).name.name)`, and `forecast_location` has no method that reads a location out of it. Add `forecast_location(ce::$(typeof(ce).name.name))`, or wrap the estimator in `Online`, whose state is a buffer of rows that `forecast_location(ce, X)` reads."))
 end
 """
     finite_column_mean(X::MatNum)

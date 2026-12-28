@@ -1057,6 +1057,9 @@ end
         e = @test_throws ArgumentError po.forecast_location(unread)
         @test occursin("`UnreadStateCovariance` carries a `ForecasterState`", e.value.msg)
         @test occursin("forecast_location(ce::UnreadStateCovariance)", e.value.msg)
+        # An estimator with its own location method reads the rows of the buffer through it.
+        @test occursin("a buffer of rows that `forecast_location(ce, X)` reads",
+                       e.value.msg)
         # A correlation estimator that has no processing and holds no state of its own reads
         # the location of the stepped estimator it holds. No evaluation steps one, because the
         # loop refuses a bare correlation estimator without a buffer, so this is a direct call.
