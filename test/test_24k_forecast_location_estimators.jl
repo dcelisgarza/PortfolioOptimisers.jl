@@ -34,20 +34,30 @@ struct UserCovariance <: FL.AbstractCovarianceEstimator end
 function Statistics.cov(::UserCovariance, X::FL.MatNum; dims::Int = 1, kwargs...)
     return cov(X; dims = dims)
 end
-# A robust estimator of a user, which counts its fits. Its location is the column medians.
-struct CountedRobust <: FL.AbstractRobustCovarianceEstimator
+# A robust estimator of a user, which counts its fits. Its location is the column medians, plus
+# `drift` for each fit that it made, and its scatter is about that location. So with a drift each
+# fit gives another answer, as an unseeded random search does, and the matrix and the location of
+# two fits do not agree.
+struct CountedRobust{C} <: FL.AbstractRobustCovarianceEstimator
     fits::Base.RefValue{Int}
+    drift::Float64
+    cache::C
+end
+function CountedRobust(; fits = Ref(0), drift = 0.0, cache = nothing)
+    return CountedRobust(fits, drift, cache)
 end
 function StatsBase.fit(ce::CountedRobust, X::FL.MatNum; dims::Int = 1, mean = nothing,
                        kwargs...)
     ce.fits[] += 1
     X = isone(dims) ? X : permutedims(X)
     n = size(X, 1)
-    mu = vec(median(X; dims = 1))
+    mu = vec(median(X; dims = 1)) .+ ce.drift * ce.fits[]
     return FL.RobustCovarianceResult(; mu = mu, sigma = (X .- mu')' * (X .- mu') ./ n,
                                      d2 = ones(n), w = ones(n), outlier = falses(n),
                                      intensity = nothing)
 end
+column_medians(X) = vec(median(X; dims = 1))
+scatter_about(X, c) = (X .- c')' * (X .- c') ./ size(X, 1)
 
 @testset "A robust estimator answers the location of its fit (#3187)" begin
     for ce in FL_ROBUST
@@ -108,14 +118,196 @@ end
     @test prior(EmpiricalPrior(; ce = ce), rdt).mu ≈ column_means(FL_TRAIN)
 end
 
+const FL_DRIFT = 1e-3
+drifting() = CountedRobust(; drift = FL_DRIFT)
+
 @testset "An evaluation fits a robust estimator once per step (#3187)" begin
-    ce = CountedRobust(Ref(0))
+    ce = CountedRobust()
     res = covariance_forecast_evaluation(ce, FL_RD, FL_CV)
     @test ce.fits[] == 1
-    mu = vec(median(FL_TRAIN; dims = 1))
-    S = (FL_TRAIN .- mu')' * (FL_TRAIN .- mu') ./ FL_T
+    mu = column_medians(FL_TRAIN)
+    S = scatter_about(FL_TRAIN, mu)
     ref = FL.covariance_forecast_step(S, FL_TEST, mu, nothing, FL.RealisedCovariance())
     @test only(res.mahalanobis_ratio) ≈ ref.mahalanobis_ratio
+    # Three steps, in the batch arm and from the state of an online estimator.
+    batch_cv, online_cv = IndexWalkForward(160, 20), OnlineIndexWalkForward(160, 20)
+    wrap(ce) = PortfolioOptimisersCovariance(; ce = ce)
+    pe(ce) = EmpiricalPrior(; ce = ce)
+    for f in (identity, wrap, pe)
+        ce = drifting()
+        batch = covariance_forecast_evaluation(f(ce), FL_RD, batch_cv;
+                                               store_forecasts = true)
+        @test ce.fits[] == length(batch.sigma) == 3
+        ce = drifting()
+        online = covariance_forecast_evaluation(FL.Online(f(ce); max_history = 160), FL_RD,
+                                                online_cv; store_forecasts = true)
+        @test ce.fits[] == 3
+        for (k, res) in Iterators.product(1:3, (batch, online))
+            rows = FL_X[(20k - 19):(20k + 140), :]
+            c = column_medians(rows) .+ k * FL_DRIFT
+            @test res.location[k] ≈ c
+            @test res.sigma[k] ≈ scatter_about(rows, c)
+        end
+    end
+end
+
+@testset "A wrapper takes the matrix and the location of one robust fit (#3187)" begin
+    X = FL_TRAIN
+    c = column_medians(X) .+ FL_DRIFT
+    iv = fill(0.2, size(X)) .+ 0.01 .* rand(StableRNG(31871), size(X)...)
+    wrappers = (identity, ce -> PortfolioOptimisersCovariance(; ce = ce),
+                ce -> FL.CorrelationCovariance(; ce = ce),
+                ce -> GeneralCovariance(; ce = ce),
+                ce -> GeodesicShrinkageCovariance(; ce = ce),
+                ce -> GraphicalLassoCovariance(; ce = ce),
+                ce -> WindowedCovariance(; ce = ce),
+                ce -> BlockDiagonalCovariance(; ce = ce), ce -> GerberCovariance(; ve = ce),
+                ce -> KendallCovariance(; ve = ce))
+    for wrap in wrappers
+        # A wrapper can fit the estimator more than once for its matrix. The location adds none.
+        alone = drifting()
+        ref = cov(wrap(alone), X, nothing)
+        ce = drifting()
+        sigma, mu = FL.covariance_and_location(wrap(ce), X, nothing)
+        @test 1 <= ce.fits[] <= alone.fits[]
+        @test mu ≈ c
+        # The first fit gives the matrix too, when it is the one fit of the call.
+        if isone(alone.fits[])
+            @test sigma ≈ ref
+        end
+        # The transposed sample.
+        ce = drifting()
+        st, mt = FL.covariance_and_location(wrap(ce), permutedims(X), nothing; dims = 2)
+        @test st ≈ sigma && mt ≈ c
+        # The read of a buffer.
+        ce = drifting()
+        on = partial_fit!(FL.Online(wrap(ce); max_history = FL_T), X)
+        so, mo = FL.covariance_and_location(on)
+        @test 1 <= ce.fits[] <= alone.fits[]
+        @test so ≈ sigma && mo ≈ c
+    end
+    # The matrix of a wrapper that forwards is about the location that comes with it.
+    for wrap in wrappers[[1, 2, 4, 7]]
+        sigma, mu = FL.covariance_and_location(wrap(drifting()), X, nothing)
+        @test sigma ≈ scatter_about(X, mu)
+    end
+    # A window cuts the sample and the weights, and the two reads cut them alike.
+    ce = drifting()
+    sigma, mu = FL.covariance_and_location(WindowedCovariance(; ce = ce, window = 50), X,
+                                           nothing)
+    @test ce.fits[] == 1
+    @test mu ≈ column_medians(X[151:200, :]) .+ FL_DRIFT
+    @test sigma ≈ scatter_about(X[151:200, :], mu)
+    # The implied volatilities scale the correlation of the robust fit.
+    ce = drifting()
+    sigma, mu = FL.covariance_and_location(ImpliedVolatility(; ce = ce, ppy = 252), X,
+                                           nothing; iv = iv)
+    @test ce.fits[] == 1 && mu ≈ c
+    @test FL.cov2cor_nan!(copy(sigma)) ≈ FL.cov2cor_nan!(scatter_about(X, c))
+    # A wrapper that keeps no state reads the buffer of the estimator that it holds.
+    for wrap in (ce -> PortfolioOptimisersCovariance(; ce = ce),
+                 ce -> GeodesicShrinkageCovariance(; ce = ce))
+        ce = drifting()
+        folded = partial_fit!(FL.Online(ce; max_history = FL_T), X)
+        sigma, mu = FL.covariance_and_location(wrap(folded))
+        @test ce.fits[] == 1 && mu ≈ c
+        @test sigma ≈ cov(wrap(drifting()), X, nothing)
+    end
+end
+
+@testset "A prior takes the matrix and the location of one robust fit (#3187)" begin
+    rng = StableRNG(31872)
+    F = 0.01 .* randn(rng, FL_T, 2)
+    X = F * [1.0 0.5 0.2; 0.1 0.8 0.4] .+ 0.002 .* randn(rng, FL_T, FL_N)
+    rd = ReturnsResult(; nx = ["a", "b", "c"], X = X, nf = ["f", "g"], F = F)
+    empirical(ce) = EmpiricalPrior(; ce = ce)
+    factor(ce) = FactorPrior(; pe = empirical(ce))
+    c = column_medians(X) .+ FL_DRIFT
+    cf = column_medians(F) .+ FL_DRIFT
+    for make in (empirical, ce -> HighOrderPriorEstimator(; pe = empirical(ce)))
+        ce = drifting()
+        pr, mu = FL.prior_and_location(make(ce), rd)
+        @test ce.fits[] == 1 && mu ≈ c
+        @test pr.sigma ≈ scatter_about(X, c)
+    end
+    # An investment horizon fits the logarithms of the returns.
+    ce = drifting()
+    pr, mu = FL.prior_and_location(EmpiricalPrior(; ce = ce, horizon = 5), rd)
+    lc = column_medians(log1p.(X)) .+ FL_DRIFT
+    @test ce.fits[] == 1
+    @test mu ≈ expm1.(5 .* lc .+ 2.5 .* diag(scatter_about(log1p.(X), lc)))
+    # A factor prior lifts the location of its factors, `M c_f + b`.
+    for make in (factor, ce -> HighOrderPriorEstimator(; pe = factor(ce)),
+                 ce -> HighOrderFactorPriorEstimator(; pe = factor(ce)))
+        ce = drifting()
+        pr, mu = FL.prior_and_location(make(ce), rd)
+        @test ce.fits[] == 1
+        @test pr.fpr.sigma ≈ scatter_about(F, cf)
+        @test mu ≈ pr.rr.M * cf .+ pr.rr.b
+    end
+    # The state of an online prior: a buffer, and rows that the prior carries.
+    for make in (ce -> FL.Online(empirical(ce); max_history = FL_T), empirical,
+                 ce -> EmpiricalPrior(; ce = PortfolioOptimisersCovariance(; ce = ce)))
+        ce = drifting()
+        pe = partial_fit!(make(ce), X)
+        pr, mu = FL.prior_and_location(pe)
+        @test ce.fits[] == 1 && mu ≈ c
+        @test pr.sigma ≈ scatter_about(X, c)
+    end
+end
+
+@testset "A record of robust fits (#3187)" begin
+    X = FL_TRAIN
+    ce = drifting()
+    kw = FL.robust_fit_keywords(ce)
+    # A prior passes on the record that it got, and passes no keyword when it got none.
+    @test FL.robust_fit_keywords(kw.robust_fits).robust_fits === kw.robust_fits
+    @test FL.robust_fit_keywords(nothing) === (;)
+    sigma = cov(ce, X; kw...)
+    ref = copy(sigma)
+    # A caller can write into the matrix, and the next read gets the fit as it was.
+    sigma .= 0
+    @test cov(ce, X; kw...) == ref
+    @test cor(ce, permutedims(X); dims = 2, kw...) ≈ FL.cov2cor_nan!(copy(ref))
+    @test ce.fits[] == 1
+    # Another sample, another centre and another configuration are other fits.
+    cov(ce, X[2:end, :]; kw...)
+    @test ce.fits[] == 2
+    cov(ce, X; mean = zeros(1, FL_N), kw...)
+    @test ce.fits[] == 3
+    other = CountedRobust(; drift = 2 * FL_DRIFT)
+    cov(other, X; kw...)
+    @test other.fits[] == 1
+    # Two copies of one configuration are the same, also with two copies of its weights.
+    w = eweights(1:FL_T, 0.01; scale = true)
+    kw = FL.robust_fit_keywords(TylerCovariance(; w = w))
+    cov(TylerCovariance(; w = w), X; kw...)
+    cov(TylerCovariance(; w = copy(w)), X; kw...)
+    @test length(kw.robust_fits.fits) == 1
+    # With no record, each call is a fit. An estimator with no robust part gets no keyword.
+    n = ce.fits[]
+    cov(ce, X)
+    FL.forecast_location(ce, X)
+    @test ce.fits[] == n + 2
+    for est in (Covariance(), PortfolioOptimisersCovariance(), GerberCovariance(),
+                GraphicalLassoCovariance(), BlockDiagonalCovariance(), EmpiricalPrior(),
+                FactorPrior(), HighOrderPriorEstimator(), HighOrderFactorPriorEstimator())
+        @test FL.robust_fit_keywords(est) === (;)
+    end
+end
+
+@testset "A prior forecast drops the observations of a Shared Series gap once (#3187)" begin
+    B = 0.002 .* randn(StableRNG(31873), FL_T + 20)
+    B[7] = NaN
+    rd = ReturnsResult(; nx = ["a", "b", "c"], X = FL_X, nb = ["bench"], B = B)
+    keep = setdiff(1:FL_T, 7)
+    E = FL_X[keep, :] .- B[keep]
+    ce = drifting()
+    sigma, c = FL.forecast_moments(EmpiricalPrior(; ce = ce, x_src = ExcessSource()), rd,
+                                   1:FL_T)
+    @test ce.fits[] == 1
+    @test c ≈ column_medians(E) .+ FL_DRIFT
+    @test sigma ≈ scatter_about(E, c)
 end
 
 @testset "A variance estimator answers its own centre (#3187)" begin

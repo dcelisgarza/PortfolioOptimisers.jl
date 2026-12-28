@@ -1314,6 +1314,10 @@ function fitted_centre_estimator(ce::GraphicalLassoCovariance, ddof::Integer)
     inner = fitted_centre_estimator(ce.ce, ddof)
     return typeof(inner) === typeof(ce.ce) ? ce : rebuild_struct(ce, (; ce = inner))
 end
+# `robust_fit_keywords` documents every method.
+function robust_fit_keywords(ce::GraphicalLassoCovariance)
+    return robust_fit_keywords(ce.ce)
+end
 
 export CorrelationScale, FullMatrixPenalty, GraphicalLassoCovariance, OffDiagonalPenalty,
        PenalisedConstantAsset, UnpenalisedConstantAsset, graphical_lasso

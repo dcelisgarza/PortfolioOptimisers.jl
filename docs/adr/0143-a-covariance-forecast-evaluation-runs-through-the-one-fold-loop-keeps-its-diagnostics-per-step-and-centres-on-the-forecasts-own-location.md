@@ -376,9 +376,17 @@ then had a Mahalanobis ratio of 3.2, and it has 0.94 at the location of its fit.
 now answers the `mu` of its fit. The estimators that scale a correlation by the deviations of a
 `ve` answer the location of that `ve`, and each variance estimator answers its own centre.
 
-A robust fit is the whole cost of a robust estimator. So `forecast_moments` reads both moments
-through `covariance_and_location`, which fits a bare robust estimator once. A prior or a wrapper
-over one still fits it twice.
+A robust fit is the whole cost of a robust estimator, and an unseeded random search gives another
+answer at each fit. So the matrix and the location must come from one fit. `forecast_moments` reads
+both through `covariance_and_location`, or through `prior_and_location` for a prior, in the batch arm
+and in the online arm. Each of them makes one `RobustFitRecord` and passes it to the two verbs as the
+keyword `robust_fits`. A wrapper and a prior pass the keyword on, as they pass `iv`, so the record
+reaches the robust estimator at any depth. The first verb writes its fit there, and the second verb
+reads it. An estimator with no robust part gets no keyword.
+
+We rejected a memo in the estimator, because an estimator is configuration and holds no result. We
+rejected a method of `covariance_and_location` for each wrapper, because each of them would repeat
+the steps of the `cov` of that wrapper.
 
 The fallback keeps the sample mean, because an estimator of a user can state no centre and must
 keep working. An error there would find each gap, but it would break each such estimator. The test

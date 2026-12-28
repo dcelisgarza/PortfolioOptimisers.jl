@@ -7,8 +7,9 @@ Description = "The next release of PortfolioOptimisers.jl centres a covariance f
 Read this section if you use [`covariance_forecast_evaluation`](@ref) with one of these estimators, alone, in a wrapper or as the `ce` of an [`EmpiricalPrior`](@ref):
 
 - a robust estimator: [`MinimumCovarianceDeterminant`](@ref), [`TylerCovariance`](@ref), [`SCovariance`](@ref) or [`MMCovariance`](@ref);
-- an estimator that takes its variances from a `ve` field, such as [`GerberCovariance`](@ref) or [`KendallCovariance`](@ref), when that `ve` does not centre on the sample mean;
-- a variance estimator that does not centre on the sample mean, such as [`ExpWeightedVariance`](@ref).
+- an estimator that takes its variances from a `ve` field, such as [`GerberCovariance`](@ref) or [`KendallCovariance`](@ref), when that `ve` does not centre on the sample mean.
+
+An evaluation of a prior also moves when its window has a gap in a vector benchmark or in the factor returns that the prior reads. Its location now reads the rows that the prior kept.
 
 Each other evaluation keeps its values, up to rounding.
 

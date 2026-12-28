@@ -881,12 +881,13 @@ end
 """
     covariance_and_location(ce::AbstractCovarianceEstimator, X::MatNum, pnl::Option{<:AssetPanel};
                             dims::Int = 1, kwargs...) -> Tuple
-    covariance_and_location(ce::AbstractRobustCovarianceEstimator, X::MatNum,
-                            pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...) -> Tuple
+    covariance_and_location(ce::AbstractCovarianceEstimator; kwargs...) -> Tuple
 
 Returns the covariance matrix of a window and the location that it is about.
 
-A robust estimator solves for both in one fit, and that fit is its whole cost. The second method therefore fits it once and reads the two moments off the fit. The two values are those of `cov` and of [`forecast_location`](@ref). An estimator that holds a robust one gets the first method, which fits the robust estimator twice.
+The two values are those of `cov` and of [`forecast_location`](@ref). A robust estimator solves for both in one fit, and that fit is its whole cost. The keywords of [`robust_fit_keywords`](@ref) make the two verbs read one fit, also when a wrapper holds the robust estimator. A random search with no seed therefore gives a matrix and a location of the same fit.
+
+The form with no data reads the state that `ce` holds.
 
 # Arguments
 
@@ -905,13 +906,18 @@ A robust estimator solves for both in one fit, and that fit is its whole cost. T
 
   - [`forecast_location`](@ref)
   - [`forecast_moments`](@ref)
-  - [`coverage_panel_moment`](@ref)
-  - [`AbstractRobustCovarianceEstimator`](@ref)
+  - [`robust_fit_keywords`](@ref)
+  - [`prior_and_location`](@ref)
 """
 function covariance_and_location(ce::AbstractCovarianceEstimator, X::MatNum,
                                  pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)
-    return Statistics.cov(ce, X, pnl; dims = dims, kwargs...),
-           forecast_location(ce, X, pnl; dims = dims, kwargs...)
+    kw = robust_fit_keywords(ce)
+    return Statistics.cov(ce, X, pnl; dims = dims, kw..., kwargs...),
+           forecast_location(ce, X, pnl; dims = dims, kw..., kwargs...)
+end
+function covariance_and_location(ce::AbstractCovarianceEstimator; kwargs...)
+    kw = robust_fit_keywords(ce)
+    return Statistics.cov(ce; kw..., kwargs...), forecast_location(ce; kw..., kwargs...)
 end
 # These estimators scale a correlation by the deviations of `ve`. So the diagonal of their matrix
 # is the variance of `ve`, and it is about the centre of `ve`.

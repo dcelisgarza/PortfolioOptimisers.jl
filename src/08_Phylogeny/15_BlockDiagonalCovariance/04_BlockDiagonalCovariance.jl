@@ -208,6 +208,7 @@ Each verb of a [`BlockDiagonalCovariance`](@ref) calls it with the covariance of
   - $(arg_dict[:dims])
   - `active_mask`: Active mask of the size of `X`, or `nothing`.
   - `groups`: Codes of the Known Groups, or `nothing`.
+  - `robust_fits`: The record of the robust fits of the call, or `nothing`. The method does not read it. A refit of the links reads rows of its own, so it does not write its fit there.
   - `kwargs...`: The other keywords of the call.
 
 # Validation
@@ -229,7 +230,8 @@ Each verb of a [`BlockDiagonalCovariance`](@ref) calls it with the covariance of
 function block_diagonal!(ce::BlockDiagonalCovariance, sigma::MatNum, X::MatNum,
                          pnl::Option{<:AssetPanel}; dims::Int = 1,
                          active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
-                         groups::Option{<:AbstractVecOrMat{<:Integer}} = nothing, kwargs...)
+                         groups::Option{<:AbstractVecOrMat{<:Integer}} = nothing,
+                         robust_fits::Option{<:RobustFitRecord} = nothing, kwargs...)
     Xo = dims_oriented(dims, X)
     amsk = fit_active_mask(active_mask, pnl, size(Xo), dims)
     codes = isa(groups, AbstractMatrix) ? dims_oriented(dims, groups) : groups
@@ -825,6 +827,10 @@ end
 function fitted_centre_estimator(ce::BlockDiagonalCovariance, ddof::Integer)
     inner = fitted_centre_estimator(ce.ce, ddof)
     return typeof(inner) === typeof(ce.ce) ? ce : rebuild_struct(ce, (; ce = inner))
+end
+# `robust_fit_keywords` documents every method.
+function robust_fit_keywords(ce::BlockDiagonalCovariance)
+    return robust_fit_keywords(ce.ce)
 end
 
 export BlockDiagonalCovariance, covariance_blocks
