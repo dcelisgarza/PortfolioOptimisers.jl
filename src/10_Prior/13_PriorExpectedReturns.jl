@@ -721,7 +721,7 @@ The method that Julia selects is the algorithm.
  2. An [`EmpiricalPrior`](@ref): check `ce` with [`assert_member_rules`](@ref). Check `me` in the same way, unless it is a [`PriorExpectedReturns`](@ref) that [`folds_on_step`](@ref). The fold of its prior makes its own check.
  3. A [`HighOrderPriorEstimator`](@ref): check `kte` and `ske` with [`assert_member_rules`](@ref).
  4. A [`HighOrderPriorEstimator`](@ref) over a state: check them only when [`Online`](@ref) seeded the buffer and no step filled it, see [`awaits_first_step`](@ref). A co-moment folds there when [`folds_comoment`](@ref) answers `true`. Also refuse a co-moment that holds a state other than an empty buffer, with [`assert_cold_carry_entry`](@ref), because no observation reached the prior.
- 5. A [`CrossSectionalFactorPrior`](@ref): refuse a [`FoldOnStep`](@ref) in `factors`, `neutralise`, `cre` and `wa` with [`assert_fold_rule_place`](@ref). Check `ve`, `ce` and `rfe` with [`assert_member_rules`](@ref), and `pe` when [`carry_folds`](@ref) answers `false` for it. A `rfe` folds when [`folds_forecast_rows`](@ref) answers `true`.
+ 5. A [`CrossSectionalFactorPrior`](@ref): refuse a [`FoldOnStep`](@ref) in `factors`, `neutralise`, `cre` and `wa` with [`assert_fold_rule_place`](@ref). Check `ve`, `ce` and `rfe` with [`assert_member_rules`](@ref), and `pe` when [`carry_folds`](@ref) answers `false` for it. A `rfe` folds when [`folds_forecast_rows`](@ref) answers `true`, and a `ce` when [`cross_sectional_correlation_folds`](@ref) does.
 
 A [`SeedWindow`](@ref) in `factors`, `neutralise` or `cre` passes. The fit of an observation reads the panel rows of that observation again. The window of a Descriptor and of a cross-sectional regression thus belongs to the observation and not to the stream.
 
@@ -786,8 +786,8 @@ function assert_carry_members(pe::CrossSectionalFactorPrior, ::Nothing)::Nothing
         assert_fold_rule_place(getfield(pe, f), f, name, true)
     end
     assert_member_rules(pe.ve, :ve, name, supports_partial_fit(pe.ve))
-    # At a zero threshold the prior reads no correlation, so nothing fits `ce` again.
-    assert_member_rules(pe.ce, :ce, name, iszero(pe.t) || folds_correlation_rows(pe.ce))
+    # With no `ce` the prior reads no correlation, so nothing fits it again.
+    assert_member_rules(pe.ce, :ce, name, cross_sectional_correlation_folds(pe.ce))
     if !carry_folds(pe.pe)
         assert_member_rules(pe.pe, :pe, name, false)
     end

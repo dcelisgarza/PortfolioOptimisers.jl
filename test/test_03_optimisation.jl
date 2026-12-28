@@ -553,6 +553,20 @@ end
         # Where the loop reaches the bounds, the entropic projection is its exact limit.
         wbr = WeightBounds(; lb = 0.0, ub = 0.5)
         @test opt(EntropicWeightFinaliser(), wbr, [0.9, 0.09, 0.01]) ≈ [0.5, 0.45, 0.05]
+        # Six caps of `1 / 6` reach the budget up to rounding, so the projection is defined and
+        # the zero weight stays zero (#3140). The order of the weights makes their sum larger
+        # than the sum of the caps.
+        w6 = [0.1, 0.1, 0.1, 0.1, 0.1, 0.5, 0.0]
+        @test sum(w6) > sum(fill(1 / 6, 6))
+        w6 = opt(EntropicWeightFinaliser(), WeightBounds(; lb = 0.0, ub = 1 / 6), w6)
+        @test w6 ≈ [fill(1 / 6, 6); 0]
+        @test iszero(w6[7])
+        # Caps in `Float32` carry the rounding of `Float32`.
+        c32 = Float32(1 / 41)
+        w41 = opt(EntropicWeightFinaliser(), WeightBounds(; lb = 0.0f0, ub = c32),
+                  [fill(0.9 / 40, 40); 0.1; 0.0])
+        @test w41 ≈ [fill(c32, 41); 0]
+        @test iszero(w41[42])
         @test opt(EntropicWeightFinaliser(), wb, copy(w0)) ≈
               opt(IterativeWeightFinaliser(), wb, copy(w0))
         wq = [0.35, 0.3, 0.2, 0.1, 0.05]
@@ -565,6 +579,21 @@ end
         # An absent bound is no constraint on its side.
         @test ent([0.7, 0.3], WeightBounds(; lb = nothing, ub = 0.5)) ≈ [0.5, 0.5]
         @test ent([0.9, 0.1], WeightBounds(; lb = 0.2, ub = nothing)) ≈ [0.8, 0.2]
+        # A head resolves an absent lower bound to `-Inf`, and the answer keeps the ratio
+        # 9 : 1. The Euclidean projection gives `[0.5, 0.29, 0.21]` (#3101).
+        for lb in (nothing, -Inf, fill(-Inf, 3), [0.0, -Inf, 0.0]),
+            ub in (0.5, [0.5, Inf, Inf])
+
+            @test opt(EntropicWeightFinaliser(), WeightBounds(; lb = lb, ub = ub),
+                      [0.9, 0.09, 0.01]) ≈ [0.5, 0.45, 0.05]
+        end
+        # A negative upper bound shorts its asset, so the entropic projection is not defined.
+        for lb in (nothing, fill(-Inf, 3))
+            wbs = WeightBounds(; lb = lb, ub = [-0.1, Inf, Inf])
+            @test ent([0.6, 0.3, 0.1], wbs) ==
+                  euc([0.6, 0.3, 0.1], wbs) ≈
+                  [-0.1, 0.65, 0.45]
+        end
         # Outside its domain it is the Euclidean projection: a zero weight that must take
         # mass (the stall of the loop), a negative weight, a negative lower bound, a budget
         # that is not positive, and a budget equal to `Σ lb`.
@@ -2228,31 +2257,32 @@ end
                        getfield(f.cbe, n) === getfield(o.cbe, n),
                   fieldnames(ConstraintBlock))
 
-        lt5 = Threshold(; val = [0.01, 0.02, 0.03, 0.04, 0.05])
-        st5 = Threshold(; val = [0.11, 0.12, 0.13, 0.14, 0.15])
+        lt2 = Threshold(; val = [0.01, 0.02])
+        st2 = Threshold(; val = [0.11, 0.12])
         sm = [1 1 0 0 0; 0 0 1 1 1]
         idx = [2, 4, 5]
         # Distinct objects in the pairs view one by one.
-        v = PO.port_opt_view(JuMPOptimiser(; slv, smtx = sm, sgmtx = sm, slt = lt5,
-                                           sglt = nothing, sst = st5,
-                                           sgst = Threshold(; val = fill(0.2, N)),
+        v = PO.port_opt_view(JuMPOptimiser(; slv, smtx = sm, sgmtx = sm, slt = lt2,
+                                           sglt = nothing, sst = st2,
+                                           sgst = Threshold(; val = fill(0.2, 2)),
                                            tn = Turnover(; w = fill(0.2, N),
                                                          val = collect(0.1:0.1:0.5))), idx,
                              X)
-        @test v.slt.val == [0.02, 0.04, 0.05]
+        # A sub-group threshold has a number for each row of the matrix, and no asset index.
+        @test v.slt === lt2
         @test isnothing(v.sglt)
-        @test v.sst.val == [0.12, 0.14, 0.15]
-        @test v.sgst.val == fill(0.2, 3)
+        @test v.sst === st2
+        @test v.sgst.val == fill(0.2, 2)
         @test v.smtx === v.sgmtx
         @test v.smtx == [1 0 0; 0 1 1]
         @test v.tn.val == [0.2, 0.4, 0.5]
         # One object in a pair stays one object.
-        vs = PO.port_opt_view(JuMPOptimiser(; slv, smtx = sm, sgmtx = sm, slt = lt5,
-                                            sglt = lt5, sst = st5, sgst = st5), idx, X)
+        vs = PO.port_opt_view(JuMPOptimiser(; slv, smtx = sm, sgmtx = sm, slt = lt2,
+                                            sglt = lt2, sst = st2, sgst = st2), idx, X)
         @test vs.slt === vs.sglt
         @test vs.sst === vs.sgst
         vm = PO.port_opt_view(JuMPOptimiser(; slv, smtx = sm, sgmtx = [1 0 1 0 1],
-                                            slt = lt5, sglt = lt5), idx, X)
+                                            slt = lt2, sglt = lt2), idx, X)
         @test vm.smtx == [1 0 0; 0 1 1]
         @test vm.sgmtx == [0 0 1]
         # After the view, the optimiser declares the departed names on its own sets, and it

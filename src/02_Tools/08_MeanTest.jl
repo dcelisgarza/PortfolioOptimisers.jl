@@ -1612,7 +1612,7 @@ Two errors make the distance. The computed mean misses the exact mean by an erro
 Each public function that reads the spread of a return series takes the rule in its keyword `constant`. An estimator holds it in its field `constant`:
 
   - [`performance_summary`](@ref) and [`factor_model_summary`](@ref).
-  - [`probabilistic_sharpe_ratio`](@ref), [`minimum_track_record_length`](@ref) and [`deflated_sharpe_ratio`](@ref).
+  - [`probabilistic_sharpe_ratio`](@ref), [`minimum_track_record_length`](@ref), [`deflated_sharpe_ratio`](@ref) and [`number_effective_trials`](@ref).
   - [`multiple_testing_hurdle`](@ref), for each trial, by the field of its [`DoubleBootstrap`](@ref).
   - A realised [`factor_attribution`](@ref).
   - [`forecast_portfolio`](@ref), [`forecast_quantile_spread`](@ref) and [`forecast_evaluation_summary`](@ref).

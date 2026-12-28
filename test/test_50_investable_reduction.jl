@@ -1395,7 +1395,7 @@ end
     end
     @test length(logs) == 1
     @test logs[1].level == Logging.Warn
-    @test occursin("no view at all", string(logs[1].message))
+    @test occursin("no view row", string(logs[1].message))
     # A shed group is counted rather than named: the departed asset is named once already.
     setsg = UniverseSets(; dict = Dict("nx" => nx, "grp" => [nx[1], nx[k]]))
     logs, _ = Test.collect_test_logs() do

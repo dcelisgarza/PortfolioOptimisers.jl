@@ -1148,12 +1148,12 @@ function Statistics.std(ce::OffDiagonalGraphicalLasso, X::MatNum, pnl::Option{<:
 end
 function variance_series(ce::GraphicalLassoCovariance, X::MatNum, pnl::Option{<:AssetPanel};
                          dims::Int = 1, kwargs...)
-    return if !isnothing(get(kwargs, :groups, nothing))
-        expanding_panel_series(ce, X, pnl; dims = dims, kwargs...)
-    elseif reduces_each_window(ce) && !reads_panel_fields(ce)
+    return if isnothing(get(kwargs, :groups, nothing)) &&
+              reduces_each_window(ce) &&
+              !reads_panel_fields(ce)
         coverage_variance_series(ce, X, pnl; dims = dims, kwargs...)
     else
-        variance_series(ce, nothing, nothing, X, pnl; dims = dims, kwargs...)
+        expanding_panel_series(ce, X, pnl; dims = dims, kwargs...)
     end
 end
 function variance_series(ce::OffDiagonalGraphicalLasso, X::MatNum; dims::Int = 1, kwargs...)
@@ -1256,6 +1256,11 @@ function covers_an_asset(ce::GraphicalLassoCovariance, X::MatNum, pnl::Option{<:
                          kwargs...)
     return covers_an_asset(library_covariance_estimator(ce.ce), X, pnl; kwargs...)
 end
+# Under another penalty the variance is the diagonal of the fit, so the fallback asks the fit.
+function fits_a_variance(ce::OffDiagonalGraphicalLasso, X::MatNum,
+                         pnl::Option{<:AssetPanel}; kwargs...)
+    return fits_a_variance(library_covariance_estimator(ce.ce), X, pnl; kwargs...)
+end
 function gap_fill_value(ce::GraphicalLassoCovariance)
     return gap_fill_value(ce.ce)
 end
@@ -1264,6 +1269,29 @@ function reads_active_mask(ce::GraphicalLassoCovariance)
 end
 function restarts_history(ce::GraphicalLassoCovariance)
     return restarts_history(ce.ce)
+end
+function coverage_floor(ce::GraphicalLassoCovariance)
+    return coverage_floor(ce.ce)
+end
+function assert_mask_aware_variance(ce::GraphicalLassoCovariance,
+                                    beta_min_obs::Integer)::Nothing
+    return assert_mask_aware_variance(ce.ce, beta_min_obs)
+end
+function fits_correlation(ce::GraphicalLassoCovariance)
+    return fits_correlation(ce.ce)
+end
+function standardisation_mean(ce::GraphicalLassoCovariance, w::Option{<:ObsWeights})
+    return standardisation_mean(ce.ce, w)
+end
+function assert_centre_rows(ce::GraphicalLassoCovariance, X::MatNum, dims::Int,
+                            off_hull::Bool)
+    return assert_centre_rows(ce.ce, X, dims, off_hull)
+end
+function fixed_centre_rows_message(ce::GraphicalLassoCovariance, X::MatNum,
+                                   pnl::Option{<:AssetPanel},
+                                   active_mask::Option{<:AbstractMatrix{<:Bool}},
+                                   off_hull::Bool)
+    return fixed_centre_rows_message(ce.ce, X, pnl, active_mask, off_hull)
 end
 function fold_mask_keywords(ce::GraphicalLassoCovariance, amsk, emsk)
     return fold_mask_keywords(ce.ce, amsk, emsk)

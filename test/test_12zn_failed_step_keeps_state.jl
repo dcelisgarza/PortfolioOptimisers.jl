@@ -164,7 +164,7 @@ Statistics.cov(c::OwnCovariance; kwargs...) = c.cache.S ./ c.cache.n
         ces = (PortfolioOptimisersCovariance(), Covariance(), GeneralCovariance(),
                Covariance(; cvg = CoveragePolicy()), ExpWeightedCovariance(),
                RegimeAdjustedExpWeightedCovariance(), GeodesicShrinkageCovariance(),
-               GraphicalLassoCovariance())
+               GraphicalLassoCovariance(), ThresholdedCovariance(; t = 0.1))
         mat(r) = X[r, :]
         bad = (pe, t) -> late(e -> partial_fit!(e, mat(t:t)))(pe)
         for ce in ces
@@ -317,13 +317,20 @@ Statistics.cov(c::OwnCovariance; kwargs...) = c.cache.S ./ c.cache.n
         fac = ["size" =>
                    CompositeExposure(; descriptors = [LogMarketCap()], family = "style")]
         crows(r) = PO.port_opt_view(base, r, :)
-        read(pe) = (pr = prior(pe); (pr.mu, pr.sigma))
+        # The two variance histories of the state too, which the correlation can hide.
+        function read(pe)
+            pr = prior(pe)
+            return pr.mu, pr.sigma, copy(pe.cache.vs), copy(pe.cache.vp)
+        end
         bad = (e, t) -> late(p -> partial_fit!(p, crows(t:t)))(e)
-        for (ce, ve) in ((LateCovariance(; ce = Covariance()), SimpleVariance()),
-                         (LateCovariance(; ce = Covariance()), ExpWeightedVariance()),
-                         (Covariance(), LateVariance()))
-            pe = CrossSectionalFactorPrior(; minra = 5, factors = fac, t = 0.2, ce = ce,
-                                           ve = ve)
+        thr(ce) = ThresholdedCovariance(; ce = ce, t = 0.2)
+        late_ce = LateCovariance(; ce = Covariance())
+        # Under `PreCentred` the correlation reads the variance of the warm-up too.
+        early = ExpWeightedVariance(; centring = PreCentred())
+        for (ce, ve) in
+            ((thr(late_ce), SimpleVariance()), (thr(late_ce), ExpWeightedVariance()),
+             (late_ce, early), (thr(Covariance()), LateVariance()))
+            pe = CrossSectionalFactorPrior(; minra = 5, factors = fac, ce = ce, ve = ve)
             holds(pe, read, crows, bad, InterruptException)
         end
     end
@@ -459,7 +466,8 @@ Statistics.cov(c::OwnCovariance; kwargs...) = c.cache.S ./ c.cache.n
         cvg = CoveragePolicy()
         for (ce, Y) in
             ((PortfolioOptimisersCovariance(), W), (GeodesicShrinkageCovariance(), W),
-             (GraphicalLassoCovariance(), W), (Covariance(; cvg = cvg), W),
+             (GraphicalLassoCovariance(), W),
+             (ThresholdedCovariance(; ce = Covariance()), W), (Covariance(; cvg = cvg), W),
              (Covariance(; cvg = cvg), G))
             step(pe, t) = partial_fit!(pe, view(Y, t:t, :))
             me = SimpleExpectedReturns(; cvg = cvg)

@@ -15,6 +15,7 @@ PortfolioOptimisers.coverage_inactive_block!
 PortfolioOptimisers.coverage_step!
 PortfolioOptimisers.coverage_merge_stale
 PortfolioOptimisers.coverage_reset!
+PortfolioOptimisers.count_share
 PortfolioOptimisers.coverage_admission
 PortfolioOptimisers.coverage_peel
 PortfolioOptimisers.peel_msg

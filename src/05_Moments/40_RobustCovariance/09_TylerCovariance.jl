@@ -222,7 +222,7 @@ Fits the location and the covariance of [`TylerCovariance`](@ref) to the data.
 # Algorithm
 
  1. Set each [`TimeDependent`](@ref) schedule that a fold loop did not resolve to its value outside every fold loop, with [`reset_time_dependent_fit`](@ref). Inside a fold, that function refuses such a schedule. An estimator with no schedule passes unchanged.
- 2. Orient `X` with [`dims_oriented`](@ref), and refuse a gapped sample with [`assert_finite_sample`](@ref).
+ 2. Orient `X` with [`dims_oriented`](@ref) and the keywords with [`dims_oriented_keywords`](@ref), and refuse a gapped sample with [`assert_finite_sample`](@ref).
  3. Resolve the observation weights with [`get_observation_weights`](@ref), and refuse a vector of another length.
  4. Refuse a sample with too few observations of positive weight, or a fixed intensity below its bound, with the cause of [`tyler_fit_message`](@ref). The fit reads each limit of the rows before the centre, in the order of [`fit_rows_message`](@ref). Take the fixed centre with [`robust_centre`](@ref), or `nothing` for the joint location.
  5. Make the observations at one point equal with [`merge_majority`](@ref), when they are more than half of the sample and a rounding error alone separates them. Find the location and the covariance with [`tyler_fit`](@ref).
@@ -264,6 +264,7 @@ function StatsAPI.fit(ce::TylerCovariance, X::MatNum; dims::Int = 1, mean = noth
                       kwargs...)
     ce = reset_time_dependent_fit(ce)
     X = dims_oriented(dims, X)
+    kwargs = dims_oriented_keywords(dims; kwargs...)
     assert_finite_sample(X)
     n, p = size(X)
     w = get_observation_weights(ce.w, X)
@@ -285,6 +286,13 @@ function StatsAPI.fit(ce::TylerCovariance, X::MatNum; dims::Int = 1, mean = noth
     return RobustCovarianceResult(mu, sigma, d2,
                                   ifelse.(away_from_centre(d2), p ./ d2, zero(eltype(d2))),
                                   robust_outliers(rho, d2, p, ce.q), rho)
+end
+# The fit gives no `mean` to `ce.ve`, which then fits its own `me`. `parts_fit` documents every
+# method.
+function parts_fit(ce::TylerCovariance, X::MatNum, dims::Int; mean = nothing,
+                   kwargs...)::Bool
+    return (!isnothing(mean) || part_fits(covers_an_asset, ce.me, X, dims; kwargs...)) &&
+           part_fits(fits_a_variance, ce.ve, X, dims; kwargs...)
 end
 function effective_observation_count(ce::TylerCovariance, X::MatNum; kwargs...)
     return observation_weight_count(get_observation_weights(ce.w, X), size(X, 1))
@@ -758,11 +766,11 @@ function tyler_start(X::MatNum, w::Option{<:StatsBase.AbstractWeights},
         centre
     end
     D = X .- transpose(mu)
-    s = map(robust_column_scale, eachcol(D))
+    s = map(robust_column_scale, eachcol(D), mu)
     V = trace_normalise!(Matrix(LinearAlgebra.Diagonal(abs2.(s))))
     # The start scatter is the diagonal of the robust variances, `s0` times the start shape.
     # With weights, the scales of the weighted observations, which `tyler_fit` whitens with.
-    sw = isnothing(w) ? s : map(x -> quantile_scale(x, w), eachcol(D))
+    sw = isnothing(w) ? s : map((x, m) -> quantile_scale(x, w, m), eachcol(D), mu)
     return mu, D, V, sum(abs2, sw) / size(X, 2)
 end
 """

@@ -19,6 +19,7 @@ attribution_marked_assets
 attribution_sole_factors!
 attribution_leverage_nan
 attribution_mask_nan
+assert_attribution_variances
 attribution_error_pass
 attribution_leverage_error_nan
 attribution_unknown_rows

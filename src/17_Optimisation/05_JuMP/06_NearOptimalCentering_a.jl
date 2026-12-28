@@ -247,7 +247,7 @@ Where:
   - $(math_dict[:w_port])
   - $(math_dict[:W_feas]) [`UnconstrainedNearOptimalCentering`](@ref) and [`ConstrainedNearOptimalCentering`](@ref) state which constraints of `opt` it holds.
   - $(math_dict[:R_w]) The anchors read it with [`near_optimal_centering_risks`](@ref), which leaves out a measure with `rke = false`, as the model does.
-  - $(math_dict[:ret_model]) The anchors read it with [`expected_return`](@ref).
+  - $(math_dict[:ret_model]) The anchors read it with [`resolved_expected_return`](@ref).
   - ``\\boldsymbol{w}_{\\min}``, ``\\boldsymbol{w}_{\\mathrm{opt}}``, ``\\boldsymbol{w}_{\\max}``: The anchors of minimum risk, of `obj`, and of maximum return, the fields `w_min`, `w_opt` and `w_max` when they are given.
   - ``m``: Number of bins, `bins`. The default is ``T / N``, so a wider universe or a shorter history gives a wider region.
   - ``w_{l,i}``, ``w_{u,i}``: Lower and upper weight bounds of asset ``i``, from `opt.wb`.
@@ -700,7 +700,7 @@ Solve the anchors of [`NearOptimalCentering`](@ref), and compute the bounds of i
  2. If an anchor of minimum risk or of maximum return is missing, if the variant is [`UnconstrainedNearOptimalCentering`](@ref), or if a return term holds a [`Frontier`](@ref), make the copies of the risk measures and of the optimiser without bounds. The copies keep their uncertainty sets, so every anchor and the centring model read the same worst case.
  3. Solve each missing anchor as a [`MeanRisk`](@ref) problem. The anchors of minimum risk and of maximum return solve with the copies without bounds, and the anchor of `obj` solves with `r` and `opt` as they are.
  4. For the unconstrained variant, replace `r` and `opt` with the copies without bounds, which the centring model reads.
- 5. Compute the risks of the anchors with [`near_optimal_centering_risks`](@ref) on `r`, and their returns with [`expected_return`](@ref) on the return terms of `opt`. Thus each anchor is a value of the expression that the centring model bounds. A term with a fitted uncertainty set gives its worst-case return, through [`ucs_expected_return`](@ref).
+ 5. Compute the risks of the anchors with [`near_optimal_centering_risks`](@ref) on `r`, and their returns with [`resolved_expected_return`](@ref) on the return terms of `opt`. Thus each anchor is a value of the expression that the centring model bounds. A term with a fitted uncertainty set gives its worst-case return, through [`ucs_expected_return`](@ref).
  6. For each return term that holds a [`Frontier`](@ref), compute its span with [`return_term_ends`](@ref).
  7. Compute ``\\epsilon_{2} = R(\\boldsymbol{w}_{\\mathrm{opt}}) + (R(\\boldsymbol{w}_{\\max}) - R(\\boldsymbol{w}_{\\min})) / m`` and ``\\epsilon_{1} = \\mathrm{ret}(\\boldsymbol{w}_{\\mathrm{opt}}) - (\\mathrm{ret}(\\boldsymbol{w}_{\\max}) - \\mathrm{ret}(\\boldsymbol{w}_{\\min})) / m``, with ``m = T / N`` when `bins` is `nothing`.
 
@@ -788,9 +788,11 @@ function near_optimal_centering_setup(noc::NearOptimalCentering,
     ret = opt.ret
     rk_min, rk_opt, rk_max = near_optimal_centering_risks(opt.sca, r, pr, fees, opt.slv,
                                                           w_min, w_opt, w_max)
-    rt_min = expected_return(ret, w_min, pr, fees)
-    rt_opt = expected_return(ret, w_opt, pr, fees)
-    rt_max = expected_return(ret, w_max, pr, fees)
+    # The solve has reduced the prior and the fees already.
+    rret = factory(ret, pr)
+    rt_min = resolved_expected_return(rret, w_min, w_min, pr.X, fees)
+    rt_opt = resolved_expected_return(rret, w_opt, w_opt, pr.X, fees)
+    rt_max = resolved_expected_return(rret, w_max, w_max, pr.X, fees)
     rt_ends = if isempty(swept)
         nothing
     else
@@ -880,15 +882,15 @@ function return_term_ends(swept::VecInt, ret::JRE_VecJRE, nb_r, nb_opt::JuMPOpti
                           fees::Option{<:Fees}, w_min::VecNum, w_ini; blocks::Tuple = ())
     ends = Pair{Int, Tuple{Number, Number}}[]
     for i in swept
-        rt = return_term(ret, i)
+        rt = factory(return_term(ret, i), pr)
         res = batch_optimise(MeanRisk(; r = nb_r, obj = MaximumElementReturn(i),
                                       opt = nb_opt, wi = w_ini), rd; save = false,
                              blocks = blocks)
         @argcheck(isa(res.retcode, OptimisationSuccess),
                   ArgumentError("maximum-return solve for return term $i failed with retcode $(res.retcode)"))
         push!(ends,
-              i => (expected_return(rt, w_min, pr, fees),
-                    expected_return(rt, res.w, pr, fees)))
+              i => (resolved_expected_return(rt, w_min, w_min, pr.X, fees),
+                    resolved_expected_return(rt, res.w, res.w, pr.X, fees)))
     end
     return ends
 end

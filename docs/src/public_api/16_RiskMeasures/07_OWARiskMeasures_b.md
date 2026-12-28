@@ -1,10 +1,13 @@
 ```@meta
-Description = "OWA risk measures (b), public API of PortfolioOptimisers.jl: SortingNetworkOrderedWeightsArray, AbstractSortingNetworkMerge, OddEvenMerge, BitonicMerge, …"
+Description = "OWA risk measures (b), public API of PortfolioOptimisers.jl: ExactOrderedWeightsArray, ApproximateOrderedWeightsArray, OrderedWeightsArray, …"
 ```
 
 # OWA risk measures (b)
 
 ```@docs
+ExactOrderedWeightsArray
+ApproximateOrderedWeightsArray
+OrderedWeightsArray
 SortingNetworkOrderedWeightsArray
 PortfolioOptimisers.AbstractSortingNetworkMerge
 OddEvenMerge

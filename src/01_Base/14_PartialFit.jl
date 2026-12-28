@@ -548,7 +548,7 @@ A fold in place gives [`partial_fit!`](@ref) as the fold of the first row. [`fol
 
 # Algorithm
 
- 1. Orient `X` and `active_mask` to `observations × assets` with [`dims_oriented`](@ref), and check that their sizes agree.
+ 1. Orient `X` and `active_mask` to `observations × assets` with [`dims_oriented`](@ref), and check that their sizes agree. Take no mask when `active_mask` excludes no cell, by [`excluding_mask`](@ref).
  2. Fold the first row with `first_fold`. Rebind the estimator.
  3. Fold each later row in order with the single-observation arm of [`partial_fit!`](@ref). Rebind the estimator after each row.
 
@@ -581,7 +581,8 @@ function fold_rows(first_fold, est, X::MatNum, dims::Integer,
         @argcheck(size(amsk) == size(X),
                   DimensionMismatch("size(X) ($(size(X))) must match size(active_mask) ($(size(amsk)))"))
     end
-    row(i) = isnothing(amsk) ? nothing : view(amsk, i, :)
+    msk = excluding_mask(amsk)
+    row(i) = isnothing(msk) ? nothing : view(msk, i, :)
     rows = axes(X, 1)
     if isempty(rows)
         return est

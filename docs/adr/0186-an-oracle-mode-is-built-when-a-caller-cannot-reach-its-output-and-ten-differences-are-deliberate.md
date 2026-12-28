@@ -170,3 +170,156 @@ number in the `method` slot of the set algorithm is the radius, so
 library route that reaches the output of the mode, so the removal keeps every capability of the
 oracle. The row of the chi-squared radius in the table above reads that route in place of
 `ambient = true`.
+
+## Amendment (2026-12-24)
+
+The fields `t` and `pdm` of `CrossSectionalFactorPrior` are now those of `ThresholdedCovariance`, in the
+slot `ce` (ADR 0257). Its repair is still the clip of the oracle by default, and
+`pdm = PositiveDefinite()` still gives Newton. One more difference is deliberate: the idiosyncratic
+correlation divides each residual by the variance before its warm-up mask, under an exponentially
+weighted variance estimator with `centring = PreCentred()` in `ve`, as the default is. The oracle leaves
+the returns of the warm-up out. `min_obs = 1` in `ve` gives the rows of the oracle to both. With a
+longer warm-up, the output of the oracle stays reachable through the step on the published variances,
+which `test/test_12w_parity_prior_point_in_time.jl` compares.
+
+## Amendment (2026-12-25)
+
+The second pass of `BlendedInverseVarianceWeights` is one more deliberate difference (#3128). It
+joins the table of *The deliberate differences are in a default or a form*:
+
+| Mode of the oracle | The library | Why |
+| --- | --- | --- |
+| The variance of a Leverage-One Pair read as it stands in the inverse variance part of the weights | An asset whose lagged variance last read a marked residual takes its capitalisation weight. Both parts of the blend are normalised over the other assets, to the share of those assets in the capitalisation. `CrossSectionalLinearRegression(; leverage = false)` states no mark, and gives the oracle's rule. | The fit reproduces the return of the asset, so its variance is zero or decays towards zero, and it states nothing about the asset. The oracle's rule gives the asset a share of the inverse variance part that grows as that variance falls. The two parts of the blend then hold different totals over the other assets, so the blend coefficient of those assets is not `lambda`. The factor returns moved with a number that states nothing. |
+
+**The scale of the two groups.** Let `s` be the share of the marked asset in the capitalisation of
+the observation. Let `q` be the blend of the two parts, each normalised over the other assets, so
+`q` sums to one. The rule states two things: the other assets have the ratios of `q`, and the
+marked asset has its capitalisation weight. A least-squares fit reads the ratios of a row alone, so
+a weight is a share of the total of its row. With the other assets at `k q`, the share of the marked
+asset is `s / (s + k)`. It equals `s` for `k = 1 - s` alone. So the row is `s` at the asset and
+`(1 - s) q` at the others. It sums to one, and at `lambda = 0` it is the row of the capitalisation
+weights. The scale has no effect while the asset is alone in its level, because the fit then
+separates. It has one at the observation at which a sibling lists or comes back: the variance that
+this observation reads still has the mark, and the level holds two assets.
+
+**The start of a mark.** The mark is that of the lagged variance. So the rule starts one observation
+after the asset lost its last sibling: at the first observation where it is alone, its variance last
+read a true residual, and the blend reads that variance.
+
+**The end of a mark.** The mark is that of the last residual, and it ends at the next residual that
+no Leverage-One Pair gives. An observation reads the mark only where the lagged variance is finite,
+so the rule does not depend on what the variance estimator does at a delisting. The exponentially
+weighted estimators and `ResetCoverage` drop the history. A finite variance after a new listing then
+has read a new residual, and the asset is as one that lists for the first time. `DecayCoverage` and
+`ExpireCoverage` keep the history. The variance after a new listing is then that of the residuals
+before the delisting, and so is its mark. A rule that ends the mark at each variance that is not
+finite is wrong there: it gave an asset with a capitalisation share of 0.25 a weight of 0.73 at
+`lambda = 1`.
+
+A variance reads a residual where it is finite and the asset is active. The return of the day of a
+delisting can be finite, and a feed can write zeros after it. Such a residual ends no mark, because
+no variance read it. So every reader of a mark takes the active mask as an argument, and the block
+of the prior holds it (ADR 0219, amendment of 2026-12-26). A rule that reads the finite residuals
+alone gave the asset above a weight of 0.75 at `lambda = 1`. Two other rules were refused. A rule
+that reads whether the variance is finite in place of the active mask is wrong while
+`ExpireCoverage` holds the last variance of an inactive asset. An argument that the caller can leave
+out makes the wrong rule the easy one, so the internal readers have no default for it.
+
+The mark of a variance is not the mark of the residual of the same observation. Under
+`ExpireCoverage` an inactive asset keeps its variance for some observations, so that variance keeps
+the mark while the return there can be a true one. An online step gives the Return Forecast a block
+whose mask holds the marks of the variances. The forward target reads the residuals of that block,
+so it reads the marks at the active pairs alone, and the step has the targets of the batch fit.
+
+The rule does not hold for a window that is a vector of indices. Its variance reads the residuals at
+those indices alone, and the mark follows the last residual of the asset. The mark then ends at a
+residual that the variance does not read. The rule for such a window needs the rows of the window,
+which the readers of a block do not hold.
+
+An asset with no variance that is alone in its level at an observation takes the rule at that
+observation. So an asset that lists for the first time alone in its level takes its capitalisation
+weight at once. The maintainer ruled this on 2026-12-26 as the only rule, with no second option. The
+reason is the limit of the return of the level as `lambda` goes to one. At each `lambda` below one
+the asset has a positive weight, so its level has a return. With no weight at `lambda = 1` the level
+has none, and the capitalisation weight gives the limit.
+
+Where an observation reads a mark, the ratios of the other assets are those of a universe without the
+asset, so no factor return but that of the level of the asset depends on it. The level keeps a
+return at `lambda = 1`, where the asset has no other weight. Two other rules were measured and
+refused. A rule that leaves the asset out of the inverse variance part alone gives the level no
+return at `lambda = 1`, and the mean variance of the other assets keeps the wrong blend coefficient.
+
+No stored parity case moves. Each stored case of the prior under this policy fits the market and
+two styles, so no asset is alone in a level.
+
+The scenarios of the prior are one more difference in a default
+([#3116](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/3116)). The oracle leaves
+`NaN` in the scenarios of an investable asset at each observation at which the asset was not listed.
+`CrossSectionalFactorPrior` states the missing standardised residual there by the rule in its field
+`residual_fill`, so the scenario is finite. No route gives the gap back, because no consumer of a
+scenario can read one (ADR 0118, amendment of 2026-12-25). A parity test compares the scenarios on
+the active cells, and it checks the filled cells against their formula.
+
+## Amendment (2026-12-28)
+
+The variance of the second pass reads the residual of a Leverage-One Pair as a gap (#3165). The
+amendment of 2026-12-25 kept the zeros in the series and gave a mark to a variance that rests on
+such a residual alone. The mark ended at the first true residual, and the variance then rested on
+one true residual and on all the zeros before it. In the panel of #3165 an asset with a
+capitalisation share of 2.66 % had a weight of 14.09 % one observation after a sibling listed, at
+`lambda = 0.5`. With a gap at each marked pair, each finite variance rests on true residuals.
+
+**An asset with no variance.** With the gaps, an asset that was alone from its first observation has
+no variance when a sibling lists. So does each new listing. How the blend weighs such an asset is a
+modelling choice, because no data state it. The maintainer ruled on 2026-12-28 that it is a type in the
+field `inverse_variance_fill` of `BlendedInverseVarianceWeights`, a member of
+`AbstractInverseVarianceFillRule`:
+
+| Rule | Weight of an asset with a capitalisation share `g` and no variance | At `lambda = 1` |
+| --- | --- | --- |
+| `CapitalisationInverseVarianceFill()`, the default | `g` | `g` |
+| `ZeroInverseVarianceFill()`, the rule of the oracle | `(1 - lambda) g` | none |
+
+- The rule reads the observation alone, and no history of the asset. A new listing, an asset that was
+  alone, and an asset that was alone, delisted and listed again have one answer. Two variance
+  estimators that both give no variance have one answer too. A window of indices that reads no true
+  residual gives no variance, so its asset takes the rule at each observation (#3166).
+- The default has the correct limit as `lambda` goes to one. Take two assets of equal capitalisation in
+  one level, with returns of 2 % and -1 % and no variance. The return of the level is 0.5 % at each
+  `lambda`. Under the zero rule it is 0.5 % at each `lambda` below one, and the level has no weight at
+  `lambda = 1`.
+- The weight has a step when the variance arrives. With `S` the capitalisation share of the assets that
+  the blend weighs by a variance, that asset included, and `r` its share of their inverse variances,
+  the step is `lambda (S r - g)` under the default and `lambda S r` under the zero rule. The first is
+  zero for an asset whose variance is the one that its capitalisation implies.
+- The default is one more difference from the oracle. It moves the weights of each new listing at
+  `lambda > 0` until its variance arrives. The zero rule gives the numbers of the oracle, and the
+  stored parity cases state it.
+
+**A rule of history was refused.** The mark of the amendment of 2026-12-25 followed the asset after its
+sibling listed, and a carry fold held it in its state. A first form of #3165 kept such a mark while the
+asset had no variance. An asset that was alone then had the weight `g` beside a new listing with
+`(1 - lambda) g`, and the return of their level was 1 % at `lambda = 0.5` in the example above. No
+reader of the weights holds a history now, and the state of a step has no mark. This replaces the
+paragraphs on the end of a mark and on a window of indices in that amendment, for the weights.
+
+**An asset that is alone at an observation.** It keeps its capitalisation weight at that observation
+under both rules, with a variance or without, as the ruling of 2026-12-26 states. The rule starts at the
+first observation where the asset is alone, not one observation after. The factor returns of the other
+levels then do not depend on the variance of that asset.
+
+**The variance that the prior reports.** `CrossSectionalFactorPrior` has the field `variance_l1mask`,
+which takes the two rules of `l1mask`. `UnmaskedLeverageOne()` is the default and keeps the decision
+of #1571: the variance of the return of the level holds the whole variance of an asset that is alone,
+so its idiosyncratic variance falls to zero. `MaskedLeverageOne()` reads a gap. The variance of the
+asset then stays at the last value that true residuals gave, and it counts beside the variance of the
+level. An asset with too few true residuals has no variance, so it is not investable. The block stores
+the rule, because a reader must know whether a finite variance can rest on a zero. Each reader leaves
+out a variance that states nothing under the default, and keeps each finite variance under the other
+rule. Under the default, a variance of exactly zero states nothing when its asset was a
+Leverage-One Pair before. That case is the window of indices of #3166 in the reported variance.
+
+**A variance estimator that reads no gap.** A plain `SimpleVariance()` has no answer for a gap. It
+raises an `IsNonFiniteError` when a pair has a mark and the weight policy has two passes, or when
+`variance_l1mask` is `MaskedLeverageOne()`. The error names the asset and an estimator that reads a
+gap. A silent use of the zeros would keep the wrong weight for that estimator.

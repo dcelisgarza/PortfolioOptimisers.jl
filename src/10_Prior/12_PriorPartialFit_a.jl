@@ -1560,7 +1560,7 @@ The fold takes a factor observation and drops it, because `prior(EmpiricalPrior(
 
 # Algorithm
 
- 1. Refuse a prior whose fit reads data that a matrix does not carry, with [`assert_matrix_step`](@ref). Orient a matrix `X`, a matrix `iv` and the two masks beside them to `observations × assets` with `dims_oriented`, transposing them when `dims == 2`. A matrix `X` then takes the steps below in [`fold_carry_block`](@ref), over its unmarked observations and their active mask, which [`shared_series_member_rows`](@ref) gives.
+ 1. Refuse a prior whose fit reads data that a matrix does not carry, with [`assert_matrix_step`](@ref). Orient a matrix `X`, a matrix `iv` and the two masks beside them to `observations × assets` with `dims_oriented`, transposing them when `dims == 2`. Orient the other keywords with [`dims_oriented_keywords`](@ref). A matrix `X` then takes the steps below in [`fold_carry_block`](@ref), over its unmarked observations and their active mask, which [`shared_series_member_rows`](@ref) gives.
  2. Under the horizon method, take `log1p` of the observations of step 1.
  3. Append every arithmetic observation, with `iv`, `ivpa` and the marks `gaps`, to the carry state through [`fold_carry`](@ref). The keywords go with them, less the estimation mask when [`carry_record_kwargs`](@ref) drops it. The carry state records the Coverage Universe of the unmarked observations. No member that folds reads `iv`, and a member that does not fold reads it from the carried buffer at the call with no data.
  4. Under the horizon method, join the Coverage Universe of the log-returns of step 2 to that record with [`fold_coverage`](@ref). A return of -1 has no finite log, so the asset leaves the record, as it leaves the batch fit.
@@ -1633,6 +1633,7 @@ function partial_fit!(pe::EmpiricalPrior{<:Any, <:Any, <:Any, <:Any, <:Any,
                       kwargs...)
     assert_matrix_step(pe)
     X, iv, amsk, emsk = dims_oriented(dims, X, iv, active_mask, estimation_mask)
+    kwargs = dims_oriented_keywords(dims; kwargs...)
     # A member can take no mask, so the step gives the masks that it has.
     active = isnothing(amsk) ? (;) : (; active_mask = amsk)
     estimation = isnothing(emsk) ? (;) : (; estimation_mask = emsk)

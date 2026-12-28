@@ -138,7 +138,10 @@ Section 3.1 of [hubert2012](@cite) states the steps. The eigenvalues of a robust
 """
 function detmcd_initset(Z::MatNum, P::MatNum, h::Integer, fixed::Bool)
     Y = Z * P
-    lambda = map(y -> robust_column_scale(y .- Statistics.median(y)), eachcol(Y))
+    lambda = map(eachcol(Y)) do y
+        m = Statistics.median(y)
+        return robust_column_scale(y .- m, m)
+    end
     loc = if fixed
         zeros(eltype(Z), size(Z, 2))
     else

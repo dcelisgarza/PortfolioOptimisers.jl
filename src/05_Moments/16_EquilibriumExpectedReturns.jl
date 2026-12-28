@@ -178,7 +178,7 @@ end
 
 Compute equilibrium expected returns from a covariance estimator, weights, and risk aversion.
 
-The method returns `λ * Σ * w`. `λ` is the risk aversion parameter `me.l`, `Σ` is the covariance matrix that `me.ce` estimates from `X`, and `w` is the vector of equilibrium weights `me.w`. [`equilibrium_mu`](@ref) computes the expression, and uses equal weights if `me.w` is `nothing`.
+The method returns the vector `λ * Σ * w` as a matrix with one row or one column. `λ` is the risk aversion parameter `me.l`, `Σ` is the covariance matrix that `me.ce` estimates from `X`, and `w` is the vector of equilibrium weights `me.w`. [`equilibrium_mu`](@ref) computes the expression, and uses equal weights if `me.w` is `nothing`.
 
 The result is an excess return. Reverse optimisation implies a risk premium, so the result holds no risk-free rate, and the method subtracts none.
 
@@ -199,7 +199,8 @@ Where:
 # Algorithm
 
  1. Estimate the covariance matrix of `X` with `me.ce`, through [`library_covariance_estimator`](@ref). The result is `sigma`.
- 2. Pass `me.l`, `sigma` and `me.w` to [`equilibrium_mu`](@ref). It selects the equal-weight fallback when `me.w` is `nothing`. Its result is `mu`.
+ 2. Pass `me.l`, `sigma` and `me.w` to [`equilibrium_mu`](@ref). It selects the equal-weight fallback when `me.w` is `nothing`. Its result is a vector.
+ 3. Shape the vector along the axis of the assets with [`asset_axis_moment`](@ref). The result is `mu`.
 
 # Arguments
 
@@ -214,17 +215,18 @@ Where:
 
 # Returns
 
-  - `mu::VecNum`: The equilibrium expected returns, a vector of length `N`. The method returns a vector for both values of `dims`, where most expected returns estimators return a `(1, N)` or an `(N, 1)` matrix. [`equilibrium_mu`](@ref) multiplies the covariance matrix by the weight vector, and the product is a vector. `dims` reaches the covariance estimator alone, and the covariance matrix is `N × N` for both values of `dims`.
+  - `mu::Matrix{<:Number}`: The equilibrium expected returns, a `(1, N)` matrix if `dims == 1` or an `(N, 1)` matrix if `dims == 2`.
 
 # Related
 
   - [`EquilibriumExpectedReturns`](@ref)
   - [`equilibrium_mu`](@ref)
+  - [`asset_axis_moment`](@ref)
 """
 function Statistics.mean(me::EquilibriumExpectedReturns, X::MatNum; dims::Int = 1,
                          kwargs...)
     sigma = Statistics.cov(library_covariance_estimator(me.ce), X; dims = dims, kwargs...)
-    return equilibrium_mu(me.l, sigma, me.w)
+    return asset_axis_moment(equilibrium_mu(me.l, sigma, me.w), dims)
 end
 # The mean is a linear map of the covariance of `me.ce`, so it is worth the count of that
 # covariance.

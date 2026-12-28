@@ -471,7 +471,9 @@ function parity_cs_weights(fx, (p, lambda, ratio, wins);
     alg = if iszero(lambda)
         MarketCapWeights(; p = p)
     else
-        BlendedInverseVarianceWeights(; p = p, lambda = lambda, ratio = ratio, wins = wins)
+        # The oracle gives an asset with no variance no inverse variance part.
+        BlendedInverseVarianceWeights(; p = p, lambda = lambda, ratio = ratio, wins = wins,
+                                      inverse_variance_fill = ZeroInverseVarianceFill())
     end
     W0 = PortfolioOptimisers.cs_weights_initial(alg, iszero(p) ? nothing : fx.mcap, fx.msk)
     W1 = if PortfolioOptimisers.needs_second_pass(alg)
@@ -697,9 +699,9 @@ end
         ve = RegimeAdjustedExpWeightedVariance(; centring = PreCentred(), debias = nothing,
                                                regime_lohi_mult = (0.7, 1.6), min_val = 0.0)
         wz = parity_cs_weights_fixture(; zero = true)
-        IV = PortfolioOptimisers.cross_sectional_lagged_inverse_variance(ve, wz.eps, wz.msk;
-                                                                         estimation_mask = wz.emsk,
-                                                                         active_mask = wz.amsk)
+        V = PortfolioOptimisers.variance_series(ve, wz.eps; estimation_mask = wz.emsk,
+                                                active_mask = wz.amsk)
+        IV = PortfolioOptimisers.cross_sectional_lagged_inverse(V, wz.msk, nothing)
         @test count(isinf, view(IV, :, 2)) == 20
         W1 = parity_cs_weights(wz, cfg; ve = ve).W1
         @test all(isfinite, W1)
@@ -722,7 +724,7 @@ end
     @testset "Half or more zero idiosyncratic variances: the limit" begin
         alg = BlendedInverseVarianceWeights(; p = 1.0, lambda = 0.5)
         blend(IV, W0) = PortfolioOptimisers.cs_weights_blend(alg, W0, copy(IV),
-                                                             trues(size(IV)))
+                                                             trues(size(IV)), nothing)
         cap = [0.1 0.2 0.3 0.4]
         r = blend([1.0 2.0 Inf Inf], cap)
         @test r ≈ 0.5 .* cap .+ 0.5 .* [0.0 0.0 0.5 0.5] rtol = 1e-15
@@ -761,9 +763,9 @@ end
                                                regime_lohi_mult = (0.7, 1.6), min_val = 0.0)
         cfg = ("Blend05" => (0.5, 0.5, 20.0, (0.025, 0.975)))[2]
         hz = parity_cs_weights_half()
-        IV = PortfolioOptimisers.cross_sectional_lagged_inverse_variance(ve, hz.eps, hz.msk;
-                                                                         estimation_mask = hz.emsk,
-                                                                         active_mask = hz.amsk)
+        V = PortfolioOptimisers.variance_series(ve, hz.eps; estimation_mask = hz.emsk,
+                                                active_mask = hz.amsk)
+        IV = PortfolioOptimisers.cross_sectional_lagged_inverse(V, hz.msk, nothing)
         rows = [t for t in axes(IV, 1) if any(isinf, view(IV, t, :))]
         @test length(rows) == 20
         @test all(t -> 2 * count(isinf, view(IV, t, :)) > count(!isnan, view(IV, t, :)),
@@ -814,12 +816,15 @@ end
         # its covariances, and neither states its variance (#1384).
         load(c, o) = parity_load("CrossSectionalFactorPrior", c, o)
         @testset "$(c)" for (c, wa) in ("WeightsBlend03Ratio3" =>
-                                            BlendedInverseVarianceWeights(; lambda = 0.3, ratio = 3.0),
+                                            BlendedInverseVarianceWeights(; lambda = 0.3, ratio = 3.0,
+                                                                          inverse_variance_fill = ZeroInverseVarianceFill()),
                                         "WeightsBlend10Ratio5Wins10" =>
                                             BlendedInverseVarianceWeights(; lambda = 1.0, ratio = 5.0,
-                                                                          wins = (0.1, 0.9)),
+                                                                          wins = (0.1, 0.9),
+                                                                          inverse_variance_fill = ZeroInverseVarianceFill()),
                                         "WeightsBlend05Cap10" =>
-                                            BlendedInverseVarianceWeights(; p = 1.0, lambda = 0.5),
+                                            BlendedInverseVarianceWeights(; p = 1.0, lambda = 0.5,
+                                                                          inverse_variance_fill = ZeroInverseVarianceFill()),
                                         "WeightsCap10" => MarketCapWeights(; p = 1.0))
             pr = prior(CrossSectionalFactorPrior(; lambda = 1, factors = factors, minra = 5,
                                                  wa = wa, pe = pe, ve = ve), fx.rd)

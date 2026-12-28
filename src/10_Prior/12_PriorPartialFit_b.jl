@@ -997,7 +997,7 @@ function pin_prior_choice(me::WindowedExpectedReturns, X::MatNum, ::Any, ::Any =
     if !pending_choice(me)
         return me
     end
-    pw = windowed_panel(pnl, get_window(me.window, X, 1))
+    pw = windowed_panel(pnl, get_window(me.window, X, 1), X, 1)
     cut, Xw, iv, kw = windowed_preamble(me.me, me.w, me.window, X; dims = 1, kwargs...)
     pinned = pin_prior_choice(cut, Xw, nothing, nothing, pw; iv = iv, kw...)
     # The window cuts the observation weights of `cut`, and `me` keeps its own.

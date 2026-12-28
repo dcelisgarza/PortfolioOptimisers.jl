@@ -479,6 +479,30 @@ end
         @test r0.hist[1, 1] ≈ -b[1, 1]
     end
 
+    @testset "The rounding of the weights refuses no cell (#3140)" begin
+        function forecast(wv, mc; gap = 0)
+            K = length(wv)
+            fields = map(1:K) do k
+                v = fill(Float64(k), 2, 2)
+                k == gap && (v[1, 1] = NaN)
+                return "d$k" => v
+            end
+            dsk = DescriptorScores(;
+                                   descriptors = [Passthrough(; field = "d$k") for k in 1:K],
+                                   outlier = nothing, scoring = nothing)
+            rfe = FixedWeightedReturnForecast(; scores = dsk, scale = 1.0, weights = wv,
+                                              min_coverage = mc)
+            return return_forecast(rfe, forecast_hand_panel(fields), csfm).hist
+        end
+        @test forecast(ones(6), 1.0) ≈ fill(3.5, 2, 2)
+        @test forecast([1, -1, 1, -1, 1, -1], 1.0) ≈ fill(-0.5, 2, 2)
+        h = forecast([0.1, 0.2, 0.7], 0.8; gap = 2)
+        @test h[1, 1] ≈ 2.75
+        @test h[2, 1] ≈ 2.6
+        h = forecast([1e-6, 1 - 1e-6], 1.0; gap = 1)
+        @test isnan(h[1, 1]) && h[2, 1] ≈ 2 - 1e-6
+    end
+
     @testset "One Descriptor takes no second scoring pass" begin
         ds1 = DescriptorScores(; descriptors = [Passthrough(; field = "a")],
                                outlier = nothing,
@@ -822,6 +846,50 @@ end
         blk5 = CrossSectionalFactorModel(; M = reshape([1.0, 1.0], 2, 1), b = zeros(2),
                                          csr = csr1, vs = [0.0 0.2; 0.3 0.0])
         @test_throws DomainError PO.forecast_idiosyncratic_variances(blk5)
+        # An active asset with no return keeps the variance of its last residual, and the fit
+        # does not mark that row. The kept zero states nothing either (#3122).
+        csrg = CrossSectionalRegression(; f = zeros(3, 1),
+                                        eps = [0.1 0.2; 0.3 0.0; 0.1 NaN], n = [2, 2, 1],
+                                        h1 = BitMatrix([0 0; 0 1; 0 0]))
+        blkg = CrossSectionalFactorModel(; M = reshape([1.0, 1.0], 2, 1), b = zeros(2),
+                                         csr = csrg, vs = [0.1 0.2; 0.3 0.0; 0.2 0.0])
+        @test isequal(PO.forecast_idiosyncratic_variances(blkg),
+                      [0.1 0.2; 0.3 NaN; 0.2 NaN])
+        # A finite return of an inactive asset is no residual of its variance, so the kept zero
+        # keeps its mark. With no active mask the return of row 3 is a true residual after the
+        # mark. An exact zero is then the variance of a window of indices that holds the lone
+        # row alone. The block holds no `ve`, so the zero reads `NaN` too (#3166). A zero at an
+        # asset with no mark is still a data error, as `blk5` shows.
+        csri = CrossSectionalRegression(; f = zeros(3, 1),
+                                        eps = [0.1 0.2; 0.3 0.0; 0.1 0.013], n = [2, 2, 1],
+                                        h1 = BitMatrix([0 0; 0 1; 0 0]))
+        blki(amr) = CrossSectionalFactorModel(; M = reshape([1.0, 1.0], 2, 1), b = zeros(2),
+                                              csr = csri, vs = [0.1 0.2; 0.3 0.0; 0.2 0.0],
+                                              amr = amr)
+        @test isequal(PO.forecast_idiosyncratic_variances(blki(BitMatrix([1 1; 1 1; 1 0]))),
+                      [0.1 0.2; 0.3 NaN; 0.2 NaN])
+        @test isequal(PO.forecast_idiosyncratic_variances(blki(nothing)),
+                      [0.1 0.2; 0.3 NaN; 0.2 NaN])
+        # The block of an online step marks the kept variance of row 3 too. The residual there
+        # is the true return of an inactive asset, so the target reads it, as with the mask of
+        # the fit. With no active mask each mark is that of a residual.
+        blkv(amr) = CrossSectionalFactorModel(; M = reshape([1.0, 1.0], 2, 1), b = zeros(2),
+                                              csr = CrossSectionalRegression(; f = csri.f,
+                                                                             eps = csri.eps,
+                                                                             n = csri.n,
+                                                                             h1 = BitMatrix([0 0;
+                                                                                             0 1;
+                                                                                             0 1])),
+                                              vs = [0.1 0.2; 0.3 0.0; 0.2 0.0], amr = amr)
+        ami = BitMatrix([1 1; 1 1; 1 0])
+        for blk in (blki(ami), blkv(ami))
+            @test isequal(PO.forecast_idiosyncratic_returns(blk),
+                          [0.1 0.2; 0.3 NaN; 0.1 0.013])
+            @test isequal(PO.forecast_idiosyncratic_variances(blk),
+                          [0.1 0.2; 0.3 NaN; 0.2 NaN])
+        end
+        @test isequal(PO.forecast_idiosyncratic_returns(blkv(nothing)),
+                      [0.1 0.2; 0.3 NaN; 0.1 NaN])
         # A mask that marks no pair gives the history back as it is.
         csr0 = CrossSectionalRegression(; f = zeros(2, 1), eps = [0.1 0.2; 0.3 0.4],
                                         n = [2, 2], h1 = falses(2, 2))

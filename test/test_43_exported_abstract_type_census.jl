@@ -177,6 +177,10 @@
     subtype the second, and the field `bcor` of a `BlockDiagonalCovariance` holds one of them
     or `nothing`. `AbstractUnfittedPairRule` joined with them: `KeepInnerEntry` and
     `StatedCorrelation` subtype it, and the field `unfitted` of the two rules holds one.
+    `CommonCorrelation` joined the subtypes of `AbstractBlockCorrelation` on 2026-12-24
+    (issue #3036), and its field `bcor` holds another member or `nothing`.
+    `BlockAverageCorrelation` joined the subtypes of `AbstractUnfittedPairRule` with it
+    (issue #3065).
     `AbstractLinkCountRule` joined with them too: `SharedObservationCount` and
     `OwnObservationCount` subtype it, and the field `count` of an `AdaptiveLinkThreshold`
     holds one.
@@ -196,9 +200,23 @@
     `AbstractConstantSeriesRule` joined with its `# Interfaces` section on 2026-12-25 (issue
     #3071, the maintainer's ruling): `PriceRatioRoundOff` and `EntryCountRoundOff` subtype
     it, and the field `constant` of a `DoubleBootstrap` holds one of them.
+    `AbstractLeverageOneVariance` joined with its `# Interfaces` section on 2026-12-25 (issue
+    #3121, the maintainer's ruling): `MeanLeverageOneVariance` and `ZeroLeverageOneVariance`
+    subtype it, and the field `leverage_one_variance` of an `OrthogonalUncertaintySet` holds
+    one of them.
     `CrossValidationEstimator` joined with its `# Interfaces` section on 2026-12-24 (issues #2984
     and #3013): the section names the two optional answers that a scheme of a caller gives to the
     calibration of a `TargetReturnForecast`.
+    `AbstractResidualFillRule` joined with its `# Interfaces` section on 2026-12-25 (issue
+    #3116, the maintainer's ruling): `MeanResidualFill` and `ZeroResidualFill` subtype it, and
+    the field `residual_fill` of a `CrossSectionalFactorPrior` holds one of them.
+    `AbstractEffectiveTrialsEstimator` joined with its `# Interfaces` section on 2026-12-28
+    (issue #2942): `MatchedMaximumTrials` and `AllTrials` subtype it, and the keyword `ntrials`
+    of `deflated_sharpe_ratio` takes one of them.
+    `AbstractInverseVarianceFillRule` joined with its `# Interfaces` section on 2026-12-28 (issue
+    #3165, the maintainer's ruling): `CapitalisationInverseVarianceFill` and
+    `ZeroInverseVarianceFill` subtype it, and the field `inverse_variance_fill` of a
+    `BlendedInverseVarianceWeights` holds one of them.
     They are held to their own list for the same reason — public is API too.
     =#
     #! format: off
@@ -256,6 +274,7 @@
         :AbstractEdgeLength,
         :AbstractEdgeNormalisation,
         :AbstractEdgeWeightRule,
+        :AbstractEffectiveTrialsEstimator,
         :AbstractEfficiencyTarget,
         :AbstractElasticNetAlgorithm,
         :AbstractEmptyPairAlgorithm,
@@ -284,10 +303,12 @@
         :AbstractHurdleTarget,
         :AbstractPairVarianceRule,
         :AbstractIndefiniteBlockRule,
+        :AbstractInverseVarianceFillRule,
         :AbstractJointFitRule,
         :AbstractLearningRateSchedule,
         :AbstractLevelRecursion,
         :AbstractLeverageOneMask,
+        :AbstractLeverageOneVariance,
         :AbstractLinkThreshold,
         :AbstractLinkage,
         :AbstractLongRunForm,
@@ -357,6 +378,7 @@
         :AbstractRegressionTarget,
         :AbstractRelistingAlgorithm,
         :AbstractReportBlock,
+        :AbstractResidualFillRule,
         :AbstractRetryRule,
         :AbstractReturnForecastEstimator,
         :AbstractReturnsPreprocessingEstimator,

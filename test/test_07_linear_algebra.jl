@@ -471,6 +471,66 @@ end
                                                                                                                             (;
                                                                                                                              iterations = 0))
     end
+    @testset "Ticket 3172: the noise edge is continuous at a ratio of one" begin
+        #=
+        At a ratio of one the lower edge of the density is zero, where the formula is
+        `Inf * 0`. The objective was `NaN` for each trial variance, and the search returned
+        its first point, `(3 - sqrt(5)) / 2`, as the variance of every matrix.
+        =#
+        PO = PortfolioOptimisers
+        N = 50
+        rng = StableRNG(1)
+        b = 0.5 .+ rand(rng, N)
+        f = randn(rng, N)
+        X = 0.01 * (f * b' + randn(rng, N, N))
+        C = cor(X)
+        vals = LinearAlgebra.eigvals(LinearAlgebra.Symmetric(C))
+        for F in (Float64, Float32)
+            v = F.(vals)
+            edges = [PO.find_max_eval(v, q)
+                     for q in (1 - F(1e-3), prevfloat(one(F)), one(F), nextfloat(one(F)),
+                               1 + F(1e-3))]
+            @test all(isapprox.(edges, edges[3]; rtol = 5e-3))
+            @test isapprox(edges[2], edges[3]; rtol = 10 * eps(F))
+            @test isapprox(edges[4], edges[3]; rtol = 10 * eps(F))
+            # The data have one factor.
+            @test count(<=(edges[3]), v) == N - 1
+        end
+        #=
+        The reference is the closed form of the density at a ratio of one,
+        `sqrt((4s - x) / x) / (2 * pi * s)`, for eigenvalues at the quantiles of that law with
+        the variance 0.4. The square root of an eigenvalue, divided by that of the variance,
+        follows the quarter circle of radius two. A search over a list of variances fits it.
+        =#
+        circle(u) = (u * sqrt(4 - u^2) / 2 + 2 * asin(u / 2)) / pi
+        function quantile3172(p)
+            lo, hi = 0.0, 2.0
+            for _ in 1:60
+                m = (lo + hi) / 2
+                circle(m) < p ? (lo = m) : (hi = m)
+            end
+            return lo^2
+        end
+        v = [0.4 * quantile3172((i - 0.5) / 400) for i in 1:400]
+        est = AverageShiftedHistograms.ash(v; rng = range(extrema(v)...; length = 1000),
+                                           kernel = AverageShiftedHistograms.Kernels.gaussian,
+                                           m = 10)
+        function sse(s)
+            return sum(range(0, 4 * s; length = 1000)[2:end]) do x
+                d = AverageShiftedHistograms.pdf(est, x)
+                return (ifelse(isfinite(d), d, 0.0) - sqrt((4 * s - x) / x) / (2 * pi * s))^2
+            end
+        end
+        s = range(0.05, 1; length = 951)
+        @test isapprox(PO.find_max_eval(v, 1.0) / 4, s[argmin(sse.(s))]; atol = 2e-3)
+        # Each algorithm reads the edge through the covariance of a square sample.
+        c0 = cor(PortfolioOptimisersCovariance(; mp = MatrixProcessing()), X)
+        for alg in (ShrunkDenoise(), FixedDenoise(), SpectralDenoise())
+            dn = Denoise(; alg = alg)
+            c = cor(PortfolioOptimisersCovariance(; mp = MatrixProcessing(; dn = dn)), X)
+            @test isapprox(c, denoise(dn, c0, 1 + 1e-9); rtol = 1e-6)
+        end
+    end
     @testset "Ticket 1506: a repair refuses a result that is not PSD, and returns one that is" begin
         # The stub leaves the indefinite matrix as it is, so the repair cannot return it.
         X = [1.0 2.0; 2.0 1.0]
@@ -1443,12 +1503,13 @@ end
     @test PortfolioOptimisers.posdef_accepts(PositiveDefinite().alg, p1412_in("Borderline"))
     @test !PortfolioOptimisers.posdef_accepts(pdm.alg, p1412_in("Borderline"))
     # ADR 0186: Newton stays the default repair, also in `f_mp` and `mp` of the cross-sectional
-    # prior. Only the prior's idiosyncratic block takes the clip by default, in `pdm` (#1603).
+    # prior. Only `ThresholdedCovariance`, the rule of its idiosyncratic block, takes the clip
+    # by default (#1603, #3006).
     newton = PortfolioOptimisers.NearestCorrelationMatrix.Newton
     csp = CrossSectionalFactorPrior(; factors = ["market" => ConstantExposure()])
     @test PositiveDefinite().alg === newton
     @test csp.f_mp.pdm.alg === newton && csp.mp.pdm.alg === newton
-    @test csp.pdm.alg isa ClippedNearestCorrelation
+    @test ThresholdedCovariance().pdm.alg isa ClippedNearestCorrelation
     # A zero variance is left to the zero-row rule of `posdef!`.
     @test !PortfolioOptimisers.posdef_accepts(pdm.alg, p1412_in("ZeroVariance"))
     # An eigenvalue floor this far below the round-off of an 80 x 80 rebuild cannot hold, so

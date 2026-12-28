@@ -411,7 +411,7 @@ For a positive band edge, the sign test changes nothing, because ``x_{t,\\,i} \\
 
 # Algorithm
 
- 1. Multiply the standard deviations by the threshold to get the band edge of each asset, `ts`. `ts` is a `1 × N` row, also for an estimator whose deviations are a vector, such as [`ExpWeightedVariance`](@ref). The comparisons then read one edge for each column of `X`.
+ 1. Multiply the standard deviations by the threshold to get the band edge of each asset, `ts`. `ts` is a `1 × N` row, also for an estimator of a user whose deviations are a vector. The comparisons then read one edge for each column of `X`.
  2. Mark `U[t, i]` when `X[t, i] >= ts[1, i]` and `X[t, i]` is positive.
  3. Mark `D[t, i]` when `X[t, i] <= -ts[1, i]` and `X[t, i]` is negative.
 
@@ -864,6 +864,7 @@ Compute the Gerber correlation matrix with the algorithm in `ce.alg`.
 """
 function Statistics.cor(ce::GerberCovariance, X::MatNum; dims::Int = 1, kwargs...)
     X = dims_oriented(dims, X)
+    kwargs = dims_oriented_keywords(dims; kwargs...)
     assert_finite_sample(X)
     sd = Statistics.std(library_covariance_estimator(ce.ve), X; dims = 1, kwargs...)
     w = variance_observation_weights(ce.ve, X; kwargs...)
@@ -936,6 +937,7 @@ The Gerber statistic gives only the correlations. The variances come from `ce.ve
 """
 function Statistics.cov(ce::GerberCovariance, X::MatNum; dims::Int = 1, kwargs...)
     X = dims_oriented(dims, X)
+    kwargs = dims_oriented_keywords(dims; kwargs...)
     assert_finite_sample(X)
     sd = Statistics.std(library_covariance_estimator(ce.ve), X; dims = 1, kwargs...)
     w = variance_observation_weights(ce.ve, X; kwargs...)

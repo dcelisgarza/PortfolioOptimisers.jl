@@ -1,11 +1,13 @@
 #=
-A mean that is a vector is subtracted by asset (#3117).
+A mean that is a vector is subtracted by asset (#3117), and each mean of the library has the shape
+of `Statistics.mean(X; dims)` (#3163).
 
-`ExpWeightedExpectedReturns` and `EquilibriumExpectedReturns` return a vector for both values of
-`dims`, and most other expected returns estimators return a row or a column. A broadcast reads a
+The estimator of a user and the `mean` keyword of a caller can give a vector. A broadcast reads a
 vector as a column. A moment estimator with such a `me` then threw a `DimensionMismatch`, and on a
 sample with as many observations as assets it subtracted the mean of one asset from one
-observation of every asset, with no error.
+observation of every asset, with no error. `ExpWeightedExpectedReturns` and
+`EquilibriumExpectedReturns` returned such a vector until #3163, and the census of the shapes
+below walks each expected returns estimator of the library.
 
 Each test compares the slot against `CustomValueExpectedReturns` with the same values, which
 returns a row or a column. A square sample is the case that gave a wrong number.
@@ -14,6 +16,9 @@ using Test, PortfolioOptimisers, Statistics, StatsBase, StableRNGs, LinearAlgebr
 using CovarianceEstimation: LinearShrinkage, DiagonalUnequalVariance
 
 const VMC = PortfolioOptimisers
+
+# `moment_families` gives each concrete expected returns estimator of the library.
+include(joinpath(@__DIR__, "moment_family_setup.jl"))
 
 # The estimator of a user that returns a vector. It is worth the count of the estimator it holds.
 struct VectorMeanCentre{T} <: VMC.AbstractExpectedReturnsEstimator
@@ -36,7 +41,8 @@ function vector_mean_shrunk(alg; me = SimpleExpectedReturns())
                                  ce = LinearShrinkage(DiagonalUnequalVariance(), 0.5))
 end
 # Every expected returns estimator of the library. The ones that need more observations than
-# assets are in the second list.
+# assets are in the second list. The census of the shapes fails when a new estimator is in
+# neither list.
 function vector_mean_estimators()
     return (SimpleExpectedReturns(), CustomValueExpectedReturns(; val = 0.001),
             MedianExpectedReturns(), PriceLevelExpectedReturns(),
@@ -69,30 +75,88 @@ function vector_mean_slots()
             (me -> Cokurtosis(; me = me, mp = mp), cokurtosis),
             (me -> Cokurtosis(; me = me, mp = mp, alg = SemiMoment()), cokurtosis),
             (me -> GerberCovariance(; me = me, pdm = nothing), cov),
+            (me -> GerberCovariance(; ve = SimpleVariance(; me = me), pdm = nothing), cov),
             (me -> GerberIQCovariance(; me = me, pdm = nothing), cov),
             (me -> SmythBrobyCovariance(; me = me, pdm = nothing), cov))
+end
+
+@testset "Each mean has the shape of `Statistics.mean(X; dims)` (#3163)" begin
+    X = vector_mean_sample(40, 6)
+    Xt = permutedims(X)
+    row, col = size(mean(X; dims = 1)), size(mean(Xt; dims = 2))
+    pnl = AssetPanel(; amsk = trues(size(X)), emsk = trues(size(X)))
+    listed = filter(me -> !isa(me, VectorMeanCentre),
+                    (vector_mean_estimators()..., vector_mean_tall_estimators()...))
+    @testset "Each estimator of the library is in a list" begin
+        library = Set(nameof.(moment_families().er))
+        @test !isempty(library)
+        @test Set(nameof(typeof(me)) for me in listed) == library
+    end
+    # The arms that a field selects: a Coverage Policy, observation weights, a seed window.
+    ew = ExpWeightedExpectedReturns(; min_obs = 1)
+    w = AnalyticWeights(collect(eweights(1:size(X, 1), 0.1; scale = true)))
+    cvg = CoveragePolicy(; min_coverage = 0.2)
+    arms = (SimpleExpectedReturns(; w = w), SimpleExpectedReturns(; cvg = cvg),
+            SimpleExpectedReturns(; cvg = cvg, w = w), MedianExpectedReturns(; w = w),
+            EquilibriumExpectedReturns(; w = fill(0.2, 6), l = 2.5),
+            PriceLevelExpectedReturns(; alg = ExponentialMovingAverage()),
+            WindowedExpectedReturns(; me = ew, rule = SeedWindow()))
+    # An `Online` estimator reads the rows of this buffer.
+    online = VMC.update_online_estimator(Online(SimpleExpectedReturns()))
+    buffer = VMC.partial_fit_cache(partial_fit!(online, X))
+    folding = Set{Symbol}()
+    for me in (listed..., arms...)
+        @testset "$(nameof(typeof(me)))" begin
+            mu = mean(me, X)
+            @test mu isa Matrix
+            @test size(mu) == row
+            @test size(mean(me, Xt; dims = 2)) == col
+            @test isapprox(mean(me, Xt; dims = 2), permutedims(mu); rtol = 1e-8)
+            @test size(mean(me, X, pnl)) == row
+            @test size(mean(me, Xt, pnl; dims = 2)) == col
+            # A mean with no data has the shape of `mean(me, X)`, from a buffer or a fold.
+            @test isapprox(mean(me, buffer), mu; rtol = 1e-8)
+            if VMC.supports_partial_fit(me)
+                push!(folding, nameof(typeof(me)))
+                @test isapprox(mean(partial_fit!(me, X)), mu; rtol = 1e-8)
+            end
+        end
+    end
+    @test issubset((:SimpleExpectedReturns, :ExpWeightedExpectedReturns,
+                    :PriceLevelExpectedReturns, :WindowedExpectedReturns), folding)
+    # The state that a caller holds reads the same row.
+    for me in (SimpleExpectedReturns(), SimpleExpectedReturns(; cvg = cvg), ew)
+        state = partial_fit!(me, X).cache
+        @test size(@inferred mean(me, state)) == row
+        @test mean(me, state) == mean(partial_fit!(me, X))
+    end
+    # The helper of the Black-Litterman priors keeps its vector.
+    @test VMC.equilibrium_mu(1, cov(X), nothing) isa Vector
+    @test (@inferred mean(ew, X)) isa Matrix{Float64}
+    @test eltype(mean(ew, Float32.(X))) === Float32
 end
 
 @testset "A mean that is a vector is subtracted by asset (#3117)" begin
     tall, square = vector_mean_sample(40, 6), vector_mean_sample(6, 6)
     @testset "The shape" begin
         v = [1.0, 2.0, 3.0]
-        @test VMC.asset_axis_mean(v, 1) == [1.0 2.0 3.0]
-        @test VMC.asset_axis_mean(v, 2) == reshape(v, 3, 1)
+        @test VMC.asset_axis_moment(v, 1) == [1.0 2.0 3.0]
+        @test VMC.asset_axis_moment(v, 2) == reshape(v, 3, 1)
         row = [1.0 2.0 3.0]
-        @test VMC.asset_axis_mean(row, 1) === row
-        @test VMC.asset_axis_mean(0.5, 1) === 0.5
-        @test isnothing(VMC.asset_axis_mean(nothing, 1))
+        @test VMC.asset_axis_moment(row, 1) === row
+        @test VMC.asset_axis_moment(0.5, 1) === 0.5
+        @test isnothing(VMC.asset_axis_moment(nothing, 1))
         me = ExpWeightedExpectedReturns(; min_obs = 1)
         for X in (tall, square)
             Xt = permutedims(X)
-            mu = mean(me, X)
-            @test mu isa Vector
-            @test (@inferred VMC.weighted_centre(X, me, nothing)) == transpose(mu)
-            @test (@inferred VMC.weighted_centre(Xt, me, nothing; dims = 2)) ==
-                  reshape(mu, :, 1)
-            @test VMC.demean_returns(X, me) == X .- transpose(mu)
-            @test VMC.demean_returns(Xt, me; dims = 2) == Xt .- mu
+            mu = vec(mean(me, X))
+            for m in (me, VectorMeanCentre(me))
+                @test (@inferred VMC.weighted_centre(X, m, nothing)) == transpose(mu)
+                @test (@inferred VMC.weighted_centre(Xt, m, nothing; dims = 2)) ==
+                      reshape(mu, :, 1)
+                @test VMC.demean_returns(X, m) == X .- transpose(mu)
+                @test VMC.demean_returns(Xt, m; dims = 2) == Xt .- mu
+            end
         end
     end
     @testset "Each `me` in each slot" begin
@@ -115,7 +179,7 @@ end
     @testset "The verbs that share the centre" begin
         me = ExpWeightedExpectedReturns(; min_obs = 1)
         for X in (tall, square)
-            ref = CustomValueExpectedReturns(; val = mean(me, X))
+            ref = CustomValueExpectedReturns(; val = vec(mean(me, X)))
             for (slot, f) in
                 ((me -> Covariance(; me = me), cor), (me -> SimpleVariance(; me = me), std),
                  (me -> GerberCovariance(; me = me), cor),
@@ -130,8 +194,8 @@ end
         for X in (tall, square)
             w = AnalyticWeights(collect(eweights(1:size(X, 1), 0.1; scale = true)))
             me = EquilibriumExpectedReturns()
-            ref = CustomValueExpectedReturns(; val = mean(VMC.factory(me, w), X))
-            @test !isapprox(ref.val, mean(me, X))
+            ref = CustomValueExpectedReturns(; val = vec(mean(VMC.factory(me, w), X)))
+            @test !isapprox(ref.val, vec(mean(me, X)))
             for (slot, f) in ((me -> Covariance(; me = me, w = w), cov),
                               (me -> SimpleVariance(; me = me, w = w), var),
                               (me -> Cokurtosis(; me = me, w = w), cokurtosis))
@@ -195,7 +259,7 @@ end
         me = ExpWeightedExpectedReturns(; min_obs = 1)
         for F in (tall, square)
             K = size(F, 2)
-            ref = CustomValueExpectedReturns(; val = mean(me, F))
+            ref = CustomValueExpectedReturns(; val = vec(mean(me, F)))
             re(m) = DimensionReductionRegression(; ve = SimpleVariance(; me = m),
                                                  proj = Matrix(1.0 * I, K, 2))
             x1, _, mu, _ = VMC.prep_dim_red_reg(re(me), F)
@@ -203,7 +267,7 @@ end
             @test x1 == r1
             @test mu == rmu
         end
-        ref = CustomValueExpectedReturns(; val = mean(me, tall))
+        ref = CustomValueExpectedReturns(; val = vec(mean(me, tall)))
         Y = tall * (0.5 .+ 0.1 .* (1:6) .* (1:3)')
         reg(m) = regression(DimensionReductionRegression(; ve = SimpleVariance(; me = m)),
                             Y, tall)

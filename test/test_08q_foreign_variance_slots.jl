@@ -113,11 +113,9 @@ end
             @test_throws IsNonFiniteError FVS.variance_series(fc, Xn)
             @test FVS.reads_active_mask(fc) == FVS.series_folds(fc) == false
             @test FVS.reduces_each_window(fc)
-            @test isapprox(FVS.cross_sectional_lagged_inverse_variance(fc, X, trues(T, N))[3:end,
-                                                                                           :],
-                           FVS.cross_sectional_lagged_inverse_variance(sv, X, trues(T, N))[3:end,
-                                                                                           :];
-                           rtol = 1e-10)
+            lagged(ve) = FVS.cross_sectional_lagged_inverse(FVS.variance_series(ve, X),
+                                                            trues(T, N), nothing)
+            @test isapprox(lagged(fc)[3:end, :], lagged(sv)[3:end, :]; rtol = 1e-10)
             # A composite over it with no step in `mp`.
             poc = PortfolioOptimisersCovariance(; ce = fc,
                                                 mp = MatrixProcessing(; pdm = nothing))
@@ -225,6 +223,7 @@ end
         wc = WindowedCovariance(; ce = fc, rule = SeedWindow())
         msk = trues(T, N)
         @test FVS.fold_mask_keywords(wc, msk, msk) === (; active_mask = msk)
-        @test_throws r"does not fold" FVS.cross_sectional_fold_variance(wc, X, msk, msk, 40)
+        @test_throws r"does not fold" FVS.cross_sectional_fold_variance(nothing, wc, X, msk,
+                                                                        msk, 40)
     end
 end
