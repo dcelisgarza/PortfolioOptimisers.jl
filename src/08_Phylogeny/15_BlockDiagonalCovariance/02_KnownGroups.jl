@@ -27,7 +27,7 @@ $(DocStringExtensions.TYPEDFIELDS)
     end
 end
 """
-    const IntCodes_KnownGroups = Union{<:AbstractVecOrMat{<:Integer}, <:KnownGroups}
+    const IntCodes_KnownGroups = Union{AbstractVecOrMat{<:Integer}, KnownGroups}
 
 Alias for the two forms that state the Known Groups of a fit without a Panel Field: integer codes, or resolved [`KnownGroups`](@ref) with their names.
 
@@ -36,7 +36,7 @@ Alias for the two forms that state the Known Groups of a fit without a Panel Fie
   - [`KnownGroups`](@ref)
   - [`known_groups`](@ref)
 """
-const IntCodes_KnownGroups = Union{<:AbstractVecOrMat{<:Integer}, <:KnownGroups}
+const IntCodes_KnownGroups = Union{AbstractVecOrMat{<:Integer}, KnownGroups}
 """
     known_groups(group::Option{<:AbstractString}, groups::AbstractVecOrMat{<:Integer}, pnl,
                  amsk, T::Integer, N::Integer) -> KnownGroups

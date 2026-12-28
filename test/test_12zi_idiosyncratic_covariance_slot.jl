@@ -332,7 +332,8 @@ end
         @test_throws ArgumentError ics_prior(SimpleVariance())
         for ce in (ThresholdedCovariance(; ce = shares, t = 0.1),
                    PortfolioOptimisersCovariance(; ce = shares),
-                   BlockDiagonalCovariance(; ce = shares))
+                   BlockDiagonalCovariance(; ce = shares),
+                   Covariance(; me = PriorExpectedReturns(; pe = ics_prior(nothing))))
             @test_throws r"reads a Panel Field inside a" ics_prior(ce)
         end
         # A Panel Field that the panel does not hold is refused by the fit.

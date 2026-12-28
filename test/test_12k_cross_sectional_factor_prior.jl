@@ -1457,7 +1457,14 @@ end
                                                                            bcor = bcor,
                                                                            pdm = nothing,
                                                                            weak = nothing))
-        pe = fit(PairwiseRows(; min_obs = 20))
+        # The first and the third share too few observations for a correlation of their own. The
+        # block with a zero there has no square root, and `pdm = nothing` does not repair it.
+        # The mean of the block does, and no rule of the pairs changes the returns or the blocks.
+        raw = @test_logs((:warn, r"has no square root"), match_mode = :any,
+                         prior(fit(PairwiseRows(; min_obs = 20)), rdb))
+        @test PO.prices_no_asset(raw)
+        late = PairwiseRows(; min_obs = 20, unfitted = BlockAverageCorrelation())
+        pe = fit(late)
         pr = prior(pe, rdb)
         S, amr = csfp_scatter_input(pe, pr, rdb)
         blocks = covariance_blocks(pe.ce, S; active_mask = amr)
@@ -1467,7 +1474,6 @@ end
         r(p, q) = Statistics.cor(S[shared(p, q), i[p]], S[shared(p, q), i[q]])
         @test length(shared(1, 3)) == 4 && min(r(1, 2), r(2, 3)) > 0.7
         a = (r(1, 2) + r(2, 3)) / 2
-        late = PairwiseRows(; min_obs = 20, unfitted = BlockAverageCorrelation())
         common = CommonCorrelation(; bcor = PairwiseRows(; min_obs = 20))
         stated = CommonCorrelation(; measure = 0.9, bcor = PairwiseRows(; min_obs = 20))
         for (bcor, want) in
