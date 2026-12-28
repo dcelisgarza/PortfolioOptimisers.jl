@@ -526,9 +526,9 @@ The method of the owner calls it, see `port_opt_view(opt::JuMPOptimiser, i, X)` 
 
 # Algorithm
 
- 1. View at `i` the slots that can hold a value for each asset: `wb`, `lt`, `st`, `smtx`, `sgmtx`, `slt`, `sst`, `sglt`, `sgst`, `conc`, `tn`, `lcse`, `sets`, `ccnt` and `cobj`. When `smtx` and `sgmtx` hold the same object, view it once, so that the two views are one object too. The same holds for `slt` and `sglt`, and for `sst` and `sgst`.
+ 1. View at `i` the slots that can hold a value for each asset: `wb`, `lt`, `st`, `smtx`, `sgmtx`, `conc`, `tn`, `lcse`, `sets`, `ccnt` and `cobj`. When `smtx` and `sgmtx` hold the same object, view it once, so that the two views are one object too.
  2. View `tr` at `i` with `args`. A tracking measure gives the returns matrix `X` in `args` to the risk measure that it tracks.
- 3. Keep every other slot. An estimator in `cte`, `gcarde` or `sgcarde` resolves its names against the viewed `sets`. A precomputed constraint in one of them keeps its width, because no view can narrow its matrix, see `port_opt_view(::LinearConstraint, i)`. `ple` reads the viewed prior of the owner. The other slots hold no value for each asset.
+ 3. Keep every other slot. The thresholds `slt`, `sst`, `sglt` and `sgst` hold one value for each sub-group, and the view of `smtx` or `sgmtx` removes columns and no row, so an index of assets has no meaning for them. An estimator in `cte`, `gcarde` or `sgcarde` resolves its names against the viewed `sets`. A precomputed constraint in one of them keeps its width, because no view can narrow its matrix, see `port_opt_view(::LinearConstraint, i)`. `ple` reads the viewed prior of the owner. The other slots hold no value for each asset.
  4. Rebuild the block with its keyword constructor, which checks the viewed slots again.
 
 # Arguments
@@ -548,14 +548,11 @@ The method of the owner calls it, see `port_opt_view(opt::JuMPOptimiser, i, X)` 
 """
 function port_opt_view(cbe::ConstraintBlock, i, args...)::ConstraintBlock
     smtx, sgmtx = shared_pair_view(cbe.smtx, cbe.sgmtx, i)
-    slt, sglt = shared_pair_view(cbe.slt, cbe.sglt, i)
-    sst, sgst = shared_pair_view(cbe.sst, cbe.sgst, i)
     return rebuild_struct(cbe,
                           (; wb = port_opt_view(cbe.wb, i), lt = port_opt_view(cbe.lt, i),
                            st = port_opt_view(cbe.st, i), lcse = port_opt_view(cbe.lcse, i),
-                           smtx, sgmtx, slt, sst, sglt, sgst,
-                           conc = port_opt_view(cbe.conc, i), tn = port_opt_view(cbe.tn, i),
-                           sets = port_opt_view(cbe.sets, i),
+                           smtx, sgmtx, conc = port_opt_view(cbe.conc, i),
+                           tn = port_opt_view(cbe.tn, i), sets = port_opt_view(cbe.sets, i),
                            tr = port_opt_view(cbe.tr, i, args...),
                            ccnt = port_opt_view(cbe.ccnt, i),
                            cobj = port_opt_view(cbe.cobj, i)))

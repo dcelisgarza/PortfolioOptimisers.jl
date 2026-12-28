@@ -147,3 +147,55 @@ only the time-series axis under the default key sees no behaviour change at all.
   raises rather than resolving names on an axis nobody chose for it.
 - The two axes are independent, so nothing stops a caller declaring `cfkey` names that duplicate
   `tfkey` names. They are different lists in different keys, and a consumer reads exactly one.
+
+## Amendment (2026-12-25)
+
+**No key of the dictionary is a name on an axis.** A weight bound resolves a name on the axis
+first and in the dictionary second, and a linear constraint or a view reads the dictionary first.
+So an asset with the name of a group meant the asset in the one and the members of the group in
+the other, with no message
+([issue #3139](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/3139)). The
+constructor of `UniverseSets` now refuses such a key, on each axis that the dictionary declares.
+A partition is a key too. `"A" => ["A"]` has one meaning in both orders, and it stays valid.
+
+**The values of the seven key fields are reserved.** No asset, factor or label of a partition is
+equal to `xkey`, `uxkey`, `tfkey`, `utfkey`, `cfkey`, `ucfkey` or `nikey`, whether or not the
+dictionary holds that key. The check reads the values from the fields. With `nikey = "gone"`,
+`"gone"` is reserved and `"ni"` is a valid name. The rule is equality alone, so `"nxt"` is valid.
+An entry of the dictionary under a key is the axis, as before. A fit writes `nikey` when an asset
+departs, so without the rule the refusal would come in the middle of a fit.
+
+`pipeline_asset_sets` takes its names from the returns data. It starts from the default of each
+key field, and it adds `"_"` to a key until no name equals it. For a step over the nodes of an
+Exogenous Graph, the nodes are names too.
+
+**A unique-entry group lists each entry of its partition once.** A view wrote a `ux` group again
+from its partition. With `"nx" => ["A", "B", "C"]` and `"ux" => ["B"]`, `"ux <= 0.3"` capped `B`,
+and in a view of `A` and `B` it capped `A + B`. The constructor now refuses a list with other
+entries. The rule is the same on the three axes.
+
+**The order of a unique-entry group is free, and it is the one order.** A constraint over
+`"ux_sector"` gives its numbers in the order that the user declared. `asset_sets_matrix` gave its
+rows in the order of `unique`, and a view wrote the group again in that order. So a sorted group
+gave the limit of one sector to another. A refusal of the order was built first and rejected,
+because the library can read the order that the user states. `partition_groups` now gives the order
+to the matrix and to the view. The factor axes need no change: no function makes rows from a
+partition of a factor axis, and a view does not change a factor group.
+
+The rule does not reach a list that only a consumer reads as an axis: a plain group under the
+`key` field of an estimator, or the nodes of a graph. The constructor cannot know which group is
+such a list.
+
+The rule replaces the check of `cross_sectional_factor_sets` that a Factor Family label is not
+the name of another factor. Two axes can still share a name, because a consumer reads one axis.
+
+One order for both readers was rejected. One name would still have two meanings, and a reader of
+the constraint cannot see which one applies. The meaning would also change between folds, when
+the asset leaves the universe.
+
+**A view runs no check.** `port_opt_view` builds its sets through a second inner constructor,
+`UniverseSets(sets, dict)`, which checks nothing. This is an exception to the rule that the inner
+constructor does all the validation. A view only takes names off the asset axis, and it cuts each
+partition by one index, so it cannot break a rule that its source meets. It runs once for each
+fold and each cluster. The keyword constructor, the positional constructor, a lens write and
+`rebuild_struct` run each check.
