@@ -54,7 +54,9 @@ The value at risk at the level ``\\alpha`` is the smallest loss beyond which the
 
 The three are linear in ``\\boldsymbol{p}``, so both [`OptimEntropyPooling`](@ref) and [`JuMPEntropyPooling`](@ref) accept this view. The row of an upper bound is exact. The value at risk reaches ``\\bar{v}`` when the mass of ``\\mathcal{T}_{i}(\\bar{v})`` is larger than ``\\alpha``. A linear row cannot exclude its own limit, so the other two rows accept a mass of ``\\alpha`` too, and the note below gives the effect. An upper bound counts only the losses above the target, because a loss at the target meets the bound. So the view `prior(A) >= A` keeps the prior.
 
-A view of the form `a * A >= c` states the view of `A` against ``\\bar{v} = c / a``. The division by a negative coefficient reverses the inequality. The parser accepts `>=` and not `<=`, so `c >= A` and `-A >= -c` are the two forms of the upper bound. The row compares the size of `a` times each loss with the size of `c`, and it does not divide. So a reference with a coefficient, such as `0.1*prior(A) >= 0.1*A`, counts the same losses as `prior(A) >= A`. A target that you write as a number can still round. In `Float64`, `5*A >= 0.45` does not count a loss of `0.09`, because `5 * 0.09` is below `0.45`. State such a view with a coefficient of one.
+A view of the form `a * A >= c` states the view of `A` against ``\\bar{v} = c / a``. The division by a negative coefficient reverses the inequality. The parser accepts `>=` and not `<=`, so `c >= A` and `-A >= -c` are the two forms of the upper bound.
+
+The row compares the size of `a` times each loss with the size of `c`, and it does not divide. A reference with a coefficient, such as `0.1*prior(A) >= 0.1*A`, therefore counts the same losses as `prior(A) >= A`. A target that you write as a number can still round. In `Float64`, `5*A >= 0.45` does not count a loss of `0.09`, because `5 * 0.09` is below `0.45`. State such a view with a coefficient of one.
 
 Where:
 
