@@ -430,7 +430,7 @@ commit = "b0bd54d7d67"
 "src/19_FactorAttribution/01_FactorAttribution_a.jl" = { long_sentence = 80, long_paragraph = 4, modal = 8, semicolon = 1, so_opener = 1, rationale = 1, history = 1, bold_label = 9, summary_long = 3, field_prose_repeat = 4, words = 9286 }
 "src/19_FactorAttribution/01_FactorAttribution_b.jl" = { long_sentence = 11, long_paragraph = 1, modal = 2, words = 1009 }
 "src/19_FactorAttribution/02_FactorAttributionRealised.jl" = { long_sentence = 38, long_paragraph = 1, modal = 7, so_opener = 3, private_word = 2, bold_label = 3, summary_long = 2, field_prose_repeat = 1, words = 6261 }
-"src/19_FactorAttribution/03_FactorAttributionRealisedMethods.jl" = { long_sentence = 23, long_paragraph = 1, so_opener = 2, summary_long = 1, words = 3119 }
+"src/19_FactorAttribution/03_FactorAttributionRealisedMethods.jl" = { long_sentence = 22, long_paragraph = 1, so_opener = 2, summary_long = 1, words = 3186 }
 "src/20_AssetSelection.jl" = { long_sentence = 5, long_paragraph = 3, so_opener = 3, rationale = 1, history = 1, private_word = 5, bold_label = 2, summary_link = 1, summary_long = 1, words = 6877 }
 "src/21_Pipeline/01_Base_Pipeline.jl" = { long_sentence = 35, modal = 10, semicolon = 6, so_opener = 1, emdash = 31, bold_label = 6, summary_link = 1, words = 3949 }
 "src/21_Pipeline/02_StepExecution.jl" = { long_sentence = 39, long_paragraph = 4, modal = 1, semicolon = 12, so_opener = 2, private_word = 1, emdash = 20, words = 6059 }
