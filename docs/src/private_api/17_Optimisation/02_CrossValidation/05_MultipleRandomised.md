@@ -17,6 +17,7 @@ combination_by_index
 calibrates_on_windows
 any_calibration_window
 randomised_path
+assert_least_count
 get_window_size
 window_row_count
 get_n_subsets

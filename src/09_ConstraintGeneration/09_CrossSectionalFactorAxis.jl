@@ -170,10 +170,10 @@ Declare the cross-sectional factor axis and its Factor Family groups on a [`Univ
 
   - The rules of [`cross_sectional_factor_axis`](@ref).
   - A new sets needs `rd.nx`, because the asset axis is the one mandatory axis of a [`UniverseSets`](@ref).
-  - A Factor Family label that equals a factor name is refused, unless the family holds that one factor and nothing else. Otherwise one name would name two different lists.
+  - The constructor of [`UniverseSets`](@ref) refuses a Factor Family label that equals a factor name or an asset name. One name would then name two different lists. A label with the name of the one factor of its family is valid. It also refuses a factor with the name of a group that `sets` declares.
   - A Factor Family label that starts with `xkey`, `uxkey`, `tfkey`, `utfkey`, `cfkey` or `ucfkey` of the universe, or equals its `nikey`, is refused. [`UniverseSets`](@ref) reads such a key as an axis, as a partition of an axis, or as the Non-Investable Axis, and not as a group of names. A label that only starts with `nikey`, such as `"nikkei"` against the default `"ni"`, is a plain group.
   - A widened universe that already declares the cross-sectional axis, or a group under a Factor Family label, must declare the same list. [`cross_sectional_sets_write!`](@ref) refuses a different list and does not replace it.
-  - The rules of [`UniverseSets`](@ref).
+  - The rules of [`UniverseSets`](@ref). A new sets takes the default keys, so it refuses an asset or a factor with the name of one, such as `"ni"`. Pass a `sets` with another key, for example `UniverseSets(; nikey = "non_investable", dict = Dict("nx" => rd.nx))`.
 
 # Returns
 
@@ -202,8 +202,6 @@ function cross_sectional_factor_sets(factors::AbstractVector{<:Pair}, rd::Return
         @argcheck(nm != us.nikey && !any(p -> startswith(nm, p), pre),
                   ArgumentError("the Factor Family $nm starts with a key prefix of the declared universe $pre, or equals its nikey $(us.nikey), so UniverseSets would read its group as an axis and not as a group of names. Rename the Factor Family"))
         mem = [nf[i] for i in eachindex(nf) if fam[i] == nm]
-        @argcheck(nm ∉ nf || mem == [nm],
-                  ArgumentError("the Factor Family $nm has the name of a factor, and it holds $mem. A label may name a factor only when the family is that one factor"))
         cross_sectional_sets_write!(dict, nm, mem)
     end
     return rebuild_struct(us, (; dict = dict))
@@ -284,7 +282,8 @@ The method for a declared universe copies its dictionary, so every axis that the
 function cross_sectional_sets_dict(rd::ReturnsResult, ::Nothing)::Dict{String}
     @argcheck(!isnothing(rd.nx),
               ArgumentError("a new UniverseSets needs the asset names, and rd.nx is unset. Pass a declared universe to widen, or set nx on the returns data"))
-    return Dict{String, typejoin(typeof(rd.nx), Vector{String})}("nx" => rd.nx)
+    return Dict{String, typejoin(typeof(rd.nx), Vector{String})}(SETS_KEY_DEFAULTS.xkey =>
+                                                                     rd.nx)
 end
 function cross_sectional_sets_dict(::ReturnsResult, sets::UniverseSets)::Dict{String}
     # `typejoin`, not `promote_type`: `promote_type(Vector{Symbol}, Vector{String})` is

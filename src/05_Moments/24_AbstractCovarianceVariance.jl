@@ -23,7 +23,7 @@ Where:
 
  1. Compute the covariance matrix with `Statistics.cov(ce, X; dims = dims, kwargs...)`.
  2. Read its diagonal into `val`, the variance of each asset.
- 3. Reshape `val` to a `1 × N` row vector when `dims == 1`, and to an `N × 1` column vector otherwise.
+ 3. Shape `val` with [`asset_axis_moment`](@ref): a `1 × N` row vector when `dims == 1`, and an `N × 1` column vector when `dims == 2`.
 
 # Arguments
 
@@ -55,7 +55,7 @@ function Statistics.var(ce::AbstractCovarianceEstimator, X::MatNum; dims::Int = 
                         kwargs...)
     val = LinearAlgebra.diag(Statistics.cov(own_row_estimator(ce), X; dims = dims,
                                             kwargs...))
-    return isone(dims) ? reshape(val, 1, length(val)) : reshape(val, length(val), 1)
+    return asset_axis_moment(val, dims)
 end
 """
     Statistics.std(ce::AbstractCovarianceEstimator, X::MatNum; dims::Int = 1, kwargs...)
@@ -82,7 +82,7 @@ Where:
 
  1. Compute the covariance matrix with `Statistics.cov(ce, X; dims = dims, kwargs...)`.
  2. Read its diagonal, take the element-wise square root, and store the result in `val`.
- 3. Reshape `val` to a `1 × N` row vector when `dims == 1`, and to an `N × 1` column vector otherwise.
+ 3. Shape `val` with [`asset_axis_moment`](@ref): a `1 × N` row vector when `dims == 1`, and an `N × 1` column vector when `dims == 2`.
 
 # Arguments
 
@@ -114,7 +114,7 @@ function Statistics.std(ce::AbstractCovarianceEstimator, X::MatNum; dims::Int = 
                         kwargs...)
     val = sqrt.(LinearAlgebra.diag(Statistics.cov(own_row_estimator(ce), X; dims = dims,
                                                   kwargs...)))
-    return isone(dims) ? reshape(val, 1, length(val)) : reshape(val, length(val), 1)
+    return asset_axis_moment(val, dims)
 end
 """
     Statistics.cov(ve::AbstractVarianceEstimator, X::MatNum; dims::Int = 1, kwargs...)
@@ -836,7 +836,7 @@ Reads a moment from the partial-fit state that a covariance or variance estimato
 
 This method is the call with no data for an estimator that has no such call of its own. It reads the state from the `cache` field with [`partial_fit_cache`](@ref). Then it gives the state to the method of the same verb that takes a state. For a [`SampleBufferState`](@ref), which [`Online`](@ref) seeds, that method runs the batch verb over the rows of the buffer. A family that folds exactly has its own call with no data, so this method serves the estimators that fold only through a buffer, for example [`GerberCovariance`](@ref) and [`WindowedCovariance`](@ref).
 
-The variance of a covariance estimator is the diagonal of its covariance, as the matrix method of `var` states. So `var(ce)` and `std(ce)` read the call `cov(ce)` with no data of the family.
+The variance of a covariance estimator is the diagonal of its covariance, as the matrix method of `var` states. So `var(ce)` and `std(ce)` read the call `cov(ce)` with no data of the family, and give the diagonal as one row, the shape of `var(ce, X)`.
 
 # Arguments
 
@@ -851,7 +851,7 @@ The variance of a covariance estimator is the diagonal of its covariance, as the
 # Returns
 
   - `sigma::MatNum`: The covariance matrix for `cov`, or the correlation matrix `rho` for `cor`.
-  - `sigma::ArrNum`: The variance for `var`, or the standard deviation for `std`, with one entry for each asset.
+  - `sigma::ArrNum`: The variance for `var`, or the standard deviation for `std`, `1 × assets`.
 
 # Related
 
@@ -867,7 +867,8 @@ function Statistics.cor(ce::AbstractCovarianceEstimator; kwargs...)
     return Statistics.cor(ce, partial_fit_cache(ce); kwargs...)
 end
 function Statistics.var(ce::AbstractCovarianceEstimator; kwargs...)
-    return LinearAlgebra.diag(Statistics.cov(own_row_estimator(ce); kwargs...))
+    return asset_axis_moment(LinearAlgebra.diag(Statistics.cov(own_row_estimator(ce);
+                                                               kwargs...)), 1)
 end
 function Statistics.std(ce::AbstractCovarianceEstimator; kwargs...)
     return sqrt.(Statistics.var(ce; kwargs...))

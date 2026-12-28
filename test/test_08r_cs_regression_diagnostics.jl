@@ -2096,7 +2096,8 @@ using Statistics
         end
         @test_throws PortfolioOptimisers.IsNothingError PortfolioOptimisers.idio_diagnostic_data(nothing,
                                                                                                  nothing,
-                                                                                                 nothing)
+                                                                                                 nothing,
+                                                                                                 UnmaskedLeverageOne())
     end
 end
 
@@ -2780,10 +2781,24 @@ end
     @test isequal(e, ifelse.(h1, NaN, csr.eps))
     # The block does not change, and a block with no mark or no fit gives its own history.
     @test iszero(vs[89, 1])
-    @test PO.leverage_one_variances(nothing, vs, nothing) === vs
+    @test PO.leverage_one_variances(UnmaskedLeverageOne(), nothing, vs, nothing) === vs
     for h in (nothing, falses(Tf, N))
         plain = CrossSectionalRegression(; f = csr.f, eps = csr.eps, n = csr.n, h1 = h)
-        @test PO.leverage_one_variances(plain, vs, csfm.amr) === vs
+        @test PO.leverage_one_variances(UnmaskedLeverageOne(), plain, vs, csfm.amr) === vs
+    end
+    # A block whose variance reads a gap at a marked pair holds true variances alone, so each
+    # reader keeps them, and the residual of the pair stays a gap.
+    gapped = PO.rebuild_struct(csfm, (; variance_l1mask = MaskedLeverageOne()))
+    @test PO.leverage_one_variances(MaskedLeverageOne(), csr, vs, csfm.amr) === vs
+    ge, gv = PO.idio_diagnostic_data(gapped)
+    @test gv === vs && isequal(ge, e)
+    @test isequal(PO.cs_diagnostic_weights(metric, gapped), inv.(vs))
+    @test isnothing(PO.leverage_one_assets(gapped))
+    # A view of the assets and a cut of the rows keep the rule of the block.
+    for rule in (MaskedLeverageOne(), UnmaskedLeverageOne())
+        blk = PO.rebuild_struct(csfm, (; variance_l1mask = rule))
+        @test PO.port_opt_view(blk, 2:N).variance_l1mask === rule
+        @test PO.forecast_history_block(blk, 90).variance_l1mask === rule
     end
     # The mask of a range of rows reads the marks before the range, and a cut of the residuals
     # loses them.
@@ -2799,13 +2814,14 @@ end
     # A block of the cut rows holds that mask, as an online step builds it. Each reader takes
     # the mask of the variances again there, and the marks before the cut stay.
     @test all(csfm.amr) && size(csfm.amr) == size(vs)
-    batch = PO.leverage_one_variances(csr, vs, csfm.amr)
+    batch = PO.leverage_one_variances(UnmaskedLeverageOne(), csr, vs, csfm.amr)
     for a in (89, 90, 94, 95)
         r = a:Tf
         mask = PO.leverage_one_variance_mask(h1, csr.eps, vs, csfm.amr, r)
         cut = CrossSectionalRegression(; f = csr.f[r, :], eps = csr.eps[r, :], n = csr.n[r],
                                        h1 = mask)
-        @test isequal(PO.leverage_one_variances(cut, vs[r, :], csfm.amr[r, :]), batch[r, :])
+        @test isequal(PO.leverage_one_variances(UnmaskedLeverageOne(), cut, vs[r, :],
+                                                csfm.amr[r, :]), batch[r, :])
         @test PO.leverage_one_variance_mask(mask, cut.eps, vs[r, :], nothing,
                                             axes(mask, 1)) == mask
     end
@@ -2823,6 +2839,14 @@ end
           BitMatrix([1; 1; 1; 0;;])
     @test PO.leverage_one_variance_mask(h4, e4, [0.0; NaN; 0.0; 0.1;;], am, 3:4) ==
           BitMatrix([1; 0;;])
+    # A window of indices can read the marked pairs alone. Its variance is then the zero of those
+    # pairs at each later observation, after a true residual too. A zero before the first mark,
+    # or of an asset with no mark, stays a data error (#3166).
+    h5, e5 = BitMatrix([0 0; 1 0; 0 0; 0 0]), [0.1 0.1; 0.0 0.1; 0.2 0.1; 0.3 0.1]
+    @test PO.leverage_one_variance_mask(h5, e5, zeros(4, 2), nothing, 1:4) ==
+          BitMatrix([0 0; 1 0; 1 0; 1 0])
+    @test !PO.variance_states_nothing(h5, e5, nothing, nothing, 4, 1)
+    @test !PO.variance_states_nothing(h5, e5, fill(0.1, 4, 2), nothing, 4, 1)
 
     # Each diagnostic leaves the asset out, as it does for a weight of zero.
     w0 = ifelse.(isfinite.(u), u, 0.0)

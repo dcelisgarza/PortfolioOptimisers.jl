@@ -471,7 +471,9 @@ function parity_cs_weights(fx, (p, lambda, ratio, wins);
     alg = if iszero(lambda)
         MarketCapWeights(; p = p)
     else
-        BlendedInverseVarianceWeights(; p = p, lambda = lambda, ratio = ratio, wins = wins)
+        # The oracle gives an asset with no variance no inverse variance part.
+        BlendedInverseVarianceWeights(; p = p, lambda = lambda, ratio = ratio, wins = wins,
+                                      inverse_variance_fill = ZeroInverseVarianceFill())
     end
     W0 = PortfolioOptimisers.cs_weights_initial(alg, iszero(p) ? nothing : fx.mcap, fx.msk)
     W1 = if PortfolioOptimisers.needs_second_pass(alg)
@@ -814,12 +816,15 @@ end
         # its covariances, and neither states its variance (#1384).
         load(c, o) = parity_load("CrossSectionalFactorPrior", c, o)
         @testset "$(c)" for (c, wa) in ("WeightsBlend03Ratio3" =>
-                                            BlendedInverseVarianceWeights(; lambda = 0.3, ratio = 3.0),
+                                            BlendedInverseVarianceWeights(; lambda = 0.3, ratio = 3.0,
+                                                                          inverse_variance_fill = ZeroInverseVarianceFill()),
                                         "WeightsBlend10Ratio5Wins10" =>
                                             BlendedInverseVarianceWeights(; lambda = 1.0, ratio = 5.0,
-                                                                          wins = (0.1, 0.9)),
+                                                                          wins = (0.1, 0.9),
+                                                                          inverse_variance_fill = ZeroInverseVarianceFill()),
                                         "WeightsBlend05Cap10" =>
-                                            BlendedInverseVarianceWeights(; p = 1.0, lambda = 0.5),
+                                            BlendedInverseVarianceWeights(; p = 1.0, lambda = 0.5,
+                                                                          inverse_variance_fill = ZeroInverseVarianceFill()),
                                         "WeightsCap10" => MarketCapWeights(; p = 1.0))
             pr = prior(CrossSectionalFactorPrior(; lambda = 1, factors = factors, minra = 5,
                                                  wa = wa, pe = pe, ve = ve), fx.rd)

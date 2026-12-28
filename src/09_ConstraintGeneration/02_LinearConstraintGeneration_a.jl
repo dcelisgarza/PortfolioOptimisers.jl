@@ -578,9 +578,9 @@ The two factor families name different things, so there are two factor axes. A t
 
 A key of `dict` that starts with `xkey` is a partition of the asset universe, so its group must have the length of `dict[xkey]`. [`asset_sets_matrix`](@ref) with [`NestedClustered`](@ref) reads such partitions.
 
-A key that starts with `uxkey` is a unique-entry group. Its `xkey`-prefixed partition must exist in `dict` and have the length of the asset universe, and that partition maps each asset to one entry of the unique-entry group. Constraint generation can then write constraints over the unique entries, also inside a [`NestedClustered`](@ref) optimisation.
+A key that starts with `uxkey` is a unique-entry group. Its `xkey`-prefixed partition must exist in `dict` and have the length of the asset universe, and that partition maps each asset to one entry of the unique-entry group. The group lists each entry of the partition once, in any order. A constraint over the group gives its numbers in that order. The rows of [`asset_sets_matrix`](@ref) and the group in a view have the same order. Constraint generation can then write constraints over the unique entries, also inside a [`NestedClustered`](@ref) optimisation.
 
-The `tfkey` and `utfkey` prefixes mean the same on the time-series factor axis, and `cfkey` and `ucfkey` mean the same on the cross-sectional axis. On the asset axis the prefixes let a view slice the partitions. An asset index never slices a factor axis, so on a factor axis the prefixes give only the length checks at construction. The constructor checks the two factor axes alike and never checks one against the other, so a problem can declare one, both or neither.
+The `tfkey` and `utfkey` prefixes mean the same on the time-series factor axis, and `cfkey` and `ucfkey` mean the same on the cross-sectional axis. On the asset axis the prefixes let a view slice the partitions. An asset index never slices a factor axis, so on a factor axis the prefixes give only the checks at construction. The constructor checks the two factor axes alike and never checks one against the other, so a problem can declare one, both or neither.
 
 A taxonomy reaches the Asset Panel through [`panel_input`](@ref), which reads one `xkey`-prefixed key as one Panel Field. The panel names its own columns, so no key declares a feature axis.
 
@@ -592,6 +592,10 @@ A taxonomy reaches the Asset Panel through [`panel_input`](@ref), which reads on
 
 A key that matches none of the seven prefixes is a plain group. It expands by name on any axis, so a factor group and a group on the Non-Investable Axis need no code of their own.
 
+!!! warning
+
+    The `key` field of an estimator, such as [`LinearConstraintEstimator`](@ref) or [`ThresholdEstimator`](@ref), can name a group as the list that the names resolve against. The nodes of a [`DependencySpace`](@ref) are such a list too. The constructor does not check the names of such a list against the keys of `dict`. With `"nodes" => ["P", "Q"]` and `"P" => ["Q"]`, a threshold on `P` reads the entry `P`, and a linear constraint on `P` reads `Q`. Give no group the name of an entry of such a list.
+
 # Fields
 
 $(DocStringExtensions.FIELDS)
@@ -599,17 +603,21 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     UniverseSets(;
-        xkey::AbstractString = "nx",
-        uxkey::AbstractString = "ux",
-        tfkey::AbstractString = "nf",
-        utfkey::AbstractString = "uf",
-        cfkey::AbstractString = "ncf",
-        ucfkey::AbstractString = "ucf",
-        nikey::AbstractString = "ni",
+        xkey::AbstractString = SETS_KEY_DEFAULTS.xkey, # "nx"
+        uxkey::AbstractString = SETS_KEY_DEFAULTS.uxkey, # "ux"
+        tfkey::AbstractString = SETS_KEY_DEFAULTS.tfkey, # "nf"
+        utfkey::AbstractString = SETS_KEY_DEFAULTS.utfkey, # "uf"
+        cfkey::AbstractString = SETS_KEY_DEFAULTS.cfkey, # "ncf"
+        ucfkey::AbstractString = SETS_KEY_DEFAULTS.ucfkey, # "ucf"
+        nikey::AbstractString = SETS_KEY_DEFAULTS.nikey, # "ni"
         dict::AbstractDict{<:AbstractString, <:Any}
     ) -> UniverseSets
 
 Keywords correspond to the struct's fields.
+
+    UniverseSets(sets::UniverseSets, dict::AbstractDict) -> UniverseSets
+
+This form is for a view, and it runs no check. It keeps the seven keys of `sets`. A view only takes names off the asset axis, and it cuts each partition by one index. It can then break no rule that `sets` meets. Use the keyword form for every other dictionary.
 
 ## Validation
 
@@ -623,13 +631,16 @@ Keywords correspond to the struct's fields.
   - If a key in `dict` starts with the same value as `cfkey`, `haskey(dict, cfkey)` and `length(dict[k]) == length(dict[cfkey])`.
   - If a key in `dict` starts with the same value as `ucfkey`, there must be a corresponding key in `dict` where the `ucfkey` prefix is replaced by the `cfkey` prefix, and its length must equal `length(dict[cfkey])`.
   - If `dict` carries `nikey`, its entries are unique, and none of them is also in `dict[xkey]`. An asset is investable or it is not, and a name on both axes is priced twice, once as a holding and once as a forced exit.
+  - No key of `dict` is a name on an axis that `dict` declares. A group that holds only the entry of its own name, `"A" => ["A"]`, is valid. [`assert_sets_names`](@ref) holds the rule and its reason.
+  - A key that starts with `uxkey`, `utfkey` or `ucfkey` lists each entry of its partition once, in any order. [`assert_unique_entry_groups`](@ref) holds the rule and its reason.
+  - The values of the seven key fields are reserved, also when `dict` does not hold them. No asset, factor or label of a partition is equal to one of them. With `nikey = "gone"`, the name `"gone"` is refused and the name `"ni"` is valid.
 
 ## View parameters
 
 `UniverseSets` defines its own [`port_opt_view`](@ref) method rather than deriving one from field tags.
 
   - The method reads the asset index alone. It ignores every further positional argument, because it slices no axis but the asset axis.
-  - The view slices every `xkey`-prefixed entry of `dict` to the selected assets, and rebuilds every `uxkey`-prefixed entry from the sliced partition that it names.
+  - The view slices every `xkey`-prefixed entry of `dict` to the selected assets, and drops from every `uxkey`-prefixed entry the groups with no selected asset. The groups that remain keep their order.
   - The view keeps the `tfkey`-, `utfkey`-, `cfkey`- and `ucfkey`-prefixed entries and every plain group unchanged. [`port_opt_view`](@ref) states why each axis is exempt.
   - The view drops the `nikey` entry, because only the entry of a fit writes one. It matches the key exactly and not by prefix, so it keeps a plain group whose name starts with `nikey`.
   - The view keeps the seven key prefixes, so the viewed value declares the same axes as the original.
@@ -659,6 +670,8 @@ UniverseSets
   - [`panel_input`](@ref)
   - [`prefixed_sets_keys`](@ref)
   - [`unclaimed_sets_keys`](@ref)
+  - [`assert_sets_names`](@ref)
+  - [`SETS_KEY_DEFAULTS`](@ref)
   - [`port_opt_view`](@ref)
 """
 @concrete struct UniverseSets <: AbstractEstimator
@@ -702,22 +715,14 @@ UniverseSets
         @argcheck(!isempty(dict), IsEmptyError)
         @argcheck(haskey(dict, xkey),
                   KeyError("$xkey (the asset universe), required by UniverseSets. The asset axis is the one mandatory axis: correct the spelling$(suggest_declared_key(xkey, unclaimed_sets_keys(dict, (uxkey, tfkey, utfkey, cfkey, ucfkey, nikey)))), pass `xkey = <the key you wrote>`, or add `$xkey => <asset names>` to `dict`."))
-        knames = ("xkey", "uxkey", "tfkey", "utfkey", "cfkey", "ucfkey", "nikey")
-        kvals = (xkey, uxkey, tfkey, utfkey, cfkey, ucfkey, nikey)
+        ks = (; xkey, uxkey, tfkey, utfkey, cfkey, ucfkey, nikey)
+        knames, kvals = keys(ks), values(ks)
         for i in eachindex(kvals), j in eachindex(kvals)
             i == j && continue
             @argcheck(!startswith(kvals[i], kvals[j]),
                       ArgumentError("$(knames[i]) ($(kvals[i])) must not start with $(knames[j]) ($(kvals[j]))"))
         end
-        if haskey(dict, nikey)
-            ni = dict[nikey]
-            @argcheck(allunique(ni),
-                      ArgumentError("the non-investable axis `$nikey` names an asset twice. A departure happens once, so a repeated name would price one forced exit more than once: deduplicate `dict[$nikey]`."))
-            # `isdisjoint` over two untyped values leads JET into `Transducers` (issue #1341).
-            both = intersect(ni, dict[xkey])
-            @argcheck(isempty(both),
-                      ArgumentError("$(length(both)) name(s) are on both the asset universe `$xkey` and the non-investable axis `$nikey`. An asset is investable or it is not, and a name on both would be priced twice, once as a holding and once as a forced exit: remove it from whichever axis it does not belong to."))
-        end
+        assert_non_investable_axis(dict, xkey, nikey)
         for k in setdiff(keys(dict), (xkey, tfkey, cfkey, nikey))
             if startswith(k, xkey)
                 @argcheck(length(dict[k]) == length(dict[xkey]),
@@ -738,6 +743,21 @@ UniverseSets
                 assert_factor_unique_group(dict, k, cfkey, ucfkey, "cross-sectional factor")
             end
         end
+        assert_sets_names(dict, ks)
+        return new{typeof(xkey), typeof(uxkey), typeof(tfkey), typeof(utfkey),
+                   typeof(cfkey), typeof(ucfkey), typeof(nikey), typeof(dict)}(xkey, uxkey,
+                                                                               tfkey,
+                                                                               utfkey,
+                                                                               cfkey,
+                                                                               ucfkey,
+                                                                               nikey, dict)
+    end
+    # The constructor of a view runs no check. This is an exception to the rule that the inner
+    # constructor does all the validation. A view only takes names off the asset axis, and it
+    # cuts each partition by one index, so it cannot break a rule that `sets` meets. It runs
+    # once for each fold and each cluster (#3139).
+    function UniverseSets(sets::UniverseSets, dict::AbstractDict)::UniverseSets
+        (; xkey, uxkey, tfkey, utfkey, cfkey, ucfkey, nikey) = sets
         return new{typeof(xkey), typeof(uxkey), typeof(tfkey), typeof(utfkey),
                    typeof(cfkey), typeof(ucfkey), typeof(nikey), typeof(dict)}(xkey, uxkey,
                                                                                tfkey,
@@ -747,10 +767,13 @@ UniverseSets
                                                                                nikey, dict)
     end
 end
-function UniverseSets(; xkey::AbstractString = "nx", uxkey::AbstractString = "ux",
-                      tfkey::AbstractString = "nf", utfkey::AbstractString = "uf",
-                      cfkey::AbstractString = "ncf", ucfkey::AbstractString = "ucf",
-                      nikey::AbstractString = "ni",
+function UniverseSets(; xkey::AbstractString = SETS_KEY_DEFAULTS.xkey,
+                      uxkey::AbstractString = SETS_KEY_DEFAULTS.uxkey,
+                      tfkey::AbstractString = SETS_KEY_DEFAULTS.tfkey,
+                      utfkey::AbstractString = SETS_KEY_DEFAULTS.utfkey,
+                      cfkey::AbstractString = SETS_KEY_DEFAULTS.cfkey,
+                      ucfkey::AbstractString = SETS_KEY_DEFAULTS.ucfkey,
+                      nikey::AbstractString = SETS_KEY_DEFAULTS.nikey,
                       dict::AbstractDict{<:AbstractString, <:Any})::UniverseSets
     return UniverseSets(xkey, uxkey, tfkey, utfkey, cfkey, ucfkey, nikey, dict)
 end
@@ -765,11 +788,11 @@ The view slices the asset axis and no other. An asset index has no meaning on a 
 
  1. Read `xkey` and `uxkey` from `sets`. Steps 2 to 5 make the entries of the view.
  2. For an entry of `sets.dict` whose key starts with `xkey`, take `view(v, i)`, the group restricted to the selected assets.
- 3. For an entry whose key starts with `uxkey`, take the unique entries of the `xkey`-prefixed partition it names, restricted to `i`. The unique-entry group is therefore derived from the sliced partition and never from the original one.
+ 3. For an entry whose key starts with `uxkey`, take the `xkey`-prefixed partition it names, restricted to `i`. Keep the entries of the group that occur in it, in the order of the group, with [`partition_groups`](@ref).
  4. Skip the entry whose key equals `nikey`. Only the entry of a fit writes the Non-Investable Axis, so a view never carries one. Otherwise a cluster of a nested optimisation inherits the departures of its parent and charges each of them again, once per cluster. The match is exact and not by prefix, so the view keeps a plain group such as `"nikkei225"`, whose name starts with the default `"ni"`.
  5. Keep every other entry unchanged. The `tfkey`-, `utfkey`-, `cfkey`- and `ucfkey`-prefixed entries and every plain group come back bit-identical.
  6. Put the entries into `dict`, an empty dictionary of the kind of `sets.dict`. Its value type is the type join of the entries. A view keeps its index type, so the step copies no group. A `sets.dict` whose values are views also takes a view of another index type.
- 7. Return the [`UniverseSets`](@ref) built from `dict` and the seven unchanged key prefixes, which revalidates the prefix grammar over the viewed universe.
+ 7. Return the [`UniverseSets`](@ref) built from `dict` and the seven unchanged key prefixes. The constructor of a view runs no check, because a view cannot break a rule that `sets` meets.
 
 # Arguments
 
@@ -784,6 +807,7 @@ The view slices the asset axis and no other. An asset index has no meaning on a 
 # Related
 
   - [`UniverseSets`](@ref)
+  - [`partition_groups`](@ref)
   - [`port_opt_view`](@ref)
 """
 function port_opt_view(sets::UniverseSets, i, args...)::UniverseSets
@@ -796,7 +820,8 @@ function port_opt_view(sets::UniverseSets, i, args...)::UniverseSets
     vs = [if startswith(k, xkey)
               view(sets.dict[k], i)
           elseif startswith(k, uxkey)
-              unique(view(sets.dict[xkey * chopprefix(k, uxkey)], i))
+              part = xkey * chopprefix(k, uxkey)
+              partition_groups(sets, part, view(sets.dict[part], i))
           else
               sets.dict[k]
           end
@@ -807,9 +832,7 @@ function port_opt_view(sets::UniverseSets, i, args...)::UniverseSets
     for (k, v) in zip(ks, vs)
         dict[k] = v
     end
-    return UniverseSets(; xkey = xkey, uxkey = uxkey, tfkey = sets.tfkey,
-                        utfkey = sets.utfkey, cfkey = sets.cfkey, ucfkey = sets.ucfkey,
-                        nikey = nikey, dict = dict)
+    return UniverseSets(sets, dict)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -861,7 +884,7 @@ An empty `ni` returns `sets` unchanged. No asset left the universe, and an empty
 # Algorithm
 
  1. Return `sets` unchanged when `ni` is empty.
- 2. Otherwise write `ni` under `sets.nikey` with [`sets_with_entry`](@ref). The copy of `sets.dict` takes a value type that holds `ni`. The keyword constructor revalidates uniqueness and disjointness over the minted axis.
+ 2. Otherwise write `ni` under `sets.nikey` with [`sets_with_entry`](@ref). The copy of `sets.dict` takes a value type that holds `ni`. The keyword constructor checks that the names of the new axis are unique. It also refuses one that is an asset of the universe or the name of a group.
 
 # Arguments
 
@@ -1296,7 +1319,7 @@ The two asset axes are counterparts of each other, and the relation is symmetric
 
 # Algorithm
 
- 1. Resolve `key` through [`resolve_axis_name`](@ref), giving `members`. An asset name resolves to itself, and a group name expands to a copy of its member list. An asset name takes precedence over a group name of the same spelling.
+ 1. Resolve `key` through [`resolve_axis_name`](@ref), giving `members`. An asset name resolves to itself, and a group name expands to a copy of its member list. In a plain dictionary, an asset name takes precedence over a group name of the same spelling. A [`UniverseSets`](@ref) holds no such pair.
  2. Return in silence when `members` is `nothing` and `key` names an entry of `other`, because the name is on the counterpart axis. It is a correct name, and this axis has no entry to write it into.
  3. Report through [`strict_diagnostic`](@ref) and return when `members` is `nothing`, because `key` names neither an asset nor a group. The suggestion pool is widened from `nx` to `nx` together with the keys of `sdict`, because a missing name may be a mistyped asset or a mistyped group.
  4. Map `members` to positions in `nx` with [`axis_name_indices`](@ref), giving `idx`, and drop the members that miss the universe. Remove from the report the members on `other`, by the rule of step 2, and report the rest once through [`strict_diagnostic`](@ref). A group whose departed members are all on `other` is therefore silent, and a group that holds a real typo names it.

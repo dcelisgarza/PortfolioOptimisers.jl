@@ -832,7 +832,10 @@ end
         @test isequal(PO.forecast_idiosyncratic_variances(blkg),
                       [0.1 0.2; 0.3 NaN; 0.2 NaN])
         # A finite return of an inactive asset is no residual of its variance, so the kept zero
-        # keeps its mark. With no active mask the block states that the variance read it.
+        # keeps its mark. With no active mask the return of row 3 is a true residual after the
+        # mark. An exact zero is then the variance of a window of indices that holds the lone
+        # row alone. The block holds no `ve`, so the zero reads `NaN` too (#3166). A zero at an
+        # asset with no mark is still a data error, as `blk5` shows.
         csri = CrossSectionalRegression(; f = zeros(3, 1),
                                         eps = [0.1 0.2; 0.3 0.0; 0.1 0.013], n = [2, 2, 1],
                                         h1 = BitMatrix([0 0; 0 1; 0 0]))
@@ -841,7 +844,8 @@ end
                                               amr = amr)
         @test isequal(PO.forecast_idiosyncratic_variances(blki(BitMatrix([1 1; 1 1; 1 0]))),
                       [0.1 0.2; 0.3 NaN; 0.2 NaN])
-        @test_throws DomainError PO.forecast_idiosyncratic_variances(blki(nothing))
+        @test isequal(PO.forecast_idiosyncratic_variances(blki(nothing)),
+                      [0.1 0.2; 0.3 NaN; 0.2 NaN])
         # The block of an online step marks the kept variance of row 3 too. The residual there
         # is the true return of an inactive asset, so the target reads it, as with the mask of
         # the fit. With no active mask each mark is that of a residual.
