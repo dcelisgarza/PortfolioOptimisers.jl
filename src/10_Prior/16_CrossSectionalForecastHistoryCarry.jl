@@ -276,7 +276,7 @@ A variance in its warm-up is `NaN` in the published history, because its value h
 
   - `ce`: The covariance estimator `ce` of the prior, or `nothing` for a diagonal.
   - `ve`: The variance estimator.
-  - `E`: Residuals, `observations × assets`.
+  - `E`: Residuals, `observations × assets`, as [`leverage_one_variance_residuals`](@ref) gives them under the rule `variance_l1mask` of the prior.
   - `em`: Estimation mask of the rows of `E`.
   - `am`: Active mask of the rows of `E`.
 

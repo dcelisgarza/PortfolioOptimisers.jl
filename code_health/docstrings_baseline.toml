@@ -265,7 +265,7 @@ commit = "b0bd54d7d67"
 "src/10_Prior/14_LowDimensionEnsemblePrior.jl" = { long_sentence = 2, so_opener = 1, endash = 1, summary_long = 1, words = 1205 }
 "src/10_Prior/15_CrossSectionalPriorFold_a.jl" = { long_sentence = 58, long_paragraph = 3, modal = 3, semicolon = 14, so_opener = 4, history = 1, private_word = 2, summary_link = 2, summary_long = 2, field_prose_repeat = 1, words = 7072 }
 "src/10_Prior/15_CrossSectionalPriorFold_b.jl" = { long_sentence = 3, words = 446 }
-"src/10_Prior/16_CrossSectionalForecastHistoryCarry.jl" = { long_sentence = 35, so_opener = 2, private_word = 2, words = 6675 }
+"src/10_Prior/16_CrossSectionalForecastHistoryCarry.jl" = { long_sentence = 35, so_opener = 2, private_word = 2, words = 6686 }
 "src/10_Prior/17_CrossSectionalCalibrationRules.jl" = { long_sentence = 34, long_paragraph = 2, modal = 1, so_opener = 6, private_word = 4, filler = 2, summary_link = 4, summary_long = 7, words = 5943 }
 "src/10_Prior/18_CrossSectionalCarryHistories.jl" = { long_sentence = 44, long_paragraph = 3, modal = 2, semicolon = 3, so_opener = 11, words = 4021 }
 "src/10_Prior/19_PriorScenarios_a.jl" = { long_sentence = 51, modal = 11, semicolon = 6, so_opener = 8, private_word = 2, emdash = 5, summary_link = 2, summary_long = 2, field_prose_repeat = 1, words = 7148 }
