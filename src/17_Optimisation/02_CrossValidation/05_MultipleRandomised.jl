@@ -592,22 +592,42 @@ function combination_by_index(idx::Integer, N::Integer, k::Integer)
     return combination
 end
 """
-    sample_unique_assets(N, k, n_subsets; kwargs...)
+    sample_unique_assets(N::Integer, k::Integer, n_subsets::Integer;
+                         max_comb::Integer = 1_000_000_000,
+                         rng::Random.AbstractRNG = Random.default_rng(),
+                         seed::Option{<:Integer} = nothing) -> Matrix{<:Integer}
 
-Sample `n_subsets` unique asset subsets of size `k` from `N` assets.
+Draw `n_subsets` distinct subsets of `k` assets from `N` assets, each set of subsets with the same probability.
 
-Internal function used in multiple-randomised cross-validation to generate diverse asset subsets for resampling.
+[`SubsetResampling`](@ref) draws all its subsets in one call. [`MultipleRandomised`](@ref) draws one subset for each path, so two of its paths can hold the same assets.
+
+# Algorithm
+
+ 1. Count the possible subsets, `n_comb = binomial(N, k)`, in `BigInt`.
+ 2. If `n_comb` is at most `max_comb` and an integer of the type of `N` can hold it: draw `n_subsets` distinct ranks from `1:n_comb`, and turn each rank into its subset with [`combination_by_index`](@ref).
+ 3. Otherwise: draw `k` distinct assets for each subset, and draw again while the subset is equal to an earlier one.
+
+Both methods give distinct subsets, and `max_comb` chooses between them. The two methods read the random stream in different ways, so a seed gives other subsets when `max_comb` moves to the other side of `n_comb`.
+
+Step 3 ends, because an unused subset always remains. A request for all the subsets needs the most draws, about `n_comb * log(n_comb)` of them on average, and `n_comb` is then the count that the caller asks for. A request for a small part of the subsets draws almost none again.
 
 # Arguments
 
   - `N`: Total number of assets.
   - `k`: Subset size.
-  - `n_subsets`: Number of unique subsets to sample.
-  - `kwargs...`: Additional keyword arguments (e.g., random seed).
+  - `n_subsets`: Number of subsets to draw.
+  - $(arg_dict[:max_comb])
+  - $(arg_dict[:rng])
+  - $(arg_dict[:seed])
+
+# Validation
+
+  - `0 <= k <= N`. Raises a `DomainError`.
+  - `n_subsets <= binomial(N, k)`. Raises an `ArgumentError`.
 
 # Returns
 
-  - Matrix of size `(k, n_subsets)` with asset indices.
+  - `subsets`: Matrix of size `k × n_subsets`. Each column holds the asset indices of one subset in increasing order.
 
 # Related
 
@@ -630,17 +650,21 @@ function sample_unique_assets(N::Integer, k::Integer, n_subsets::Integer;
               "n_subsets = $n_subsets must not be greater than `binomial(assets, subset_size) = n_comb => binomial($N, $k) = $n_comb`.")
     rng = resolve_rng(rng, seed)
     subsets = Matrix{typeof(N)}(undef, k, n_subsets)
-    if n_comb <= max_comb
+    if n_comb <= min(max_comb, typemax(typeof(N)))
         ranks = StatsBase.sample(rng, one(N):convert(typeof(N), n_comb), n_subsets;
                                  replace = false)
         @inbounds for (i, rank) in enumerate(ranks)
             subsets[:, i] .= combination_by_index(rank, N, k)
         end
     else
-        @warn("The number of combinations for `subset_size = $k` and `N = $N` is `binomial(assets, subset_size) = n_comb => binomial($N, $k) = $n_comb`, which may be computationally expensive. We will use an approximate alternate approach. If you want the exact approach consider increasing `max_comb` or moving `subset_size` closer to `div(assets, 2) = $(div(N, 2))`.",
-              maxlog = log_limit(:warn), _id = @log_id())
+        seen = Set{Vector{typeof(N)}}()
         for i in axes(subsets, 2)
-            subsets[:, i] .= sort!(StatsBase.sample(rng, 1:N, k; replace = false))
+            idx = sort!(StatsBase.sample(rng, 1:N, k; replace = false))
+            while idx in seen
+                idx = sort!(StatsBase.sample(rng, 1:N, k; replace = false))
+            end
+            push!(seen, idx)
+            subsets[:, i] .= idx
         end
     end
     return subsets

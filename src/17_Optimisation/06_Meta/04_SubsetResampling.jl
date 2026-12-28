@@ -829,7 +829,7 @@ Run the subset resampling optimisation, and return the averaged portfolio.
  3. Resolve the fees on the full asset universe with [`fees_constraints`](@ref), and put them on the investable universe with [`investable_fees_view`](@ref), giving `fees`.
  4. Reduce `pr`, `sr` and `rd` to the investable universe with [`investable_reduction`](@ref), giving `rdr`. `N` is the number of investable assets.
  5. Resolve `subset_size` and `n_subsets` on `pr` with [`get_subset_size`](@ref) and [`get_n_subsets`](@ref).
- 6. Draw the subsets with [`sample_unique_assets`](@ref), giving `asset_idx`. When `binomial(N, subset_size)` is at most `max_comb`, the subsets are distinct. Otherwise the function draws each subset alone, and two subsets can be equal.
+ 6. Draw the subsets with [`sample_unique_assets`](@ref), giving `asset_idx`. The subsets are distinct.
  7. For each column of `asset_idx`, view `sr.opt` and `rdr` on the subset with [`port_opt_view`](@ref) and optimise the view, giving `ress`. The loop runs on the executor `sr.ex`.
  8. Build the weight bounds `wb` over the ``N`` assets with [`weight_bounds_constraints`](@ref).
  9. Average and finalise the subset weights with [`subset_resampling_finaliser`](@ref), giving `retcode`, `w` and the levels `wl`. The first subset result that holds an efficient frontier selects its frontier method. Name the subsets that the average drops in one warning.
