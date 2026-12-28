@@ -248,3 +248,42 @@ The scenarios of the prior are one more difference in a default
 `residual_fill`, so the scenario is finite. No route gives the gap back, because no consumer of a
 scenario can read one (ADR 0118, amendment of 2026-12-25). A parity test compares the scenarios on
 the active cells, and it checks the filled cells against their formula.
+
+## Amendment (2026-12-28)
+
+The variance of the second pass reads the residual of a Leverage-One Pair as a gap (#3165). The
+amendment of 2026-12-25 kept the zeros in the series and gave a mark to a variance that rests on
+such a residual alone. The mark ended at the first true residual, and the variance then rested on
+one true residual and on all the zeros before it. In the panel of #3165 an asset with a
+capitalisation share of 2.66 % had a weight of 14.09 % one observation after a sibling listed, at
+`lambda = 0.5`. With a gap at each marked pair, each finite variance rests on true residuals.
+
+**The mark of the weights.** An asset has a mark at each observation where it is a Leverage-One Pair.
+It keeps the mark until the lagged variance is finite. This replaces the paragraphs on the start of a
+mark, on its end, and on a window of indices in the amendment of 2026-12-25:
+
+- The mark starts at the first observation where the asset is alone, not one observation after. The
+  factor returns of the other levels then do not depend on the variance of that asset.
+- An asset that was alone from its first observation keeps its capitalisation weight through the
+  warm-up of the variance, at each `lambda`. The other choice ends the mark at the first true
+  residual. The asset then has the share `1 - lambda` of its capitalisation weight, and at
+  `lambda = 1` it has none.
+- The rule reads the finite entries of the variance series and no window. A window of indices that
+  reads no true residual gives no finite variance, so the asset keeps its capitalisation weight
+  (#3166). No verb of a variance estimator states its rows.
+
+**The variance that the prior reports.** `CrossSectionalFactorPrior` has the field `variance_l1mask`,
+which takes the two rules of `l1mask`. `UnmaskedLeverageOne()` is the default and keeps the decision
+of #1571: the variance of the return of the level holds the whole variance of an asset that is alone,
+so its idiosyncratic variance falls to zero. `MaskedLeverageOne()` reads a gap. The variance of the
+asset then stays at the last value that true residuals gave, and it counts beside the variance of the
+level. An asset with too few true residuals has no variance, so it is not investable. The block stores
+the rule, because a reader must know whether a finite variance can rest on a zero. Each reader leaves
+out a variance that states nothing under the default, and keeps each finite variance under the other
+rule. Under the default, a variance of exactly zero states nothing when its asset was a
+Leverage-One Pair before. That case is the window of indices of #3166 in the reported variance.
+
+**A variance estimator that reads no gap.** A plain `SimpleVariance()` has no answer for a gap. It
+raises an `IsNonFiniteError` when a pair has a mark and the weight policy has two passes, or when
+`variance_l1mask` is `MaskedLeverageOne()`. The error names the asset and an estimator that reads a
+gap. A silent use of the zeros would keep the wrong weight for that estimator.
