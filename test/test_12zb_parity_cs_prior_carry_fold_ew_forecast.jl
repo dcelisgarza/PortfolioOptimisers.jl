@@ -399,7 +399,8 @@ end
         rav = RegimeAdjustedExpWeightedVariance(; min_obs = 5, centring = PreCentred())
         available = SimpleVariance(; cvg = CoveragePolicy())
         window = WindowedVariance(; ve = available, window = collect(1:60))
-        e = (0, 40, 69, 70, 71, 72, 76, 77, T)
+        # A window of indices needs each of its rows at the first step.
+        steps(ve) = (0, (ve === window ? () : (40,))..., 69, 70, 71, 72, 76, 77, T)
         g = mcap[1, :] .^ 0.5
         g ./= sum(g)
         for ve in (ewv, rav, available, window),
@@ -414,6 +415,7 @@ end
                                                       "industry" => OneHotExposure(;
                                                                                    field = "industry",
                                                                                    family = "industry")])
+            e = steps(ve)
             for (k, x) in enumerate(stream(pe, lp, e))
                 b = batch(pe, k, lp, e)
                 @test near(x.pr, b; tol = 1e-11)

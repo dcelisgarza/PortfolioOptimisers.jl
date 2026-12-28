@@ -4061,7 +4061,9 @@ end
         # The zero of the default is no variance of the asset, so each reader leaves it out.
         @test isequal(rr.vs[100, 1], isa(rule, MaskedLeverageOne) ? NaN : 0.0)
         v = PO.forecast_idiosyncratic_variances(rr)
-        @test all(isnan, v[:, 1]) && all(isfinite, v[60:end, 2:n])
+        # Asset 2 is alone in "B" from row 61, so the default leaves it out too.
+        @test all(isnan, v[:, 1]) && all(isfinite, v[60:end, 3:n])
+        @test isnan(v[100, 2]) == isa(rule, UnmaskedLeverageOne)
         @test all(isnan, PO.idio_diagnostic_data(rr)[2][:, 1])
         @test something(PO.leverage_one_assets(rr), falses(n))[1] ==
               isa(rule, UnmaskedLeverageOne)
