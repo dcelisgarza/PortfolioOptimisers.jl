@@ -48,8 +48,6 @@ PortfolioOptimisers.inactive_as_nonfinite
 
 ```@docs
 PortfolioOptimisers.variance_series(ce::AbstractCovarianceEstimator, X::MatNum, pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)
-PortfolioOptimisers.coverage_variance_series
-PortfolioOptimisers.covers_an_asset
 ```
 
 ## The available-case fit
@@ -67,4 +65,5 @@ PortfolioOptimisers.coverage_keyword_reduction
 PortfolioOptimisers.coverage_keyword_columns
 PortfolioOptimisers.coverage_keyword_flags
 PortfolioOptimisers.coverage_columns
+PortfolioOptimisers.coverage_reduced_mean
 ```

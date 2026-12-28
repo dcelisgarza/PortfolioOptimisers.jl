@@ -587,7 +587,7 @@ The buffer also keeps the masks of each observation that it folded. The method g
 
 # Returns
 
-  - `mu::VecNum`: Expected returns of the observations the buffer holds, `assets × 1`.
+  - `mu::MatNum`: Expected returns of the observations the buffer holds, `1 × assets`.
 
 # Related
 
@@ -970,7 +970,7 @@ The fallback value is zero. A plain moment estimator refuses a gapped sample, an
 
 A covariance estimator can hold another covariance estimator, so the value is recursive:
 
-  - An estimator that gives the sample and its keywords to its inner estimator with no change returns the value of its inner estimator. [`PortfolioOptimisersCovariance`](@ref) and [`CorrelationCovariance`](@ref) are two of them. So a wrapper around an estimator that accepts gaps keeps the gaps.
+  - An estimator that gives the sample and its keywords to its inner estimator with no change returns the value of its inner estimator. [`PortfolioOptimisersCovariance`](@ref), [`CorrelationCovariance`](@ref), [`GeodesicShrinkageCovariance`](@ref), [`GraphicalLassoCovariance`](@ref) and [`BlockDiagonalCovariance`](@ref) are such estimators. A [`WindowedCovariance`](@ref) selects the observations of its window and reads no cell of them, so it is one too. So a wrapper around an estimator that accepts gaps keeps the gaps.
   - An estimator that reads the sample before it calls its inner estimator keeps the fallback. [`Covariance`](@ref) is one of them, because its expected returns estimator reads the sample. It refuses the gap itself, whatever its inner estimator returns.
   - A [`Covariance`](@ref) with a [`CoveragePolicy`](@ref) reads the gaps itself, over the observations of each pair, so it returns `NaN`. A wrapper around it keeps the gaps.
 
@@ -1067,7 +1067,9 @@ end
 
 Shape a mean that is a vector along the axis of the assets, so that a broadcast subtracts it from the returns.
 
-A vector holds one value for each asset. Most expected returns estimators return a matrix with one row or one column. [`ExpWeightedExpectedReturns`](@ref), [`EquilibriumExpectedReturns`](@ref) and an estimator of a user can return a vector for both values of `dims`. A broadcast reads a vector as a column. Under `dims = 1`, it then subtracts the value of one asset from one observation of every asset. The sizes agree when the sample has as many observations as assets, so the result is wrong with no error.
+A vector holds one value for each asset. Each expected returns estimator of the library returns a matrix with one row or one column, as `Statistics.mean(X; dims = dims)` does. The estimators that compute a vector shape it with this function. An estimator of a user and the `mean` keyword of a caller can still give a vector.
+
+A broadcast reads a vector as a column. Under `dims = 1`, it then subtracts the value of one asset from one observation of every asset. The sizes agree when the sample has as many observations as assets, so the result is wrong with no error.
 
 # Arguments
 
@@ -1868,7 +1870,7 @@ function windowed_method_def(gen, field::Symbol, name::Symbol, input::Symbol,
     args, cargs, cut, pre = if input === :AssetPanel
         push!(kws, :(kwargs...))
         Any[self, :(X::MatNum), :(pnl::Option{<:AssetPanel})], Any[:inner, :X, :pnl],
-        :(pnl = windowed_panel(pnl, get_window($window, X, dims))),
+        :(pnl = windowed_panel(pnl, get_window($window, X, dims), X, dims)),
         :(windowed_preamble($inner, $w, $window, X; dims = dims, kwargs...))
     else
         push!(kws, Expr(:kw, :(iv::Option{<:MatNum}), nothing), :(kwargs...))

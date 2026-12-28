@@ -958,12 +958,13 @@ end
 end
 
 @testset "A wrapped ImpliedVolatility on a gapped panel" begin
-    # `CorrelationCovariance` has no panel method of its own, so it reaches the generic root.
+    # `CorrelationCovariance` gives the panel and the surface to the estimator that it holds,
+    # whose panel method reduces the two together.
     ce = CorrelationCovariance(;
                                ce = ImpliedVolatility(; ppy = 252,
                                                       alg = ImpliedVolatilityPremium()))
     pe = EmpiricalPrior(; ce = ce)
-    # A gap in X: the generic root reduces `iv` with `X`. Before #1672 the wrapped estimator
+    # A gap in X: the fit reduces `iv` with `X`. Before #1672 the wrapped estimator
     # read three columns of `iv` against two of `X`, and threw a DimensionMismatch.
     Xg = copy(X0)
     Xg[gap, 3] = NaN

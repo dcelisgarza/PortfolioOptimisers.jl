@@ -79,7 +79,7 @@ unique_key_dict!(val_dict, :val_dict, :oow => "If `w` is not `nothing`, `!isempt
                  :relax => "The encoding is not exact: the entries below bound the quantity instead of reproducing it, and the bound is tight only under the condition stated here.",#
                  :count_fraction_grid => "!!! warning \"A search grid can turn a plain count into a fraction\"\n\n    A field that takes a [`CountOf`](@ref) or a [`FractionOf`](@ref) also takes a plain number, and [`count_or_fraction`](@ref) reads an `Integer` as a count and any other real number as a fraction. Julia promotes the elements of a vector literal to one type before the library reads them. So `[\"opt.ret.ucs.alg.method.active\" => [3, 5, 8], \"r.alpha\" => [0.05, 0.1]]` is a `Vector{Pair{String, Vector{Float64}}}`, and the counts arrive as `3.0`, `5.0` and `8.0`. The field then reads them as fractions, and the check of [`FractionOf`](@ref) refuses them. State the grid in the wrappers, such as `[CountOf(3), CountOf(5), FractionOf(0.2)]`. A wrapper keeps its type in every container.")
 unique_key_dict!(ret_dict, :ret_dict,
-                 :mu => "`mu::ArrNum`: Expected returns vector `assets x 1` if the `dims` keyword does not exist or `dims = 2`, `1 x assets` if `dims = 1`.",#
+                 :mu => "`mu::ArrNum`: Expected returns, `1 x assets` if `dims = 1` or if the method takes no `dims`, and `assets x 1` if `dims = 2`.",#
                  :sigma => "`sigma::MatNum`: Covariance matrix `assets x assets`.",#
                  :rho => "`rho::MatNum`: Correlation matrix `assets x assets`.",#
                  :Ddist => "`D::MatNum`: Distance matrix `assets x assets`, in the units the distance algorithm defines.",#

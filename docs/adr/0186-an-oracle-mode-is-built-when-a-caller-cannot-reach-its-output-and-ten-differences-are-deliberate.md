@@ -240,3 +240,11 @@ return at `lambda = 1`, and the mean variance of the other assets keeps the wron
 
 No stored parity case moves. Each stored case of the prior under this policy fits the market and
 two styles, so no asset is alone in a level.
+
+The scenarios of the prior are one more difference in a default
+([#3116](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/3116)). The oracle leaves
+`NaN` in the scenarios of an investable asset at each observation at which the asset was not listed.
+`CrossSectionalFactorPrior` states the missing standardised residual there by the rule in its field
+`residual_fill`, so the scenario is finite. No route gives the gap back, because no consumer of a
+scenario can read one (ADR 0118, amendment of 2026-12-25). A parity test compares the scenarios on
+the active cells, and it checks the filled cells against their formula.

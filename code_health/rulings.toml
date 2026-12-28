@@ -1037,15 +1037,6 @@ definition = "online_selection_failure"
 misses = 1
 rationale = "a-signature-line-counter-on-a-method-whose-body-is-reached"
 
-# Run 46409816155 (1735214831, #2358, the fix of #2405): the `function` line of `simplex_bounds`
-# reads 0 while its body carries 3449324 hits. #2358 does not change the method, and the baseline
-# of the file held no miss before the fix of #2405, which adds two function barriers to the fold.
-[[coverage_exemption]]
-path = "src/17_Optimisation/10_OnlinePortfolioSelection/01_Base_OnlinePortfolioSelection_a.jl"
-definition = "simplex_bounds"
-misses = 1
-rationale = "a-signature-line-counter-on-a-method-whose-body-is-reached"
-
 # #2533: the one-line `pipe_writes` method of the allocation step returns the `Symbol`
 # `:allocation`. `test_30e_weights_to_shares.jl` compares that value, and a mutation of it to
 # `:opt` fails 16 tests, while the line reads 0.

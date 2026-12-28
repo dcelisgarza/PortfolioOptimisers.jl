@@ -200,9 +200,9 @@ function result_investable_view(res::OptimisationResult, pr::Option{<:MatNum_Pr}
 end
 """
     expected_risk(r::BaseRM_VecBaseRM, res::OptimisationResult, X::MatNum, fees = nothing; sca = nothing, strict = false, kwargs...)
-    expected_risk(r::BaseRM_VecBaseRM, res::OptimisationResult, pr = nothing, fees = nothing; sca = nothing, kwargs...)
+    expected_risk(r::BaseRM_VecBaseRM, res::OptimisationResult, pr = nothing, fees = nothing; sca = nothing, strict = false, kwargs...)
     expected_risk(sca::Option{<:Scalariser}, r::BaseRM_VecBaseRM, res::OptimisationResult, X::MatNum, fees = nothing; strict = false, kwargs...)
-    expected_risk(sca::Option{<:Scalariser}, r::BaseRM_VecBaseRM, res::OptimisationResult, pr = nothing, fees = nothing; kwargs...)
+    expected_risk(sca::Option{<:Scalariser}, r::BaseRM_VecBaseRM, res::OptimisationResult, pr = nothing, fees = nothing; strict = false, kwargs...)
 
 Computes the expected risk of the weights of an [`OptimisationResult`](@ref).
 
@@ -214,13 +214,14 @@ The argument `r` is one measure or a vector of measures. The scalariser `sca` sc
 
 The method that takes a prior gives the whole of `pr` to the kernel, so a measure of the caller resolves against it. A slot that the measure does not state takes the field of the prior, and a Deferred Quantity is fitted, as in `expected_risk(r, w, pr)`. Pass a matrix instead to state every slot yourself.
 
-A gap in the returns of the caller, a [`ReturnsResult`](@ref) or a matrix, becomes zero once, through [`filter_held_gaps`](@ref). So the figure agrees with [`predict`](@ref) and [`performance_summary`](@ref) of the same result. A gap at a zero weight gives no message. A Held Gap gives a warning, or an `ArgumentError` under `strict = true`.
+A gap in the returns of the caller, a [`ReturnsResult`](@ref) or a matrix, becomes zero once, through [`filter_held_gaps`](@ref). A gap in the scenarios of a prior does too. So the figure agrees with [`predict`](@ref) and [`performance_summary`](@ref) of the same result. A gap at a zero weight gives no message. A Held Gap gives a warning, or an `ArgumentError` under `strict = true`.
 
 # Algorithm
 
- 1. Set the gaps of a matrix of the caller to zero with [`filter_held_gaps`](@ref). The weight method sets those of a [`ReturnsResult`](@ref).
+ 1. Set the gaps of a matrix of the caller to zero with [`filter_held_gaps`](@ref).
  2. View the weights, the returns data and the fee on the investable universe of `res` with [`result_investable_view`](@ref).
- 3. Return `expected_risk(sca, r, w, X, fees; kwargs...)` or `expected_risk(sca, r, w, pr, fees; kwargs...)` of the viewed values.
+ 3. Reduce a prior or a [`ReturnsResult`](@ref) with [`investable_reduction`](@ref), which sets its gaps to zero. The positions that the mask of the result keeps are the names of its messages, so a message names the assets of the caller. Then resolve `r` against it with [`resolve_risk_inputs`](@ref).
+ 4. Return `expected_risk(sca, r, w, X, fees; kwargs...)` of the viewed values.
 
 # Related
 
@@ -252,17 +253,25 @@ function expected_risk(sca::Option{<:Scalariser}, r::BaseRM_VecBaseRM,
 end
 function expected_risk(sca::Option{<:Scalariser}, r::BaseRM_VecBaseRM,
                        res::OptimisationResult, pr::Option{<:Pr_RR} = nothing,
-                       fees::Option{<:Fees} = nothing; kwargs...)
-    # `pr` is forwarded whole, never unwrapped to `pr.X`. `expected_risk`'s own `Pr_RR`
-    # route resolves the measure through `resolve_risk_inputs`, which has an arm for each
-    # type of `pr`: a prior result resolves the measure, a `ReturnsResult` only unwraps `X`.
-    # Unwrapping here dropped the prior fallback, so `expected_risk(Variance(), res)` — the
-    # call this docstring asks callers to make — hit the kernel with an unstated `sigma`.
+                       fees::Option{<:Fees} = nothing; strict::Bool = false, kwargs...)
     # The result's own prior and fee are on the investable universe and its weights are
     # expanded back to the caller's, so the three meet at the mask; a caller's `pr` and
     # `fees` are on the weights' own universe, and are viewed at the same mask.
-    _, w, pr, fees = result_investable_view(res, pr, fees)
-    return expected_risk(sca, r, w, pr, fees; kwargs...)
+    imsk, w, pr, fees = result_investable_view(res, pr, fees)
+    # A result with no prior leaves the refusal to the measure.
+    if isnothing(pr)
+        return expected_risk(sca, r, w, pr, fees; kwargs...)
+    end
+    # The view moved each asset, so the reduction takes the positions of the caller as the
+    # names of its messages.
+    _, pr, w, fees = investable_reduction(pr, w, fees, strict;
+                                          nx = isnothing(imsk) ? nothing : findall(imsk))
+    # `pr` reaches `resolve_risk_inputs` whole, never unwrapped to `pr.X`, because that verb
+    # has an arm for each type of `pr`: a prior result resolves the measure, a
+    # `ReturnsResult` only unwraps `X`. Without it `expected_risk(Variance(), res)` hits the
+    # kernel with an unstated `sigma`.
+    r, X = resolve_risk_inputs(r, pr)
+    return expected_risk(sca, r, w, X, fees; kwargs...)
 end
 """
     needs_previous_weights(::Option{<:AbstractResult}) -> Bool
