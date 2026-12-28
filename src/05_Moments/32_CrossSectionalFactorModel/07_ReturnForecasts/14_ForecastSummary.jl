@@ -52,7 +52,7 @@ Two evaluations are comparable only when they answer for the same quantity, and 
 
 The library defines no equality on an estimator or an algorithm, so `isequal` on two of them falls back to `===`. That compares a field that holds a vector by identity, and two equal estimators that hold two copies of one vector then differ. This function compares by value at each level instead.
 
- 1. Two estimators or algorithms are the same when their types have one name and each pair of their fields is the same, in declaration order. A covariance estimator of another package is an estimator here.
+ 1. Two estimators or algorithms are the same when their types have one name and each pair of their fields is the same, in declaration order. A type parameter that is a value, such as a `Symbol`, must be equal too. Two estimators with no field are the same when they have one type. A covariance estimator of another package is an estimator here.
  2. Two vectors of observation weights are the same when their types have one name and their entries are equal. `AnalyticWeights` and `FrequencyWeights` with equal entries give two corrected covariances.
  3. Two other arrays, tuples or named tuples are the same when their keys are equal and each pair of their entries is the same.
  4. Any other pair of values is the same under `isequal`.
@@ -76,7 +76,12 @@ function same_configuration(a::Union{AbstractEstimator, AbstractAlgorithm,
                                      StatsBase.CovarianceEstimator},
                             b::Union{AbstractEstimator, AbstractAlgorithm,
                                      StatsBase.CovarianceEstimator})::Bool
-    if Base.typename(typeof(a)) !== Base.typename(typeof(b))
+    A, B = typeof(a), typeof(b)
+    if Base.typename(A) !== Base.typename(B) || (iszero(nfields(a)) && A !== B)
+        return false
+    end
+    # A parameter that is a type follows the type of a field, and the fields decide there.
+    if !all(isa(p, Type) || p === q for (p, q) in zip(A.parameters, B.parameters))
         return false
     end
     for i in 1:nfields(a)

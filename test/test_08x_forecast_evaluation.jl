@@ -4048,6 +4048,14 @@ end
     @test isnan(ca.mean_coverage_scored) && isnan(ca.min_coverage_scored)
 end
 
+# Three estimators of a user that state a parameter in the type alone, with no field and beside one.
+struct ModeCovariance{mode} <: StatsBase.CovarianceEstimator end
+struct TypedCovariance{T} <: StatsBase.CovarianceEstimator end
+struct ModeWeightedCovariance{mode, W} <: StatsBase.CovarianceEstimator
+    w::W
+    ModeWeightedCovariance{mode}(w::W) where {mode, W} = new{mode, W}(w)
+end
+
 @testset "An incomparable pair is refused, and the message names the field" begin
     PO = PortfolioOptimisers
     y = PO.forward_mean_returns(IC_ALPHA, 1, 1)
@@ -4153,6 +4161,15 @@ end
         @test PO.same_configuration(ce([1.0, 2.0]), ce([1.0, 2.0]))
         @test !PO.same_configuration(ce([1.0, 2.0]), ce([1.0, 3.0]))
         @test !PO.same_configuration(ce([1.0, 2.0]), Covariance())
+        # A parameter that only the type states is a part of the configuration.
+        @test PO.same_configuration(ModeCovariance{:a}(), ModeCovariance{:a}())
+        @test !PO.same_configuration(ModeCovariance{:a}(), ModeCovariance{:b}())
+        @test !PO.same_configuration(TypedCovariance{Float64}(), TypedCovariance{Float32}())
+        mode(m, w) = ModeWeightedCovariance{m}(w)
+        @test !PO.same_configuration(mode(:a, [1.0, 2.0]), mode(:b, [1.0, 2.0]))
+        # The type of a field with equal entries is not one: a view and a copy are the same.
+        @test PO.same_configuration(mode(:a, [1.0, 2.0]),
+                                    mode(:a, view([1.0, 2.0, 3.0], 1:2)))
         # Weights of two types give two corrected covariances over the same entries.
         kinds = (aweights, fweights, pweights, weights)
         for (i, f) in enumerate(kinds), (j, g) in enumerate(kinds)
