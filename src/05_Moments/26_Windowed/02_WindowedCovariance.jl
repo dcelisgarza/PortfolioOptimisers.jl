@@ -96,6 +96,11 @@ function variance_series(ce::WindowedCovariance, X::MatNum, pnl::Option{<:AssetP
                          dims::Int = 1, kwargs...)
     return variance_series(ce.ce, ce.w, ce.window, X, pnl; dims = dims, kwargs...)
 end
+# With no panel, a window drops an asset at its gap, as the panel method of `var` does.
+function variance_series(ce::WindowedCovariance, X::MatNum, ::Nothing; dims::Int = 1,
+                         kwargs...)
+    return expanding_panel_series(ce, X, nothing; dims = dims, kwargs...)
+end
 """
     gap_fill_value(ce::WindowedCovariance) -> Number
 

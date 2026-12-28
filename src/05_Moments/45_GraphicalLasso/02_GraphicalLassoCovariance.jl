@@ -1148,12 +1148,12 @@ function Statistics.std(ce::OffDiagonalGraphicalLasso, X::MatNum, pnl::Option{<:
 end
 function variance_series(ce::GraphicalLassoCovariance, X::MatNum, pnl::Option{<:AssetPanel};
                          dims::Int = 1, kwargs...)
-    return if !isnothing(get(kwargs, :groups, nothing))
-        expanding_panel_series(ce, X, pnl; dims = dims, kwargs...)
-    elseif reduces_each_window(ce) && !reads_panel_fields(ce)
+    return if isnothing(get(kwargs, :groups, nothing)) &&
+              reduces_each_window(ce) &&
+              !reads_panel_fields(ce)
         coverage_variance_series(ce, X, pnl; dims = dims, kwargs...)
     else
-        variance_series(ce, nothing, nothing, X, pnl; dims = dims, kwargs...)
+        expanding_panel_series(ce, X, pnl; dims = dims, kwargs...)
     end
 end
 function variance_series(ce::OffDiagonalGraphicalLasso, X::MatNum; dims::Int = 1, kwargs...)

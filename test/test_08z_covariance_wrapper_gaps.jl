@@ -387,12 +387,19 @@ end
 
 @testset "A series with no panel reads the gaps as a series with one" begin
     for inner in (windowed(PLAIN), windowed(EW), EW, PLAIN), Z in (X, X_OUT, X_IN)
-        for wrap in (geodesic, correlation, processed, lasso, fulllasso)
+        for wrap in (identity, geodesic, correlation, processed, lasso, fulllasso)
             ce = wrap(inner)
             vs = PO.variance_series(ce, Z, nothing)
             @test same(vs, PO.variance_series(ce, Z, PNL))
             @test same(PO.variance_series(ce, turned(Z), nothing; dims = 2), turned(vs))
         end
+    end
+    for ve in (SimpleVariance(), ExpWeightedVariance(; min_obs = 5)), Z in (X, X_OUT, X_IN)
+        wv = WindowedVariance(; ve = ve, window = 20)
+        vs = PO.variance_series(wv, Z, nothing)
+        @test same(vs, PO.variance_series(wv, Z, PNL))
+        @test same(vs[T, :], vec(var(wv, Z, nothing)))
+        @test same(PO.variance_series(wv, turned(Z), nothing; dims = 2), turned(vs))
     end
     # A gap drops its asset from the windows that hold it, and the series goes on.
     vs = PO.variance_series(geodesic(windowed(PLAIN)), X_OUT, nothing)

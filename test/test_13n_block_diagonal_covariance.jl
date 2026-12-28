@@ -970,6 +970,7 @@ end
         @test BDC.reads_panel_fields(gs)
         V = BDC.variance_series(gs, X, pnl)
         @test all(isnan, V[1:10, :]) && V[T, :] ≈ vec(var(gs, X, pnl))
+    end
     # A graphical lasso with a penalty of the diagonal fits each row, and each row reads its own
     # groups. The second asset leaves the plain estimator at its gap, and its code leaves too.
     lasso(c) = GraphicalLassoCovariance(; ce = c, penalty = FullMatrixPenalty())
