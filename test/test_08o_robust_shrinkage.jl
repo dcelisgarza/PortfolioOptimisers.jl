@@ -2910,23 +2910,23 @@ end
         w = aweights(ones(23))
         # The run is off its centre, or its values differ, by one rounding error of the centre.
         for run in (fill(2.0^-54, 12), repeat([0, 2.0^-54], 6))
-            z = [run; 1.0:11.0]
-            @test POR.robust_column_scale(z, 0.3) == s
-            @test POR.quantile_scale(z, nothing, 0.3) == s
-            @test POR.quantile_scale(z, w, 0.3) == POR.quantile_scale(exact, w, 0)
+            y = [run; 1.0:11.0]
+            @test POR.robust_column_scale(y, 0.3) == s
+            @test POR.quantile_scale(y, nothing, 0.3) == s
+            @test POR.quantile_scale(y, w, 0.3) == POR.quantile_scale(exact, w, 0)
             # Every value is the centre, so the column has no robust scale.
             @test iszero(POR.quantile_scale(run, nothing, 0.3))
             @test isone(POR.robust_column_scale(run, 0.3))
             # About a centre of zero no value has a rounding error, so the values are data.
-            @test 0 < POR.quantile_scale(z, nothing, 0.0) < 1e-15
+            @test 0 < POR.quantile_scale(y, nothing, 0.0) < 1e-15
         end
         # The rounding is the one of the number type of the column, also with `Float64` weights.
-        z = Float32[fill(2.0f0^-25, 12); 1:11]
+        y = Float32[fill(2.0f0^-25, 12); 1:11]
         for v in (nothing, w)
-            @test POR.quantile_scale(z, v, 0.3f0) ===
+            @test POR.quantile_scale(y, v, 0.3f0) ===
                   Float32(POR.quantile_scale(exact, v, 0))
         end
-        @test POR.robust_column_scale(z, 0.3f0) === Float32(s)
+        @test POR.robust_column_scale(y, 0.3f0) === Float32(s)
         # The limit does not grow with the window: a small spread about one is data in `Float32`.
         x = Float32.(1 .+ 4e-5 .* randn(StableRNG(1), 1000))
         m = median(x)
@@ -2960,6 +2960,21 @@ end
                                                     shr = MinimumCovarianceDeterminantShrinkage()))
                 @test cov(ce, X) ≈ cov(ce, X0) rtol = 1e-6
             end
+        end
+        # The search of a shrunk fit reads centred data, which do not show the size of the values.
+        # A fixed centre at the shared value, and a target that mixes the assets, keep the size.
+        shared = [0.0002, 0, 0, 0]
+        tgt = 1e-4 .* (fill(0.3, 4, 4) + 0.7I)
+        for seed in (4, 5, 7), centre in (nothing, shared), tg in (DiagonalTarget(), tgt)
+            X0 = 0.01 .* randn(StableRNG(seed), 60, 4)
+            X0[1:36, 1] .= 0.0002
+            X = copy(X0)
+            X[1:36, 1] .*= 1 .- eps() .* repeat(0:1, 18)
+            me = isnothing(centre) ? nothing : CustomValueExpectedReturns(; val = centre)
+            ce = MinimumCovarianceDeterminant(; me, alpha = 0.9,
+                                              shr = MinimumCovarianceDeterminantShrinkage(;
+                                                                                          tgt = tg))
+            @test cov(ce, X) ≈ cov(ce, X0) rtol = 1e-6
         end
         # The flags of a shrunk fit: values that differ by a rounding error are no outliers.
         d2 = [fill(8.0, 13); fill(nextfloat(8.0, 9), 5); fill(1000.0, 5)]
