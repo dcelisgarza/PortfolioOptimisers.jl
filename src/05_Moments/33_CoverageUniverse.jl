@@ -1715,6 +1715,7 @@ end
     coverage_floor(ce::Covariance)
     coverage_floor(ce::Union{PortfolioOptimisersCovariance, CorrelationCovariance})
     coverage_floor(ce::GeodesicShrinkageCovariance)
+    coverage_floor(ce::ThresholdedCovariance)
     coverage_floor(ce::GraphicalLassoCovariance)
     coverage_floor(ce::BlockDiagonalCovariance)
     coverage_floor(a::Nothing, b::Nothing)

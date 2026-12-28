@@ -508,7 +508,7 @@ Compute the exponentially weighted expected returns of each asset.
 
  1. Fold every observation of `X` into a cold state with [`exp_weighted_pass!`](@ref).
  2. Read the vector of the means out of the last state with [`exp_weighted_moment`](@ref).
- 3. Shape the vector along the axis of the assets with [`asset_axis_mean`](@ref).
+ 3. Shape the vector along the axis of the assets with [`asset_axis_moment`](@ref).
 
 # Arguments
 
@@ -550,7 +550,7 @@ julia> size(mean(me, X'; dims = 2))
 function Statistics.mean(me::ExpWeightedExpectedReturns, X::MatNum; dims::Int = 1,
                          active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
     cache = exp_weighted_pass!(Returns(nothing), me, X, dims, active_mask)
-    return asset_axis_mean(exp_weighted_moment(cache, me), dims)
+    return asset_axis_moment(exp_weighted_moment(cache, me), dims)
 end
 # The weights of the mean are proportional to `decay^k` over the rows, so the count is their
 # Kish count, the closed form of `exp_weighted_kish_count`.
@@ -704,7 +704,7 @@ end
 
 Read the exponentially weighted expected returns out of a state the caller holds.
 
-The method calls [`exp_weighted_moment`](@ref), and shapes its vector as one row with [`asset_axis_mean`](@ref). [`ExpWeightedExpectedReturns`](@ref) states the mathematics.
+The method calls [`exp_weighted_moment`](@ref), and shapes its vector as one row with [`asset_axis_moment`](@ref). [`ExpWeightedExpectedReturns`](@ref) states the mathematics.
 
 # Arguments
 
@@ -724,7 +724,7 @@ The method calls [`exp_weighted_moment`](@ref), and shapes its vector as one row
 """
 function Statistics.mean(me::ExpWeightedExpectedReturns,
                          state::ExpWeightedExpectedReturnsState; kwargs...)
-    return asset_axis_mean(exp_weighted_moment(state, me), 1)
+    return asset_axis_moment(exp_weighted_moment(state, me), 1)
 end
 """
     Statistics.mean(me::ExpWeightedExpectedReturns; kwargs...) -> Matrix{<:Number}

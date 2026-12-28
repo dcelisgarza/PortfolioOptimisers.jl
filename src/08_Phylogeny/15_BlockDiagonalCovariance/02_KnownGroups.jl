@@ -27,8 +27,21 @@ $(DocStringExtensions.TYPEDFIELDS)
     end
 end
 """
+    const IntCodes_KnownGroups = Union{<:AbstractVecOrMat{<:Integer}, <:KnownGroups}
+
+Alias for the two forms that state the Known Groups of a fit without a Panel Field: integer codes, or resolved [`KnownGroups`](@ref) with their names.
+
+# Related
+
+  - [`KnownGroups`](@ref)
+  - [`known_groups`](@ref)
+"""
+const IntCodes_KnownGroups = Union{<:AbstractVecOrMat{<:Integer}, <:KnownGroups}
+"""
     known_groups(group::Option{<:AbstractString}, groups::AbstractVecOrMat{<:Integer}, pnl,
                  amsk, T::Integer, N::Integer) -> KnownGroups
+    known_groups(group::Option{<:AbstractString}, groups::KnownGroups, pnl, amsk, T::Integer,
+                 N::Integer) -> KnownGroups
     known_groups(group::AbstractString, groups::Nothing, pnl::AssetPanel, amsk, T::Integer,
                  N::Integer) -> KnownGroups
     known_groups(group::AbstractString, groups::Nothing, pnl::Nothing, amsk, T::Integer,
@@ -38,21 +51,22 @@ end
 
 Resolve the Known Groups of one fit from the codes of the caller or from a Panel Field.
 
-The labels read the active mask of the fit, which [`fit_active_mask`](@ref) gives. An `active_mask` keyword takes the place of the mask of the panel. A cell that the keyword opens then holds its label, and a cell that it closes holds none.
+The labels read the active mask of the fit, which [`fit_active_mask`](@ref) gives. An `active_mask` keyword takes the place of the mask of the panel. A cell that the keyword opens then holds its label, and a cell that it closes holds none. Codes and resolved Known Groups of the caller read no mask here.
 
 # Algorithm
 
 The method that Julia selects is the algorithm.
 
  1. `groups` holds codes: check them, and take them. The codes of the caller take the place of the Panel Field, as an `active_mask` keyword takes the place of the mask of the panel.
- 2. `group` names a Panel Field, and `pnl` is an Asset Panel: look the field up with [`panel_field`](@ref), and take its codes with [`panel_group_codes`](@ref). The names are its levels.
- 3. `group` names a Panel Field, and the estimator got no panel and no codes: throw an `ArgumentError`. This is also the case of a `BlockDiagonalCovariance` in a [`Covariance`](@ref) or a [`GeneralCovariance`](@ref), which give no panel to the estimator that they hold.
- 4. Neither is given: return `nothing`.
+ 2. `groups` holds resolved Known Groups: check the shape of their codes, and return them. A caller that fits a part of a panel reads the labels over the whole panel, and gives them in this form with their names.
+ 3. `group` names a Panel Field, and `pnl` is an Asset Panel: look the field up with [`panel_field`](@ref), and take its codes with [`panel_group_codes`](@ref). The names are its levels.
+ 4. `group` names a Panel Field, and the estimator got no panel and no codes: throw an `ArgumentError`. This is also the case of a `BlockDiagonalCovariance` in a [`Covariance`](@ref) or a [`GeneralCovariance`](@ref), which give no panel to the estimator that they hold.
+ 5. Neither is given: return `nothing`.
 
 # Arguments
 
   - `group`: Name of the Panel Field, or `nothing`.
-  - `groups`: Codes of the caller, `assets` or `observations × assets`, or `nothing`.
+  - `groups`: Codes of the caller, `assets` or `observations × assets`, a [`KnownGroups`](@ref), or `nothing`.
   - `pnl`: The Asset Panel of the returns, or `nothing`.
   - `amsk`: The active mask of the fit, `observations × assets`, or `nothing`.
   - `T`: Number of observations.
@@ -81,6 +95,11 @@ function known_groups(::Option{<:AbstractString}, groups::AbstractVecOrMat{<:Int
               DomainError(lo,
                           "a code of `groups` is a positive integer for a group, and zero for an asset with no group."))
     return KnownGroups(groups, nothing)
+end
+function known_groups(::Option{<:AbstractString}, groups::KnownGroups, ::Any,
+                      ::Option{<:AbstractMatrix{<:Bool}}, T::Integer, N::Integer)
+    assert_group_codes(groups.codes, T, N)
+    return groups
 end
 function known_groups(group::AbstractString, ::Nothing, pnl::AssetPanel,
                       amsk::Option{<:AbstractMatrix{<:Bool}}, T::Integer, N::Integer)
@@ -385,8 +404,7 @@ function known_groups_view(grp::KnownGroups{<:AbstractMatrix}, rows, idx)
 end
 """
     warn_lost_labels(group::Nothing, groups, pnl, amsk) -> Nothing
-    warn_lost_labels(group::AbstractString, groups::AbstractVecOrMat{<:Integer}, pnl, amsk)
-        -> Nothing
+    warn_lost_labels(group::AbstractString, groups::IntCodes_KnownGroups, pnl, amsk) -> Nothing
     warn_lost_labels(group::AbstractString, groups::Nothing, pnl::AssetPanel, amsk) -> Nothing
 
 Warn once with the assets whose last label is filled and gives no Known Group.
@@ -396,7 +414,7 @@ Warn once with the assets whose last label is filled and gives no Known Group.
 # Arguments
 
   - `group`: Name of the Panel Field, or `nothing`.
-  - `groups`: Codes of the caller, which take the place of the field, or `nothing`.
+  - `groups`: Codes or resolved groups of the caller, which take the place of the field, or `nothing`.
   - `pnl`: The Asset Panel of the returns, or `nothing`.
   - `amsk`: The active mask of the fit, `observations × assets`, or `nothing`.
 
@@ -409,13 +427,12 @@ Warn once with the assets whose last label is filled and gives no Known Group.
   - [`known_groups`](@ref)
   - [`BlockDiagonalCovariance`](@ref)
 """
-function warn_lost_labels(::Nothing, ::Option{<:AbstractVecOrMat{<:Integer}},
+function warn_lost_labels(::Nothing, ::Option{<:IntCodes_KnownGroups},
                           ::Option{<:AssetPanel},
                           ::Option{<:AbstractMatrix{<:Bool}})::Nothing
     return nothing
 end
-function warn_lost_labels(::AbstractString, ::AbstractVecOrMat{<:Integer},
-                          ::Option{<:AssetPanel},
+function warn_lost_labels(::AbstractString, ::IntCodes_KnownGroups, ::Option{<:AssetPanel},
                           ::Option{<:AbstractMatrix{<:Bool}})::Nothing
     return nothing
 end

@@ -107,7 +107,7 @@ Each candidate runs through [`fit_and_predict`](@ref), the fold loop of every cr
 ```math
 \\begin{align}
 S_{fi} &= \\mathcal{O}\\left(\\hat{P}_{f}(\\theta_i)\\right)\\,, \\quad f = 1, \\ldots, F\\,, \\quad \\theta_i \\in \\Theta\\,, \\\\
-\\mathcal{C} &= \\left\\{ i : S_{fi} \\text{ is finite for every } f \\right\\}\\,, \\\\
+\\mathcal{C} &= \\left\\{ i : S_{fi} \\text{ is not } \\mathrm{NaN} \\text{ for every } f \\right\\}\\,, \\\\
 i^{\\star} &= c_{\\sigma\\left(\\mathbf{S}_{:,\\,\\mathcal{C}}\\right)}\\,.
 \\end{align}
 ```
@@ -141,7 +141,7 @@ A candidate that failed one fold is never selected, whatever the scorer computes
  9. Build `opti` through [`search_candidate`](@ref).
 10. Fit and predict `opti` over the folds of `cv` through [`fit_and_predict`](@ref), with the folds in sequence, giving `predictions`.
 11. Write ``\\mathcal{O}`` of each fold into column `i` of `test_scores` and `train_scores` through [`write_candidate_scores!`](@ref). Store `predictions` at entry `i` of the store of [`allocate_search_predictions`](@ref) through [`store_search_prediction!`](@ref), which stores nothing when `gscv.rank_prediction` is `false`.
-12. Order the finite candidates, keep the best `gscv.n_best`, build each from `opt`, and return the [`SearchCrossValidationResult`](@ref) through [`search_result`](@ref), with the predictions of the kept candidates. The path of each row is [`score_path_ids`](@ref) of `cv`.
+12. Order the finished candidates, keep the best `gscv.n_best`, build each from `opt`, and return the [`SearchCrossValidationResult`](@ref) through [`search_result`](@ref), with the predictions of the kept candidates. The path of each row is [`score_path_ids`](@ref) of `cv`.
 
 # Arguments
 
@@ -227,7 +227,7 @@ A combinatorial scheme recombines its disjoint test groups into full backtest pa
 ```math
 \\begin{align}
 S_{pi} &= \\mathcal{O}\\left(\\hat{P}_{p}(\\theta_i)\\right)\\,, \\quad p = 1, \\ldots, n_{p}\\,, \\quad \\theta_i \\in \\Theta\\,, \\\\
-\\mathcal{C} &= \\left\\{ i : S_{pi} \\text{ is finite for every } p \\right\\}\\,, \\\\
+\\mathcal{C} &= \\left\\{ i : S_{pi} \\text{ is not } \\mathrm{NaN} \\text{ for every } p \\right\\}\\,, \\\\
 i^{\\star} &= c_{\\sigma\\left(\\mathbf{S}_{:,\\,\\mathcal{C}}\\right)}\\,.
 \\end{align}
 ```
@@ -261,7 +261,7 @@ A candidate that failed one path is never selected, whatever the scorer computes
  9. Build `opti` through [`search_candidate`](@ref).
 10. Fit and predict `opti` over the folds of `cv` through [`fit_and_predict`](@ref), with the executor `gscv.ex`, giving `predictions`, one path per member.
 11. Write column `i` through [`write_candidate_scores!`](@ref), with row `p` for path `p`. The test score of each path is ``\\mathcal{O}`` of the path. When `gscv.train_score` is `true`, the train score of each fold of each path goes into column `i` of the matrix of that path, through [`candidate_train_score`](@ref) with the view of `path_X`. Store `predictions` at entry `i` of the store of [`allocate_search_predictions`](@ref) through [`store_search_prediction!`](@ref), which stores nothing when `gscv.rank_prediction` is `false`.
-12. Order the finite candidates, keep the best `gscv.n_best`, build each from `opt`, and return the [`SearchCrossValidationResult`](@ref) through [`search_result`](@ref), with the predictions of the kept candidates. Row `p` is path `p`, so the path of each row is `1:M`.
+12. Order the finished candidates, keep the best `gscv.n_best`, build each from `opt`, and return the [`SearchCrossValidationResult`](@ref) through [`search_result`](@ref), with the predictions of the kept candidates. Row `p` is path `p`, so the path of each row is `1:M`.
 
 # Arguments
 

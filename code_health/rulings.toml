@@ -244,7 +244,7 @@ A slice passed to a callee that returns it, or stores it in the Result it builds
 of that Result. A view would make the field a `SubArray` that aliases a local matrix, which \
 changes the field's type and keeps the whole matrix alive. Found by issue #1312 at \
 `cross_sectional_idiosyncratic_covariance`, which returns the variance row it is given when its \
-threshold is zero."""
+estimator is `nothing`."""
 
 [rationale.a-failure-message-is-a-cold-path]
 text = """
@@ -971,6 +971,15 @@ rationale = "a-cut-into-one-cluster-is-always-valid"
 [[coverage_exemption]]
 path = "src/05_Moments/34_PriceLevelExpectedReturns.jl"
 definition = "fold_statistic_row"
+misses = 1
+rationale = "a-signature-line-counter-on-a-method-whose-body-is-reached"
+
+# Run 52218542536 (v0.79.0): the `function` line of the `BitVector` method reads 0 while its body
+# runs 121 times, by each estimator that fits a set outside an optimiser. The line had no counter
+# before v0.78.1, and no code of the file changed there.
+[[coverage_exemption]]
+path = "src/11_UncertaintySets/01_Base_UncertaintySets.jl"
+definition = "investable_ucs_reduction"
 misses = 1
 rationale = "a-signature-line-counter-on-a-method-whose-body-is-reached"
 

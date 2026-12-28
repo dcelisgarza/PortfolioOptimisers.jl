@@ -1025,11 +1025,12 @@ function idio_calibration_summary(csfm::CrossSectionalFactorModel; threshold::Re
 end
 """
     idio_diagnostic_data(csfm::CrossSectionalFactorModel)
-    idio_diagnostic_data(csr::Nothing, vs::Option{<:MatNum}, am::Option{<:AbstractMatrix{Bool}})
+    idio_diagnostic_data(csr::Nothing, vs::Option{<:MatNum}, am::Option{<:AbstractMatrix{Bool}},
+                         rule::AbstractLeverageOneMask)
     idio_diagnostic_data(csr::CrossSectionalRegression, vs::Nothing,
-                         am::Option{<:AbstractMatrix{Bool}})
+                         am::Option{<:AbstractMatrix{Bool}}, rule::AbstractLeverageOneMask)
     idio_diagnostic_data(csr::CrossSectionalRegression, vs::MatNum,
-                         am::Option{<:AbstractMatrix{Bool}})
+                         am::Option{<:AbstractMatrix{Bool}}, rule::AbstractLeverageOneMask)
 
 Return the idiosyncratic return history and the idiosyncratic variance history that an idiosyncratic diagnostic reads off a factor model block.
 
@@ -1037,12 +1038,15 @@ The group reads the residual of the fit against the variance the fit predicted f
 
 A pair that the `h1` field of the regression marks has a leverage of one: the design fitted its return exactly, so its residual is zero by construction and its variance under the design is zero too. Its standardised return is ``0 / 0``, which is not defined, so the verb writes `NaN` over its residual and every verb of the group leaves the pair out. The verb writes `NaN` over its variance too, as [`forecast_idiosyncratic_variances`](@ref) does, because a variance that read such residuals is not a forecast of the next return: under `ahead = true` the first unmarked row after a marked row would divide by it, and [`idio_vol_ic`](@ref) would rank it. An active asset with no return keeps the variance of its last residual. When that residual is of a marked pair, [`leverage_one_variances`](@ref) writes `NaN` over that variance too. At any other pair with a variance of zero, [`standardised_idio_value`](@ref) answers `NaN`.
 
+A block whose `variance_l1mask` is [`MaskedLeverageOne`](@ref) keeps each finite variance, because it rests on true residuals.
+
 # Arguments
 
   - `csfm`: A cross-sectional factor model block.
   - `csr`: The `csr` field of the block, or `nothing`.
   - `vs`: The `vs` field of the block, or `nothing`.
   - `am`: The `amr` field of the block, or `nothing` when every asset is active.
+  - `rule`: The `variance_l1mask` field of the block.
 
 # Validation
 
@@ -1052,7 +1056,7 @@ A pair that the `h1` field of the regression marks has a leverage of one: the de
 # Returns
 
   - `eps::MatNum`: Idiosyncratic return history `observations × assets`, `NaN` at a pair that `h1` marks.
-  - `vs::MatNum`: Idiosyncratic variance history `observations × assets`, `NaN` where the last residual that the variance read is that of a pair that `h1` marks.
+  - `vs::MatNum`: Idiosyncratic variance history `observations × assets`, `NaN` where the variance states nothing, as [`leverage_one_variances`](@ref) answers.
 
 # Related
 
@@ -1064,19 +1068,20 @@ A pair that the `h1` field of the regression marks has a leverage of one: the de
   - [`idio_vol_ic`](@ref)
 """
 function idio_diagnostic_data(csfm::CrossSectionalFactorModel)
-    return idio_diagnostic_data(csfm.csr, csfm.vs, csfm.amr)
+    return idio_diagnostic_data(csfm.csr, csfm.vs, csfm.amr, csfm.variance_l1mask)
 end
 function idio_diagnostic_data(::Nothing, ::Option{<:MatNum},
-                              ::Option{<:AbstractMatrix{Bool}})
+                              ::Option{<:AbstractMatrix{Bool}}, ::AbstractLeverageOneMask)
     return throw(IsNothingError("csr cannot be nothing: an idiosyncratic diagnostic reads the idiosyncratic returns of the block"))
 end
 function idio_diagnostic_data(::CrossSectionalRegression, ::Nothing,
-                              ::Option{<:AbstractMatrix{Bool}})
+                              ::Option{<:AbstractMatrix{Bool}}, ::AbstractLeverageOneMask)
     return throw(IsNothingError("vs cannot be nothing: an idiosyncratic diagnostic reads the idiosyncratic variance history of the block"))
 end
 function idio_diagnostic_data(csr::CrossSectionalRegression, vs::MatNum,
-                              am::Option{<:AbstractMatrix{Bool}})
-    return leverage_one_nan(csr.h1, csr.eps), leverage_one_variances(csr, vs, am)
+                              am::Option{<:AbstractMatrix{Bool}},
+                              rule::AbstractLeverageOneMask)
+    return leverage_one_nan(csr.h1, csr.eps), leverage_one_variances(rule, csr, vs, am)
 end
 
 export standardised_idio_returns, idio_calibration, idio_tail_rate, idio_kurtosis,

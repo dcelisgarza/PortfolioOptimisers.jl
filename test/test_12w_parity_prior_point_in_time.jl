@@ -15,8 +15,9 @@ both defaults floor at `1e-12`; that moves only a variance in `(0, 1e-12]`:
     scenarios, the exposure history, the regression and benchmark weights, the idiosyncratic
     variance history, the idiosyncratic block and the square root of the covariance on the
     investable assets.
-  - `PitSmallOverlay`: `PitSmall` with `t = 0.1`. `PitLargeOverlayRaw`: `PitLarge` with
-    `t = 0.1`, and the idiosyncratic block before its positive definite repair.
+  - `PitSmallOverlay`: `PitSmall` with a correlation threshold of `0.1`.
+    `PitLargeOverlayRaw`: `PitLarge` with that threshold, and the idiosyncratic block before
+    its positive definite repair.
   - `Split<Case>`: the split of a forecast against the latest loadings and weights of `PitSmall`.
   - `EntropyPoolingLarge`: the scenario weights of `PitLarge` under an entropy-pooling factor
     prior with two views.
@@ -56,7 +57,7 @@ end
     # the default since #3005.
     ci = ExpWeightedCovariance(; centring = PreCentred(), pair_variance = OwnRowVariance())
     est(; kw...) = CrossSectionalFactorPrior(; lambda = 1, factors = factors, pe = pe,
-                                             ve = ve, ce = ci, kw...)
+                                             ve = ve, kw...)
     load(c, o) = parity_load("CrossSectionalFactorPrior", c, o)
     loadv(c, o) = vec(load(c, o))
     flat(Ms) = reshape(permutedims(Ms, (3, 2, 1)), size(Ms, 3), :)
@@ -178,10 +179,10 @@ end
         @test parity_compare(transpose(prs.chol[1:K, :]),
                              load("PitSmall", "SqrtSystematic"); name = "systematic root").ok
         @test all(isnan, prs.chol[(K + 1):end, i4])
-        # Under a positive threshold each covariance of the asset reads its variance through
+        # Under a covariance estimator in the slot each covariance of the asset reads its variance through
         # its idiosyncratic correlation, so both sides write `NaN` over its row, and still
         # state its mean.
-        po = prior(est(; minra = 5, t = 0.1), fxs.rd)
+        po = prior(est(; minra = 5, ce = ThresholdedCovariance(; ce = ci, t = 0.1)), fxs.rd)
         @test isfinite(po.mu[i4]) && all(isnan, po.sigma[i4, :])
         @test all(isnan, load("PitSmallOverlay", "Sigma")[i4, :])
     end
@@ -193,29 +194,39 @@ end
         # That value is built from the other assets, so it correlates the asset with each of
         # them. On the small panel it kept 72 correlations above the threshold where the
         # oracle keeps 40. A gap is now a gap for the correlation, as it is for the oracle.
-        pr = prior(est(; minra = 5, t = 0.1), fxs.rd)
+        tc = ThresholdedCovariance(; ce = ci, t = 0.1)
+        idio(tc, S, ev, am) = PO.cross_sectional_idiosyncratic_covariance(tc,
+                                                                          DiagonalCompletion(),
+                                                                          FractionOf(0.5),
+                                                                          S, ev, am)
+        pr = prior(est(; minra = 5, ce = tc), fxs.rd)
         c = "PitSmallOverlay"
         K = size(pr.rr.L, 2)
         @test parity_compare(pr.mu, loadv(c, "Mu"); name = "overlay mu").ok
         # `sigma` carries the cancellation of the default fit: measured maxscaled 9.9e-16, and
         # maxrel 9.4e-15 cell by cell. They were 3.0e-13 and 9.8e-12 when the lift repaired the systematic block `L F L'`, which the oracle does not repair (#1576). Measured maxrel
         # 1.3e-15 (`esigma`) and 5.3e-15 (root).
-        @test parity_compare(pr.sigma, load(c, "Sigma"); scale = :array,
-                             name = "overlay sigma").ok
-        @test parity_compare(pr.rr.esigma, load(c, "IdioCov"); name = "overlay esigma").ok
-        @test parity_compare(transpose(pr.chol[(K + 1):end, rs]), load(c, "InvSqrtIdio");
-                             name = "overlay sqrt").ok
-        @test count(!iszero, pr.rr.esigma[rs, rs]) - length(rs) == 40
+        # The oracle standardises by the variances that it publishes, so the correlation reads
+        # no return of a warm-up. The prior divides those returns by the variances before
+        # their warm-up mask, so its correlation reads more rows. The step itself is at
+        # parity: on the rows of the oracle it gives the oracle's block.
         eps = pr.rr.csr.eps
         amr = fxs.amsk[(end - size(eps, 1) + 1):end, :]
+        So = PO.cross_sectional_standardised_residuals(eps, pr.rr.vs, amr, nothing)
+        Do = idio(tc, So, pr.rr.vs[end, :], amr)
+        @test parity_compare(pr.sigma .- pr.rr.esigma .+ Do, load(c, "Sigma");
+                             scale = :array, name = "overlay sigma").ok
+        @test parity_compare(Do, load(c, "IdioCov"); name = "overlay esigma").ok
+        Qo = PO.matrix_square_root(EigenFallbackSquareRoot(), Do[rs, rs])
+        @test parity_compare(Qo, load(c, "InvSqrtIdio"); name = "overlay sqrt").ok
+        @test count(!iszero, Do[rs, rs]) - length(rs) == 40
+        @test LinearAlgebra.diag(pr.rr.esigma)[rs] == pr.rr.vs[end, rs]
         Sf = PO.cross_sectional_standardised_residuals(eps, pr.rr.vs, amr,
                                                        MeanResidualFill())
         # The scenarios used to leave `NaN` at an inactive cell, and the count reads that form.
         Sf[.!amr] .= NaN
-        Df = PO.cross_sectional_idiosyncratic_covariance(0.1, ci, nothing,
-                                                         PortfolioOptimisers.DiagonalCompletion(),
-                                                         FractionOf(0.5), Sf,
-                                                         pr.rr.vs[end, :], amr)
+        Df = idio(ThresholdedCovariance(; ce = ci, t = 0.1, pdm = nothing), Sf,
+                  pr.rr.vs[end, :], amr)
         @test count(!iszero, Df[rs, rs]) - length(rs) == 72
 
         # On the large panel the block before its repair agrees on every pair whose two assets
@@ -225,19 +236,17 @@ end
         # relisting or a holiday, ours is the oracle's times `sqrt(W_ii W_jj) / W_ij`, up to
         # 1.124 here: measured 2.4e-15 on the 1303 pairs that both keep, and 4 pairs cross the
         # threshold. The thresholded block is not positive definite, so the repair binds. Ours
-        # clips the eigenvalues by default under the field `pdm`, as the oracle does (#1604),
+        # clips the eigenvalues by default under the `pdm` of `ThresholdedCovariance`, as the oracle does (#1604),
         # and `test_07_linear_algebra.jl` measures the clip on this block at parity (#1412).
         # `pdm = PositiveDefinite()` takes the nearest correlation by Newton, and it gives the block from
         # before #1604 bit
         # for bit. Measured: the clip moves `sigma` by 6.7e-7 from that block.
-        pl = prior(est(; t = 0.1), fxl.rd)
+        pl = prior(est(; ce = tc), fxl.rd)
         eps = pl.rr.csr.eps
         amr = fxl.amsk[(end - size(eps, 1) + 1):end, :]
         Z = PO.cross_sectional_standardised_residuals(eps, pl.rr.vs, amr, nothing)
-        B = PO.cross_sectional_idiosyncratic_covariance(0.1, ci, nothing,
-                                                        PortfolioOptimisers.DiagonalCompletion(),
-                                                        FractionOf(0.5), Z,
-                                                        pl.rr.vs[end, :], amr)
+        raw = ThresholdedCovariance(; ce = ci, t = 0.1, pdm = nothing)
+        B = idio(raw, Z, pl.rr.vs[end, :], amr)
         E = load("PitLargeOverlayRaw", "IdioCov")
         st = partial_fit!(ci, Z; active_mask = amr).cache
         w = sqrt.(LinearAlgebra.diag(st.weight))
@@ -253,10 +262,10 @@ end
         @test !LinearAlgebra.isposdef(LinearAlgebra.Symmetric(Br))
         Bn = copy(Br)
         posdef!(PositiveDefinite(; alg = ClippedNearestCorrelation()), Br)
-        @test Br == pl.rr.esigma[il, il]
+        @test Br == idio(tc, Z, pl.rr.vs[end, :], amr)[il, il]
         posdef!(PositiveDefinite(), Bn)
-        @test Bn ==
-              prior(est(; t = 0.1, pdm = PositiveDefinite()), fxl.rd).rr.esigma[il, il]
+        tn = ThresholdedCovariance(; ce = ci, t = 0.1, pdm = PositiveDefinite())
+        @test Bn == idio(tn, Z, pl.rr.vs[end, :], amr)[il, il]
     end
 
     @testset "The scenario weights and a Scenario Cap" begin
@@ -468,7 +477,7 @@ The configuration maps one to one: a passthrough factor is `CompositeExposure` w
 step and no scoring; the benchmark power is `bp`; the regression power is `MarketCapWeights(; p)`;
 a sample factor prior is `EmpiricalPrior()`, and the default one is `PARITY_PE`, with
 `PARITY_VE` as the idiosyncratic variance; the constrained family is `families`, the
-neutralisation `neutralise`, the idiosyncratic correlation threshold `t`, the inverse-variance
+neutralisation `neutralise`, a `ThresholdedCovariance` in `ce`, the inverse-variance
 weights `BlendedInverseVarianceWeights`, and the alpha a `CustomValueReturnForecast` under
 `lambda = 0` with the oracle's Orthogonal Forecast Fit.
 =#
@@ -670,7 +679,10 @@ end
         R = betas' .* f .+ eps
         pr = rec_fit(rec_rd(R; fields = ["beta" => bcast(betas, T)]);
                      factors = ["beta" => pass("beta", "market")], bp = 0.0, wa = eqw(),
-                     t = 0.1)
+                     ce = ThresholdedCovariance(;
+                                                ce = ExpWeightedCovariance(;
+                                                                           centring = PreCentred()),
+                                                t = 0.1))
         D = pr.rr.esigma
         off = [abs(D[i, j]) for i in 1:N, j in 1:N if i != j && !(minmax(i, j) == (1, 2))]
         @test D[1, 2] > 0
