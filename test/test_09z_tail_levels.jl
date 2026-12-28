@@ -82,11 +82,14 @@ struct OpenLevelFormulation <: PortfolioOptimisers.ValueatRiskFormulation end
         @test typeof(PO.tail_gini_levels(1 // 10000, 0 // 1, 9)) ==
               typeof(PO.tail_gini_levels(1 // 10000, 1 // 20, 9))
     end
-    @testset "A range with one tail at level zero" begin
+    @testset "A tail inside the sample, and a range with one tail at level zero" begin
         check(w -> ConditionalValueatRiskRange(; alpha = 0, beta = 0.4, w = w),
               (0.065, 0.045, 0.045, 0.078125, 0.045, 0.03, 0.035, 0.049375))
         check(w -> ConditionalValueatRiskRange(; alpha = 0.4, beta = 0, w = w),
               (0.07, 0.05, 0.06, 0.07125, 0.045, 0.04, 0.035, 0.045625))
+        # A weighted tail ends inside the weight of one observation, and takes a part of it.
+        check(w -> ConditionalDrawdownatRisk(; alpha = 0.4, w = w),
+              (0.025, 0.03, 0.015, 0.025625, 0.045, 0.05, 0.035, 0.045625))
         # The functor sorts a copy.
         z = copy(x)
         ConditionalValueatRiskRange(; alpha = 0.4, beta = 0.4)(z)
@@ -161,6 +164,23 @@ struct OpenLevelFormulation <: PortfolioOptimisers.ValueatRiskFormulation end
     end
     X = [-0.04 0.02; 0.03 -0.02; 0.01 0.01; -0.01 0.04; 0.02 -0.05]
     v5 = pweights([1.0, 1, 1, 1, 0])         # no weight on the last row
+    @testset "A rule in the outer level of the tail Gini" begin
+        # The rule has no number at construction, so the inner level is checked alone.
+        rule = CountOf(4)
+        @test_throws DomainError OrderedWeightsArrayTailGini(; alpha_i = 1, alpha = rule)
+        @test_throws DomainError OrderedWeightsArrayTailGini(; alpha_i = -eps(),
+                                                             alpha = rule)
+        tg = OrderedWeightsArrayTailGini(; alpha_i = 0, alpha = rule, a_sim = 3)
+        @test tg.alpha === rule
+        # Four of the five observations are the level 0.8, with the levels 0, 0.4 and 0.8.
+        tg = PO.resolve_deferred_quantities(tg, prior(EmpiricalPrior(), X))
+        @test tg.alpha ≈ 0.8
+        @test tg(5) ≈ [-3 / 8, -3 / 8, -1 / 8, -1 / 8, 0]
+        # Three of the five are the level 0.6, below the inner level 0.7.
+        late = OrderedWeightsArrayTailGini(; alpha_i = 0.7, alpha = CountOf(3))
+        @test_throws DomainError PO.resolve_deferred_quantities(late,
+                                                                prior(EmpiricalPrior(), X))
+    end
     clarabel = Solver(; name = :clarabel, solver = Clarabel.Optimizer,
                       check_sol = (; allow_local = true, allow_almost = true),
                       settings = Dict("verbose" => false))
