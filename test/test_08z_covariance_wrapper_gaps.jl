@@ -401,6 +401,28 @@ end
         @test same(vs[T, :], vec(var(wv, Z, nothing)))
         @test same(PO.variance_series(wv, turned(Z), nothing; dims = 2), turned(vs))
     end
+    # An index window that starts late has no observation at the first rows, and one that ends
+    # early keeps its last fit.
+    for window in (collect(31:T), collect(1:30), [5, 9, 20, 21, 22, 40, 41, 42]),
+        est in (WindowedVariance(; ve = SimpleVariance(), window = window),
+                WindowedCovariance(; ce = PLAIN, window = window),
+                WindowedCovariance(; ce = EW, window = window)), Z in (X, X_OUT, X_IN)
+
+        vs = PO.variance_series(est, Z, nothing)
+        @test same(vs, PO.variance_series(est, Z, PNL))
+        @test same(vs[T, :], vec(var(est, Z, nothing)))
+        @test all(isnan, vs[1:(first(window) - 1), :])
+    end
+    # A sample with no gap gives the series of the call with no panel argument.
+    for est in (WindowedVariance(; ve = SimpleVariance(), window = 20),
+                WindowedCovariance(; ce = PLAIN, window = collect(31:T)))
+        @test isequal(PO.variance_series(est, X, nothing), PO.variance_series(est, X))
+        @test_throws PO.IsNonFiniteError PO.variance_series(est, X_IN)
+    end
+    # A number type that no gap forces to change stays valid.
+    R = rationalize.(round.(X; digits = 3))
+    wr = WindowedVariance(; ve = SimpleVariance(; corrected = false), window = 20)
+    @test PO.variance_series(wr, R[1:25, :], nothing)[25, :] == vec(var(wr, R[1:25, :]))
     # A gap drops its asset from the windows that hold it, and the series goes on.
     vs = PO.variance_series(geodesic(windowed(PLAIN)), X_OUT, nothing)
     @test all(isnan, vs[10:36, 2]) && all(isfinite, vs[37:T, 2])

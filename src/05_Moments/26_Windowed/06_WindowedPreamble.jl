@@ -1006,10 +1006,10 @@ Where:
 # Algorithm
 
  1. Check `dims` with [`assert_dims`](@ref).
- 2. Fit row `T`, the last observation, with [`windowed_series_row`](@ref) on the rows from [`windowed_series_rows`](@ref). The result is `vT`.
+ 2. Fit row `T`, the last observation, with `series_row` on the rows from [`windowed_series_rows`](@ref). The result is `vT`.
  3. If row `1` keeps no observation, refuse an `Integer` or a `Rational` element type of `vT`. The rows that a window keeps grow with `t`, so a row holds `NaN` only in this case.
  4. Allocate the series `val` with the element type of `vT`, and write `vT` into row `T`.
- 5. For each earlier observation `t`, fit row `t` the same way. A row that keeps no observation is `NaN`, and so is a row over an Asset Panel whose window covers no asset. A row of a call with `groups` is `NaN` where the fit has no Known Group to read. The method gives no message, also when each row is `NaN`.
+ 5. For each earlier observation `t`, fit row `t` the same way. A row that keeps no observation is `NaN`, and so is a row of [`panel_series_row`](@ref) whose window covers no asset. A row of a call with `groups` is `NaN` where the fit has no Known Group to read. The method gives no message, also when each row is `NaN`.
  6. Return `val`, transposed when `dims == 2`.
 
 # Arguments
@@ -1020,6 +1020,7 @@ Where:
   - $(arg_dict[:X])
   - $(arg_dict[:pnl_moment])
   - $(arg_dict[:dims])
+  - `series_row`: The function that fits one row. [`windowed_series_row`](@ref), the default, refuses a gap of a call with no Asset Panel when the inner estimator does. [`panel_series_row`](@ref) drops the asset of the gap from the row.
   - `kwargs...`: Keywords for the variance estimator. The function cuts the two universe masks to the rows of each fit.
 
 # Validation
@@ -1036,16 +1037,17 @@ Where:
 
   - [`windowed_series_rows`](@ref)
   - [`windowed_series_row`](@ref)
+  - [`panel_series_row`](@ref)
   - [`WindowedVariance`](@ref)
   - [`WindowedCovariance`](@ref)
   - [`variance_series(ce::AbstractCovarianceEstimator, X::MatNum; dims::Int = 1, kwargs...)`](@ref)
 """
 function variance_series(est, w::Option{<:ObsWeights}, window::Option{<:Int_VecInt},
-                         X::MatNum, pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)
+                         X::MatNum, pnl::Option{<:AssetPanel}; dims::Int = 1,
+                         series_row::F = windowed_series_row, kwargs...) where {F}
     assert_dims(dims)
     T = size(X, dims)
-    vT = windowed_series_row(est, w, windowed_series_rows(window, T), X, pnl; dims = dims,
-                             kwargs...)
+    vT = series_row(est, w, windowed_series_rows(window, T), X, pnl; dims = dims, kwargs...)
     # The rows that a window keeps grow with `t`, so a row with no observation exists when
     # the first row has none.
     @argcheck(!isempty(windowed_series_rows(window, 1)) ||
@@ -1058,7 +1060,7 @@ function variance_series(est, w::Option{<:ObsWeights}, window::Option{<:Int_VecI
         if isempty(rows)
             val[t, :] .= NaN
         else
-            val[t, :] = windowed_series_row(est, w, rows, X, pnl; dims = dims, kwargs...)
+            val[t, :] = series_row(est, w, rows, X, pnl; dims = dims, kwargs...)
         end
     end
     return isone(dims) ? val : permutedims(val)
