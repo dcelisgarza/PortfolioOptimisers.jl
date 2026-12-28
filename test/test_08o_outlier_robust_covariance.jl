@@ -152,8 +152,8 @@ end
         # More than half of the values are equal: the quantile rule gives a positive scale.
         z = vcat(zeros(30), randn(rng, 10))
         @test iszero(POR.qn_scale(z))
-        @test POR.robust_column_scale(z) > 0
-        @test POR.robust_column_scale(zeros(10)) == 1
+        @test POR.robust_column_scale(z, 0.0) > 0
+        @test POR.robust_column_scale(zeros(10), 0.0) == 1
         # The weighted high median against a sort, with tied values and a longer buffer.
         function sorted_high_median(a)
             s = sort(a; by = first)

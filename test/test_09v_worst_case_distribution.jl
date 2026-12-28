@@ -171,3 +171,102 @@ end
         @test isapprox(risk_gradient(t, _w1836, _pr1836, fees), gfd; rtol = 5e-3)
     end
 end
+
+# The Kaniadakis ball over two outcomes is tight at one probability `q` of the larger loss, so
+# the RLVaR of two outcomes is the root of one equation in the logarithm of `q`.
+function _rlvar2_3171(x, alpha, kappa, p)
+    setprecision(BigFloat, 1024) do
+        k = big(kappa)
+        c = 2 * big.(p) / sum(big.(p))
+        lnk(u) = (u^k - u^(-k)) / (2k)
+        ball(q) = q * lnk(q / c[1]) + (1 - q) * lnk((1 - q) / c[2])
+        lo, hi = log(c[1] / 2), -big(2.0)^(-1000)
+        for _ in 1:300
+            m = (lo + hi) / 2
+            ball(exp(m)) < lnk(inv(2 * big(alpha))) ? (lo = m) : (hi = m)
+        end
+        q = exp(lo)
+        return -(q * big(x[1]) + (1 - q) * big(x[2]))
+    end
+end
+
+# Issue #3171. The root of the condition lies at about the logarithm of the inverse of the
+# probability of the largest loss. The search stopped before it, and returned that loss.
+@testset "The largest loss has a small probability" begin
+    x0 = 0.0005 .+ 0.01 .* randn(StableRNG(7), 1260)
+    ow = eweights(1:1260, 1 - 2^(-1 / 21); scale = true)
+    p = ow / sum(ow)
+    evar(y, a) = _evar1836(y, a, p)
+    # Before the fix, a crash on row 1, 200 or 400 gave a risk of 0.12.
+    for t in (1, 200, 400, 900)
+        x = copy(x0)
+        x[t] = -0.12
+        v, q = evar(x, 0.05)
+        @test isapprox(PO.ERM(x, 0.05, ow), v; rtol = 1e-12)
+        qr = PO.ERM_worst_case(x, 0.05, ow)
+        @test isapprox(qr, q; rtol = 1e-10)
+        @test isapprox(sum(qr), 1)
+        @test isapprox(-dot(qr, x), v; rtol = 1e-12)
+    end
+    # The gain tail of a range, the drawdowns, and a return of +Inf read the same search. The
+    # second return takes the series out of its drawdown.
+    x = copy(x0)
+    x[1:2] .= (-0.12, 0.2)
+    r = EntropicValueatRiskRange(; alpha = 0.05, beta = 0.1, w = ow)
+    @test isapprox(r(x), evar(x, 0.05)[1] + evar(-x, 0.1)[1]; rtol = 1e-12)
+    @test isapprox(EntropicDrawdownatRisk(; w = ow)(x), evar(_dd1836(x), 0.05)[1];
+                   rtol = 1e-10)
+    rdd = (c = [1; cumprod(1 .+ x)]; (c ./ accumulate(max, c) .- 1)[2:end])
+    @test isapprox(RelativeEntropicDrawdownatRisk(; w = ow)(x), evar(rdd, 0.05)[1];
+                   rtol = 1e-10)
+    x = copy(x0)
+    x[[1, 700]] .= (-0.12, Inf)
+    v, q = evar(x, 0.05)
+    @test isapprox(PO.ERM(x, 0.05, ow), v; rtol = 1e-12)
+    @test isapprox(PO.ERM_worst_case(x, 0.05, ow), q; rtol = 1e-10)
+    # The risk of a portfolio and its gradient. Before the fix, both read the row of the crash
+    # alone.
+    X = [x0 0.0005 .+ 0.01 .* randn(StableRNG(8), 1260)]
+    X[1, 1] = -0.25
+    w = [0.5, 0.5]
+    v, q = evar(X * w, 0.05)
+    r = EntropicValueatRisk(; w = ow)
+    @test isapprox(expected_risk(r, w, X), v; rtol = 1e-12)
+    @test isapprox(risk_gradient(r, w, prior(EmpiricalPrior(), X)), -(X' * q); rtol = 1e-6)
+    # Two outcomes, down to the smallest probabilities of the type.
+    x = [-0.02, 0.01]
+    pair(pl) = [big(pl), 1] / (1 + big(pl))
+    for pl in (1e-12, 1e-15, 1e-40, 1e-200, 1e-300)
+        v, q = _evar1836(x, 0.05, pair(pl))
+        @test isapprox(PO.ERM(x, 0.05, pweights([pl, 1.0])), v; rtol = 1e-12)
+        @test isapprox(PO.ERM_worst_case(x, 0.05, pweights([pl, 1.0])), q; rtol = 1e-11)
+    end
+    # In `Float32` a weight of one in ten thousand was enough.
+    for pl in (1.0f-3, 1.0f-4, 1.0f-20, 1.0f-35)
+        v = PO.ERM(Float32.(x), 0.05f0, pweights([pl, 1.0f0]))
+        @test v isa Float32
+        @test isapprox(v, _evar1836(Float32.(x), 0.05f0, pair(pl))[1]; rtol = 1e-4)
+    end
+    # A probability that is zero in `Float64` is a limit of the type.
+    v = _evar1836(x, 0.05, pair(big(10.0)^(-400)))[1]
+    @test isapprox(PO.ERM(big.(x), big(0.05), pweights(big.([1e-200, 1e200]))), v;
+                   rtol = 1e-12)
+    # The search looks at its cap. With equal weights, a root between the last power of two and
+    # the cap gave the largest loss. The value is below that loss by 1.6e-11.
+    y = [-0.02, -0.00872, 0.0]
+    a = (1 + 3e-8) / 3
+    v = _evar1836(y, a, fill(big(1) / 3, 3))[1]
+    @test isapprox(0.02 - PO.ERM(y, a), 0.02 - v; rtol = 1e-4)
+    # The cap of the relativistic search moves with a power of the probability. Before the fix,
+    # the second and the third case gave the largest loss.
+    for (k, pl) in ((0.6, 1e-20), (0.9, 1e-70), (0.95, 1e-80))
+        @test isapprox(PO.RRM(x, 0.05, k, pweights([pl, 1.0])),
+                       _rlvar2_3171(x, 0.05, k, [pl, 1]); rtol = 1e-12)
+    end
+    # The crash gets a probability far below the epsilon, and the second loss takes the rest.
+    # Before the fix, the value was 0.12.
+    x = [-0.12, -0.02, 0.01, 0.015]
+    wk = pweights([1e-70, 0.5, 0.25, 0.25])
+    @test isapprox(PO.RRM(x, 0.05, 0.9, wk), 0.02; rtol = 1e-12)
+    @test isapprox(PO.RRM_worst_case(x, 0.05, 0.9, wk), [0, 1, 0, 0]; atol = 1e-12)
+end

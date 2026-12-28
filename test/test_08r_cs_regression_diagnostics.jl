@@ -1569,6 +1569,52 @@ end
                                 min_coverage = 0.4, outlier = nothing, scoring = nothing)
         @test factor_exposure(xeq, rdn)[1, 1] ≈ a[1, 1]
     end
+    @testset "The rounding of the weights refuses no cell (#3140)" begin
+        # Each Descriptor `k` holds the value `k`, and `gap` names one that is missing at
+        # the first cell.
+        function composite(wv, mc; K = length(wv), gap = 0)
+            fields = map(1:K) do k
+                v = fill(Float64(k), 2, 2)
+                k == gap && (v[1, 1] = NaN)
+                return "d$k" => v
+            end
+            xe = CompositeExposure(;
+                                   descriptors = [Passthrough(; field = "d$k") for k in 1:K],
+                                   weights = wv, min_coverage = mc, outlier = nothing,
+                                   scoring = nothing)
+            return factor_exposure(xe, exposure_hand_panel(fields; bw = ones(2, 2)))
+        end
+        # Six weights of `1 / 6` sum to a number just below one.
+        @test composite(nothing, 1.0; K = 6) ≈ fill(3.5, 2, 2)
+        @test composite(nothing, 1; K = 6) ≈ fill(3.5, 2, 2)
+        # The weights that survive, 0.1 and 0.7, sum to a number just below 0.8.
+        L = composite([0.1, 0.2, 0.7], 0.8; gap = 2)
+        @test L[1, 1] ≈ 2.75
+        @test L[2, 1] ≈ 2.6
+        @test composite([1 // 10, 2 // 10, 7 // 10], 0.8; gap = 2)[1, 1] ≈ 2.75
+        # Weights written to nine decimals sum to one within the tolerance of the
+        # constructor, and the threshold is on the share of their sum.
+        @test composite(fill(0.333333333, 3), 1.0) ≈ fill(2.0, 2, 2)
+        # A vector with an abstract element type states its precision in its values.
+        @test composite(Real[0.5, 0.5], 1.0) ≈ fill(1.5, 2, 2)
+        # Weights of a lower precision carry the rounding of their own type.
+        @test composite(fill(Float32(1 / 6), 6), 1.0) ≈ fill(3.5, 2, 2)
+        for K in 2:40
+            @test all(isfinite, composite(nothing, (K - 1) / K; K = K, gap = 1))
+            @test isnan(composite(nothing, 1.0; K = K, gap = 1)[1, 1])
+        end
+        # A small weight that is missing is not rounding.
+        L = composite([1e-6, 1 - 1e-6], 1.0; gap = 1)
+        @test isnan(L[1, 1]) && L[2, 1] ≈ 2 - 1e-6
+        # A threshold in `Float32` carries the rounding of one number. Ten such roundings are
+        # larger than the weight that is missing here.
+        w10 = [1e-6; fill((1 - 1e-6) / 9, 9)]
+        @test 1e-6 < 10 * eps(Float32)
+        L = composite(w10, 1.0f0; gap = 1)
+        @test isnan(L[1, 1]) && L[2, 1] ≈ 1e-6 + 54 * w10[2]
+        # `0.8f0` is above `0.8`, and it is the share of the weights that survive.
+        @test composite([0.1, 0.2, 0.7], 0.8f0; gap = 2)[1, 1] ≈ 2.75
+    end
     @testset "A cell no Descriptor reaches is NaN, whatever the threshold" begin
         an = copy(a)
         bn = copy(b)
@@ -2096,7 +2142,8 @@ using Statistics
         end
         @test_throws PortfolioOptimisers.IsNothingError PortfolioOptimisers.idio_diagnostic_data(nothing,
                                                                                                  nothing,
-                                                                                                 nothing)
+                                                                                                 nothing,
+                                                                                                 UnmaskedLeverageOne())
     end
 end
 
@@ -2780,10 +2827,24 @@ end
     @test isequal(e, ifelse.(h1, NaN, csr.eps))
     # The block does not change, and a block with no mark or no fit gives its own history.
     @test iszero(vs[89, 1])
-    @test PO.leverage_one_variances(nothing, vs, nothing) === vs
+    @test PO.leverage_one_variances(UnmaskedLeverageOne(), nothing, vs, nothing) === vs
     for h in (nothing, falses(Tf, N))
         plain = CrossSectionalRegression(; f = csr.f, eps = csr.eps, n = csr.n, h1 = h)
-        @test PO.leverage_one_variances(plain, vs, csfm.amr) === vs
+        @test PO.leverage_one_variances(UnmaskedLeverageOne(), plain, vs, csfm.amr) === vs
+    end
+    # A block whose variance reads a gap at a marked pair holds true variances alone, so each
+    # reader keeps them, and the residual of the pair stays a gap.
+    gapped = PO.rebuild_struct(csfm, (; variance_l1mask = MaskedLeverageOne()))
+    @test PO.leverage_one_variances(MaskedLeverageOne(), csr, vs, csfm.amr) === vs
+    ge, gv = PO.idio_diagnostic_data(gapped)
+    @test gv === vs && isequal(ge, e)
+    @test isequal(PO.cs_diagnostic_weights(metric, gapped), inv.(vs))
+    @test isnothing(PO.leverage_one_assets(gapped))
+    # A view of the assets and a cut of the rows keep the rule of the block.
+    for rule in (MaskedLeverageOne(), UnmaskedLeverageOne())
+        blk = PO.rebuild_struct(csfm, (; variance_l1mask = rule))
+        @test PO.port_opt_view(blk, 2:N).variance_l1mask === rule
+        @test PO.forecast_history_block(blk, 90).variance_l1mask === rule
     end
     # The mask of a range of rows reads the marks before the range, and a cut of the residuals
     # loses them.
@@ -2799,13 +2860,14 @@ end
     # A block of the cut rows holds that mask, as an online step builds it. Each reader takes
     # the mask of the variances again there, and the marks before the cut stay.
     @test all(csfm.amr) && size(csfm.amr) == size(vs)
-    batch = PO.leverage_one_variances(csr, vs, csfm.amr)
+    batch = PO.leverage_one_variances(UnmaskedLeverageOne(), csr, vs, csfm.amr)
     for a in (89, 90, 94, 95)
         r = a:Tf
         mask = PO.leverage_one_variance_mask(h1, csr.eps, vs, csfm.amr, r)
         cut = CrossSectionalRegression(; f = csr.f[r, :], eps = csr.eps[r, :], n = csr.n[r],
                                        h1 = mask)
-        @test isequal(PO.leverage_one_variances(cut, vs[r, :], csfm.amr[r, :]), batch[r, :])
+        @test isequal(PO.leverage_one_variances(UnmaskedLeverageOne(), cut, vs[r, :],
+                                                csfm.amr[r, :]), batch[r, :])
         @test PO.leverage_one_variance_mask(mask, cut.eps, vs[r, :], nothing,
                                             axes(mask, 1)) == mask
     end
@@ -2823,6 +2885,14 @@ end
           BitMatrix([1; 1; 1; 0;;])
     @test PO.leverage_one_variance_mask(h4, e4, [0.0; NaN; 0.0; 0.1;;], am, 3:4) ==
           BitMatrix([1; 0;;])
+    # A window of indices can read the marked pairs alone. Its variance is then the zero of those
+    # pairs at each later observation, after a true residual too. A zero before the first mark,
+    # or of an asset with no mark, stays a data error (#3166).
+    h5, e5 = BitMatrix([0 0; 1 0; 0 0; 0 0]), [0.1 0.1; 0.0 0.1; 0.2 0.1; 0.3 0.1]
+    @test PO.leverage_one_variance_mask(h5, e5, zeros(4, 2), nothing, 1:4) ==
+          BitMatrix([0 0; 1 0; 1 0; 1 0])
+    @test !PO.variance_states_nothing(h5, e5, nothing, nothing, 4, 1)
+    @test !PO.variance_states_nothing(h5, e5, fill(0.1, 4, 2), nothing, 4, 1)
 
     # Each diagnostic leaves the asset out, as it does for a weight of zero.
     w0 = ifelse.(isfinite.(u), u, 0.0)

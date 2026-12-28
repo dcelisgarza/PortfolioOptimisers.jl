@@ -200,12 +200,12 @@ with optional purging and embargoing.
 """
 function Base.split(kf::KFold, rd::Prices_RR)
     T = cv_nobs(rd)
-    (; n, purged_size, embargo_size) = kf
+    n, purged_size, embargo_size = size_in_rows.((kf.n, kf.purged_size, kf.embargo_size), T)
     idx = 1:T
     min_fold_size = div(T, n)
-    @argcheck(purged_size + embargo_size < min_fold_size,
-              DomainError(purged_size + embargo_size,
-                          "purged_size + embargo_size ($(purged_size + embargo_size)) must be less than the minimum fold size ($min_fold_size)"))
+    @argcheck(purged_size < min_fold_size - embargo_size,
+              DomainError((kf.purged_size, kf.embargo_size),
+                          "purged_size + embargo_size ($(kf.purged_size) + $(kf.embargo_size)) must be less than the minimum fold size ($min_fold_size)"))
     fold_sizes = fill(min_fold_size, n)
     fold_sizes[1:(mod(T, n))] .+= one(eltype(fold_sizes))
     test_idx = Vector{typeof(idx)}(undef, 0)
@@ -234,11 +234,14 @@ function Base.split(kf::KFold, rd::Prices_RR)
     return KFoldResult(; train_idx = train_idx, test_idx = test_idx)
 end
 function n_splits(kf::KFold, rd::Prices_RR)
-    return min(kf.n, cv_nobs(rd))
+    T = cv_nobs(rd)
+    return min(size_in_rows(kf.n, T), T)
 end
 function calibrates_out_of_fold(kf::KFold, rd::ReturnsResult)::Bool
-    s = div(cv_nobs(rd), kf.n)
-    return s >= 2 && s > kf.purged_size + kf.embargo_size
+    T = cv_nobs(rd)
+    n, purged_size, embargo_size = size_in_rows.((kf.n, kf.purged_size, kf.embargo_size), T)
+    s = div(T, n)
+    return s >= 2 && purged_size < s - embargo_size
 end
 
 """

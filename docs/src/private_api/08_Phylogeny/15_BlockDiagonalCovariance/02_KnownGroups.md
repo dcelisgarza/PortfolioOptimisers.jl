@@ -1,5 +1,5 @@
 ```@meta
-Description = "Known groups, private API of PortfolioOptimisers.jl: KnownGroups, known_groups, assert_group_codes, panel_group_codes, carried_labels!, known_group_codes, …"
+Description = "Known groups, private API of PortfolioOptimisers.jl: KnownGroups, IntCodes_KnownGroups, known_groups, assert_group_codes, panel_group_codes, …"
 ```
 
 # Known groups: private API
@@ -8,6 +8,7 @@ The caller labels the assets of one group, for example with the issuer of each s
 
 ```@docs
 PortfolioOptimisers.KnownGroups
+PortfolioOptimisers.IntCodes_KnownGroups
 PortfolioOptimisers.known_groups
 PortfolioOptimisers.assert_group_codes
 PortfolioOptimisers.panel_group_codes

@@ -346,7 +346,8 @@ end
     graphical_lasso_window(ce::WindowedCovariance, smp::GraphicalLassoSample)
         -> Tuple{StatsBase.CovarianceEstimator, GraphicalLassoSample}
     graphical_lasso_window(ce::Union{PortfolioOptimisersCovariance, CorrelationCovariance,
-                                     GeodesicShrinkageCovariance, GraphicalLassoCovariance},
+                                     GeodesicShrinkageCovariance, ThresholdedCovariance,
+                                     GraphicalLassoCovariance},
                            smp::GraphicalLassoSample)
         -> Tuple{StatsBase.CovarianceEstimator, GraphicalLassoSample}
 
@@ -385,7 +386,7 @@ function graphical_lasso_window(ce::StatsBase.CovarianceEstimator,
 end
 function graphical_lasso_window(ce::WindowedCovariance, smp::GraphicalLassoSample)
     win = get_window(ce.window, smp.X, 1)
-    pnl = map(p -> windowed_panel(p, win), smp.pnl)
+    pnl = map(p -> windowed_panel(p, win, smp.X, 1), smp.pnl)
     inner, X, iv, kw = windowed_preamble(ce.ce, ce.w, ce.window, smp.X; dims = 1,
                                          smp.kwargs...)
     return graphical_lasso_window(inner, GraphicalLassoSample(X, pnl, (; iv = iv, kw...)))
@@ -393,7 +394,7 @@ end
 function graphical_lasso_window(ce::Union{PortfolioOptimisersCovariance,
                                           CorrelationCovariance,
                                           GeodesicShrinkageCovariance,
-                                          GraphicalLassoCovariance},
+                                          ThresholdedCovariance, GraphicalLassoCovariance},
                                 smp::GraphicalLassoSample)
     inner, cut = graphical_lasso_window(ce.ce, smp)
     return cut === smp ? ce : rebuild_struct(ce, (; ce = inner)), cut

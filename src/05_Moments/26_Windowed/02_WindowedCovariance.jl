@@ -2,7 +2,9 @@
     ce::StatsBase.CovarianceEstimator = PortfolioOptimisersCovariance()
     noun = "Covariance"
     forward = [Statistics.cov(::MatNum; mean) => :sigma,
-               Statistics.cor(::MatNum; mean) => :rho]
+               Statistics.cor(::MatNum; mean) => :rho,
+               Statistics.var(::MatNum; mean) => :vararr,
+               Statistics.std(::MatNum; mean) => :stdarr]
     doctest = """
     julia> WindowedCovariance()
     WindowedCovariance
@@ -94,6 +96,35 @@ function variance_series(ce::WindowedCovariance, X::MatNum, pnl::Option{<:AssetP
                          dims::Int = 1, kwargs...)
     return variance_series(ce.ce, ce.w, ce.window, X, pnl; dims = dims, kwargs...)
 end
+# With no panel, a window drops an asset at its gap, as the panel method of `var` does.
+function variance_series(ce::WindowedCovariance, X::MatNum, ::Nothing; dims::Int = 1,
+                         kwargs...)
+    return variance_series(ce.ce, ce.w, ce.window, X, nothing; dims = dims,
+                           series_row = panel_series_row, kwargs...)
+end
+"""
+    gap_fill_value(ce::WindowedCovariance) -> Number
+
+Return the gap fill value of `ce.ce`, because the estimator passes the rows of its window and their masks to `ce.ce` without change.
+
+The window selects observations and reads no cell of them, so `ce.ce` alone decides what a gap inside the window does to the result. A gap outside the window reaches no fit. A windowed estimator over a gap-aware estimator is gap-aware, and one over a plain estimator is not.
+
+# Arguments
+
+  - `ce`: The windowed covariance estimator.
+
+# Returns
+
+  - `fv::Number`: [`gap_fill_value`](@ref) of `ce.ce`.
+
+# Related
+
+  - [`WindowedCovariance`](@ref)
+  - [`gap_fill_value`](@ref)
+"""
+function gap_fill_value(ce::WindowedCovariance)
+    return gap_fill_value(ce.ce)
+end
 # The inner count reads the keywords of the inner fit: `mean`, `iv`, and the two masks cut to the
 # window. The fit takes `mean` by name, so the window does not read it.
 function effective_observation_count(ce::WindowedCovariance, X::MatNum; mean = nothing,
@@ -116,4 +147,26 @@ function variance_count(ce::WindowedCovariance, X::MatNum,
                         amsk::Option{<:AbstractMatrix{<:Bool}} = nothing)
     inner, Xw, _ = windowed_preamble(ce.ce, ce.w, ce.window, X)
     return variance_count(inner, Xw, windowed_rows(amsk, get_window(ce.window, X, 1), 1))
+end
+# The forecast is about the centre of the inner estimator over the rows of the window.
+# The fit takes `mean` by name, so the window does not read it.
+# `forecast_location` documents every method.
+function forecast_location(ce::WindowedCovariance, X::MatNum; dims::Int = 1, mean = nothing,
+                           kwargs...)
+    inner, X, iv, kw = windowed_preamble(ce.ce, ce.w, ce.window, X; dims = dims, kwargs...)
+    return forecast_location(inner, X; dims = dims, mean = mean, iv = iv, kw...)
+end
+function forecast_location(ce::WindowedCovariance, X::MatNum, pnl::Option{<:AssetPanel};
+                           dims::Int = 1, mean = nothing, kwargs...)
+    pnl = windowed_panel(pnl, get_window(ce.window, X, dims), X, dims)
+    inner, X, iv, kw = windowed_preamble(ce.ce, ce.w, ce.window, X; dims = dims, kwargs...)
+    return forecast_location(inner, X, pnl; dims = dims, mean = mean, iv = iv, kw...)
+end
+# Under a seed window the inner estimator holds the state of the fold.
+function forecast_location(ce::WindowedCovariance{<:Any, <:Any, <:Any, <:SeedWindow})
+    return forecast_location(ce, ce.cache)
+end
+function forecast_location(ce::WindowedCovariance{<:Any, <:Any, <:Any, <:SeedWindow},
+                           ::Nothing)
+    return forecast_location(ce.ce)
 end

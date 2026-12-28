@@ -708,11 +708,11 @@
         @test length(test_idx) == n_splits(cv, rdb) == 59
         # The rows keep the integer type of the count of observations, with folds and with none.
         rows = PortfolioOptimisers.date_walk_forward_rows(cv, rdb)
-        @test isa(rows, NTuple{3, Vector{Int}}) && all(==(59) ∘ length, rows)
+        @test isa(rows, NTuple{4, Vector{Int}}) && all(==(59) ∘ length, rows)
         rows = PortfolioOptimisers.date_walk_forward_rows(DateWalkForward(Year(1), 1;
                                                                           period = Day(1)),
                                                           rdb)
-        @test isa(rows, NTuple{3, Vector{Int}}) && all(isempty, rows)
+        @test isa(rows, NTuple{4, Vector{Int}}) && all(isempty, rows)
         # Three dates always hold a weekday, so each training window keeps a row.
         for train_size in (3, 5, Day(4), Day(10)), test_size in (1, 3),
             previous in (false, true), reduce_test in (false, true),
@@ -1092,8 +1092,8 @@
         end
     end
     #=
-    Issue #860, ADR 0120: a candidate with a non-finite fold score loses the search. The
-    scorer is handed the columns whose every entry is finite, and the index it returns is
+    Issue #860, ADR 0120: a candidate with a `NaN` fold score loses the search. The
+    scorer is handed the columns that hold no `NaN`, and the index it returns is
     mapped back to the grid through the list of those columns.
     =#
     @testset "a failed candidate never wins the search" begin
@@ -1183,6 +1183,26 @@
         @test PortfolioOptimisers.quantile_by_measure(SumScalariser(), ppred,
                                                       MaximumDrawdown(), 0.5) isa
               MultiPeriodPredictionResult
+
+        #=
+        Issue #3173: an infinite score is a true value. The ratio of the mean to the mean
+        absolute deviation is 0.25 / 0.25 = 1 for `even` and 0.25 / 0.375 = 2 / 3 for `peak`.
+        A constant series has a deviation of exactly zero, so `up` gives `Inf`, `down` gives
+        `-Inf`, and `flat` gives 0 / 0.
+        =#
+        up, down = member(fill(0.5, 4)), member(fill(-0.5, 4))
+        flat = member(zeros(4))
+        even, peak = member([0.5, 0.0, 0.5, 0.0]), member([1.0, 0.0, 0.0, 0.0])
+        ratio = MeanReturnRiskRatio(; rk = LowOrderMoment(; alg = MeanAbsoluteDeviation()))
+        @test isequal([expected_risk(ratio, p) for p in (up, even, down, flat)],
+                      [Inf, 1.0, -Inf, NaN])
+        @test expected_risk(ratio, peak) ≈ 2 / 3
+        pinf = PopulationPredictionResult(; pred = [down, flat, peak, up, even])
+        @test [p.id for p in sort_by_measure(nothing, pinf, ratio)] == [4, 5, 3, 1, 2]
+        # The quantile interpolates, so it reads the two finite members alone.
+        for (q, id) in ((0.0, 5), (1.0, 3))
+            @test PortfolioOptimisers.quantile_by_measure(nothing, pinf, ratio, q).id == id
+        end
 
         # A single-fold member keeps itself when the population numbers it (#1912).
         single = quiet.pred[1]
@@ -1771,6 +1791,115 @@
                                                                             1)
         @test_throws DomainError PortfolioOptimisers.rolling_window_measure(r770, pp770, 0)
     end
+    @testset "A measure of a path with a failed fold is NaN (#3146)" begin
+        # A tail measure sorts a `NaN` after every real number, so it gave a finite number that
+        # counts the rows of the failed fold. No allocation meets a lower bound of 0.6 on every
+        # asset, so every fold of `bad` fails.
+        PO = PortfolioOptimisers
+        full = cross_val_predict(InverseVolatility(), rd, KFold(; n = 4))
+        bad = cross_val_predict(MeanRisk(;
+                                         opt = JuMPOptimiser(; slv = slv,
+                                                             wb = WeightBounds(; lb = 0.6,
+                                                                               ub = 1.0))),
+                                rd, KFold(; n = 4))
+        @test all(p -> isa(p.res.retcode, OptimisationFailure), bad.pred)
+        mixed = MultiPeriodPredictionResult(;
+                                            pred = [full.pred[1]; bad.pred[2];
+                                                    full.pred[3:end]])
+        gap = isnan.(mixed.mrd.X)
+        @test any(gap) && !all(gap)
+        rs = [ConditionalValueatRisk(), ValueatRisk(), WorstRealisation(), LowOrderMoment(),
+              MeanReturn(), MaximumDrawdown(), ConditionalDrawdownatRisk()]
+        # A window of the rolling measure that holds a row of the fold is a gap, and the other
+        # windows are those of the path with no failed fold.
+        W = 20
+        touch = [any(view(gap, (t - W + 1):t)) for t in W:length(gap)]
+        @test any(touch) && !all(touch)
+        for r in rs
+            @test expected_risk(r, full) == PO.expected_risk_from_returns(r, full.mrd.X)
+            @test isfinite(expected_risk(r, full))
+            @test isnan(expected_risk(r, mixed))
+            @test isnan(expected_risk(r, bad.pred[2]))
+            v = PO.rolling_window_measure(r, mixed, W)
+            v0 = PO.rolling_window_measure(r, full, W)
+            @test isnan.(v) == touch
+            @test v[.!touch] == v0[.!touch]
+            @test isnan(PO.oriented_score(nothing, r, mixed))
+        end
+        # The measure does not run, so one that finds a root gives `NaN` too.
+        @test isfinite(expected_risk(EntropicValueatRisk(), full))
+        @test isnan(expected_risk(EntropicValueatRisk(), mixed))
+        # A vector of measures, under each reduction, and in the scores of a search.
+        rv = [ConditionalValueatRisk(), MaximumDrawdown()]
+        for sca in
+            (nothing, MaximumScalariser(), MinimumScalariser(), LogSumExpScalariser())
+            @test isnan(expected_risk(rv, mixed; sca = sca))
+            @test isfinite(expected_risk(rv, full; sca = sca))
+            @test isnan(PO.oriented_score(sca, rv, mixed))
+            @test isfinite(PO.oriented_score(sca, rv, full))
+        end
+        @test all(isnan, PO.oriented_score(EachValue(), rv, mixed))
+        @test all(isfinite, PO.oriented_score(EachValue(), rv, full))
+        # Each path of a population, and each series of a prediction with many members, has its
+        # own answer.
+        pop = PopulationPredictionResult(; pred = [full, mixed])
+        @test isnan.(expected_risk(rs[1], pop)) == [false, true]
+        @test isnan.(PO.realised_risk(nothing, rs[1], [mixed.mrd.X, full.mrd.X])) ==
+              [true, false]
+        @test isnan.(PO.rolling_window_measure(rs[1], pop, W)[2]) == touch
+        # A measure that cannot read a series is refused, also with a failed fold.
+        @test_throws ArgumentError expected_risk(Variance(), mixed)
+        @test_throws ArgumentError PO.rolling_window_measure(Variance(), mixed, W)
+        # The `NaN` has the number type of the series, and an infinite return is no gap.
+        @test PO.realised_risk(nothing, rs[1], Float32[0.1, NaN, -0.1]) isa Float32
+        @test !PO.has_gap([0.1, Inf, -Inf]) && !PO.has_gap(Float64[])
+        # A series with no gap costs one scan, and no allocation.
+        PO.has_gap(full.mrd.X)
+        @test iszero(@allocated PO.has_gap(full.mrd.X))
+    end
+    @testset "The risks of a `Float32` path with a gap have one number type (#3146)" begin
+        # The level of the measure is a `Float64`, so a window with no gap gives a `Float64`.
+        PO = PortfolioOptimisers
+        r = ConditionalValueatRisk()
+        res = NaiveOptimisationResult(; pr = nothing, wb = nothing,
+                                      retcode = OptimisationSuccess(), w = [0.5, 0.5],
+                                      fb = nothing)
+        path(x) = MultiPeriodPredictionResult(;
+                                              pred = [PredictionResult(; res = res,
+                                                                       rd = PredictionReturnsResult(;
+                                                                                                    nx = ["A",
+                                                                                                          "B"],
+                                                                                                    X = x,
+                                                                                                    ts = nothing))])
+        x = 0.01f0 .* randn(StableRNG(31461), Float32, 60)
+        xg = copy(x)
+        xg[21:30] .= NaN32
+        full = PO.rolling_window_measure(r, x, 10)
+        @test eltype(full) === Float64
+        v = PO.rolling_window_measure(r, xg, 10)
+        @test eltype(v) === Float64
+        gap = [any(isnan, view(xg, (t - 9):t)) for t in 10:60]
+        @test isnan.(v) == gap
+        @test v[.!gap] == full[.!gap]
+        # Many series: those of one prediction, and the paths of a population.
+        @test eltype(PO.realised_risk(nothing, r, [xg, x])) === Float64
+        paths = [path(xg), path(x)]
+        for pop in (paths, PopulationPredictionResult(; pred = paths))
+            rks = expected_risk(r, pop)
+            @test eltype(rks) === Float64
+            @test isnan.(rks) == [true, false]
+        end
+        # The rolling measure of many series is a vector of vectors of one number type, also
+        # when every window of one series holds the gap.
+        for many in ([x, xg], paths, PopulationPredictionResult(; pred = paths))
+            vs = PO.rolling_window_measure(r, many, length(x))
+            @test isa(vs, Vector{Vector{Float64}})
+            @test sum(v -> count(isnan, v), vs) == 1
+        end
+        # One number type comes back as it is.
+        @test PO.promoted_entries(full) === full
+        @test PO.promoted_entries(Real[]) == Real[]
+    end
     @testset "Grid search and Randomised search cv" begin
         opt = JuMPOptimiser(; slv = slv)
         # The grids below tune an L2 regularisation coefficient. `l2` holds an
@@ -2144,6 +2273,192 @@
             end
             @test sum(length, res.test_idx) == T
         end
+    end
+    #=
+    Issue #3175: a size in a narrow or an unsigned type gives the folds of the same size in
+    `Int`. The schemes added and subtracted the sizes in the type of the caller, so a sum
+    wrapped. The data are 252 days.
+    =#
+    @testset "A size in a narrow or an unsigned type gives the folds of an Int (#3175)" begin
+        po = PortfolioOptimisers
+        T = 252
+        rdn = ReturnsResult(; nx = string.("A", 1:6),
+                            X = 0.01 .* randn(StableRNG(3175), T, 6),
+                            ts = collect(Date(2024, 1, 1):Day(1):(Date(2024, 1, 1) + Day(T - 1))))
+        rds = po.port_opt_view(rdn, 1:120, :)
+        function folds(cv, rd = rdn)
+            r = split(cv, rd)
+            return r.train_idx, r.test_idx
+        end
+        types = (Int8, UInt8, UInt64)
+
+        # The scheme keeps the type of the caller.
+        @test KFold(; n = Int8(3), purged_size = UInt8(1)).purged_size isa UInt8
+        @test IndexWalkForward(Int8(100), Int8(30)).train_size isa Int8
+
+        # KFold: the folds hold 84 rows, so a gap of 140 rows is refused.
+        kf(t, p, e) = KFold(; n = t(3), purged_size = t(p), embargo_size = t(e))
+        @test length.(folds(kf(Int, 20, 10))[1]) == [168 - 30, 168 - 20 - 30, 168 - 20]
+        for t in types
+            @test folds(kf(t, 20, 10)) == folds(kf(Int, 20, 10))
+            @test n_splits(kf(t, 20, 10), rdn) == 3
+            @test po.calibrates_out_of_fold(kf(t, 20, 10), rdn)
+            @test_throws DomainError split(kf(t, 70, 70), rdn)
+            @test !po.calibrates_out_of_fold(kf(t, 70, 70), rdn)
+        end
+
+        # IndexWalkForward: the test windows start at rows 101, 131, 161, 191 and 221, and
+        # the two rows after row 250 make one more fold under `reduce_test`.
+        iwf(t; kwargs...) = IndexWalkForward(t(100), t(30); purged_size = t(1), kwargs...)
+        for t in (Int, types...)
+            @test folds(iwf(t)) == ([(1 + 30k):(99 + 30k) for k in 0:4],
+                                    [(101 + 30k):(130 + 30k) for k in 0:4])
+            @test folds(iwf(t; expand_train = true, reduce_test = true)) ==
+                  ([1:(99 + 30k) for k in 0:5],
+                   [[(101 + 30k):(130 + 30k) for k in 0:4]; [251:252]])
+            @test n_splits(iwf(t), rdn) == 5
+            @test n_splits(iwf(t; reduce_test = true), rdn) == 6
+            # A sample of 120 rows holds no test window of 30 rows after 100 training rows.
+            @test !po.calibrates_out_of_fold(iwf(t), rds)
+            @test po.calibrates_out_of_fold(iwf(t; reduce_test = true), rds)
+            @test po.calibrates_out_of_fold(iwf(t), rdn)
+        end
+        @test folds(IndexWalkForward(UInt8(200), UInt8(30); purged_size = UInt8(1))) ==
+              ([1:199], [201:230])
+
+        # DateWalkForward: a purge of 300 rows empties each training window, and a test
+        # window of 20 months does not fit.
+        dwf(t, p, s = 1) = DateWalkForward(3, t(s); period = Month(1), purged_size = p)
+        for t in types
+            @test folds(dwf(t, t(5))) == folds(dwf(Int, 5))
+            @test n_splits(dwf(t, t(5)), rdn) == n_splits(dwf(Int, 5), rdn) > 0
+            @test n_splits(dwf(t, t(5), 20), rdn) == 0
+            @test po.purge_empties_training(dwf(t, t(120)), rdn)
+        end
+        for p in (300, UInt16(300), UInt64(300))
+            @test_throws IsEmptyError n_splits(dwf(Int, p), rdn)
+            @test_throws IsEmptyError split(dwf(Int, p), rdn)
+            @test po.purge_empties_training(dwf(Int, p), rdn)
+            @test !po.calibrates_out_of_fold(dwf(Int, p), rdn)
+        end
+
+        # HindsightSplit: rows 250, 251 and 252.
+        for t in (Int, UInt8, UInt64)
+            @test folds(HindsightSplit(; start = t(250))) ==
+                  ([1:250, 1:251, 1:252], [250:250, 251:251, 252:252])
+            @test n_splits(HindsightSplit(; start = t(250)), rdn) == 3
+        end
+        @test n_splits(HindsightSplit(; start = UInt64(200)), rds) ==
+              n_splits(HindsightSplit(; start = 200), rds)
+
+        # CombinatorialCrossValidation: 252 splits of ten folds in halves, and
+        # binomial(8, 2) = 28 paths of nine folds in thirds. Neither fits in an `Int8`.
+        ccv(t, p, e) = CombinatorialCrossValidation(; n_folds = t(6), n_test_folds = t(2),
+                                                    purged_size = t(p), embargo_size = t(e))
+        for t in types
+            @test n_splits(CombinatorialCrossValidation(; n_folds = t(10),
+                                                        n_test_folds = t(5))) == 252
+            @test po.n_test_paths(t(9), t(3)) == 28
+            for (p, e) in ((10, 5), (0, 0))
+                @test folds(ccv(t, p, e)) == folds(ccv(Int, p, e))
+                @test split(ccv(t, p, e), rdn).path_ids ==
+                      split(ccv(Int, p, e), rdn).path_ids
+                @test po.calibrates_out_of_fold(ccv(t, p, e), rdn)
+            end
+            wide = CombinatorialCrossValidation(; n_folds = t(3), n_test_folds = t(1),
+                                                purged_size = t(70), embargo_size = t(70))
+            @test_throws DomainError split(wide, rdn)
+            @test !po.calibrates_out_of_fold(wide, rdn)
+        end
+        @test_throws ArgumentError CombinatorialCrossValidation(; n_folds = Int8(10),
+                                                                n_test_folds = Int8(5),
+                                                                max_comb = 251)
+        @test optimal_number_folds(UInt64(252), 160, UInt64(7)) ==
+              optimal_number_folds(252, 160, 7)
+
+        # MultipleRandomised: each count of the scheme and of its walk-forward.
+        mrc(t) = MultipleRandomised(IndexWalkForward(t(60), t(30); purged_size = t(1));
+                                    subset_size = CountOf(t(3)), n_subsets = t(2),
+                                    window_size = CountOf(t(120)), seed = 7)
+        ref = split(mrc(Int), rdn)
+        for t in types
+            res = split(mrc(t), rdn)
+            @test res.train_idx == ref.train_idx && res.test_idx == ref.test_idx
+            @test res.asset_idx == ref.asset_idx && res.path_ids == ref.path_ids
+            @test n_splits(mrc(t), rdn) == length(ref.path_ids) == 4
+        end
+        # A window longer than the sample forms no fold.
+        for n in (300, UInt64(300))
+            @test !po.calibrates_out_of_fold(MultipleRandomised(dwf(Int, 5);
+                                                                window_size = CountOf(n)),
+                                             rdn)
+        end
+        # A size that no machine integer holds is larger than the sample, so it keeps the
+        # answer of each comparison, and the message names the size of the caller.
+        huge = big(10)^30
+        function named(f, E)
+            local err = try
+                f()
+            catch e
+                e
+            end
+            return isa(err, E) && occursin(string(huge), sprint(showerror, err))
+        end
+        @test n_splits(KFold(; n = huge), rdn) == T
+        @test named(() -> split(KFold(; purged_size = huge), rdn), DomainError)
+        @test named(() -> split(KFold(; embargo_size = huge), rdn), DomainError)
+        @test_throws DomainError split(KFold(; n = huge), rdn)
+        @test !po.calibrates_out_of_fold(KFold(; purged_size = huge), rdn)
+        @test named(() -> split(CombinatorialCrossValidation(; purged_size = huge), rdn),
+                    DomainError)
+        @test !po.calibrates_out_of_fold(CombinatorialCrossValidation(; purged_size = huge),
+                                         rdn)
+        @test named(() -> split(IndexWalkForward(huge, 30), rdn), DomainError)
+        @test named(() -> n_splits(IndexWalkForward(huge, 30), rdn), DomainError)
+        @test folds(IndexWalkForward(100, huge; reduce_test = true)) == ([1:100], [101:252])
+        @test n_splits(IndexWalkForward(100, huge; reduce_test = true), rdn) == 1
+        @test named(() -> split(HindsightSplit(; start = huge), rdn), DomainError)
+        @test n_splits(HindsightSplit(; start = huge), rdn) == 0
+        @test named(() -> split(dwf(Int, huge), rdn), IsEmptyError)
+        @test po.purge_empties_training(dwf(Int, huge), rdn)
+        @test n_splits(DateWalkForward(3, huge; period = Month(1)), rdn) == 0
+        # The dates of a range can be more than the rows, so the size of a test window
+        # compares with the dates: a range of 57 days over 3 rows. The first window of 28 days
+        # starts at row 2, and no second one fits.
+        rows3 = ReturnsResult(; nx = ["A"], X = zeros(3, 1),
+                              ts = [Date(2024, 1, 1), Date(2024, 1, 29), Date(2024, 2, 26)])
+        @test folds(DateWalkForward(28, 28; period = Day(1)), rows3) ==
+              folds(DateWalkForward(28, UInt8(28); period = Day(1)), rows3) ==
+              ([1:1], [2:2])
+        for n in (huge, 300)
+            @test_throws ArgumentError po.get_window_size(CountOf(n), rdn)
+            @test_throws ArgumentError po.get_window_size(_ -> n, rdn)
+        end
+
+        # A purge on both sides of a training fold: twice `2^62` wrapped to a negative number.
+        two(p) = CombinatorialCrossValidation(; n_folds = 4, n_test_folds = 3,
+                                              purged_size = p)
+        @test !po.calibrates_out_of_fold(two(2^62), rdn)
+        @test_throws DomainError split(two(2^62), rdn)
+        # Folds of 63 rows lose 31 rows on each side and keep one, and lose all at 32.
+        @test po.calibrates_out_of_fold(two(31), rdn)
+        @test !po.calibrates_out_of_fold(two(32), rdn)
+
+        # The least counts: a difference of an unsigned count wrapped and passed.
+        walk = IndexWalkForward(60, 30)
+        for n in (1, UInt8(1), UInt64(1))
+            @test_throws DomainError MultipleRandomised(walk; n_subsets = n)
+            @test_throws DomainError SubsetResampling(; opt = EqualWeighted(),
+                                                      n_subsets = n)
+            @test_throws DomainError MultipleRandomised(walk; window_size = CountOf(n))
+            @test_throws DomainError po.get_n_subsets(_ -> n, rdn)
+            @test_throws DomainError po.get_window_size(_ -> n, rdn)
+        end
+        @test_throws DomainError po.get_subset_size(_ -> UInt64(0), rdn)
+        @test_throws DomainError po.get_subset_size(_ -> Inf, rdn)
+        @test po.get_subset_size(_ -> UInt8(3), rdn) === 3
+        @test po.get_window_size(CountOf(UInt8(30)), rdn) === 30
+        @test po.get_n_subsets(UInt8(9)) === 9
     end
     @testset "Weight drift and previous weights" begin
         PO = PortfolioOptimisers

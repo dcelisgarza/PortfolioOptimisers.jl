@@ -354,3 +354,15 @@ The other options were rejected. The absolute net exposure, with the gross expos
 tolerance, jumps at the tolerance: at `1e-6`, the QLIKE of one portfolio jumps by about 28. The
 two scales side by side give no more information than one, because their difference comes from the
 weights alone.
+
+## Amendment (2026-12-23, #3031)
+
+**Each wrapper answers the location of the estimator that it holds.** The decision above names the
+sample mean "for an estimator that keeps no location". `GeodesicShrinkageCovariance`,
+`GraphicalLassoCovariance`, `WindowedCovariance` and `ImpliedVolatility` took that fallback, although the second moment that
+they give is about the centre of their inner estimator. A `PreCentred` estimator inside one of them
+was then judged at the column means and not at zero. They now forward, as
+`PortfolioOptimisersCovariance` does, and so does a `GeneralCovariance` over an estimator of the
+library. A `WindowedCovariance` first cuts the sample, the panel and the masks to its window,
+because the rows before the window are not in its forecast. Under a `SeedWindow`, its data-less form
+reads the state of the inner estimator.

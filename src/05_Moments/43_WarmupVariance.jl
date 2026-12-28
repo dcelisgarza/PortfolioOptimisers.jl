@@ -13,7 +13,7 @@ A refit with `min_obs = 1` is not the same number under a regime adjustment. The
 
 The method that Julia selects is the algorithm.
 
- 1. [`ExpWeightedVariance`](@ref) or [`RegimeAdjustedExpWeightedVariance`](@ref) that holds the state of its own recursion: read the state at a count of one observation. The published `var` reads the same state at `min_obs`.
+ 1. [`ExpWeightedVariance`](@ref) or [`RegimeAdjustedExpWeightedVariance`](@ref) that holds the state of its own recursion: read the state at a count of one observation. Shape the vector as one row with [`asset_axis_moment`](@ref). The published `var` reads the same state at `min_obs`.
  2. Any other estimator: return the published variance.
 
 # Arguments
@@ -27,7 +27,7 @@ The method that Julia selects is the algorithm.
 
 # Returns
 
-  - `v::ArrNum`: The variances in the shape of the published `var`. An asset that is not active is `NaN`, and so is an asset with no deviation from its location.
+  - `v::ArrNum`: The variances, `1 × assets`, the shape of the published `var`. An asset that is not active is `NaN`, and so is an asset with no deviation from its location.
 
 # Examples
 
@@ -39,14 +39,12 @@ julia> X = [0.01 NaN; -0.015 0.03; 0.02 -0.01; -0.005 0.012];
 julia> ve = partial_fit!(ExpWeightedVariance(; decay = 0.9, min_obs = 4), X);
 
 julia> isnan.(var(ve))
-2-element BitVector:
- 0
- 1
+1×2 BitMatrix:
+ 0  1
 
 julia> isnan.(PortfolioOptimisers.warmup_variance(ve))
-2-element BitVector:
- 0
- 0
+1×2 BitMatrix:
+ 0  0
 ```
 
 # Related
@@ -60,12 +58,12 @@ function warmup_variance(ve::StatsBase.CovarianceEstimator; kwargs...)
 end
 function warmup_variance(ve::ExpWeightedVariance{<:Any, <:Any, <:Any,
                                                  <:ExpWeightedVarianceState}; kwargs...)
-    return exp_weighted_moment(ve.cache, ve, 1)
+    return asset_axis_moment(exp_weighted_moment(ve.cache, ve, 1), 1)
 end
 function warmup_variance(ve::RegimeAdjustedExpWeightedVariance; kwargs...)
     state = ve.cache
     return if isa(state, RegimeAdjustedVarianceState)
-        regime_adjusted_variance(state, ve, 1)
+        asset_axis_moment(regime_adjusted_variance(state, ve, 1), 1)
     else
         Statistics.var(ve; kwargs...)
     end

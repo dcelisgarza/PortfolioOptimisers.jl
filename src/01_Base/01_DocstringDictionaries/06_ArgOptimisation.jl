@@ -158,7 +158,7 @@ unique_key_dict!(arg_dict, :arg_dict,
                  :reduce_test => "`reduce_test`: Whether to allow the last test window to be smaller.",#
                  :subset_size => "`subset_size`: Size of each random subset.",#
                  :n_subsets => "`n_subsets`: Number of random subsets.",#
-                 :max_comb => "`max_comb`: Largest number of possible asset subsets for which the draw is exact. When `binomial(N, subset_size)` is larger, the draw takes each subset alone, and two subsets can be equal.",#
+                 :max_comb => "`max_comb`: Largest number of possible asset subsets, `binomial(N, subset_size)`, for which the draw takes ranks of the subsets. Above it, or above `typemax(Int)`, the draw takes the assets of each subset, and draws a repeated subset again. The subsets of one draw are distinct under both methods. It can be a `BigInt`.",#
                  :window_size => "`window_size`: Rolling window size for randomised cross-validation.",#
                  :n_iter => "`n_iter`: Trial count, the count of the candidates that the randomised search draws. Each trial sets every key of one parameter set. When every value is a vector and the space holds fewer points, the search takes each point once.",#
                  :cv => "`cv`: Cross-validation estimator.",#
@@ -310,7 +310,7 @@ unique_key_dict!(arg_dict, :arg_dict,
                  :bsr => "`bsr`: Benchmark Sharpe ratio per period, in the frequency of `x`.",#
                  :R_trials => "`R`: Periodic returns of every trial of the search, observations × trials. A `NaN` entry is an observation that the trial does not have.",#
                  # The value-level verbs that reduce a prior to the Investable Mask.
-                 :strict_inv => "`strict`: If `true`, weights that hold an asset outside the Investable Mask raise an `ArgumentError` that names the assets. If `false`, a warning names the assets, and the function drops their weights.",#
+                 :strict_inv => "`strict`: If `true`, a held asset outside the Investable Mask, or a Held Gap of the scenarios, raises an `ArgumentError` that names the assets. If `false`, a warning names the assets. The function then drops the weights of the assets outside the mask, and a Held Gap contributes zero.",#
                  # The fold context of the online step.
                  :cache_opt => "`cache`: Optional [`ReturnsBufferState`](@ref), the fold context of the online step. It is `nothing` until [`partial_fit!`](@ref) writes one, and `optimise(opt)` with no returns reads it. The returns themselves are carried by the prior, which owns the rows once; this holds every other column of the returns data and the context pinned at the first step. [`factory`](@ref) carries it unchanged and [`port_opt_view`](@ref) slices it to the selected assets.",#
                  :cache_rows => "`cache`: Optional [`ReturnsBufferState`](@ref), the fold context of the online step. It is `nothing` until [`partial_fit!`](@ref) writes one, and `optimise(opt)` with no returns reads it. This head holds no prior, so it is the bottom of the chain and its state carries the returns themselves, beside every other column of the returns data and the context pinned at the first step. [`factory`](@ref) carries it unchanged and [`port_opt_view`](@ref) slices it to the selected assets.",#

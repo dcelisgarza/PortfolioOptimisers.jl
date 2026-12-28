@@ -110,7 +110,8 @@ fits one, and
 gets the same weights through a [`Pipeline`](@ref).
 
 Three settings of a [`CrossSectionalFactorPrior`](@ref) matter on a universe with gaps, and with a
-robust estimator of the residual correlations, which the prior reads when `t` is above zero.
+robust estimator of the residual correlations in its `ce`, inside a
+[`ThresholdedCovariance`](@ref).
 
   - `ufmask`: a factor return that no asset supports on a date is a gap to the factor prior under
     [`MaskedUnfittedReturn`](@ref), the default.

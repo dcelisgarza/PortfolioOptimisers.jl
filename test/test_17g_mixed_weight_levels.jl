@@ -539,6 +539,14 @@ PortfolioOptimisers.schur_repair_flag(::StatedSchur2985, flag::Bool, ::Number) =
         @test l.c == [1, 2, 0, 3, 0] && l.k == [0, 1, 0, 2, 0]
         nb = WeightBounds(; lb = fill(-0.1, 5), ub = wb.ub)
         @test isnothing(fin(EntropicWeightFinaliser(), nb)[3])
+        # An absent lower bound is zero, also in its resolved form (#3101).
+        for lb in (nothing, fill(-Inf, 5)),
+            wf in (EntropicWeightFinaliser(), jf(EntropicProjection()))
+
+            rc, w, l = fin(wf, WeightBounds(; lb = lb, ub = wb.ub))
+            @test w ≈ [0.4, 0.3, 0.3, 0, 0] atol = 1e-8
+            @test l.k == [0, 0, 0, 1, 0] && l.c ≈ [0.4, 0.3, 0.3, 0.9, 0]
+        end
         @test isnothing(fin(EuclideanWeightFinaliser(), wb)[3])
         # Bounds that hold the whole budget at their floors leave no free asset.
         full = WeightBounds(; lb = fill(0.2, 5), ub = ones(5))

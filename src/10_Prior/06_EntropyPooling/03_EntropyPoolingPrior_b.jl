@@ -275,7 +275,7 @@ end
 """
     ep_normalise_view_term(coef::Number, op::Symbol, rhs::Number)
 
-Divide a tail view of one asset by its coefficient.
+Divide a value at risk view or a tail view of one asset by its coefficient.
 
 The function returns the operator and the target of the same view with a coefficient of one. When the coefficient is negative, it reverses the operator.
 
@@ -297,6 +297,7 @@ The function returns the operator and the target of the same view with a coeffic
 
 # Related
 
+  - [`ep_var_views!`](@ref)
   - [`ep_view_terms`](@ref)
   - [`ep_tail_views!`](@ref)
 """

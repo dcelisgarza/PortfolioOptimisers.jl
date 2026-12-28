@@ -132,14 +132,13 @@ state its estimator no longer matches.
 
     @testset "Exactness against the batch method" begin
         me = fold(SimpleExpectedReturns(), X)
-        @test isapprox(mean(me), vec(mean(SimpleExpectedReturns(), X; dims = 1));
-                       rtol = 1e-14)
+        @test isapprox(mean(me), mean(SimpleExpectedReturns(), X; dims = 1); rtol = 1e-14)
         @test mean(me) == mean(SimpleExpectedReturns(), me.cache)
 
         ve = fold(SimpleVariance(), X)
-        @test isapprox(var(ve), vec(var(SimpleVariance(), X; dims = 1)); rtol = 1e-13)
+        @test isapprox(var(ve), var(SimpleVariance(), X; dims = 1); rtol = 1e-13)
         vef = fold(SimpleVariance(; corrected = false), X)
-        @test isapprox(var(vef), vec(var(SimpleVariance(; corrected = false), X; dims = 1));
+        @test isapprox(var(vef), var(SimpleVariance(; corrected = false), X; dims = 1);
                        rtol = 1e-13)
 
         gc = fold(GeneralCovariance(), X)
@@ -377,10 +376,10 @@ state its estimator no longer matches.
         i = [1, 3]
         @test isapprox(cov(pe.port_opt_view(cv, i)), cov(Covariance(), X[:, i]);
                        rtol = 1e-13)
-        @test isapprox(var(pe.port_opt_view(ve, i)), vec(var(SimpleVariance(), X[:, i]));
+        @test isapprox(var(pe.port_opt_view(ve, i)), var(SimpleVariance(), X[:, i]);
                        rtol = 1e-13)
         @test isapprox(mean(pe.port_opt_view(me, i)),
-                       vec(mean(SimpleExpectedReturns(), X[:, i])); rtol = 1e-13)
+                       mean(SimpleExpectedReturns(), X[:, i]); rtol = 1e-13)
         @test isapprox(cov(pe.port_opt_view(gc, i)), cov(GeneralCovariance(), X[:, i]);
                        rtol = 1e-13)
 

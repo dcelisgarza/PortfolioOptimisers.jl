@@ -989,10 +989,11 @@ end
 function robust_outliers(::Number, d2::VecNum, ::Integer, q::Number)
     y = cbrt.(d2)
     finite = all(isfinite, y)
-    y .-= Statistics.median(finite ? y : filter(isfinite, y))
+    c = Statistics.median(finite ? y : filter(isfinite, y))
+    y .-= c
     # The normal distribution is symmetric, so this is its quantile `q`.
     z = -Distributions.cquantile(Distributions.Normal(), q)
-    return y .> z * robust_column_scale(finite ? y : filter(isfinite, y))
+    return y .> z * robust_column_scale(finite ? y : filter(isfinite, y), c)
 end
 
 export ConditionNumberIntensity, SphericityIntensity, OracleIntensity, AsymptoticIntensity,

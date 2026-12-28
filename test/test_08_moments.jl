@@ -136,17 +136,15 @@
         # Every observation, so that `ew`, `fw` and `pw` line up with the rows.
         X461 = rd.X[:, 1:3]
         me461 = EquilibriumExpectedReturns(; w = w461, l = 3.0)
-        @test mean(me461, X461) ==
+        @test vec(mean(me461, X461)) ==
               PortfolioOptimisers.equilibrium_mu(3.0, cov(me461.ce, X461), w461)
-        # The result is a plain vector for both values of `dims`, not a `1 x N` matrix.
-        @test isa(mean(me461, X461), Vector)
-        @test isa(mean(EquilibriumExpectedReturns(), X461; dims = 2), Vector)
-        @test length(mean(EquilibriumExpectedReturns(), X461)) == size(X461, 2)
-        @test length(mean(EquilibriumExpectedReturns(), X461; dims = 2)) == size(X461, 1)
+        # The result has the shape of `mean(X461; dims)`, not that of `equilibrium_mu` (#3163).
+        @test size(mean(me461, X461)) == (1, size(X461, 2))
+        @test size(mean(EquilibriumExpectedReturns(), X461; dims = 2)) == (size(X461, 1), 1)
         # `dims` is checked by the covariance estimator, not by the method.
         @test_throws DomainError mean(me461, X461; dims = 3)
         # The observation weights reach the result through `ce`.
-        @test mean(factory(me461, pw), X461) ==
+        @test vec(mean(factory(me461, pw), X461)) ==
               PortfolioOptimisers.equilibrium_mu(3.0, cov(factory(me461, pw).ce, X461),
                                                  w461)
         @test_throws PortfolioOptimisers.IsEmptyError EquilibriumExpectedReturns(;
@@ -184,7 +182,7 @@
                                        rf = 0.01)
         @test mean(exe461, X461) ==
               mean(EquilibriumExpectedReturns(; w = w461), X461) .- 0.01
-        @test isa(mean(exe461, X461), Vector)
+        @test size(mean(exe461, X461)) == (1, size(X461, 2))
         # Neither subtracting `rf` nor reverse optimisation is a shrinkage, so both types sit
         # directly under the family, not under the shrunk family (#1859).
         for T in (ExcessExpectedReturns, EquilibriumExpectedReturns)
@@ -2220,6 +2218,7 @@
                          () -> ProcessedCovariance(; ce = ve),
                          () -> CorrelationCovariance(; ce = ve),
                          () -> GeodesicShrinkageCovariance(; ce = ve),
+                         () -> ThresholdedCovariance(; ce = ve),
                          () -> GraphicalLassoCovariance(; ce = ve),
                          () -> ImpliedVolatility(; ce = ve, ppy = 252),
                          () -> WindowedCovariance(; ce = ve),

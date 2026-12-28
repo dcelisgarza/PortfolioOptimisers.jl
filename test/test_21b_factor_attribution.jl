@@ -1292,6 +1292,61 @@ end
         @test_throws ArgumentError factor_attribution(W, pr, ret; strict = true)
         @test_throws ArgumentError factor_attribution(W, pr, ret, 30; strict = true)
     end
+    @testset "A method on a result names an asset by its position in the universe of the caller" begin
+        # The result left one asset out, and the prior or the returns have a gap at a later one.
+        # The view of the result moves the later asset, and the message states its position in
+        # the weights of the result.
+        PO = PortfolioOptimisers
+        keep = trues(length(w))
+        keep[findfirst(iszero, w)] = false
+        out = findfirst(!, keep)
+        j = findlast(!iszero, w)
+        @test out < j
+        # A result holds the prior and the weights of the kept assets. The constructor expands
+        # the weights.
+        prk = PO.port_opt_view(pr, findall(keep))
+        res = NaiveOptimisationResult(; pr = prk, wb = nothing, imsk = keep,
+                                      retcode = OptimisationSuccess(), w = w[keep],
+                                      fb = nothing)
+        @test res.w == w
+        text(f) = join((l.message for l in Test.collect_test_logs(f)[1]), "\n")
+        # A gap of the returns, at an asset that the weights hold.
+        X = copy(rd.X)
+        X[7, j] = NaN
+        rdx = ReturnsResult(; nx = rd.nx, X = X)
+        gap = Regex("Assets \\[$(j)\\]")
+        for f in ((; kw...) -> factor_attribution(res, pr, rdx; kw...),
+                  (; kw...) -> factor_attribution(res, pr, rdx, 30; kw...))
+            @test occursin(gap, text(f))
+            @test_throws gap f(; strict = true)
+            # The names of the caller take the view of the result.
+            @test_throws Regex("Assets \\[\"$(rd.nx[j])\"\\]") f(; strict = true,
+                                                                 nx = rd.nx)
+        end
+        # A holding that the prior could not estimate.
+        k = findlast(!, PO.investable_mask(pr))
+        @test out < k
+        bad = copy(w)
+        bad[k] = 0.1
+        held = NaiveOptimisationResult(; pr = prk, wb = nothing, imsk = keep,
+                                       retcode = OptimisationSuccess(), w = bad[keep],
+                                       fb = nothing)
+        rdr = ReturnsResult(; nx = rd.nx, X = rd.X)
+        named = Regex("Assets \\[$(k)\\] are not investable")
+        ticker = Regex("Assets \\[\"$(rd.nx[k])\"\\] are not investable")
+        for f in ((; kw...) -> factor_attribution(held, pr; kw...),
+                  (; kw...) -> factor_attribution(held, pr, rdr; kw...),
+                  (; kw...) -> factor_attribution(held, pr, rdr, 30; kw...))
+            @test occursin(named, text(f))
+            @test occursin(ticker, text(() -> f(; nx = rd.nx)))
+            # The refusal of the net returns can come before the one of the prior.
+            @test_throws Regex("Assets \\[$(k)\\]") f(; strict = true)
+        end
+        # A method on weights names the position in the weights, or the entry of `nx`.
+        @test occursin(named, text(() -> factor_attribution(bad, pr)))
+        @test occursin(ticker, text(() -> factor_attribution(bad, pr; nx = rd.nx)))
+        @test occursin(ticker, text(() -> factor_attribution(bad, pr, rd.X; nx = rd.nx)))
+    end
     @testset "Weights over another universe are refused before any read of them" begin
         # Eight weights against a prior of twenty assets: each prior route refuses with the
         # two counts, rather than failing on an index of the mask or of the returns.
@@ -1443,9 +1498,13 @@ end
         red = PO.attribution_reduce_for_errors(al.fcb, al.unseen, al.B, al.rw, g, al.no, T)
         @test red.nr < size(g, 2)
         keep = findall(!, red.observed)
-        V = [PO.attribution_sandwich(view(red.B, :, :, t), view(al.rw, t, :),
-                                     view(al.vs, t, :), keep) for t in 1:T]
-        Vf = PO.expand_factor_covariance(al.fcb, PO.attribution_scatter(V, keep, red.nr))
+        V = zeros(red.nr, red.nr, T)
+        for t in 1:T
+            L, idx = PO.attribution_return_map(view(red.B, :, :, t), view(al.rw, t, :),
+                                               keep)
+            V[keep, keep, t] = L * LinearAlgebra.Diagonal(al.vs[t, idx]) * transpose(L)
+        end
+        Vf = PO.expand_factor_covariance(al.fcb, V)
         @test fa.sys.mu_se ≈ sqrt(sum(dot(g[t, :], Vf[:, :, t], g[t, :]) for t in 1:T)) / T
         @test fa.fbd.mu_se ≈
               [sqrt(sum(g[t, k]^2 * Vf[k, k, t] for t in 1:T)) / T for k in axes(g, 2)]
@@ -1602,7 +1661,9 @@ end
     Zn[:, 3, :] = Z[:, 1, :] .+ 1e-9 .* transpose(randn(StableRNG(2), T, N))
     q = W[1, :]
     s2 = vs[1, :]
-    V = PO.attribution_sandwich(Zn[:, :, 1], q, s2, 1:3)
+    L, idx = PO.attribution_return_map(Zn[:, :, 1], q, 1:3)
+    @test idx == 1:N
+    V = L * LinearAlgebra.Diagonal(s2) * L'
     B = Zn[:, :, 1]
     Dp = LinearAlgebra.pinv(sqrt.(q) .* B; rtol = 0)
     @test V≈Dp * LinearAlgebra.Diagonal(q .* s2) * Dp' rtol=1e-4
@@ -1610,9 +1671,14 @@ end
     # A weight of zero leaves the pair out of the design, as the fit leaves it out.
     q0 = copy(q)
     q0[1] = 0
-    @test PO.attribution_sandwich(Z[:, :, 1], q0, s2, 1:2) ≈
-          PO.attribution_sandwich(Z[2:end, :, 1], q[2:end], s2[2:end], 1:2)
-    @test PO.attribution_sandwich(zeros(N, 2), q, s2, 1:2) == zeros(2, 2)
+    L0, idx0 = PO.attribution_return_map(Z[:, :, 1], q0, 1:2)
+    @test idx0 == 2:N
+    @test L0 ≈ first(PO.attribution_return_map(Z[2:end, :, 1], q[2:end], 1:2))
+    # A design of rank zero estimates no factor return, so it reads no variance.
+    @test PO.attribution_return_map(zeros(N, 2), q, 1:2) == (zeros(2, 0), Int[])
+    # LAPACK takes no `Float16`, so the decomposition promotes it.
+    L16, _ = PO.attribution_return_map(Float16.(Z[:, :, 1]), Float16.(q), 1:2)
+    @test L16 ≈ first(PO.attribution_return_map(Z[:, :, 1], q, 1:2)) rtol = 1e-2
     @test PO.attribution_dropped_observation(r.dc, Z[:, :, 1], nothing, 1:3, 3, 1).P ==
           LinearAlgebra.Diagonal([1.0, 1.0, 0.0])
     # A mask that drops no column at any observation answers as no mask does, and an
@@ -1626,6 +1692,258 @@ end
     fm = se(Z, r.f, r.eps; dc = dcm)
     @test 0 < fm.fbd.mu_se[3] < f0.fbd.mu_se[3]
     @test fm.fbd.mu_se[1] > f0.fbd.mu_se[1]
+end
+
+# A number with one derivative, for the errors as a function of the idiosyncratic variances.
+struct VarianceDual3141 <: Real
+    v::Float64
+    d::Float64
+end
+VarianceDual3141(x::Real) = VarianceDual3141(Float64(x), 0.0)
+VarianceDual3141(x::VarianceDual3141) = x
+Base.convert(::Type{VarianceDual3141}, x::Real) = VarianceDual3141(x)
+Base.convert(::Type{VarianceDual3141}, x::VarianceDual3141) = x
+Base.promote_rule(::Type{VarianceDual3141}, ::Type{<:Real}) = VarianceDual3141
+Base.:+(a::VarianceDual3141, b::VarianceDual3141) = VarianceDual3141(a.v + b.v, a.d + b.d)
+Base.:-(a::VarianceDual3141, b::VarianceDual3141) = VarianceDual3141(a.v - b.v, a.d - b.d)
+Base.:-(a::VarianceDual3141) = VarianceDual3141(-a.v, -a.d)
+function Base.:*(a::VarianceDual3141, b::VarianceDual3141)
+    return VarianceDual3141(a.v * b.v, a.d * b.v + a.v * b.d)
+end
+function Base.:/(a::VarianceDual3141, b::VarianceDual3141)
+    return VarianceDual3141(a.v / b.v, (a.d * b.v - a.v * b.d) / b.v^2)
+end
+Base.sqrt(a::VarianceDual3141) = VarianceDual3141(sqrt(a.v), a.d / (2 * sqrt(a.v)))
+Base.:<(a::VarianceDual3141, b::VarianceDual3141) = a.v < b.v
+Base.:(==)(a::VarianceDual3141, b::VarianceDual3141) = a.v == b.v
+Base.isnan(a::VarianceDual3141) = isnan(a.v)
+Base.isfinite(a::VarianceDual3141) = isfinite(a.v)
+
+# A market column beside shares that add to one, rounded to 8 decimals. The rank test keeps every
+# column, so the covariance of the factor returns holds terms of the order of 1e16, and a sum over
+# the collinear factors must cancel them before it squares.
+@testset "The standard errors of factors that are collinear up to rounding (#3141)" begin
+    PO = PortfolioOptimisers
+    function shares(N, K)
+        S = [1 / (1 + mod(7 * i * j, 11)) for i in 1:N, j in 1:K]
+        return round.(S ./ sum(S; dims = 2); digits = 8)
+    end
+    function errors(w, B, rw, vs; kw...)
+        T, N = size(rw)
+        rng = StableRNG(3141)
+        ret = randn(rng, T) ./ 100
+        return factor_attribution(w, repeat(B, 1, 1, T), randn(rng, T, size(B, 2)) ./ 100,
+                                  randn(rng, T, N) ./ 100, ret; lag = 0, rw = rw, vs = vs,
+                                  se = true, kw...)
+    end
+    # The variance of `B * f` for a book `w`, from the normal equations in extended precision.
+    function variance(w, B, q, s2)
+        Bb, qb = big.(B), big.(q)
+        c = ((Bb' * (qb .* Bb)) \ (Bb' * big.(w)))
+        return sum(abs2, sqrt.(big.(s2)) .* qb .* (Bb * c))
+    end
+    @testset "An equal book has the error of its closed form" begin
+        # The ones are in the span of the design, so the variance of the systematic return of an
+        # equal book is the variance of one asset over their number.
+        T = 5
+        for N in (6, 8, 12)
+            S = [1 / (i + j) for i in 1:N, j in 1:3]
+            B = hcat(ones(N), round.(S ./ sum(S; dims = 2); digits = 8))
+            w, rw, vs = fill(1 / N, N), ones(T, N), fill(4e-4, T, N)
+            fa = errors(w, B, rw, vs; fam = ["all", "all", "all", "all"])
+            @test fa.sys.mu_se ≈ sqrt(4e-4 / (N * T)) rtol = 1e-6
+            # A family that holds the collinear factors sums the same terms.
+            @test fa.fmbd.mu_se ≈ [fa.sys.mu_se] rtol = 1e-6
+            # The panel without the market column spans the same book.
+            @test errors(w, B[:, 2:4], rw, vs).sys.mu_se ≈ fa.sys.mu_se rtol = 1e-6
+        end
+    end
+    @testset "A constrained Factor Family beside the shares" begin
+        T, N = 4, 30
+        m = Float64.(isodd.(1:N))
+        B = hcat(ones(N), shares(N, 3), m, 1 .- m)
+        w = [1.0 + mod(3 * i, 5) for i in 1:N]
+        w ./= sum(w)
+        rw = [1 + mod(5 * i, 7) / 7 for _ in 1:T, i in 1:N]
+        vs = [1e-4 * (1 + mod(2 * i, 3)) for _ in 1:T, i in 1:N]
+        ratios = reshape([0.5, 0.7, 0.9, 1.1], T, 1)
+        fcb = FactorFamilyBasis(; fnm = ["side"], fi = [[5, 6]], di = [2], ratios = ratios,
+                                K = 6)
+        fa = errors(w, B, rw, vs; fcb = fcb, fam = ["a", "a", "a", "a", "a", "a"])
+        v = sum(variance(w, hcat(B[:, 1:4], B[:, 5] .- ratios[t] .* B[:, 6]), rw[t, :],
+                         vs[t, :]) for t in 1:T)
+        @test fa.sys.mu_se ≈ Float64(sqrt(v)) / T rtol = 1e-6
+        @test fa.fmbd.mu_se ≈ [fa.sys.mu_se] rtol = 1e-6
+        # The dropped factor is a multiple of its family, so its error is the same multiple.
+        g = transpose(B) * w
+        r, _ = PO.attribution_return_map(hcat(B[:, 1:4], B[:, 5] .- 0.5 .* B[:, 6]),
+                                         rw[1, :], 1:5)
+        raw = PO.attribution_raw_map(fcb, r, 1:5, 5, 1)
+        @test raw[1:5, :] == r
+        @test raw[6, :] ≈ -0.5 .* r[5, :]
+        @test all(isfinite, fa.fbd.mu_se) && fa.fbd.mu_se[6] > 0 && g[6] > 0
+    end
+    @testset "A book that holds no Leverage-One Pair keeps its error" begin
+        # Asset 7 is the one member of a level, so it is a Leverage-One Pair. The scale of the
+        # leverage index of a book sums over every pair, and it is far above round-off.
+        T, N = 2, 40
+        level = Float64.((1:N) .== 7)
+        B = hcat(ones(N), shares(N, 4), level, sin.(3.0 .* (1:N)))
+        rw, vs = ones(T, N), fill(4e-4, T, N)
+        vs[:, 7] .= 0
+        h1 = falses(T, N)
+        h1[:, 7] .= true
+        for k in (3, 4, 5, 8, 11, 20, 33)
+            w = zeros(N)
+            w[[k, k + 5]] .= 0.5
+            fa = errors(w, B, rw, vs; h1 = h1)
+            v = T * variance(w, B, rw[1, :], vs[1, :])
+            @test fa.sys.mu_se ≈ Float64(sqrt(v)) / T rtol = 1e-6
+        end
+        # A holder of the pair has no error of its own.
+        w = zeros(N)
+        w[[7, 8]] .= 0.5
+        @test isnan(errors(w, B, rw, vs; h1 = h1).sys.mu_se)
+    end
+    @testset "A negative variance that an error reads is refused by its pair" begin
+        T, N = 6, 8
+        rng = StableRNG(31410)
+        B = repeat(hcat(ones(N), sin.(1:N)), 1, 1, T)
+        f, eps = randn(rng, T, 2) ./ 100, randn(rng, T, N) ./ 100
+        rw, vs, w = ones(T, N), fill(4e-4, T, N), fill(1 / N, N)
+        # The series starts two observations before the block, so block row 5 is observation 7.
+        ret = randn(rng, T + 2) ./ 100
+        run(vs, args...; lag = 1, rw = rw, eps = eps, se = true, kw...) = factor_attribution(w,
+                                                                                             B,
+                                                                                             f,
+                                                                                             eps,
+                                                                                             ret,
+                                                                                             args...;
+                                                                                             lag = lag,
+                                                                                             rw = rw,
+                                                                                             vs = vs,
+                                                                                             se = se,
+                                                                                             kw...)
+        vn = copy(vs)
+        vn[5, 3] = -1e-8
+        for lag in (0, 1), args in ((), (3,))
+            @test_throws DomainError run(vn, args...; lag = lag)
+            @test_throws ["observation 7", "asset 3"] run(vn, args...; lag = lag)
+        end
+        @test_throws ["observation 7", "asset 3"] run(vn; unknown = ZeroUnknown())
+        # No error reads the variance without `se`.
+        @test isnothing(run(vn; se = false).sys.mu_se)
+        # A pair of weight zero, or an inactive pair, is not read.
+        rw0 = copy(rw)
+        rw0[5, 3] = 0
+        @test run(vn; rw = rw0).sys.mu_se == run(vs; rw = rw0).sys.mu_se
+        epsn = copy(eps)
+        epsn[5, 3] = NaN
+        @test run(vn; eps = epsn).sys.mu_se == run(vs; eps = epsn).sys.mu_se
+        # The first observation has no exposures under a lag of one.
+        v1 = copy(vs)
+        v1[1, 3] = -1e-8
+        @test run(v1).sys.mu_se == run(vs).sys.mu_se
+        # A variance of zero is a variance, and `NaN` states none.
+        vz = copy(vs)
+        vz[5, 3] = 0
+        @test 0 < run(vz).sys.mu_se < run(vs).sys.mu_se
+        vz[5, 3] = NaN
+        @test isnan(run(vz).sys.mu_se)
+    end
+    @testset "The refusal names the asset of the universe of the caller" begin
+        # The result leaves asset 1 out, so its view moves each later asset by one position.
+        pr, rd = fa_prior(; ve = FA_VE1)
+        w = fa_weights(pr)
+        w[1] = 0
+        w ./= sum(w)
+        keep = trues(length(w))
+        keep[1] = false
+        # The block holds the array of the prior, so the prior reads the negative entry.
+        blk = PO.attribution_block_arrays(pr.rr, pr)
+        t = size(blk.rw, 1) - 1
+        j = findfirst(i -> i > 2 && blk.rw[t, i] > 0 && blk.vs[t, i] >= 0, 1:length(w))
+        blk.vs[t, j] = -1e-8
+        # The block and the return series end at one observation.
+        o = size(rd.X, 1) - size(blk.rw, 1) + t
+        res = NaiveOptimisationResult(; pr = PO.port_opt_view(pr, findall(keep)),
+                                      wb = nothing, imsk = keep,
+                                      retcode = OptimisationSuccess(), w = w[keep],
+                                      fb = nothing)
+        @test res.w == w
+        rdr = ReturnsResult(; nx = rd.nx, X = rd.X)
+        at(name) = ["observation $(o) of the return series", "asset $(name) is negative"]
+        @test_throws at(j) factor_attribution(res, pr, rdr; se = true)
+        @test_throws at(j) factor_attribution(res, pr, rdr, 30; se = true)
+        # The prior of the result is on the kept assets already.
+        @test_throws at(j) factor_attribution(res, nothing, rdr; se = true)
+        # The names of the caller take the view of the result.
+        for args in ((), (30,))
+            @test_throws at(rd.nx[j]) factor_attribution(res, pr, rdr, args...; se = true,
+                                                         nx = rd.nx)
+        end
+        # A method on weights names the position in the weights, or the entry of `nx`.
+        ret = fa_net_returns(w, pr, rd)
+        for args in ((), (30,))
+            @test_throws at(j) factor_attribution(w, pr, ret, args...; se = true)
+            @test_throws at(rd.nx[j]) factor_attribution(w, pr, ret, args...; se = true,
+                                                         nx = rd.nx)
+        end
+    end
+    @testset "An observation with no regression adds nothing to an error" begin
+        # No asset has a weight at the second observation, so the return map has no column. The
+        # other observations hold one design, so each adds the same variance.
+        T, N = 4, 8
+        w, B = [1:N;] ./ sum(1:N), hcat(ones(N), sin.(1:N))
+        rw, vs = ones(T, N), fill(4e-4, T, N)
+        full = errors(w, B, rw, vs; fam = ["m", "s"])
+        rw[2, :] .= 0
+        part = errors(w, B, rw, vs; fam = ["m", "s"])
+        @test part.sys.mu_se ≈ sqrt((T - 1) / T) * full.sys.mu_se
+        @test part.fbd.mu_se ≈ sqrt((T - 1) / T) .* full.fbd.mu_se
+        @test part.fmbd.mu_se ≈ sqrt((T - 1) / T) .* full.fmbd.mu_se
+    end
+    @testset "An unknown variance reaches each error, and an unestimated factor has none" begin
+        L = [1.0 2.0; 3.0 4.0]
+        @test PO.attribution_raw_map(nothing, L, [1, 2], 2, 1) === L
+        @test PO.attribution_raw_map(nothing, L, [1, 3], 3, 1) ==
+              [1.0 2.0; 0.0 0.0; 3.0 4.0]
+        N = 8
+        B = hcat(ones(N), sin.(1:N))
+        q, s2 = ones(N), fill(4e-4, N)
+        s2[3] = NaN
+        function terms(q)
+            L, idx = PO.attribution_return_map(B, q, 1:2)
+            return PO.attribution_family_terms([[1], [1, 2]], [0.5, 0.2], L,
+                                               LinearAlgebra.Diagonal(s2[idx]))
+        end
+        @test all(isnan, terms(q))
+        # A weight of zero keeps the unknown variance out.
+        q[3] = 0
+        @test all(isfinite, terms(q))
+    end
+    @testset "An error has a derivative at a variance of zero" begin
+        # The variance of an answer is linear in the idiosyncratic variances, so its
+        # derivative is a number where one of them is zero. The root of a zero has none.
+        T, N = 3, 8
+        w = fill(1 / N, N)
+        B = hcat(ones(N), sin.(1:N))
+        v = fill(4e-4, T, N)
+        v[2, 3] = 0
+        at(d) = VarianceDual3141.(v, d)
+        fam = ["m", "s"]
+        plain = errors(w, B, ones(T, N), v; fam = fam)
+        fa = errors(w, B, ones(T, N), at(1.0); fam = fam)
+        # A step `h` in each variance moves an error by `h` times its derivative.
+        h = 1e-9
+        fd = errors(w, B, ones(T, N), v .+ h; fam = fam)
+        for (x, y, z) in ((fa.sys.mu_se, plain.sys.mu_se, fd.sys.mu_se),
+                          zip(fa.fbd.mu_se, plain.fbd.mu_se, fd.fbd.mu_se)...,
+                          zip(fa.fmbd.mu_se, plain.fmbd.mu_se, fd.fmbd.mu_se)...)
+            @test x.v ≈ y
+            @test x.d ≈ (z - y) / h rtol = 1e-4
+        end
+    end
 end
 
 @testset "A pair that is inactive turns the exposures into a history (#1912)" begin

@@ -289,7 +289,9 @@ end
 
 Validate that `0 < val <= 1`.
 
-The significance level of a tail measure takes this interval when the measure has no form at level zero. At `val = 1` the tail holds the whole sample, so the measure is the mean loss under the observation weights. A tail measure with a form at level zero, such as [`ConditionalValueatRisk`](@ref), takes [`assert_closed_unit_interval`](@ref) instead. A Calibration Rule is an [`UnresolvedValue`](@ref): it has no value until it resolves, so it selects the second method, and the rebuild after the resolution checks the number. Each other type is a `MethodError`, so a form that a slot admits with no rule fails at construction.
+The significance level of a distributionally robust tail measure takes this interval. Its programme divides by the level, and the library has no form of it at level zero. The level of a tail view of Entropy Pooling takes it too: [`ConditionalValueatRiskView`](@ref) is one. At `val = 1` the tail holds the whole sample, so the measure is the mean loss under the observation weights. Each other tail measure has a form at level zero, and takes [`assert_closed_unit_interval`](@ref) instead.
+
+A Calibration Rule is an [`UnresolvedValue`](@ref): it has no value until it resolves, so it selects the second method, and the rebuild after the resolution checks the number. Each other type is a `MethodError`, so a form that a slot admits with no rule fails at construction.
 
 # Arguments
 
@@ -353,7 +355,7 @@ end
 
 Return the largest loss of `x` among the observations with positive weight.
 
-This is the value of a tail measure at significance level zero. [`ConditionalValueatRisk`](@ref) reads it on the returns, and [`ConditionalDrawdownatRisk`](@ref) reads it on the drawdowns. [`worst_loss_distribution`](@ref) reads it for the Worst-Case Distribution of the entropic, the relativistic and the power norm measures when they are the largest loss. An observation with zero weight has no probability, so it cannot be the worst outcome. [`WorstRealisation`](@ref) and [`MaximumDrawdown`](@ref) read every observation instead.
+This is the value of a tail measure at significance level zero. [`ValueatRisk`](@ref) and [`ConditionalValueatRisk`](@ref) read it on the returns. [`DrawdownatRisk`](@ref) and [`ConditionalDrawdownatRisk`](@ref) read it on the drawdowns. [`worst_loss_distribution`](@ref) reads it when the largest loss is the value of an entropic, a relativistic or a power norm measure. An observation with zero weight has no probability, so it cannot be the worst outcome. [`WorstRealisation`](@ref) and [`MaximumDrawdown`](@ref) read every observation instead.
 
 # Arguments
 
@@ -366,6 +368,7 @@ This is the value of a tail measure at significance level zero. [`ConditionalVal
 
 # Related
 
+  - [`best_positive_weight_loss`](@ref)
   - [`assert_closed_unit_interval`](@ref)
   - [`checked_observation_weights`](@ref)
 """

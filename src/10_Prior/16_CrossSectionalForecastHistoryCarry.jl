@@ -152,7 +152,8 @@ function cross_sectional_carry_history(pe::CrossSectionalFactorPrior,
                                      csr = st.csr, Ms = ca.Ms, vs = st.vs, rw = st.W,
                                      bw = view(st.bw, r, :), nf = ca.nf, fam = ca.fam,
                                      fcb = fnow, unseen = pe.unseen, lag = pe.lag,
-                                     fx = ca.fx, amr = view(st.amsk, r, :))
+                                     fx = ca.fx, amr = view(st.amsk, r, :),
+                                     variance_l1mask = pe.variance_l1mask)
     rows = return_forecast_rows(rd, csfm)
     # The rows are the history of the member that the batch fit reads under its Orthogonal
     # Forecast Fit, so the carried rows and the appended one come from the same member.
@@ -171,9 +172,9 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Brings the standardised idiosyncratic returns of the carry fold of a Cross-Sectional Factor Prior up to its fitted observations.
 
-The standardised return of an observation reads the residual, the variance and the active mask of that observation alone, and the fill reads the other assets of the same observation. A step that fits the new observations alone changes no past residual and no past variance, so the state keeps its rows and appends the rows of the new observations. A step that fits every observation again can change every row, so it makes every row again. The call with no data then reads the rows as they are, and its cost does not grow with the history. The residuals of the step take the Leverage-One Mask of the prior through [`leverage_one_residuals`](@ref) before the standardisation, as the batch fit does, so the carry fold equals the batch fit.
+The standardised return of an observation reads the residual, the variance and the active mask of that observation alone, and the fill reads at most the other assets of the same observation. A step that fits the new observations alone changes no past residual and no past variance, so the state keeps its rows and appends the rows of the new observations. A step that fits every observation again can change every row, so it makes every row again. The call with no data then reads the rows as they are, and its cost does not grow with the history. The residuals of the step take the Leverage-One Mask of the prior through [`leverage_one_residuals`](@ref) before the standardisation, and the fill takes the rule `residual_fill` of the prior, as in the batch fit, so the carry fold equals the batch fit.
 
-Under a threshold `t` above zero, the idiosyncratic correlation reads the rows with no fill, and [`cross_sectional_carry_correlation`](@ref) brings them up. A `ce` that folds, as [`supports_partial_fit`](@ref) answers, folds the rows of the step with [`partial_fit!`](@ref), under the rule of [`cross_sectional_correlation_rows`](@ref) for the gaps. So the state keeps the folded `ce` and no row with no fill, and the call with no data reads the correlation from the state of `ce`. A step that fits every observation again folds every row into the `ce` of the prior again. A `ce` that does not fold makes the state keep the rows with no fill, and the call with no data estimates the correlation over them again.
+When the prior holds a covariance estimator `ce`, the idiosyncratic correlation reads the rows with no fill, and [`cross_sectional_carry_correlation`](@ref) brings them up. An estimator that folds, as [`cross_sectional_correlation_folds`](@ref) answers, folds the rows of the step with [`partial_fit!`](@ref), under the rule of [`cross_sectional_correlation_rows`](@ref) for the gaps. The state then keeps the folded estimator and no row with no fill, and the call with no data reads the correlation from its state. A step that fits every observation again folds every row into the estimator of the prior again. An estimator that does not fold makes the state keep the rows with no fill. The call with no data estimates the correlation over them again.
 
 # Arguments
 
@@ -184,7 +185,7 @@ Under a threshold `t` above zero, the idiosyncratic correlation reads the rows w
 
 # Returns
 
-  - `st::CrossSectionalCarryState`: The state with `S` at every fitted observation. When the threshold `t` of the prior is not zero, it also holds the folded `ce`, or `Sc` at every fitted observation when `ce` does not fold.
+  - `st::CrossSectionalCarryState`: The state with `S` at every fitted observation. When the prior holds a covariance estimator `ce` that folds, the state also holds the folded estimator. When `ce` does not fold, the state holds `Sc` at every fitted observation.
 
 # Related
 
@@ -211,59 +212,272 @@ function cross_sectional_carry_standardised(pe::CrossSectionalFactorPrior,
     # A step that fits every observation again makes every row again, and folds them into
     # the `ce` of the prior.
     S0, Sc0, ce0 = iszero(k) ? (nothing, nothing, nothing) : (st.S, st.Sc, st.ce)
-    S = cross_sectional_fold_append(S0, cross_sectional_standardised_residuals(E, V, A))
+    S = cross_sectional_fold_append(S0,
+                                    cross_sectional_standardised_residuals(E, V, A,
+                                                                           pe.residual_fill))
     return cross_sectional_carry_with(st,
                                       (; S = S,
-                                       cross_sectional_carry_correlation(pe, Sc0, ce0, E, V,
+                                       cross_sectional_carry_correlation(pe.ce, pe.mincore,
+                                                                         Sc0, ce0, E, st.vp,
                                                                          A)...))
+end
+"""
+    standardises_in_warmup(ve::StatsBase.CovarianceEstimator) -> Bool
+    standardises_in_warmup(ve::Union{ExpWeightedVariance, RegimeAdjustedExpWeightedVariance}) -> Bool
+
+Answer whether the variance of `ve` in its warm-up can standardise a return for a correlation.
+
+An exponentially weighted variance about the known centre of [`PreCentred`](@ref) holds the square of the last return with its full weight. A return divided by its square root thus has a bound that the decay alone sets. A variance about an estimated centre has no such bound: after two returns it reads their difference alone, and two returns that are close give a standardised return of any size. One such row then rules the correlation. The correlation leaves the warm-up of such a `ve` out, as it does for an estimator with no recursion of its own.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+\\frac{\\lvert \\varepsilon_{n} \\rvert}{\\hat{\\sigma}_{n}} &\\leq \\sqrt{\\frac{1 - \\lambda^{n}}{1 - \\lambda}}\\,.
+\\end{align}
+```
+
+Where:
+
+  - ``\\varepsilon_{n}``: The return of the asset at its ``n``-th observation.
+  - ``\\hat{\\sigma}_{n}``: The exponentially weighted volatility after that observation, about zero, with no lag term and no regime adjustment.
+  - ``\\lambda``: Decay factor.
+
+# Arguments
+
+  - `ve`: The variance estimator of the prior.
+
+# Returns
+
+  - `flag::Bool`: `true` for the two exponentially weighted estimators under [`PreCentred`](@ref), and `false` for every other estimator.
+
+# Related
+
+  - [`warmup_variance`](@ref)
+  - [`cross_sectional_variance_history`](@ref)
+"""
+function standardises_in_warmup(::StatsBase.CovarianceEstimator)::Bool
+    return false
+end
+function standardises_in_warmup(ve::Union{ExpWeightedVariance,
+                                          RegimeAdjustedExpWeightedVariance})::Bool
+    return isa(ve.centring, PreCentred)
+end
+"""
+    cross_sectional_variance_history(ce::Nothing, ve, E::MatNum, em, am) -> Tuple
+    cross_sectional_variance_history(ce::StatsBase.CovarianceEstimator, ve, E::MatNum, em, am)
+        -> Tuple
+
+Return the idiosyncratic variance history of a [`CrossSectionalFactorPrior`](@ref), and the variances that standardise the returns of the idiosyncratic correlation.
+
+A variance in its warm-up is `NaN` in the published history, because its value has a large error. A correlation needs no such level, because it does not change with the scale of each asset. Where [`standardises_in_warmup`](@ref) answers `true` for `ve`, the correlation reads the variance that the state holds. The correlations of a young asset then read the rows of the warm-up too, once its variance is published. Every other `ve` gives the published history two times. The scenarios and the diagonal of the idiosyncratic covariance read the published history.
+
+# Arguments
+
+  - `ce`: The covariance estimator `ce` of the prior, or `nothing` for a diagonal.
+  - `ve`: The variance estimator.
+  - `E`: Residuals, `observations × assets`, as [`leverage_one_variance_residuals`](@ref) gives them under the rule `variance_l1mask` of the prior.
+  - `em`: Estimation mask of the rows of `E`.
+  - `am`: Active mask of the rows of `E`.
+
+# Returns
+
+  - `V::MatNum`: The [`variance_series`](@ref) of `ve`.
+  - `P::Option{<:MatNum}`: The variances that standardise the returns of the correlation: the second series of [`warmup_variance_series`](@ref) or `V`. It is `nothing` when `ce` is `nothing`.
+
+# Related
+
+  - [`standardises_in_warmup`](@ref)
+  - [`cross_sectional_fold_variance`](@ref)
+  - [`cross_sectional_standardised_residuals`](@ref)
+"""
+function cross_sectional_variance_history(::Nothing, ve, E::MatNum,
+                                          em::AbstractMatrix{Bool},
+                                          am::AbstractMatrix{Bool})
+    return variance_series(ve, E; dims = 1, estimation_mask = em, active_mask = am), nothing
+end
+function cross_sectional_variance_history(::StatsBase.CovarianceEstimator, ve, E::MatNum,
+                                          em::AbstractMatrix{Bool},
+                                          am::AbstractMatrix{Bool})
+    if standardises_in_warmup(ve)
+        return warmup_variance_series(ve, E; dims = 1, estimation_mask = em,
+                                      active_mask = am)
+    end
+    V = variance_series(ve, E; dims = 1, estimation_mask = em, active_mask = am)
+    return V, V
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Answer whether the carry fold of a [`CrossSectionalFactorPrior`](@ref) folds the rows of the idiosyncratic correlation into a covariance estimator.
+Folds a variance estimator over a block of residuals, and returns its variance after each row. It also returns the variances that the idiosyncratic correlation reads.
 
-An estimator that does not fold keeps its rows. An estimator that needs data in general position and fills a gap with a finite value keeps them too. It reads the assets of every fitted observation, and a step does not know them.
+The first `seed` rows fold as one block: the series of those rows is the batch series, and a [`SeedWindow`](@ref) cuts the block. Each later row folds alone, and the variance after it is read from the folded state, so a row reads no residual after its own. An estimator that does not fold, as [`supports_partial_fit`](@ref) answers, gives the batch series of `E`, and the carry fold then gives it every fitted row at each step.
+
+A plain estimator, as [`reads_active_mask`](@ref) answers, has no correct answer for a gapped sample, so its batch fit refuses a gap. Its fold has one count for every asset, and a gap writes a non-finite value into its state. The function therefore refuses a gap in the rows that it folds, with the error of the batch fit.
+
+# Algorithm
+
+ 1. When `ve` does not fold, return its batch series from [`cross_sectional_variance_history`](@ref) and `ve`.
+ 2. When `seed > 0`, take the batch series of the first `seed` rows, which refuses a gap itself, and fold those rows as one block.
+ 3. When `ve` is plain, refuse a gap in the later rows with [`assert_finite_sample`](@ref), before a row writes into the state.
+ 4. Fold each later row with [`partial_fit!`](@ref), and read the variance after it. Each fold takes the masks that [`fold_mask_keywords`](@ref) gives.
 
 # Arguments
 
-  - `ce`: The covariance estimator of the standardised idiosyncratic returns.
+  - `ce`: The covariance estimator `ce` of the prior, or `nothing`. The second series exists only for an estimator.
+  - `ve`: The variance estimator, folded so far.
+  - `E`: Residuals, `observations × assets`.
+  - `em`: Estimation mask of the rows of `E`.
+  - `am`: Active mask of the rows of `E`.
+  - `seed`: Number of leading rows to fold as one block, `0` when `ve` already folded.
+
+# Validation
+
+  - When `ve` is plain, every cell of `E` is finite and active. An [`IsNonFiniteError`](@ref) is thrown otherwise.
 
 # Returns
 
-  - `folds::Bool`: `true` when each step folds its rows into `ce`.
+  - `V::Matrix`: The variance after each row of `E`.
+  - `P::Option{<:Matrix}`: The variances that standardise the returns of the correlation, as [`cross_sectional_variance_history`](@ref) states them, or `nothing` when `ce` is `nothing`.
+  - `ve`: The estimator after the last row.
+
+# Related
+
+  - [`variance_series`](@ref)
+  - [`partial_fit!`](@ref)
+  - [`fold_mask_keywords`](@ref)
+  - [`reads_active_mask`](@ref)
+  - [`cross_sectional_carry_fold`](@ref)
+"""
+function cross_sectional_fold_variance(ce::Option{<:StatsBase.CovarianceEstimator}, ve,
+                                       E::MatNum, em::AbstractMatrix{Bool},
+                                       am::AbstractMatrix{Bool}, seed::Integer)
+    if !supports_partial_fit(ve)
+        return cross_sectional_variance_history(ce, ve, E, em, am)..., ve
+    end
+    # Each row folds the estimator into the next, so the rows are not a comprehension. A row
+    # is a matrix of numbers (#1979).
+    rows = MatNum[]
+    pre = MatNum[]
+    early = !isnothing(ce) && standardises_in_warmup(ve)
+    if seed > 0
+        b = 1:seed
+        V, P = cross_sectional_variance_history(ce, ve, E[b, :], em[b, :], am[b, :])
+        push!(rows, V)
+        if early
+            push!(pre, P)
+        end
+        ve = partial_fit!(ve, E[b, :]; dims = 1,
+                          fold_mask_keywords(ve, view(am, b, :), view(em, b, :))...)
+    end
+    q = (seed + 1):size(E, 1)
+    if !reads_active_mask(ve)
+        assert_finite_sample(view(E, q, :), view(am, q, :))
+    end
+    for t in q
+        ve = partial_fit!(ve, E[t:t, :]; dims = 1,
+                          fold_mask_keywords(ve, view(am, t:t, :), view(em, t:t, :))...)
+        push!(rows, copy(asset_axis_moment(Statistics.var(ve), 1)))
+        if early
+            push!(pre, copy(asset_axis_moment(warmup_variance(ve), 1)))
+        end
+    end
+    V = reduce(vcat, rows)
+    P = early ? reduce(vcat, pre) : V
+    return V, isnothing(ce) ? nothing : P, ve
+end
+"""
+    cross_sectional_scatter_estimator(ce::StatsBase.CovarianceEstimator)
+    cross_sectional_scatter_estimator(ce::Union{ThresholdedCovariance, BlockDiagonalCovariance})
+
+Return the estimator that fits the covariance of the standardised idiosyncratic returns, for the `ce` of a [`CrossSectionalFactorPrior`](@ref).
+
+A [`ThresholdedCovariance`](@ref) and a [`BlockDiagonalCovariance`](@ref) keep a part of the correlations of their inner estimator. The prior fits the inner estimator, and applies the rule of the outer one with [`cross_sectional_structured_covariance`](@ref). The two steps are apart for two readers. The Scatter Completion states the pairs that a robust estimator leaves out, and the carry fold folds the inner estimator.
+
+# Arguments
+
+  - `ce`: The covariance estimator `ce` of the prior.
+
+# Returns
+
+  - `sce::StatsBase.CovarianceEstimator`: The inner estimator of the two types, and `ce` itself otherwise.
+
+# Related
+
+  - [`cross_sectional_idiosyncratic_covariance`](@ref)
+  - [`cross_sectional_correlation_folds`](@ref)
+"""
+function cross_sectional_scatter_estimator(ce::StatsBase.CovarianceEstimator)
+    return ce
+end
+function cross_sectional_scatter_estimator(ce::Union{ThresholdedCovariance,
+                                                     BlockDiagonalCovariance})
+    return ce.ce
+end
+"""
+    cross_sectional_correlation_folds(ce::Nothing) -> Bool
+    cross_sectional_correlation_folds(ce::BlockDiagonalCovariance) -> Bool
+    cross_sectional_correlation_folds(ce::StatsBase.CovarianceEstimator) -> Bool
+
+Answer whether the carry fold of a [`CrossSectionalFactorPrior`](@ref) reads its idiosyncratic correlation from a state, and keeps no row for it.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. `nothing`: return `true`. A diagonal reads no residual.
+ 2. [`BlockDiagonalCovariance`](@ref): return `false`. The correlations inside a block read the rows.
+ 3. Any other estimator: return `true` when its [`cross_sectional_scatter_estimator`](@ref) folds, as [`supports_partial_fit`](@ref) answers. An estimator that answers `true` to [`needs_general_position`](@ref) and has a finite [`gap_fill_value`](@ref) does not fold here. It reads the assets of [`cross_sectional_scatter_assets`](@ref) over every fitted observation, and a step does not know them.
+
+# Arguments
+
+  - `ce`: The covariance estimator `ce` of the prior, or `nothing`.
+
+# Returns
+
+  - `folds::Bool`: Whether the carry fold keeps no row with no fill.
 
 # Related
 
   - [`cross_sectional_carry_correlation`](@ref)
-  - [`assert_carry_members`](@ref)
-  - [`supports_partial_fit`](@ref)
-  - [`needs_general_position`](@ref)
+  - [`carry_growing_parts`](@ref)
 """
-function folds_correlation_rows(ce::StatsBase.CovarianceEstimator)::Bool
-    return supports_partial_fit(ce) &&
-           !(needs_general_position(ce) && isfinite(gap_fill_value(ce)))
+function cross_sectional_correlation_folds(::Nothing)::Bool
+    return true
+end
+function cross_sectional_correlation_folds(::BlockDiagonalCovariance)::Bool
+    return false
+end
+function cross_sectional_correlation_folds(ce::StatsBase.CovarianceEstimator)::Bool
+    sce = cross_sectional_scatter_estimator(ce)
+    return supports_partial_fit(sce) &&
+           !(needs_general_position(sce) && isfinite(gap_fill_value(sce)))
 end
 """
-$(DocStringExtensions.TYPEDSIGNATURES)
+    cross_sectional_carry_correlation(ce::Nothing, mincore, Sc0, ce0, E, V, A) -> NamedTuple
+    cross_sectional_carry_correlation(ce::StatsBase.CovarianceEstimator, mincore, Sc0, ce0,
+                                      E::MatNum, V::MatNum, A::AbstractMatrix{<:Bool})
+        -> NamedTuple
 
 Brings the input of the idiosyncratic correlation of the carry fold of a Cross-Sectional Factor Prior up to its fitted observations.
 
-[`cross_sectional_carry_standardised`](@ref) calls it with the rows of a step. Under a threshold `t` above zero, the correlation reads the standardised idiosyncratic returns with no fill.
+[`cross_sectional_carry_standardised`](@ref) calls it with the rows of a step. When the prior holds a covariance estimator `ce`, the correlation reads the standardised idiosyncratic returns with no fill.
 
 # Algorithm
 
- 1. Return no rows and no estimator when `t` is zero, because the correlation reads no residual.
- 2. Standardise the rows of the step with no fill with [`cross_sectional_standardised_residuals`](@ref).
- 3. When [`folds_correlation_rows`](@ref) of `pe.ce` is `false`, append the rows to `Sc0`. The call with no data estimates the correlation over them again.
- 4. Otherwise, fold the rows into `ce0` with [`partial_fit!`](@ref), under the rule of [`cross_sectional_correlation_rows`](@ref) for the gaps, and keep no row. When `ce0` is `nothing`, fold them into `pe.ce`. The call with no data reads the correlation from the state of `ce`. A step that this rule leaves with no row folds nothing and keeps `ce0`. While `ce0` is `nothing`, the state carries no `ce`. The call with no data then estimates the correlation over every fitted observation, as the batch fit does.
+ 1. Return no rows and no estimator when `ce` is `nothing`, because a diagonal reads no residual.
+ 2. Standardise the rows of the step with no fill with [`cross_sectional_standardised_residuals`](@ref), by the variances of [`cross_sectional_variance_history`](@ref).
+ 3. When the correlation does not fold, as [`cross_sectional_correlation_folds`](@ref) answers, append the rows to `Sc0`. The call with no data estimates the correlation over them again.
+ 4. Otherwise, fold the rows into `ce0` with [`partial_fit!`](@ref), under the rule of [`cross_sectional_correlation_rows`](@ref) for the gaps, and keep no row. When `ce0` is `nothing`, fold them into the [`cross_sectional_scatter_estimator`](@ref) of `ce`. The call with no data reads the correlation from its state. A step that this rule leaves with no row folds nothing and keeps `ce0`. While `ce0` is `nothing`, the state carries no estimator. The call with no data then estimates the correlation over every fitted observation, as the batch fit does.
 
 # Arguments
 
-  - `pe`: Cross-Sectional Factor Prior estimator.
+  - `ce`: The covariance estimator `ce` of the prior, or `nothing`.
+  - `mincore`: The Core Bound of the prior.
   - `Sc0`: The rows with no fill that the state carries, or `nothing`.
-  - `ce0`: The folded `ce` that the state carries, or `nothing` at a fit of every observation and while no step has kept a row.
+  - `ce0`: The folded estimator that the state carries, or `nothing` at a fit of every observation and while no step has kept a row.
   - `E`: The idiosyncratic returns of the rows of the step, under the Leverage-One Mask of the prior.
-  - `V`: The idiosyncratic variances of the rows of the step.
+  - `V`: The variances that standardise the rows of the step for the correlation, or `nothing` when `ce` is `nothing`.
   - `A`: The active mask of the rows of the step.
 
 # Returns
@@ -276,24 +490,27 @@ Brings the input of the idiosyncratic correlation of the carry fold of a Cross-S
   - [`cross_sectional_correlation_rows`](@ref)
   - [`cross_sectional_idiosyncratic_covariance`](@ref)
 """
-function cross_sectional_carry_correlation(pe::CrossSectionalFactorPrior, Sc0, ce0,
-                                           E::MatNum, V::MatNum, A::AbstractMatrix{<:Bool})
-    if iszero(pe.t)
-        return (; Sc = nothing, ce = nothing)
-    end
-    Sc = cross_sectional_standardised_residuals(E, V, A; filled = false)
+function cross_sectional_carry_correlation(::Nothing, ::Any, ::Any, ::Any, ::Any, ::Any,
+                                           ::Any)
+    return (; Sc = nothing, ce = nothing)
+end
+function cross_sectional_carry_correlation(ce::StatsBase.CovarianceEstimator,
+                                           mincore::Option{<:AbstractCountOrFraction}, Sc0,
+                                           ce0, E::MatNum, V::MatNum,
+                                           A::AbstractMatrix{<:Bool})
+    Sc = cross_sectional_standardised_residuals(E, V, A, nothing)
     # A scatter that needs general position reads the assets of every fitted observation,
     # which no step knows, so it keeps its rows (#2655).
-    if !folds_correlation_rows(pe.ce)
+    if !cross_sectional_correlation_folds(ce)
         return (; Sc = cross_sectional_fold_append(Sc0, Sc), ce = nothing)
     end
-    # A `ce` that folds carries the correlation, so the state keeps no row with no fill
+    # An estimator that folds carries the correlation, so the state keeps no row with no fill
     # (#1594). A step whose rows hold no finite cell under a finite fill brings no row, and
-    # folds nothing. Before its first row the state carries no `ce`, so the call with no data
-    # reads the rows as the batch fit does (#2637).
-    ce1 = something(ce0, pe.ce)
+    # folds nothing. Before its first row the state carries no estimator, so the call with no
+    # data reads the rows as the batch fit does (#2637).
+    ce1 = something(ce0, cross_sectional_scatter_estimator(ce))
     # The fold keeps `ce1`, whose state the view of its weights would drop.
-    _, X, kw, _ = cross_sectional_correlation_rows(ce1, pe.mincore, Sc, A)
+    _, X, kw, _ = cross_sectional_correlation_rows(ce1, mincore, Sc, A)
     return (; Sc = nothing, ce = isempty(X) ? ce0 : partial_fit!(ce1, X; dims = 1, kw...))
 end
 """
@@ -492,7 +709,7 @@ end
                                      ce::StatsBase.CovarianceEstimator, C::MatNum, S::MatNum,
                                      cmsk::BitVector) -> MatNum
 
-Return the matrix that the threshold of a Cross-Sectional Factor Prior reads, with the pairs that a robust scatter leaves out.
+Return the matrix whose correlations a Cross-Sectional Factor Prior reads, with the pairs that a robust scatter leaves out.
 
 [`cross_sectional_idiosyncratic_covariance`](@ref) calls it when `ce` reads only the assets of `cmsk`, which [`cross_sectional_scatter_assets`](@ref) gives. The batch fit and the call with no data of the carry fold reach it over the same rows, and the two agree.
 
@@ -500,9 +717,9 @@ Return the matrix that the threshold of a Cross-Sectional Factor Prior reads, wi
 
 The method that Julia selects is the algorithm.
 
- 1. [`DiagonalCompletion`](@ref): return `C`. Each pair with an asset outside the core keeps `NaN`, so the threshold gives it zero.
+ 1. [`DiagonalCompletion`](@ref): return `C`. Each pair with an asset outside the core keeps `NaN`, so the idiosyncratic covariance gives it zero. The asset has no variance there, so a [`BlockDiagonalCovariance`](@ref) puts it in no block.
  2. [`PairwiseCompletion`](@ref):
-     1. Convert `C` to a correlation. The core block is the correlation that the threshold computes from `C`, and the diagonal is one.
+     1. Convert `C` to a correlation. The core block is the correlation that the later steps compute from `C`, and the diagonal is one.
      2. Resolve `minobs` to a number of rows `m` with [`cross_sectional_least_count`](@ref). A fraction is a part of the rows that the joint fit keeps. These are the rows of `S` with a finite cell at an asset of `cmsk`.
      3. For each pair with an asset outside `cmsk`, take the rows of `S` at which both assets are finite. With fewer than `m` such rows, keep `NaN`.
      4. Otherwise, fit `ce` on the two columns over those rows, and write the correlation of the fit at the pair. [`obs_weights_view`](@ref) cuts each fixed observation weight of `ce` to the rows. A fit that refuses its rows with a `DomainError` or a [`SingularFitError`](@ref), or that warns, keeps `NaN`, see [`refit_correlation`](@ref).
@@ -524,7 +741,7 @@ The method that Julia selects is the algorithm.
 
   - [`AbstractScatterCompletion`](@ref)
   - [`cross_sectional_idiosyncratic_covariance`](@ref)
-  - [`cross_sectional_thresholded_covariance`](@ref)
+  - [`cross_sectional_structured_covariance`](@ref)
   - [`refit_correlation`](@ref)
 """
 function cross_sectional_complete_scatter(::DiagonalCompletion,
@@ -535,8 +752,8 @@ end
 function cross_sectional_complete_scatter(scomp::PairwiseCompletion,
                                           ce::StatsBase.CovarianceEstimator, C::MatNum,
                                           S::MatNum, cmsk::BitVector)
-    # The threshold divides by the square roots of the diagonal, which are one here, so the
-    # core block reaches it as the correlation that it computes from `C` itself.
+    # The later steps divide by the square roots of the diagonal, which are one here, so the
+    # core block reaches them as the correlation that they compute from `C` itself.
     R = StatsBase.cov2cor(Matrix(C), sqrt.(LinearAlgebra.diag(C)))
     F = isfinite.(S)
     # A fraction in `minobs` is a part of the rows that the joint fit of the core keeps: the
@@ -616,8 +833,9 @@ function Base.CoreLogging.handle_message(lg::WarnFlagLogger, level, args...; kwa
     return Base.CoreLogging.handle_message(lg.parent, level, args...; kwargs...)
 end
 """
-    cross_sectional_scatter_message(ce::StatsBase.CovarianceEstimator,
-                                    mincore::Option{<:AbstractCountOrFraction}, S::Nothing,
+    cross_sectional_scatter_message(ce::Option{<:StatsBase.CovarianceEstimator},
+                                    mincore::Option{<:AbstractCountOrFraction},
+                                    S::Option{<:StatsBase.CovarianceEstimator},
                                     amsk::AbstractMatrix{<:Bool}) -> nothing
     cross_sectional_scatter_message(ce::StatsBase.CovarianceEstimator,
                                     mincore::Option{<:AbstractCountOrFraction}, S::MatNum,
@@ -625,13 +843,13 @@ end
 
 Return the cause when the covariance estimator `ce` of a [`CrossSectionalFactorPrior`](@ref) cannot fit the standardised idiosyncratic returns `S`, and `nothing` when it can.
 
-`ce` reads the rows and the assets of [`cross_sectional_correlation_rows`](@ref), so the function reads the limit of `ce` over the same rows and assets with [`fit_rows_message`](@ref). A robust scatter, such as [`MinimumCovarianceDeterminant`](@ref), needs more observations than assets. A `nothing` `S` means that the prior reads no residual: its threshold is zero, or the carry fold folded `ce`.
+The [`cross_sectional_scatter_estimator`](@ref) of `ce` reads the rows and the assets of [`cross_sectional_correlation_rows`](@ref). The function reads the limit of [`fit_rows_message`](@ref) over them. A robust scatter, such as [`MinimumCovarianceDeterminant`](@ref), needs more observations than assets. With an `S` that is `nothing` or an estimator, the prior reads no residual: it takes a diagonal, or the carry fold folded the estimator.
 
 # Arguments
 
-  - `ce`: Covariance estimator of the standardised idiosyncratic returns.
+  - `ce`: The covariance estimator `ce` of the prior, or `nothing`.
   - `mincore`: The Core Bound of the prior, which [`cross_sectional_scatter_assets`](@ref) reads.
-  - `S`: Standardised idiosyncratic returns with no fill, `observations × assets`, or `nothing`.
+  - `S`: Standardised idiosyncratic returns with no fill, `observations × assets`, the estimator that the carry fold folded over them, or `nothing`.
   - `amsk`: The active mask of the rows of `S`, `observations × assets`.
 
 # Returns
@@ -644,15 +862,17 @@ Return the cause when the covariance estimator `ce` of a [`CrossSectionalFactorP
   - [`cross_sectional_idiosyncratic_covariance`](@ref)
   - [`fit_rows_message`](@ref)
 """
-function cross_sectional_scatter_message(::StatsBase.CovarianceEstimator,
-                                         ::Option{<:AbstractCountOrFraction}, ::Nothing,
+function cross_sectional_scatter_message(::Option{<:StatsBase.CovarianceEstimator},
+                                         ::Option{<:AbstractCountOrFraction},
+                                         ::Option{<:StatsBase.CovarianceEstimator},
                                          ::AbstractMatrix{<:Bool})
     return nothing
 end
 function cross_sectional_scatter_message(ce::StatsBase.CovarianceEstimator,
                                          mincore::Option{<:AbstractCountOrFraction},
                                          S::MatNum, amsk::AbstractMatrix{<:Bool})
-    cex, X, kw, _ = cross_sectional_correlation_rows(ce, mincore, S, amsk)
+    cex, X, kw, _ = cross_sectional_correlation_rows(cross_sectional_scatter_estimator(ce),
+                                                     mincore, S, amsk)
     return fit_rows_message(cex, X; kw...)
 end
 """
@@ -697,30 +917,72 @@ function cross_sectional_least_count(part::FractionOf, n::Integer)
     return max(fraction_count(part, n, RoundUp), 1)
 end
 """
-$(DocStringExtensions.TYPEDSIGNATURES)
+    cross_sectional_known_groups(ce::Option{<:StatsBase.CovarianceEstimator},
+                                 pnl::Option{<:AssetPanel}, rows) -> nothing
+    cross_sectional_known_groups(ce::BlockDiagonalCovariance, pnl::AssetPanel, rows)
+        -> Option{<:KnownGroups}
+
+Return the Known Groups that the idiosyncratic covariance of a [`CrossSectionalFactorPrior`](@ref) reads at its fitted observations.
+
+The fit starts after the warm-up of the Descriptors and the lag of the exposures. The label of an asset can have its only observation in those rows. The function therefore reads the labels over every row of the panel, and then cuts them to the fitted rows. An inactive cell of the panel holds no label. It warns with the assets that lose their label over the whole panel, see [`warn_lost_labels`](@ref).
+
+# Arguments
+
+  - `ce`: The covariance estimator `ce` of the prior, or `nothing`. Only a [`BlockDiagonalCovariance`](@ref) reads Known Groups.
+  - `pnl`: The Asset Panel of the returns data of the prior.
+  - `rows`: The position of each fitted observation in the panel.
+
+# Returns
+
+  - `grp::Option{<:KnownGroups}`: The groups over the fitted observations, or `nothing`.
+
+# Related
+
+  - [`known_groups`](@ref)
+  - [`cross_sectional_idiosyncratic_covariance`](@ref)
+"""
+function cross_sectional_known_groups(::Option{<:StatsBase.CovarianceEstimator},
+                                      ::Option{<:AssetPanel}, ::Any)
+    return nothing
+end
+function cross_sectional_known_groups(ce::BlockDiagonalCovariance, pnl::AssetPanel, rows)
+    warn_lost_labels(ce.group, nothing, pnl, pnl.amsk)
+    T, N = size(pnl.amsk)
+    return known_groups_view(known_groups(ce.group, nothing, pnl, pnl.amsk, T, N), rows, :)
+end
+"""
+    cross_sectional_idiosyncratic_covariance(ce::Nothing, scomp, mincore, S, ev::VecNum, amsk,
+                                             grp = nothing) -> VecNum
+    cross_sectional_idiosyncratic_covariance(ce::StatsBase.CovarianceEstimator,
+                                             scomp::AbstractScatterCompletion,
+                                             mincore::Option{<:AbstractCountOrFraction},
+                                             S::MatNum, ev::VecNum,
+                                             amsk::AbstractMatrix{<:Bool},
+                                             grp::Option{<:KnownGroups} = nothing) -> MatNum
+    cross_sectional_idiosyncratic_covariance(ce::StatsBase.CovarianceEstimator, scomp, mincore,
+                                             S::StatsBase.CovarianceEstimator, ev::VecNum, amsk,
+                                             grp = nothing) -> MatNum
 
 Return the idiosyncratic covariance of the latest observation.
 
-The variances come from the latest idiosyncratic variances alone, and `ce` gives only the correlations. The diagonal of the answer thus does not depend on `ce`, and a positive threshold changes only the entries off the diagonal.
+The variances come from the latest idiosyncratic variances alone, and `ce` gives only the correlations. The diagonal of the answer does not depend on `ce`.
 
 # Mathematical definition
 
 ```math
 \\begin{align}
 \\rho_{ij} &= \\frac{C_{ij}}{\\sqrt{C_{ii} \\, C_{jj}}}\\,, \\\\
-\\tilde{\\rho}_{ij} &= \\begin{cases}
-    1 & i = j\\,, \\\\
-    \\rho_{ij} \\, \\mathbb{1}\\left[\\lvert \\rho_{ij} \\rvert > \\tau\\right] & i \\neq j\\,,
-\\end{cases} \\\\
-D_{ij} &= \\sqrt{v_{Ti} \\, v_{Tj}} \\, \\tilde{\\rho}_{ij}\\,.
+D_{ij} &= \\begin{cases}
+    v_{Ti} & i = j\\,, \\\\
+    \\sqrt{v_{Ti} \\, v_{Tj}} \\, \\rho_{ij} & i \\neq j\\,.
+\\end{cases}
 \\end{align}
 ```
 
 Where:
 
   - ``C_{ij}``: Entry of the covariance that `ce` estimates from the standardised idiosyncratic returns ``z_{ti}``, with no fill. A cell with no finite value stays a gap for `ce`, because a value written into it is not an observation of the pair. A fill with the mean of the other assets of its observation, as the scenarios take, correlates the asset with each of them.
-  - ``\\rho_{ij}``, ``\\tilde{\\rho}_{ij}``: Correlation of assets ``i`` and ``j``, before and after the threshold. The indicator is ``0`` when ``\\rho_{ij}`` is not finite.
-  - ``\\tau``: The correlation threshold. At ``\\tau = 0`` the answer is the vector of the latest variances ``v_{Ti}``, which is the diagonal of ``\\mathbf{D}``.
+  - ``\\rho_{ij}``: Correlation of assets ``i`` and ``j``. It is ``0`` when ``C`` gives no finite one.
   - ``D_{ij}``: Entry of ``\\mathbf{D}``.
   - $(math_dict[:D_orth])
   - $(math_dict[:z_ti_idio])
@@ -729,53 +991,52 @@ Where:
 
 # Algorithm
 
- 1. If `t` is zero, return `ev`, the latest idiosyncratic variances. The block then carries a vector, and the asset covariance takes a diagonal.
- 2. If `S` is `nothing`, the carry fold folded `ce` over the rows. Read `C` from the state of `ce` with the call of `Statistics.cov` with no data.
- 3. Otherwise, take the rows with [`cross_sectional_correlation_rows`](@ref), with their keyword arguments and `ce` over those rows. Estimate the covariance `C` of the rows with that `ce`. When it keeps no row, the rows observe no pair, so `C` is the identity and no estimator runs. Expand `C` with [`expand_moment`](@ref) onto every asset, with `NaN` at each asset that the rows leave out. The threshold gives such an asset the diagonal, unless the Scatter Completion `scomp` gives its pairs a correlation through [`cross_sectional_complete_scatter`](@ref).
- 4. Threshold, rescale and repair `C` with [`cross_sectional_thresholded_covariance`](@ref).
+ 1. If `ce` is `nothing`, return `ev`, the latest idiosyncratic variances. The block then carries a vector, and the asset covariance takes a diagonal.
+ 2. If `S` is an estimator, the carry fold folded it over the rows. Read `C` from its state with the call of `Statistics.cov` with no data.
+ 3. Otherwise, take the [`cross_sectional_scatter_estimator`](@ref) of `ce`, and its rows with [`cross_sectional_correlation_rows`](@ref), with their keyword arguments. Estimate the covariance `C` of the rows. When it keeps no row, the rows observe no pair, so `C` is the identity and no estimator runs. Expand `C` with [`expand_moment`](@ref) onto every asset, with `NaN` at each asset that the rows leave out. Such an asset takes the diagonal, unless the Scatter Completion `scomp` gives its pairs a correlation through [`cross_sectional_complete_scatter`](@ref).
+ 4. Apply the rule of `ce` to `C`, and give it the variances `ev`, with [`cross_sectional_structured_covariance`](@ref).
 
 # Arguments
 
-  - `t`: The correlation threshold.
-  - `ce`: Covariance estimator of the standardised idiosyncratic returns. When `S` is `nothing`, it is the estimator that the carry fold folded over them.
-  - `pdm`: Positive definite matrix estimator, or `nothing`.
-  - `scomp`: Scatter Completion, a member of [`AbstractScatterCompletion`](@ref). It reads only `S`, so it does nothing when `S` is `nothing`.
-  - `mincore`: Core Bound, which [`cross_sectional_scatter_assets`](@ref) reads. It reads only `S`, so it does nothing when `S` is `nothing`.
-  - `S`: Standardised idiosyncratic returns with no fill, `observations × assets`, from [`cross_sectional_standardised_residuals`](@ref) with `filled = false`, or `nothing` when `ce` carries their fold.
+  - `ce`: The covariance estimator `ce` of the prior, or `nothing`.
+  - `scomp`: Scatter Completion, a member of [`AbstractScatterCompletion`](@ref). Only the method with rows reads it.
+  - `mincore`: Core Bound, which [`cross_sectional_scatter_assets`](@ref) reads. Only the method with rows reads it.
+  - `S`: Standardised idiosyncratic returns with no fill, `observations × assets`, from [`cross_sectional_standardised_residuals`](@ref) with no rule, or the estimator that carries their fold.
   - `ev`: The latest idiosyncratic variances, one per asset.
-  - `amsk`: The active mask, `observations × assets`. Only a `ce` with a non-finite [`gap_fill_value`](@ref) reads it.
+  - `amsk`: The active mask, `observations × assets`. A `ce` with a non-finite [`gap_fill_value`](@ref) reads it, and so does a [`BlockDiagonalCovariance`](@ref).
+  - `grp`: The Known Groups at the rows of `S`, from [`cross_sectional_known_groups`](@ref), or `nothing`.
 
 # Returns
 
-  - `esigma::VecNum`: The latest idiosyncratic variances, when `t` is zero.
-  - `esigma::MatNum`: The idiosyncratic covariance, when `t` is positive.
+  - `esigma::VecNum`: The latest idiosyncratic variances, when `ce` is `nothing`.
+  - `esigma::MatNum`: The idiosyncratic covariance otherwise.
 
 # Related
 
   - [`cross_sectional_standardised_residuals`](@ref)
   - [`cross_sectional_correlation_rows`](@ref)
-  - [`cross_sectional_thresholded_covariance`](@ref)
+  - [`cross_sectional_structured_covariance`](@ref)
   - [`cross_sectional_complete_scatter`](@ref)
   - [`gap_fill_value`](@ref)
   - [`CrossSectionalFactorPrior`](@ref)
   - [`CrossSectionalFactorModel`](@ref)
-  - [`posdef!`](@ref)
 """
-function cross_sectional_idiosyncratic_covariance(t::Real,
-                                                  ce::StatsBase.CovarianceEstimator,
-                                                  pdm::Option{<:AbstractPositiveDefiniteEstimator},
+function cross_sectional_idiosyncratic_covariance(::Nothing, ::Any, ::Any, ::Any,
+                                                  ev::VecNum, ::Any, ::Any = nothing)
+    return ev
+end
+function cross_sectional_idiosyncratic_covariance(ce::StatsBase.CovarianceEstimator,
                                                   scomp::AbstractScatterCompletion,
                                                   mincore::Option{<:AbstractCountOrFraction},
                                                   S::MatNum, ev::VecNum,
-                                                  amsk::AbstractMatrix{<:Bool})
-    if iszero(t)
-        return ev
-    end
-    cex, X, kw, cmsk = cross_sectional_correlation_rows(ce, mincore, S, amsk)
+                                                  amsk::AbstractMatrix{<:Bool},
+                                                  grp::Option{<:KnownGroups} = nothing)
+    sce = cross_sectional_scatter_estimator(ce)
+    cex, X, kw, cmsk = cross_sectional_correlation_rows(sce, mincore, S, amsk)
     # No row observes no pair, so the correlation is the identity, and the block is the
-    # diagonal of `t = 0`. Some estimators raise over no row, so none runs (#2637). An
-    # asset that `ce` does not read takes the diagonal too (#2655). Rows with no asset hold
-    # no finite cell, so a `ce` that reads no asset keeps no row.
+    # diagonal. Some estimators raise over no row, so none runs (#2637). An asset that the
+    # estimator does not read takes the diagonal too (#2655). Rows with no asset hold no
+    # finite cell, so an estimator that reads no asset keeps no row.
     N = size(X, 2)
     C = if iszero(size(X, 1))
         Matrix{real(eltype(X))}(LinearAlgebra.I, N, N)
@@ -787,42 +1048,45 @@ function cross_sectional_idiosyncratic_covariance(t::Real,
     C = if isnothing(cmsk)
         C
     else
-        cross_sectional_complete_scatter(scomp, ce, expand_moment(C, cmsk), S, cmsk)
+        cross_sectional_complete_scatter(scomp, sce, expand_moment(C, cmsk), S, cmsk)
     end
-    return cross_sectional_thresholded_covariance(t, pdm, C, ev)
+    return cross_sectional_structured_covariance(ce, C, S, ev, amsk, grp)
 end
-function cross_sectional_idiosyncratic_covariance(t::Real,
-                                                  ce::StatsBase.CovarianceEstimator,
-                                                  pdm::Option{<:AbstractPositiveDefiniteEstimator},
-                                                  ::AbstractScatterCompletion,
-                                                  ::Option{<:AbstractCountOrFraction},
-                                                  ::Nothing, ev::VecNum, ::Any)
-    return if iszero(t)
-        ev
-    else
-        cross_sectional_thresholded_covariance(t, pdm, Statistics.cov(ce), ev)
-    end
+function cross_sectional_idiosyncratic_covariance(ce::StatsBase.CovarianceEstimator, ::Any,
+                                                  ::Any, S::StatsBase.CovarianceEstimator,
+                                                  ev::VecNum, ::Any, ::Any = nothing)
+    return cross_sectional_structured_covariance(ce, Statistics.cov(S), nothing, ev,
+                                                 nothing, nothing)
 end
 """
-$(DocStringExtensions.TYPEDSIGNATURES)
+    cross_sectional_structured_covariance(ce::StatsBase.CovarianceEstimator, C::MatNum, S,
+                                          ev::VecNum, amsk, grp) -> MatNum
+    cross_sectional_structured_covariance(ce::ThresholdedCovariance, C::MatNum, S, ev::VecNum,
+                                          amsk, grp) -> MatNum
+    cross_sectional_structured_covariance(ce::BlockDiagonalCovariance, C::MatNum, S::MatNum,
+                                          ev::VecNum, amsk::AbstractMatrix{<:Bool}, grp)
+        -> MatNum
 
-Return the idiosyncratic covariance of the latest observation from the covariance of the standardised idiosyncratic returns.
+Return the idiosyncratic covariance of the latest observation from the covariance of the standardised idiosyncratic returns, under the rule of the `ce` of the prior.
 
 [`cross_sectional_idiosyncratic_covariance`](@ref) states the definition. The batch fit and the carry fold estimate `C` by different routes, and both reach this function.
 
 # Algorithm
 
- 1. Convert `C` to the correlation `R`.
- 2. Set to zero every entry of `R` off the diagonal whose magnitude does not exceed `t`, and set the diagonal to one. This step also sets a non-finite correlation to zero.
- 3. Rescale `R` by the latest idiosyncratic volatilities, giving `D`. Copy the lower triangle of `D` into the upper one, so `D` is exactly symmetric.
- 4. Make the block of `D` over the assets with a finite variance positive definite with [`posdef!`](@ref).
+The method that Julia selects is the algorithm.
+
+ 1. [`ThresholdedCovariance`](@ref): set the small correlations of `C` to zero with [`threshold_correlations!`](@ref). Give the result the variances `ev` with [`cross_sectional_rescaled_covariance`](@ref). Then repair it under `ce.pdm` with [`repair_finite_block!`](@ref). The repair reads the matrix that the prior adds to the systematic part.
+ 2. [`BlockDiagonalCovariance`](@ref): reduce `C` to its blocks with [`block_diagonal!`](@ref), over the rows `S`, their mask and the Known Groups `grp`. Then give the result the variances `ev`. The correlations of each block have their own repair, and new variances keep a positive semidefinite matrix positive semidefinite.
+ 3. Any other estimator: give `C` the variances `ev`. The estimator states its own repair.
 
 # Arguments
 
-  - `t`: The correlation threshold, above zero.
-  - `pdm`: Positive definite matrix estimator, or `nothing`.
+  - `ce`: The covariance estimator `ce` of the prior.
   - `C`: The covariance of the standardised idiosyncratic returns, `assets × assets`.
+  - `S`: Standardised idiosyncratic returns with no fill, `observations × assets`. Only a [`BlockDiagonalCovariance`](@ref) reads them.
   - `ev`: The latest idiosyncratic variances, one per asset.
+  - `amsk`: The active mask of the rows of `S`.
+  - `grp`: The Known Groups at the rows of `S`, or `nothing`.
 
 # Returns
 
@@ -831,33 +1095,96 @@ Return the idiosyncratic covariance of the latest observation from the covarianc
 # Related
 
   - [`cross_sectional_idiosyncratic_covariance`](@ref)
-  - [`posdef!`](@ref)
+  - [`cross_sectional_scatter_estimator`](@ref)
 """
-function cross_sectional_thresholded_covariance(t::Real,
-                                                pdm::Option{<:AbstractPositiveDefiniteEstimator},
-                                                C::MatNum, ev::VecNum)
-    s = sqrt.(LinearAlgebra.diag(C))
-    R = StatsBase.cov2cor(Matrix(C), s)
-    for k in CartesianIndices(R)
-        if k[1] != k[2] && !(abs(R[k]) > t)
-            R[k] = zero(eltype(R))
-        end
-    end
-    for i in axes(R, 1)
-        R[i, i] = one(eltype(R))
-    end
+function cross_sectional_structured_covariance(::StatsBase.CovarianceEstimator, C::MatNum,
+                                               ::Any, ev::VecNum, ::Any, ::Any)
+    return cross_sectional_rescaled_covariance(C, ev)
+end
+function cross_sectional_structured_covariance(ce::ThresholdedCovariance, C::MatNum, ::Any,
+                                               ev::VecNum, ::Any, ::Any)
+    D = cross_sectional_rescaled_covariance(threshold_correlations!(Matrix(C), ce.t), ev)
+    return repair_finite_block!(ce.pdm, D)
+end
+function cross_sectional_structured_covariance(ce::BlockDiagonalCovariance, C::MatNum,
+                                               S::MatNum, ev::VecNum,
+                                               amsk::AbstractMatrix{<:Bool},
+                                               grp::Option{<:KnownGroups})
+    B, _ = block_diagonal!(ce, Matrix(C), S, nothing; active_mask = amsk, groups = grp)
+    return cross_sectional_rescaled_covariance(B, ev)
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Return the covariance with the correlations of one matrix and the variances of another estimate.
+
+# Algorithm
+
+ 1. Convert `C` to the correlation `R`.
+ 2. Set a correlation that is not finite to zero, and set the diagonal to one.
+ 3. Scale `R` by the square roots of `ev`, giving `D`. Copy the lower triangle of `D` into the upper one, so `D` is symmetric to the last bit. Write `ev` on its diagonal.
+
+# Arguments
+
+  - `C`: The covariance that gives the correlations, `assets × assets`.
+  - `ev`: The variances of the result, one per asset. An asset with no finite variance gets a row and a column of `NaN`.
+
+# Returns
+
+  - `D::MatNum`: The covariance.
+
+# Related
+
+  - [`cross_sectional_structured_covariance`](@ref)
+"""
+function cross_sectional_rescaled_covariance(C::MatNum, ev::VecNum)
+    R = StatsBase.cov2cor(Matrix(C), sqrt.(LinearAlgebra.diag(C)))
+    R .= ifelse.(isfinite.(R), R, zero(eltype(R)))
+    R[LinearAlgebra.diagind(R)] .= one(eltype(R))
     se = sqrt.(ev)
     # The two triangles multiply in a different order, so they differ by round-off. The clip
     # accepts such a block, and its square root then refuses it as not Hermitian. Each repair
     # reads the lower triangle, so the copy leaves the input of a repair as it was.
     D = Matrix(LinearAlgebra.Symmetric(R .* se .* transpose(se), :L))
-    idx = findall(isfinite, ev)
-    if !isempty(idx)
-        B = D[idx, idx]
-        posdef!(pdm, B)
-        D[idx, idx] = B
-    end
+    D[LinearAlgebra.diagind(D)] .= ev
     return D
+end
+"""
+    assert_idiosyncratic_slot(ce::Nothing)
+    assert_idiosyncratic_slot(ce::StatsBase.CovarianceEstimator)
+
+Refuse a covariance estimator that a [`CrossSectionalFactorPrior`](@ref) cannot fit over its standardised idiosyncratic returns.
+
+The prior gives the residuals and their mask to `ce`, and no Asset Panel. A [`BlockDiagonalCovariance`](@ref) that is the `ce` of the prior itself gets its Known Groups from [`cross_sectional_known_groups`](@ref). One that lies inside another estimator gets none.
+
+# Arguments
+
+  - `ce`: The covariance estimator `ce` of the prior, or `nothing`.
+
+# Validation
+
+  - `ce` is not an [`AbstractVarianceEstimator`](@ref), see [`assert_covariance_estimator`](@ref).
+  - The estimator that [`cross_sectional_scatter_estimator`](@ref) gives for `ce` answers `false` to [`reads_panel_fields`](@ref). An `ArgumentError` is thrown otherwise.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`CrossSectionalFactorPrior`](@ref)
+  - [`cross_sectional_known_groups`](@ref)
+"""
+function assert_idiosyncratic_slot(::Nothing)::Nothing
+    return nothing
+end
+function assert_idiosyncratic_slot(ce::StatsBase.CovarianceEstimator)::Nothing
+    assert_covariance_estimator(ce, :ce)
+    # The prior reads the labels of the outer `BlockDiagonalCovariance`, and fits the inner
+    # estimator with no panel.
+    @argcheck(!reads_panel_fields(cross_sectional_scatter_estimator(ce)),
+              ArgumentError("the `ce` of a `CrossSectionalFactorPrior` reads a Panel Field inside a $(nameof(typeof(ce))), and the prior fits that estimator over its idiosyncratic returns with no panel. For the correlations inside the groups of a Panel Field, make the `BlockDiagonalCovariance` with the field `group` the `ce` of the prior, and put the other estimator inside it."))
+    return nothing
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -979,7 +1306,7 @@ A Return Forecast that computes its history one observation at a time, as [`fold
 
  1. Return `st` unchanged when the forecast does not fold. The fold calls this function after a fit, so `st` always holds a regression.
  2. Keep the carried rows and the fold state when `stepped` is `true`, and none otherwise. Take the fitted observations after the kept rows, and the last `forecast_target_gap(pe.rfe)` kept rows before them, or every kept row when there are fewer.
- 3. Build the block of those observations from the state, with [`cross_sectional_carry_append`](@ref). Its leverage-one mask is that of [`leverage_one_variance_mask`](@ref), which reads the whole history under the active mask of the state. A variance then keeps a mark whose residual is before those observations. The block holds the active mask too, so [`forecast_idiosyncratic_returns`](@ref) keeps the finite residual of an inactive asset, which the fit does not mark. Take the member of the Orthogonal Forecast Fit `pe.ofit` with [`orthogonal_forecast_member`](@ref).
+ 3. Build the block of those observations from the state, with [`cross_sectional_carry_append`](@ref). Its leverage-one mask is that of [`leverage_one_variance_mask`](@ref), which reads the whole history under the active mask of the state. A variance then keeps a mark whose residual is before those observations. A block of every fitted observation takes the mask of the fit. Under a `variance_l1mask` that reads a gap at each Leverage-One Pair, each block takes it. The block holds the active mask too, so [`forecast_idiosyncratic_returns`](@ref) keeps the finite residual of an inactive asset, which the fit does not mark. Take the member of the Orthogonal Forecast Fit `pe.ofit` with [`orthogonal_forecast_member`](@ref).
  4. Compute the rows of those observations and the new fold state with [`return_forecast_step`](@ref), with the regression that [`orthogonal_forecast_regression`](@ref) gives, as the batch fit gives it to [`return_forecast`](@ref). Read them from a copy of the scores that the state carries at the rows of [`cross_sectional_forecast_rows`](@ref) and from the kept fold state. A member that trains on the rows before the block reads them too.
  5. Append the rows of the new observations to the kept rows, and keep the new fold state.
 
@@ -1015,9 +1342,14 @@ function cross_sectional_carry_forecast(pe::CrossSectionalFactorPrior,
     j = (k + 1 - min(k, g)):size(st.vs, 1)
     r, ca = cross_sectional_carry_append(pe, st)
     csr = st.csr
-    # The mark of a variance can come from a row before `j`, so the mask reads the whole history.
     amr = view(st.amsk, r, :)
-    h1 = leverage_one_variance_mask(csr.h1, csr.eps, st.vs, amr, j)
+    # The mark of a variance can come from a row before `j`, so the mask reads the whole history.
+    # A block of every row holds that row, and a variance that reads a gap holds no mark.
+    h1 = if iszero(k) || isnothing(leverage_one_variance_marks(pe.variance_l1mask, csr.h1))
+        nothing_scalar_array_getindex_odd_order(csr.h1, j, :)
+    else
+        leverage_one_variance_mask(csr.h1, csr.eps, st.vs, amr, j)
+    end
     fnow = factor_basis_slice(ca.fcb, r[j])
     csfm = CrossSectionalFactorModel(; M = view(ca.Ms, :, :, size(ca.Ms, 3)),
                                      L = cross_sectional_reduced_loadings(fnow, ca.L),
@@ -1040,7 +1372,8 @@ function cross_sectional_carry_forecast(pe::CrossSectionalFactorPrior,
                                      fcb = fnow, unseen = pe.unseen, lag = pe.lag,
                                      fx = nothing_scalar_array_getindex_odd_order(ca.fx, j,
                                                                                   :),
-                                     amr = view(amr, j, :))
+                                     amr = view(amr, j, :),
+                                     variance_l1mask = pe.variance_l1mask)
     rfo = orthogonal_forecast_member(pe.ofit, pe.rfe, csfm)
     # The scores sit on the histories after the warm-up, and the fitted rows after the first
     # `lag` of them. The cut copies, so the step can neutralise the copy in place.

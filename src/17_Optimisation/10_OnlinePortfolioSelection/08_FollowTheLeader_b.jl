@@ -108,6 +108,7 @@ Keywords correspond to the struct's fields.
       + Under a JuMP estimator, each member is a JuMP estimator, and its budgets meet the rules above. An `ArgumentError` is thrown otherwise.
       + Under the solver-free [`BestConstantRebalancedPortfolio`](@ref), each member is a `BestConstantRebalancedPortfolio`. An `ArgumentError` is thrown otherwise.
       + No member is a precomputed result. An `ArgumentError` is thrown otherwise.
+  - No field of `opt` holds a [`SeedWindow`](@ref) at any depth, see [`assert_refit_windows`](@ref). An `ArgumentError` that names the field is thrown otherwise. The rule solves the leader again on its sample at each step. The constructor checks each value that a [`TimeDependent`](@ref) schedule in a field of `opt` states. The fold checks the value of a function.
 
 ## View parameters
 
@@ -182,6 +183,7 @@ FollowTheLeader
                   DomainError(gamma, "gamma must lie in [0, 1]"))
         assert_leader_budget(opt)
         assert_leader_chain(opt, opt.fb)
+        assert_refit_windows((; opt), "a `FollowTheLeader`")
         return new{T1, T2, T3, T4}(sel, opt, gamma, proj)
     end
 end

@@ -656,7 +656,7 @@
             @test isapprox(ConditionalValueatRiskRange(; alpha = a, beta = a)(xl),
                            ConditionalValueatRiskRange(; alpha = a, beta = a, w = wl)(xl))
 
-            # `conditional_drawdown_at_risk` is the fourth site, and it reads a drawdown
+            # `conditional_tail_loss!` is the fourth site, and it reads a drawdown
             # series rather than the returns series.
             @test isapprox(ConditionalDrawdownatRisk(; alpha = a)(xl),
                            ConditionalDrawdownatRisk(; alpha = a, w = wl)(xl))
@@ -1184,6 +1184,28 @@ const _path_w = [0.6, 0.4]
     # the prior route are refused too.
     @test_throws ArgumentError expected_risk(rw, U, _path_X)
     @test_throws ArgumentError expected_risk(rv, U, rd)
+end
+
+@testset "The risk of a weight path with a failed fold is NaN (#3146)" begin
+    # A caller stacks the weights of the folds, and a fold that failed has `NaN` weights. A tail
+    # measure sorts a `NaN` after every real number, so it gave a finite wrong number.
+    rng = StableRNG(31460)
+    X = 0.01 .* randn(rng, 120, 2)
+    U = repeat(transpose(_path_w), 120)
+    Ub = copy(U)
+    Ub[41:80, :] .= NaN
+    rd = ReturnsResult(; nx = ["A", "B"], X = X)
+    for r in (ConditionalValueatRisk(), ValueatRisk(), MeanReturn(), MaximumDrawdown(),
+              RiskRatio(; r1 = ConditionalValueatRisk(), r2 = MaximumDrawdown()))
+        @test isfinite(expected_risk(r, U, X))
+        @test isnan(expected_risk(r, Ub, X))
+        @test isnan(expected_risk(r, Ub, rd))
+    end
+    rs = [ConditionalValueatRisk(), MaximumDrawdown()]
+    for sca in (nothing, MaximumScalariser())
+        @test isfinite(expected_risk(rs, U, X; sca = sca))
+        @test isnan(expected_risk(rs, Ub, X; sca = sca))
+    end
 end
 
 # The two kinds that read a return series refuse a `nothing` carrier by name (#1240). The
@@ -3645,8 +3667,6 @@ end
     @testset "Significance level zero" begin
         @test_throws DomainError ConditionalValueatRisk(; alpha = 1 + eps())
         @test_throws DomainError ConditionalValueatRisk(; alpha = -0.1)
-        @test_throws DomainError ValueatRisk(; alpha = 0)
-        @test_throws DomainError ConditionalValueatRiskRange(; alpha = 0)
         @test_throws DomainError PortfolioOptimisers.assert_half_open_unit_interval(0.0)
         @test isnothing(PortfolioOptimisers.assert_half_open_unit_interval(1.0))
         @test isnothing(PortfolioOptimisers.assert_half_open_unit_interval(nothing))
@@ -3786,7 +3806,7 @@ end
         @test PO.RRM(xi, 1) == -Inf
         @test PO.PRM(xi, 1) == -Inf
     end
-    @testset "A level above one, a deformation of one, and VaR at one are refused" begin
+    @testset "A level above one, and a deformation of one are refused" begin
         for R in (ConditionalValueatRisk, ConditionalDrawdownatRisk, EntropicValueatRisk,
                   RelativisticValueatRisk, PowerNormValueatRisk,
                   DistributionallyRobustConditionalValueatRisk)
@@ -3794,12 +3814,6 @@ end
         end
         @test_throws DomainError ConditionalValueatRiskRange(; alpha = 1, beta = 1 + eps())
         @test_throws DomainError RelativisticValueatRisk(; alpha = 1, kappa = 1)
-        # The forms of the Value-at-Risk do not agree at level one, so it stays open until
-        # #2903.
-        @test_throws DomainError ValueatRisk(; alpha = 1)
-        @test_throws DomainError ValueatRiskRange(; alpha = 0.05, beta = 1)
-        @test_throws DomainError DrawdownatRisk(; alpha = 1)
-        @test_throws DomainError RelativeDrawdownatRisk(; alpha = 1)
         @test_throws DomainError owa_cvar(10, 1 + eps())
         @test_throws DomainError owa_tg(10; alpha_i = 0.5, alpha = 1 + eps())
         @test_throws DomainError OrderedWeightsArrayTailGini(; alpha_i = 1, alpha = 1)

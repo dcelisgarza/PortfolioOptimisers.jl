@@ -395,20 +395,54 @@ end
         @test rp.idx == res.idx && rp.w == res.w
     end
     @testset "the subset draw" begin
-        # The combination count overflows a machine integer, and the draw is approximate.
-        sub = @test_logs (:warn, r"approximate") match_mode = :any min_level = Logging.Warn PO.sample_unique_assets(100,
-                                                                                                                    80,
-                                                                                                                    3;
-                                                                                                                    rng = StableRNG(1))
+        # The combination count overflows a machine integer, so the draw takes the assets of
+        # each subset. It is exact, so it gives no warning, and a seed gives the subsets of a
+        # plain draw while no subset repeats.
+        sub = @test_logs min_level = Logging.Warn PO.sample_unique_assets(100, 80, 3;
+                                                                          rng = StableRNG(1))
         @test size(sub) == (80, 3)
         @test all(c -> issorted(c) && allunique(c) && all(in(1:100), c), eachcol(sub))
+        rng = StableRNG(1)
+        @test sub == reduce(hcat,
+                            [sort!(PO.StatsBase.sample(rng, 1:100, 80; replace = false)) for _ in 1:3])
+        #=
+        Issue #3176: above `max_comb` two subsets could be equal. 15 plain draws of 3 of 6
+        assets under this seed repeat, and the draw keeps the first occurrence of each
+        subset, in the order of the stream.
+        =#
+        rng = StableRNG(1)
+        plain = [sort!(PO.StatsBase.sample(rng, 1:6, 3; replace = false)) for _ in 1:2000]
+        @test !allunique(plain[1:15])
+        for n in (15, 20)
+            sub = PO.sample_unique_assets(6, 3, n; max_comb = 10, rng = StableRNG(1))
+            @test allunique(eachcol(sub))
+            @test sub == reduce(hcat, unique(plain)[1:n])
+        end
+        # 20 subsets exist, so 21 of them do not, under both methods.
+        for max_comb in (10, 1_000)
+            @test_throws ArgumentError PO.sample_unique_assets(6, 3, 21;
+                                                               max_comb = max_comb)
+        end
+        # A `max_comb` that a machine integer cannot hold raised an `InexactError`.
+        @test PO.sample_unique_assets(100, 80, 3; max_comb = big(10)^30,
+                                      rng = StableRNG(1)) ==
+              PO.sample_unique_assets(100, 80, 3; rng = StableRNG(1))
+        @test PO.sample_unique_assets(12, 4, 5; max_comb = big(10)^30,
+                                      rng = StableRNG(5)) ==
+              PO.sample_unique_assets(12, 4, 5; rng = StableRNG(5))
         X100 = 0.01 .* randn(StableRNG(3), 60, 100) .+ 0.001
         rd100 = ReturnsResult(; nx = ["A$i" for i in 1:100], X = X100)
         res = optimise(SubsetResampling(; subset_size = 0.8, opt = InverseVolatility(),
                                         ex = seq, seed = 1), rd100)
         @test isa(res.retcode, OptimisationSuccess) && size(res.idx) == (80, 2)
         @test sum(res.w) ≈ 1
-        # The exact route draws the same subsets as ranks of the combinations.
+        rbig = optimise(SubsetResampling(; subset_size = 0.8, opt = InverseVolatility(),
+                                         ex = seq, seed = 1, max_comb = big(10)^30), rd100)
+        @test rbig.idx == res.idx && rbig.w == res.w
+        mrb = split(MultipleRandomised(IndexWalkForward(30, 15); subset_size = CountOf(20),
+                                       max_comb = big(10)^30, seed = 1), rd100)
+        @test all(c -> length(c) == 20 && allunique(c), mrb.asset_idx)
+        # The rank method draws the same subsets as ranks of the combinations.
         rng = StableRNG(5)
         ranks = PO.StatsBase.sample(rng, 1:binomial(12, 4), 5; replace = false)
         @test PO.sample_unique_assets(12, 4, 5; rng = StableRNG(5)) ==

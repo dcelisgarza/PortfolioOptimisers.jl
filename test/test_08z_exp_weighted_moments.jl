@@ -102,11 +102,11 @@ end
     Xg = gapped(X, amsk)
 
     me = ExpWeightedExpectedReturns(; decay = EW_DECAY, min_obs = 1)
-    @test parity_compare(mean(me, Xg; active_mask = amsk), EW_MU_MIN1; rtol = 1e-14,
+    @test parity_compare(vec(mean(me, Xg; active_mask = amsk)), EW_MU_MIN1; rtol = 1e-14,
                          name = "mu").ok
 
     me40 = ExpWeightedExpectedReturns(; decay = EW_DECAY, min_obs = 40)
-    mu40 = mean(me40, Xg; active_mask = amsk)
+    mu40 = vec(mean(me40, Xg; active_mask = amsk))
     @test isnan(mu40[EW_N])
     @test parity_compare(view(mu40, 1:(EW_N - 1)), view(EW_MU_MIN40, 1:(EW_N - 1));
                          rtol = 1e-14, name = "mu min40").ok
@@ -116,9 +116,9 @@ end
     @test isequal(mean(me, Xg), mean(me, Xg; active_mask = amsk))
 
     vc = ExpWeightedVariance(; decay = EW_DECAY, min_obs = 1, centring = PreCentred())
-    @test parity_compare(var(vc, Xg; active_mask = amsk), EW_VAR_CENTRED; rtol = 1e-14,
+    @test parity_compare(vec(var(vc, Xg; active_mask = amsk)), EW_VAR_CENTRED; rtol = 1e-14,
                          name = "var").ok
-    @test parity_compare(std(vc, Xg; active_mask = amsk), sqrt.(EW_VAR_CENTRED);
+    @test parity_compare(vec(std(vc, Xg; active_mask = amsk)), sqrt.(EW_VAR_CENTRED);
                          rtol = 1e-14, name = "std").ok
 
     # The oracle's estimated location starts at zero and is not divided by its weight. It is
@@ -126,11 +126,11 @@ end
     # library is pinned against its hand reference at the end of this file.
     vu = ExpWeightedVariance(; decay = EW_DECAY, min_obs = 1,
                              centring = ZeroStartCentring())
-    @test parity_compare(var(vu, Xg; active_mask = amsk), EW_VAR_UNCENTRED; rtol = 1e-14,
-                         name = "var zero start").ok
+    @test parity_compare(vec(var(vu, Xg; active_mask = amsk)), EW_VAR_UNCENTRED;
+                         rtol = 1e-14, name = "var zero start").ok
 
-    v40 = var(ExpWeightedVariance(; decay = EW_DECAY, min_obs = 40,
-                                  centring = PreCentred()), Xg; active_mask = amsk)
+    v40 = vec(var(ExpWeightedVariance(; decay = EW_DECAY, min_obs = 40,
+                                      centring = PreCentred()), Xg; active_mask = amsk))
     @test isnan(v40[EW_N])
     @test parity_compare(view(v40, 1:(EW_N - 1)), view(EW_VAR_MIN40, 1:(EW_N - 1));
                          rtol = 1e-14, name = "var min40").ok
@@ -239,10 +239,10 @@ end
     #    scalar and the answer is the ordinary adjusted exponentially weighted moment.
     w = EW_DECAY .^ ((EW_T - 1):-1:0)
     sw = sum(w)
-    @test isapprox(mean(ExpWeightedExpectedReturns(; decay = EW_DECAY, min_obs = 1), X),
+    @test isapprox(vec(mean(ExpWeightedExpectedReturns(; decay = EW_DECAY, min_obs = 1), X)),
                    transpose(w) * X / sw |> vec; rtol = 1e-12)
-    @test isapprox(var(ExpWeightedVariance(; decay = EW_DECAY, min_obs = 1,
-                                           centring = PreCentred()), X),
+    @test isapprox(vec(var(ExpWeightedVariance(; decay = EW_DECAY, min_obs = 1,
+                                               centring = PreCentred()), X)),
                    transpose(w) * (X .^ 2) / sw |> vec; rtol = 1e-12)
     Xw = X .* sqrt.(w)
     @test isapprox(cov(ExpWeightedCovariance(; decay = EW_DECAY, min_obs = 1,
@@ -254,8 +254,8 @@ end
     fm = partial_fit!(ExpWeightedExpectedReturns(; decay = EW_DECAY, min_obs = 1), Xg;
                       active_mask = amsk)
     @test isapprox(fm.cache.mu ./ (1 .- EW_DECAY .^ fm.cache.obs_count),
-                   mean(ExpWeightedExpectedReturns(; decay = EW_DECAY, min_obs = 1), Xg;
-                        active_mask = amsk); atol = 1e-18)
+                   vec(mean(ExpWeightedExpectedReturns(; decay = EW_DECAY, min_obs = 1), Xg;
+                            active_mask = amsk)); atol = 1e-18)
 end
 
 # A panel with every gap that the update meets: a late listing, a delisting, an inactive spell
@@ -304,8 +304,8 @@ end
     raw = ExpWeightedExpectedReturns(; decay = EW_DECAY, min_obs = 1, debias = nothing)
     def = ExpWeightedExpectedReturns(; decay = EW_DECAY, min_obs = 1)
     @test def.debias === ZeroStartDebias()
-    mu = mean(raw, Xg; active_mask = amsk)
-    md = mean(def, Xg; active_mask = amsk)
+    mu = vec(mean(raw, Xg; active_mask = amsk))
+    md = vec(mean(def, Xg; active_mask = amsk))
     fm = partial_fit!(def, Xg; active_mask = amsk)
     f = isfinite.(md)
     @test isequal(isfinite.(mu), f)
@@ -316,10 +316,10 @@ end
     # The fold of one observation at a time reads the same rule as the batch call.
     fold = foldl((c, i) -> partial_fit!(c, view(Xg, i, :); active_mask = view(amsk, i, :)),
                  axes(Xg, 1); init = raw)
-    @test isequal(mean(fold), mu)
+    @test isequal(mean(fold), mean(raw, Xg; active_mask = amsk))
     # With no gap, the undivided state is the sum of the returns under unnormalised weights.
     w = (1 - EW_DECAY) .* EW_DECAY .^ ((EW_T - 1):-1:0)
-    @test isapprox(mean(raw, X), vec(transpose(w) * X); rtol = 1e-12)
+    @test isapprox(vec(mean(raw, X)), vec(transpose(w) * X); rtol = 1e-12)
     # The read-out allocates the copy of the state and the mask of the assets that are not
     # ready, under each rule. It allocates no vector of the counted assets.
     Xw = repeat(Xg, 1, 50)
@@ -578,8 +578,9 @@ end
     # `dims = 2` reads the transpose of the same sample.
     @test isequal(mean(ExpWeightedExpectedReturns(; decay = EW_DECAY, min_obs = 1),
                        transpose(Xg); dims = 2, active_mask = transpose(amsk)),
-                  mean(ExpWeightedExpectedReturns(; decay = EW_DECAY, min_obs = 1), Xg;
-                       active_mask = amsk))
+                  permutedims(mean(ExpWeightedExpectedReturns(; decay = EW_DECAY,
+                                                              min_obs = 1), Xg;
+                                   active_mask = amsk)))
     @test isequal(cov(ExpWeightedCovariance(; decay = EW_DECAY, min_obs = 1,
                                             centring = PreCentred()), transpose(Xg);
                       dims = 2, active_mask = transpose(amsk)),
@@ -638,7 +639,7 @@ end
 
     # `dims = 2` reads the transpose, for the variance as for its two siblings.
     @test isequal(var(vc, transpose(Xg); dims = 2, active_mask = transpose(amsk)),
-                  var(vc, Xg; active_mask = amsk))
+                  permutedims(var(vc, Xg; active_mask = amsk)))
 
     # One observation at a time, with no mask: a non-finite return reads as a holiday.
     one_at_a_time = foldl((c, i) -> partial_fit!(c, view(Xg, i, :)), axes(Xg, 1); init = me)
@@ -681,12 +682,13 @@ end
     for nest in (PortfolioOptimisersCovariance(; ce = ew), ProcessedCovariance(; ce = ew),
                  DenoiseCovariance(; ce = ew), CorrelationCovariance(; ce = ew),
                  PortfolioOptimisersCovariance(; ce = CorrelationCovariance(; ce = ew)), pc,
-                 PortfolioOptimisersCovariance(; ce = pc), CorrelationCovariance(; ce = pc))
+                 PortfolioOptimisersCovariance(; ce = pc), CorrelationCovariance(; ce = pc),
+                 WindowedCovariance(; ce = ew), WindowedCovariance(; ce = pc))
         @test isnan(PortfolioOptimisers.gap_fill_value(nest))
     end
     for nest in (Covariance(; ce = ew), GeneralCovariance(; ce = ew),
                  PortfolioOptimisersCovariance(; ce = Covariance(; ce = ew)),
-                 PortfolioOptimisersCovariance(), Covariance())
+                 PortfolioOptimisersCovariance(), Covariance(), WindowedCovariance())
         @test iszero(PortfolioOptimisers.gap_fill_value(nest))
     end
 
@@ -733,7 +735,8 @@ end
         return sum(wt .* r) / sum(wt)
     end
     mu = mean(ExpWeightedExpectedReturns(; decay = lam, min_obs = 1), Xw; active_mask = aw)
-    @test isapprox(mu, [ew_direct_mean(view(Xw, :, i), view(aw, :, i), lam) for i in 1:N];
+    @test isapprox(vec(mu),
+                   [ew_direct_mean(view(Xw, :, i), view(aw, :, i), lam) for i in 1:N];
                    rtol = 1e-14)
     # Asset 3 has 25 valid returns after it returns, so a warm-up of 30 blanks it alone.
     mu30 = mean(ExpWeightedExpectedReturns(; decay = lam, min_obs = 30), Xw;
@@ -765,9 +768,9 @@ end
     # `decay = prevfloat(1.0)`. With `0 < decay < 1`, `1 - decay^n` is positive, and the
     # division needs no floor.
     @test mean(ExpWeightedExpectedReturns(; decay = 1 - 1e-7, min_obs = 1),
-               Float32[0.01 -0.02]) == Float32[0.01, -0.02]
+               Float32[0.01 -0.02]) == Float32[0.01 -0.02]
     @test mean(ExpWeightedExpectedReturns(; decay = prevfloat(1.0), min_obs = 1),
-               [0.01 -0.02]) == [0.01, -0.02]
+               [0.01 -0.02]) == [0.01 -0.02]
 end
 
 # The normalised weights of the location of asset `i` before the observation `t`, one per valid
@@ -1045,7 +1048,7 @@ end
         vs = PortfolioOptimisers.variance_series(ce, X; active_mask = amsk)
         @test isequal(isnan.(vs), isnan.(ref))
         @test isapprox(filter(isfinite, vs), filter(isfinite, ref); rtol = 1e-12)
-        @test isequal(var(ce, X; active_mask = amsk), vs[end, :])
+        @test isequal(vec(var(ce, X; active_mask = amsk)), vs[end, :])
         @test isequal(permutedims(PortfolioOptimisers.variance_series(ce, permutedims(X);
                                                                       dims = 2,
                                                                       active_mask = if isnothing(amsk)
@@ -1058,14 +1061,14 @@ end
                             active_mask = isnothing(amsk) ? nothing : amsk[1:k, :])
         both = partial_fit!(head, X[(k + 1):end, :];
                             active_mask = isnothing(amsk) ? nothing : amsk[(k + 1):end, :])
-        @test isequal(var(both), vs[end, :])
+        @test isequal(vec(var(both)), vs[end, :])
     end
 
     # The estimated location on the oracle's fixture, against the hand reference.
     Xo, ao = oracle_returns(), oracle_active_mask()
     Xog = gapped(Xo, ao)
-    @test isapprox(var(ExpWeightedVariance(; decay = EW_DECAY, min_obs = 1), Xog;
-                       active_mask = ao),
+    @test isapprox(vec(var(ExpWeightedVariance(; decay = EW_DECAY, min_obs = 1), Xog;
+                           active_mask = ao)),
                    ewvar_reference(Xog, ao, EW_DECAY, 1, true)[end, :]; rtol = 1e-12)
 
     # The location is divided by the sum of its weights, so it is the mean of
@@ -1074,7 +1077,7 @@ end
     X[1:7, 2] .= NaN
     ce = ExpWeightedVariance(; decay = 0.9, min_obs = 1)
     mu = mean(ExpWeightedExpectedReturns(; decay = 0.9, min_obs = 1), X)
-    @test partial_fit!(ce, X).cache.location ≈ mu rtol = 1e-14
+    @test partial_fit!(ce, X).cache.location ≈ vec(mu) rtol = 1e-14
 
     # A reset leaves the asset with no location, `NaN`.
     amsk = trues(size(X))
@@ -1103,9 +1106,9 @@ end
     # element type halved the one-observation answer at `decay = prevfloat(1.0)`, and cut it
     # to 0.84 of itself on `Float32` data at `decay = 1 - 1e-7`.
     @test var(ExpWeightedVariance(; decay = prevfloat(1.0), min_obs = 1,
-                                  centring = PreCentred()), fill(0.01, 1, 1)) ≈ [1e-4]
+                                  centring = PreCentred()), fill(0.01, 1, 1)) ≈ [1e-4;;]
     @test var(ExpWeightedVariance(; decay = 1 - 1e-7, min_obs = 1, centring = PreCentred()),
-              fill(0.01f0, 1, 1)) ≈ [1.0f-4] rtol = 1e-5
+              fill(0.01f0, 1, 1)) ≈ [1.0f-4;;] rtol = 1e-5
     # Under the estimated location one return gives no term, and two give the sample variance
     # of the two, whatever the decay.
     @test isnan(only(var(ExpWeightedVariance(; decay = 0.9, min_obs = 1), fill(0.01, 1, 1))))
