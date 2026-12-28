@@ -30,17 +30,17 @@ end
 # The fallback slices the two masks, `iv` and the observation weights of the estimator (#1928), and
 # this reference states that slice independently of it.
 function masked_slow_series(ce, X; estimation_mask = nothing, active_mask = nothing)
-    return permutedims(reduce(hcat,
-                              [var(ce, view(X, 1:t, :);
-                                   estimation_mask = if isnothing(estimation_mask)
-                                       nothing
-                                   else
-                                       view(estimation_mask, 1:t, :)
-                                   end, active_mask = if isnothing(active_mask)
-                                       nothing
-                                   else
-                                       view(active_mask, 1:t, :)
-                                   end) for t in axes(X, 1)]))
+    return reduce(vcat,
+                  [var(ce, view(X, 1:t, :);
+                       estimation_mask = if isnothing(estimation_mask)
+                           nothing
+                       else
+                           view(estimation_mask, 1:t, :)
+                       end, active_mask = if isnothing(active_mask)
+                           nothing
+                       else
+                           view(active_mask, 1:t, :)
+                       end) for t in axes(X, 1)])
 end
 
 # A variance estimator that reads `iv` and answers the sum of each of its columns, so a test can
@@ -118,7 +118,7 @@ end
         # agree bit for bit rather than to a tolerance.
         @test isequal(fast, slow_series(ce, X))
         # The last row is the whole-sample estimate the family's own verb returns.
-        @test isequal(fast[end, :], var(ce, X))
+        @test isequal(fast[end, :], vec(var(ce, X)))
         @test isequal(PO.variance_series(ce, permutedims(X); dims = 2), permutedims(fast))
     end
 
@@ -163,7 +163,7 @@ end
                (; estimation_mask = emsk, active_mask = amsk))
         fast = PO.variance_series(ce, X; kw...)
         @test isequal(fast, masked_slow_series(ce, X; kw...))
-        @test isequal(fast[end, :], var(ce, X; kw...))
+        @test isequal(fast[end, :], vec(var(ce, X; kw...)))
     end
 
     # A mask that does not match the data is refused, as it is for the whole-sample verb.
@@ -640,7 +640,7 @@ end
     qseries = PO.variance_series(quiet, X)
     @test isequal(qseries, slow_series(quiet, X))
     # The multiplier stays at one, so the series is the unadjusted variance.
-    @test isequal(qseries[end, :], var(quiet, X))
+    @test isequal(qseries[end, :], vec(var(quiet, X)))
 end
 
 #=
@@ -794,7 +794,7 @@ always gave.
     # The clamp survives the point-in-time series path too, not only the batch read-out.
     ce = RegimeAdjustedExpWeightedVariance(; decay = 0.94, min_obs = 5, regime_min_obs = 3,
                                            regime_lohi_mult = (lo, hi))
-    @test isequal(PO.variance_series(ce, X)[end, :], var(ce, X))
+    @test isequal(PO.variance_series(ce, X)[end, :], vec(var(ce, X)))
     @test isequal(slow_series(ce, X), PO.variance_series(ce, X))
 
     @test_throws DomainError RegimeAdjustedExpWeightedVariance(;
@@ -878,7 +878,7 @@ carries that half, and `VERB_EXEMPT` in `test/moment_family_setup.jl` still name
                                            regime_method = PO.RootMeanSquaredAdjusted()))
         # The batch form takes the root of the batch variance, bit for bit.
         @test isequal(std(ce, X), sqrt.(var(ce, X)))
-        @test isequal(std(ce, permutedims(X); dims = 2), std(ce, X))
+        @test isequal(std(ce, permutedims(X); dims = 2), permutedims(std(ce, X)))
 
         # The state forms take the root of the state variance, bit for bit.
         fitted = partial_fit!(ce, X)

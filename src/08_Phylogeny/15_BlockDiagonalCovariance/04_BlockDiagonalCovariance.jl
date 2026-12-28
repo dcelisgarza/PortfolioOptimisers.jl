@@ -128,7 +128,7 @@ julia> cov(ce, X)[3, 1:2]
     """
     pdm
     """
-    Least absolute correlation that a pair of a Known Group is expected to have. The fit warns once with the groups that hold a smaller one. `nothing` skips the check.
+    Least absolute correlation that a pair of a Known Group is expected to have. The fit warns once with the groups that hold a smaller one. It reads no average of a block and no stated number. `nothing` skips the check.
     """
     weak
     """
@@ -192,7 +192,7 @@ Each verb of a [`BlockDiagonalCovariance`](@ref) calls it with the covariance of
 
  1. Put the observations of the returns, the mask, the codes and the keywords on the rows. The active mask comes from [`fit_active_mask`](@ref).
  2. Resolve the Known Groups and the window of the inner estimator with [`block_frame`](@ref). Cut the sample to the window. Warn with the assets that lose a label, see [`warn_lost_labels`](@ref).
- 3. Take the assets of positive finite variance, and their correlation `R` from `sigma`. An entry that is not finite becomes zero, or `NaN` under a rule that refits, see [`mark_gaps!`](@ref).
+ 3. Take the assets of positive finite variance, and their correlation `R` from `sigma`. An entry that is not finite becomes zero, or `NaN` under a rule that refits or averages, see [`mark_gaps!`](@ref).
  4. Collect the valid rows of these assets with [`shared_row_sample`](@ref), and number the units with [`known_group_units`](@ref).
  5. Take the correlation that decides the links from [`link_correlation`](@ref), the cutoffs from [`link_cutoffs`](@ref), and the blocks from [`linked_blocks`](@ref).
  6. Number the blocks with [`block_labels`](@ref), and clear each pair outside them with [`clear_pairs!`](@ref). The diagonal stays.
@@ -377,9 +377,10 @@ For each block of two assets or more:
 
  1. Take its correlation from [`block_correlation`](@ref).
  2. Collect the Known Groups of a small correlation with [`weak_groups!`](@ref), before the repair moves an entry.
- 3. Repair the correlation with [`posdef!`](@ref) under `ce.pdm`.
- 4. Keep the entry of `sigma` for a pair whose correlation neither a refit nor the repair moved. It is then the entry of `ce.ce` to the last bit. Write each other pair, scaled by the standard deviations. A correlation outside the closed interval from minus one to one is clamped, so its entry is written too.
- 5. Give the two sides of the diagonal one number, so that `sigma` is symmetric to the last bit.
+ 3. Write the numbers that need the whole block with [`complete_block!`](@ref). When the block had no average, the unfitted pairs have the numbers of their own rule, so collect the Known Groups again.
+ 4. Repair the correlation with [`posdef!`](@ref) under `ce.pdm`.
+ 5. Keep the entry of `sigma` for a pair whose correlation no rule and no repair moved. It is then the entry of `ce.ce` to the last bit. Write each other pair, scaled by the standard deviations. A correlation outside the closed interval from minus one to one is clamped, so its entry is written too.
+ 6. Give the two sides of the diagonal one number, so that `sigma` is symmetric to the last bit.
 
 # Arguments
 
@@ -415,6 +416,11 @@ function write_blocks!(sigma::MatNum, ce::BlockDiagonalCovariance,
     for mem in filter(m -> length(m) > 1, members)
         P = block_correlation(ce.bcor, inner, R, L, smp, mem)
         weak_groups!(bad, ce.weak, P, view(code, mem), stated_correlation(ce.bcor))
+        if complete_block!(ce.bcor, P, R, code, mem)
+            # Each pair now has the number of its own rule, as under a rule with no average.
+            weak_groups!(bad, ce.weak, P, view(code, mem),
+                         stated_correlation(unfitted_rule(ce.bcor)))
+        end
         posdef!(ce.pdm, P)
         for (q, j) in pairs(mem), p in 1:(q - 1)
             i = mem[p]
@@ -454,8 +460,9 @@ end
 """
     mark_gaps!(bcor::Option{<:AbstractBlockCorrelation}, R::MatNum, S::MatNum) -> MatNum
     mark_gaps!(bcor::Union{PairwiseRows, JointRows}, R::MatNum, S::MatNum) -> MatNum
+    mark_gaps!(bcor::CommonCorrelation, R::MatNum, S::MatNum) -> MatNum
 
-Write `NaN` at each pair for which the covariance estimator gives no finite entry, under a rule that refits.
+Write `NaN` at each pair for which the covariance estimator gives no finite entry, under a rule that refits a pair or averages a block.
 
 [`scaled_correlation`](@ref) writes zero at such a pair, and the zero is no estimate. The mark tells it apart from a correlation of zero. No link changes, because `NaN` exceeds no cutoff and neither does zero.
 
@@ -465,6 +472,7 @@ The method that Julia selects is the algorithm.
 
  1. `nothing`, or a rule that a caller implements: return `R`. [`AbstractBlockCorrelation`](@ref) gives such a rule finite entries.
  2. [`PairwiseRows`](@ref) or [`JointRows`](@ref): write `NaN` where `S` is not finite. The rule refits such a pair, and it counts as unfitted when the refit gives no number.
+ 3. [`CommonCorrelation`](@ref): do what the rule in `bcor.bcor` does, so that the links stay those of that rule. With a reduction over `nothing`, write `NaN` too, because the reduction leaves the pair out.
 
 # Arguments
 

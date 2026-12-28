@@ -1273,7 +1273,7 @@ end
     @test all(>(500), kappa)
     fold(est) = foldl(partial_fit!, eachrow(X); init = est)
     relerr(v) = abs.(v .- exact) ./ exact
-    @test all(relerr(var(fold(SimpleVariance()))) .<= N .* kappa .* u)
+    @test all(relerr(vec(var(fold(SimpleVariance())))) .<= N .* kappa .* u)
     C = cov(fold(Covariance()))
     @test all(relerr([C[i, i] for i in axes(C, 1)]) .<= N .* kappa .* u)
 end
@@ -1361,12 +1361,12 @@ end
     # `cor` and `std` with no data read the inner estimator too, as `cov` and `var` do.
     @test cor(pc.ce) ≈ cor(sw, X)
     wv = WindowedVariance(; window = 50, rule = SeedWindow())
-    @test std(partial_fit!(wv, X)) ≈ vec(std(wv, X))
+    @test std(partial_fit!(wv, X)) ≈ std(wv, X)
     # A covariance estimator with no data gives the diagonal of its covariance (#2285).
-    @test var(pc.ce) ≈ vec(var(sw, X))
-    @test std(pc) ≈ vec(std(PortfolioOptimisersCovariance(; ce = sw), X))
+    @test var(pc.ce) ≈ var(sw, X)
+    @test std(pc) ≈ std(PortfolioOptimisersCovariance(; ce = sw), X)
     gc = GeneralCovariance()
-    @test var(partial_fit!(gc, X)) ≈ vec(var(gc, X))
+    @test var(partial_fit!(gc, X)) ≈ var(gc, X)
     # `GeneralCovariance` folds an inactive cell as a `NaN`, as `Covariance` does.
     amsk = trues(size(X))
     amsk[60:end, 2] .= false

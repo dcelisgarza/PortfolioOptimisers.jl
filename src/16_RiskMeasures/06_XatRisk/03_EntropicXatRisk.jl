@@ -497,7 +497,7 @@ Keywords correspond to the struct's fields.
 
 ## Validation
 
-  - If `alpha` is a number: `0 < alpha <= 1`. If `beta` is a number: `0 < beta <= 1`. At `alpha = beta = 1` the range is zero.
+  - $(val_dict[:alpha_beta_tail0])
   - $(val_dict[:oow_rm])
 
 ## Propagated parameters
@@ -572,8 +572,8 @@ EntropicValueatRiskRange
     @pprop @wprop w
     function EntropicValueatRiskRange(settings::RiskMeasureSettings, alpha::Num_SigCal,
                                       beta::Num_SigCal, w::Option{<:ObsWeights})
-        assert_half_open_unit_interval(alpha, :alpha)
-        assert_half_open_unit_interval(beta, :beta)
+        assert_closed_unit_interval(alpha, :alpha)
+        assert_closed_unit_interval(beta, :beta)
         assert_nonempty_nonneg_finite_val(w, :w)
         return new{typeof(settings), typeof(alpha), typeof(beta), typeof(w)}(settings,
                                                                              alpha, beta, w)

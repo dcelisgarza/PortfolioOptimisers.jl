@@ -47,8 +47,8 @@ state and the same pass as the published one.
         for cut in ((1:T,), (1:80, 81:T))
             st = foldl((e, r) -> partial_fit!(e, X[r, :]; estimation_mask = E[r, :],
                                               active_mask = ma(r)), cut; init = ve)
-            @test isequal(PO.warmup_variance(st), pre[T, :])
-            @test isequal(var(st), val[T, :])
+            @test isequal(PO.warmup_variance(st), pre[T:T, :])
+            @test isequal(var(st), val[T:T, :])
         end
     end
     # A plain recursion does not read `min_obs`, so a fit with `min_obs = 1` gives the same

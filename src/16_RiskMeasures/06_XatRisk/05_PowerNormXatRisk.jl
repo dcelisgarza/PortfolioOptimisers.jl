@@ -18,7 +18,7 @@ Compute the Power Norm Value-at-Risk of the returns `x`, from the root of its op
 # Arguments
 
   - `x`: Vector of portfolio returns.
-  - `alpha`: Significance level, ``\\alpha \\in (0, 1]``.
+  - `alpha`: Significance level, ``\\alpha \\in [0, 1]``.
   - `p`: Order of the power norm, ``p > 1``.
   - `w`: Observation weights, or `nothing` for equal weights.
 
@@ -101,7 +101,7 @@ Where:
 # Arguments
 
   - `x`: Vector of portfolio returns.
-  - `alpha`: Significance level, ``\\alpha \\in (0, 1]``.
+  - `alpha`: Significance level, ``\\alpha \\in [0, 1]``.
   - `p`: Order of the power norm, ``p > 1``.
   - `w`: Observation weights, or `nothing` for equal weights.
 
@@ -465,6 +465,8 @@ Where:
 
 Section 3 of [pnvar](@cite) states that ``p = 1`` gives the Conditional Value-at-Risk, and its Equation 5 states the order in ``p``. The objective is continuous in ``p``, so the measure tends to the Conditional Value-at-Risk as ``p`` tends to one. No order holds between the PNVaR and [`EntropicValueatRisk`](@ref). Either of the two can be the larger on a sample.
 
+At ``\\alpha = 0`` the PNVaR is the largest loss among the observations of positive weight, and at ``\\alpha = 1`` it is the expected loss. The measure does not read ``p`` at either end.
+
 Let ``\\ell = \\max_i L_i`` be the largest loss, and let ``\\pi_\\ell`` be the probability of the observations at ``\\ell``. For ``m`` equally weighted observations at ``\\ell``, ``\\pi_\\ell = m / T``. With observation weights, ``\\pi_\\ell`` is the share of ``\\sum_{t=1}^{T} q_t`` that those observations carry. The objective is convex in ``\\eta``, and its slope just below ``\\eta = \\ell`` is ``1 - \\pi_\\ell^{1/p} / \\alpha``. So the minimum is at ``\\eta = \\ell`` exactly when that slope is not positive:
 
 ```math
@@ -492,7 +494,7 @@ Keywords correspond to the struct's fields.
 
 ## Validation
 
-  - If `alpha` is a number: `0 < alpha <= 1`. At `alpha = 1` the measure is the mean loss.
+  - $(val_dict[:alpha_tail0])
   - `p > 1`.
   - $(val_dict[:oow_rm])
 
@@ -570,7 +572,7 @@ PowerNormValueatRisk
     @pprop @wprop w
     function PowerNormValueatRisk(settings::RiskMeasureSettings, alpha::Num_SigCal,
                                   p::Number, w::Option{<:StatsBase.AbstractWeights})
-        assert_half_open_unit_interval(alpha, :alpha)
+        assert_closed_unit_interval(alpha, :alpha)
         @argcheck(p > one(p), DomainError(p, "p must be > 1"))
         assert_nonempty_nonneg_finite_val(w, :w)
         return new{typeof(settings), typeof(alpha), typeof(p), typeof(w)}(settings, alpha,
@@ -633,7 +635,7 @@ Keywords correspond to the struct's fields.
 
 ## Validation
 
-  - If `alpha` is a number: `0 < alpha <= 1`. If `beta` is a number: `0 < beta <= 1`. At `alpha = beta = 1` the range is zero.
+  - $(val_dict[:alpha_beta_tail0])
   - `pa > 1`, `pb > 1`.
   - $(val_dict[:oow_rm])
 
@@ -719,8 +721,8 @@ PowerNormValueatRiskRange
     function PowerNormValueatRiskRange(settings::RiskMeasureSettings, alpha::Num_SigCal,
                                        beta::Num_SigCal, pa::Number, pb::Number,
                                        w::Option{<:ObsWeights})
-        assert_half_open_unit_interval(alpha, :alpha)
-        assert_half_open_unit_interval(beta, :beta)
+        assert_closed_unit_interval(alpha, :alpha)
+        assert_closed_unit_interval(beta, :beta)
         @argcheck(pa > one(pa), DomainError(pa, "pa must be > 1"))
         @argcheck(pb > one(pb), DomainError(pb, "pb must be > 1"))
         assert_nonempty_nonneg_finite_val(w, :w)
@@ -821,7 +823,7 @@ Keywords correspond to the struct's fields.
 
 ## Validation
 
-  - If `alpha` is a number: `0 < alpha <= 1`. At `alpha = 1` the measure is the mean loss.
+  - $(val_dict[:alpha_tail0])
   - `p > 1`.
   - $(val_dict[:oow_rm])
 
@@ -900,7 +902,7 @@ PowerNormDrawdownatRisk
     @pprop @wprop w
     function PowerNormDrawdownatRisk(settings::RiskMeasureSettings, alpha::Num_SigCal,
                                      p::Number, w::Option{<:ObsWeights})
-        assert_half_open_unit_interval(alpha, :alpha)
+        assert_closed_unit_interval(alpha, :alpha)
         @argcheck(p > one(p), DomainError(p, "p must be > 1"))
         assert_nonempty_nonneg_finite_val(w, :w)
         return new{typeof(settings), typeof(alpha), typeof(p), typeof(w)}(settings, alpha,
@@ -977,7 +979,7 @@ Keywords correspond to the struct's fields.
 
 ## Validation
 
-  - If `alpha` is a number: `0 < alpha <= 1`. At `alpha = 1` the measure is the mean loss.
+  - $(val_dict[:alpha_tail0])
   - `p > 1`.
   - $(val_dict[:oow_rm])
 
@@ -1052,7 +1054,7 @@ RelativePowerNormDrawdownatRisk
     function RelativePowerNormDrawdownatRisk(settings::HierarchicalRiskMeasureSettings,
                                              alpha::Num_SigCal, p::Number,
                                              w::Option{<:ObsWeights})
-        assert_half_open_unit_interval(alpha, :alpha)
+        assert_closed_unit_interval(alpha, :alpha)
         @argcheck(p > one(p), DomainError(p, "p must be > 1"))
         assert_nonempty_nonneg_finite_val(w, :w)
         return new{typeof(settings), typeof(alpha), typeof(p), typeof(w)}(settings, alpha,

@@ -8,7 +8,7 @@ jet = "0.13.7"
 filter = "AnyFrameModule"
 attribution = "deepest_repository_frame"
 load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
-commit = "1182c8951f"
+commit = "f9a10998fe"
 
 [run.main]
 load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
@@ -284,6 +284,8 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/08_Phylogeny/15_BlockDiagonalCovariance/02_KnownGroups.jl" = { raw = 0, reviewed = 0 }
 "src/08_Phylogeny/15_BlockDiagonalCovariance/03_BlockCorrelation.jl" = { raw = 0, reviewed = 0 }
 "src/08_Phylogeny/15_BlockDiagonalCovariance/04_BlockDiagonalCovariance.jl" = { raw = 0, reviewed = 0 }
+"src/08_Phylogeny/15_BlockDiagonalCovariance/05_CommonCorrelation.jl" = { raw = 0, reviewed = 0 }
+"src/08_Phylogeny/15_BlockDiagonalCovariance/06_BlockAverageCorrelation.jl" = { raw = 0, reviewed = 0 }
 "src/09_ConstraintGeneration/01_Base_ConstraintGeneration.jl" = { raw = 0, reviewed = 0 }
 "src/09_ConstraintGeneration/02_LinearConstraintGeneration_a.jl" = { raw = 0, reviewed = 0 }
 "src/09_ConstraintGeneration/02_LinearConstraintGeneration_b.jl" = { raw = 1, reviewed = 1 }
@@ -807,6 +809,8 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/08_Phylogeny/15_BlockDiagonalCovariance/02_KnownGroups.jl" = { raw = 0, reviewed = 0 }
 "src/08_Phylogeny/15_BlockDiagonalCovariance/03_BlockCorrelation.jl" = { raw = 0, reviewed = 0 }
 "src/08_Phylogeny/15_BlockDiagonalCovariance/04_BlockDiagonalCovariance.jl" = { raw = 0, reviewed = 0 }
+"src/08_Phylogeny/15_BlockDiagonalCovariance/05_CommonCorrelation.jl" = { raw = 0, reviewed = 0 }
+"src/08_Phylogeny/15_BlockDiagonalCovariance/06_BlockAverageCorrelation.jl" = { raw = 0, reviewed = 0 }
 "src/09_ConstraintGeneration/01_Base_ConstraintGeneration.jl" = { raw = 0, reviewed = 0 }
 "src/09_ConstraintGeneration/02_LinearConstraintGeneration_a.jl" = { raw = 0, reviewed = 0 }
 "src/09_ConstraintGeneration/02_LinearConstraintGeneration_b.jl" = { raw = 0, reviewed = 0 }
@@ -1330,6 +1334,8 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/08_Phylogeny/15_BlockDiagonalCovariance/02_KnownGroups.jl" = { raw = 0, reviewed = 0 }
 "src/08_Phylogeny/15_BlockDiagonalCovariance/03_BlockCorrelation.jl" = { raw = 0, reviewed = 0 }
 "src/08_Phylogeny/15_BlockDiagonalCovariance/04_BlockDiagonalCovariance.jl" = { raw = 0, reviewed = 0 }
+"src/08_Phylogeny/15_BlockDiagonalCovariance/05_CommonCorrelation.jl" = { raw = 0, reviewed = 0 }
+"src/08_Phylogeny/15_BlockDiagonalCovariance/06_BlockAverageCorrelation.jl" = { raw = 0, reviewed = 0 }
 "src/09_ConstraintGeneration/01_Base_ConstraintGeneration.jl" = { raw = 0, reviewed = 0 }
 "src/09_ConstraintGeneration/02_LinearConstraintGeneration_a.jl" = { raw = 0, reviewed = 0 }
 "src/09_ConstraintGeneration/02_LinearConstraintGeneration_b.jl" = { raw = 0, reviewed = 0 }
@@ -1853,6 +1859,8 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/08_Phylogeny/15_BlockDiagonalCovariance/02_KnownGroups.jl" = { raw = 0, reviewed = 0 }
 "src/08_Phylogeny/15_BlockDiagonalCovariance/03_BlockCorrelation.jl" = { raw = 0, reviewed = 0 }
 "src/08_Phylogeny/15_BlockDiagonalCovariance/04_BlockDiagonalCovariance.jl" = { raw = 0, reviewed = 0 }
+"src/08_Phylogeny/15_BlockDiagonalCovariance/05_CommonCorrelation.jl" = { raw = 0, reviewed = 0 }
+"src/08_Phylogeny/15_BlockDiagonalCovariance/06_BlockAverageCorrelation.jl" = { raw = 0, reviewed = 0 }
 "src/09_ConstraintGeneration/01_Base_ConstraintGeneration.jl" = { raw = 0, reviewed = 0 }
 "src/09_ConstraintGeneration/02_LinearConstraintGeneration_a.jl" = { raw = 0, reviewed = 0 }
 "src/09_ConstraintGeneration/02_LinearConstraintGeneration_b.jl" = { raw = 0, reviewed = 0 }

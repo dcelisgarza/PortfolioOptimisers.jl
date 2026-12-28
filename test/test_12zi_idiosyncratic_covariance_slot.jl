@@ -46,7 +46,10 @@ function ics_residuals(pe, pr, rd)
     r = (size(rd.X, 1) - size(pr.rr.vs, 1) + 1):size(rd.X, 1)
     amr, emr = rd.pnl.amsk[r, :], rd.pnl.emsk[r, :]
     eps = ICS.leverage_one_residuals(pe.l1mask, pr.rr.csr.h1, pr.rr.csr.eps)
-    _, V = ICS.warmup_variance_series(pe.ve, pr.rr.csr.eps; dims = 1, estimation_mask = emr,
+    # The variance reads the residual of a Leverage-One Pair under its own rule (#3165).
+    gap = isa(pe.variance_l1mask, MaskedLeverageOne)
+    Ev = gap ? ifelse.(pr.rr.csr.h1, NaN, pr.rr.csr.eps) : pr.rr.csr.eps
+    _, V = ICS.warmup_variance_series(pe.ve, Ev; dims = 1, estimation_mask = emr,
                                       active_mask = amr)
     return ICS.cross_sectional_standardised_residuals(eps, V, amr, nothing), amr, r
 end
@@ -266,6 +269,63 @@ end
             @test_throws r"`ce` \(BlockDiagonalCovariance\) does not fold" ics_prior(ce;
                                                                                      carry = FoldOnly())
         end
+    end
+
+    @testset "The correlation divides by the variance under its own Leverage-One rule: $(nameof(typeof(ce)))" for ce in
+                                                                                                                  (ThresholdedCovariance(;
+                                                                                                                                         ce = ew,
+                                                                                                                                         t = 0.05),
+                                                                                                                   shares)
+        # Asset 1 is alone in its industry up to row 70, where asset 3 joins it. Its residual
+        # is zero up to there. `variance_l1mask` states whether the variance reads the zeros.
+        rng = StableRNG(3165)
+        T, N = 120, 12
+        lvl = repeat(permutedims([a == 1 ? "A" : (a in (2, 4) ? "B" : "C") for a in 1:N]),
+                     T)
+        lvl[71:T, 3] .= "A"
+        c = 0.01 .* randn(rng, T, N)
+        X = 0.01 .* randn(rng, T, N) .+ [c[t, cld(i, 2)] for t in 1:T, i in 1:N]
+        pnl = asset_panel([NumericPanelInput(; name = "market_cap",
+                                             vals = repeat(exp.(randn(rng, 1, N)), T)),
+                           CategoricalPanelInput(; name = "industry", vals = lvl),
+                           CategoricalPanelInput(; name = "issuer",
+                                                 vals = repeat(permutedims(["i$(cld(i, 2))"
+                                                                            for i in 1:N]),
+                                                               T))])
+        rl = ReturnsResult(; nx = ["a$i" for i in 1:N], X = X, pnl = pnl)
+        blocks = map((UnmaskedLeverageOne(), MaskedLeverageOne())) do rule
+            pe = CrossSectionalFactorPrior(; lambda = 1, minra = 3, ce = ce,
+                                           ve = ExpWeightedVariance(;
+                                                                    centring = PreCentred(),
+                                                                    min_obs = 10),
+                                           variance_l1mask = rule,
+                                           families = ["industry" => nothing],
+                                           factors = ["market" => ConstantExposure(),
+                                                      "industry" => OneHotExposure(;
+                                                                                   field = "industry",
+                                                                                   family = "industry")])
+            pr = prior(pe, rl)
+            @test all(pr.rr.csr.h1[1:69, 1]) && !any(pr.rr.csr.h1[71:end, 1])
+            S, amr, r = ics_residuals(pe, pr, rl)
+            grp = ICS.cross_sectional_known_groups(ce, pnl, r)
+            D = ICS.cross_sectional_idiosyncratic_covariance(ce, pe.scomp, pe.mincore, S,
+                                                             pr.rr.vs[end, :], amr, grp)
+            @test ics_close(pr.rr.esigma, D)
+            @test all(isfinite, D) && count(!iszero, D) > N
+            # Each step gives the batch fit, on both sides of the row at which asset 3 joins.
+            st = partial_fit!(pe, ics_rows(rl, 1:60))
+            for q in (61:69, 70:70, 71:71, 72:72, 73:T)
+                st = partial_fit!(st, ics_rows(rl, q))
+                a, b = prior(st), prior(pe, ics_rows(rl, 1:last(q)))
+                @test ics_close(a.rr.vs, b.rr.vs)
+                @test ics_close(a.rr.esigma, b.rr.esigma; rtol = 1e-9)
+                @test ics_close(a.sigma, b.sigma; rtol = 1e-9)
+            end
+            return cov2cor(D)
+        end
+        # The zeros make the first returns of asset 1 after row 70 too large, so the rule moves
+        # its correlations.
+        @test !isapprox(blocks[1][1, :], blocks[2][1, :]; rtol = 1e-3)
     end
 
     @testset "The constructor refuses an estimator that the prior cannot fit" begin

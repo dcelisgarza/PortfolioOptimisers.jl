@@ -145,8 +145,8 @@ CombinatorialCrossValidation
         @argcheck(n_test_folds < n_folds,
                   DomainError(n_test_folds,
                               "n_test_folds ($n_test_folds) must be less than n_folds ($n_folds), so that every split keeps a training fold"))
-        @argcheck(binomial(n_folds, n_test_folds) <= max_comb,
-                  ArgumentError("The number of splits for `n_folds = $n_folds` and `n_test_folds = $n_test_folds` is `$(binomial(n_folds, n_test_folds))`, which is greater than the maximum allowed `$max_comb`. The number of combinations should typically be between 10^1 to 10^4 for statistical power. Such a large number of combinations may lead to long computation times and memory issues. Consider reducing `n_folds` or shifting `n_test_folds` further away from being equal to `div(n_folds, 2) = $(div(n_folds, 2))`."))
+        @argcheck(n_splits(n_folds, n_test_folds) <= max_comb,
+                  ArgumentError("The number of splits for `n_folds = $n_folds` and `n_test_folds = $n_test_folds` is `$(n_splits(n_folds, n_test_folds))`, which is greater than the maximum allowed `$max_comb`. The number of combinations should typically be between 10^1 to 10^4 for statistical power. Such a large number of combinations may lead to long computation times and memory issues. Consider reducing `n_folds` or shifting `n_test_folds` further away from being equal to `div(n_folds, 2) = $(div(n_folds, 2))`."))
 
         return new{typeof(n_folds), typeof(n_test_folds), typeof(purged_size),
                    typeof(embargo_size), typeof(wd), typeof(fa), typeof(store_weight_path),
@@ -246,18 +246,25 @@ Matches either a [`CombinatorialCrossValidation`](@ref) estimator or a [`Combina
 """
 const CombCVER = Union{CombinatorialCrossValidation, CombinatorialCrossValidationResult}
 function n_splits(n_folds::Integer, n_test_folds::Integer)
-    return binomial(n_folds, n_test_folds)
+    # Two narrow counts can have a count of splits that their own type cannot hold, so they
+    # take a type that is at least as wide as `Int`.
+    n, k, _ = promote(n_folds, n_test_folds, 0)
+    return binomial(n, k)
 end
 function n_splits(ccv::CombinatorialCrossValidation, ::Option{<:Prices_RR} = nothing)
     return n_splits(ccv.n_folds, ccv.n_test_folds)
 end
 function calibrates_out_of_fold(ccv::CombinatorialCrossValidation, rd::ReturnsResult)::Bool
-    (; n_folds, n_test_folds, purged_size, embargo_size) = ccv
-    s = div(cv_nobs(rd), n_folds)
+    T = cv_nobs(rd)
+    n_folds, n_test_folds, purged_size, embargo_size = size_in_rows.((ccv.n_folds,
+                                                                      ccv.n_test_folds,
+                                                                      ccv.purged_size,
+                                                                      ccv.embargo_size), T)
+    s = div(T, n_folds)
     # A training fold between two test folds loses the purge on both sides. With more test folds
     # than training folds, a split can have no other training fold.
     sides = n_test_folds > n_folds - n_test_folds ? 2 : 1
-    return s >= 2 && s > sides * purged_size + embargo_size
+    return s >= 2 && sides * purged_size < s - embargo_size
 end
 """
     n_test_paths(n_folds, n_test_folds)
@@ -482,13 +489,14 @@ combinatorial cross-validation with optional purging and embargoing.
 """
 function Base.split(ccv::CombinatorialCrossValidation, rd::Prices_RR)
     T = cv_nobs(rd)
-    (; n_folds, purged_size, embargo_size) = ccv
+    n_folds, purged_size, embargo_size = size_in_rows.((ccv.n_folds, ccv.purged_size,
+                                                        ccv.embargo_size), T)
     min_fold_size = div(T, n_folds)
-    @argcheck(purged_size + embargo_size < min_fold_size,
-              DomainError(purged_size + embargo_size,
-                          "purged_size + embargo_size ($(purged_size + embargo_size)) must be less than the minimum fold size ($min_fold_size)"))
+    @argcheck(purged_size < min_fold_size - embargo_size,
+              DomainError((ccv.purged_size, ccv.embargo_size),
+                          "purged_size + embargo_size ($(ccv.purged_size) + $(ccv.embargo_size)) must be less than the minimum fold size ($min_fold_size)"))
+    num_splits = convert(typeof(T), n_splits(ccv))
     fold_idx_num = min.(div.(0:(T - 1), min_fold_size), n_folds - 1) .+ 1
-    num_splits = n_splits(ccv)
     test_set_idx = test_set_index(ccv)
     rcp = recombined_paths(ccv)
     train_test_idx = zeros(typeof(T), T, num_splits)
@@ -581,6 +589,8 @@ Where:
 function optimal_number_folds(T::Integer, target_train_size::Integer,
                               target_n_test_paths::Integer; train_size_w::Number = 1,
                               n_test_paths_w::Number = 1, maxval::Number = 1e5)
+    # A difference from a count of an unsigned type wraps.
+    target_paths = Int(target_n_test_paths)
     function _cost(x::Integer, y::Integer)
         # `binomial` raises rather than saturating, and a configuration whose split count
         # cannot be represented is unusable anyway, so it costs infinity instead of
@@ -597,7 +607,7 @@ function optimal_number_folds(T::Integer, target_train_size::Integer,
         if isnothing(ntp)
             return Inf
         end
-        return n_test_paths_w * abs(ntp - target_n_test_paths) / target_n_test_paths +
+        return n_test_paths_w * abs(ntp - target_paths) / target_paths +
                train_size_w * abs(average_train_size(T, x, y) - target_train_size) /
                target_train_size
     end
@@ -605,7 +615,7 @@ function optimal_number_folds(T::Integer, target_train_size::Integer,
                                     typeof(maxval)))
     n_folds_opt = 0
     n_test_folds_opt = 0
-    for n_folds in 3:(T + 1)
+    for n_folds in 3:(Int(T) + 1)
         i = nothing
         for n_test_folds in 2:n_folds
             if !(isnothing(i) || n_folds - n_test_folds <= i)
