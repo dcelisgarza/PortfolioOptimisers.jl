@@ -152,3 +152,12 @@ of the search states this as the form of the `refit` of sklearn.
   pick the method of the selection, so a search of one value takes the path of today.
 - **No reader in the library changes.** `Resume` refuses a search Result, and no plot recipe reads
   one.
+
+## Amendment (2026-12-28, #3173)
+
+**A candidate enters a ranking when its scores hold no `NaN` and its value is not `NaN`.** The rows of the decision speak of a
+finite count, of a candidate that is finite in every matrix and of a matrix with no finite column.
+The amendment of ADR 0120 of this date makes an infinite score a true value. So under
+`PerCandidate` a candidate enters when it has no `NaN` in any matrix. A matrix gives an empty entry
+when each of its columns holds a `NaN`, or when each value of its candidates is `NaN`. Under a scorer
+that gives an index it is empty when each candidate holds a `NaN`, or both `Inf` and `-Inf`.

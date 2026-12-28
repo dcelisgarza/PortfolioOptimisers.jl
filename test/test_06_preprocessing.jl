@@ -639,6 +639,52 @@ include(joinpath(@__DIR__, "asset_panel_fixture.jl"))
         Xd = TimeArray(tsd, values(X), colnames(X))
         @test_throws "Got 2 repeated timestamp(s), and the first is $(ts[1])" PricesResult(;
                                                                                            X = Xd)
+        #=
+        Issue #3174: the other series take the same rule. The join, the alignment and the
+        window find a row by its timestamp, so they kept the first of two rows and dropped
+        the other, a valid quote after an incomplete one among them.
+        =#
+        t = DateTime(2025, 1, 1, 9, 30) .+ Minute.([0, 1, 1, 2])
+        Xq = TimeArray(t[[1, 2, 4]], [100.0 50.0; 80.0 50.0; 100.0 50.0], [:A, :B])
+        quotes(nm) = TimeArray(t, reshape([10.0, NaN, 8.0, 10.0], :, 1), [nm])
+        ivq = TimeArray(t, [0.1 0.1; NaN 0.2; 0.3 0.3; 0.4 0.4], [:A, :B])
+        series = [(:F, "factor prices (F)", quotes(:mkt)),
+                  (:B, "benchmark prices (B)", quotes(:bmk)),
+                  (:E, "Exogenous Series (E)", quotes(:fx)),
+                  (:iv, "implied volatilities (iv)", ivq)]
+        function refusal(f)
+            err = try
+                f()
+                nothing
+            catch e
+                e
+            end
+            return isa(err, ArgumentError) ? err.msg : ""
+        end
+        for (key, name, A) in series
+            kw = (; key => A)
+            msgs = [refusal(() -> PricesResult(; X = Xq, kw...))]
+            for join_method in (:left, :inner, :outer), collapse_args in ((), (hour, last))
+                est = PriceIngestion(; join_method = join_method,
+                                     collapse_args = collapse_args)
+                push!(msgs, refusal(() -> price_ingestion(est, Xq; kw...)))
+            end
+            for msg in msgs
+                @test occursin(name, msg)
+                @test occursin("Got 1 repeated timestamp(s), and the first is $(t[2])", msg)
+            end
+            # One row for each timestamp passes, and the kept quote is the one of the caller.
+            kw = (; key => A[[1, 3, 4]])
+            pr = price_ingestion(PriceIngestion(), Xq; kw...)
+            @test values(getproperty(pr, key))[:, 1] ==
+                  (key === :iv ? [0.1, 0.3, 0.4] : [10.0, 8.0, 10.0])
+        end
+        # The asset prices themselves, before a collapse that would merge the two rows.
+        est = PriceIngestion(; collapse_args = (hour, last))
+        msg = refusal(() -> price_ingestion(est, quotes(:A)))
+        @test occursin("asset prices (X)", msg) && occursin(string(t[2]), msg)
+        @test isnothing(PortfolioOptimisers.assert_unique_timestamps(Xq, nothing, nothing,
+                                                                     nothing, nothing))
     end
 
     @testset "the preprocessing interface refuses a half-implemented estimator" begin

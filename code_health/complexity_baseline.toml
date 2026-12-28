@@ -393,7 +393,7 @@ commit = "cb4b30fe69"
 "src/17_Optimisation/02_CrossValidation/05_MultipleRandomised.jl" = { cyc = 6, cog = 14, arg = 14, macros = [] }
 "src/17_Optimisation/02_CrossValidation/06_Validation.jl" = { cyc = 2, cog = 1, arg = 5, macros = [] }
 "src/17_Optimisation/02_CrossValidation/07_Scoring.jl" = { cyc = 2, cog = 2, arg = 5, macros = [] }
-"src/17_Optimisation/02_CrossValidation/08_SearchScorers.jl" = { cyc = 3, cog = 4, arg = 5, macros = [] }
+"src/17_Optimisation/02_CrossValidation/08_SearchScorers.jl" = { cyc = 4, cog = 4, arg = 5, macros = [] }
 "src/17_Optimisation/02_CrossValidation/09_Base_SearchCrossValidation.jl" = { cyc = 9, cog = 14, arg = 14, macros = [] }
 "src/17_Optimisation/02_CrossValidation/10_GridSearchCrossValidation.jl" = { cyc = 3, cog = 3, arg = 3, macros = [] }
 "src/17_Optimisation/02_CrossValidation/11_RandomisedSearchCrossValidation.jl" = { cyc = 6, cog = 9, arg = 3, macros = [] }

@@ -258,7 +258,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Averages the weights of one base optimiser over random subsets of the assets.
 
-The estimator draws `n_subsets` distinct subsets of `subset_size` assets, solves `opt` on each subset, and averages the subset weights. The average then goes through the weight finaliser `wf` under the bounds `wb`. Algorithm 1 of [shen2017](@cite) states the method. It solves the mean-variance problem on each subset, and this type takes any base optimiser. It samples the assets of each subset without replacement, and it does not require the subsets to differ. This type draws distinct subsets. When the number of possible subsets is larger than `max_comb`, the draw is approximate, and two subsets can be equal.
+The estimator draws `n_subsets` distinct subsets of `subset_size` assets, solves `opt` on each subset, and averages the subset weights. The average then goes through the weight finaliser `wf` under the bounds `wb`. Algorithm 1 of [shen2017](@cite) states the method. It solves the mean-variance problem on each subset, and this type takes any base optimiser. It samples the assets of each subset without replacement, and it does not require the subsets to differ. This type draws distinct subsets. `max_comb` chooses between two methods of the draw, and both give distinct subsets.
 
 # Mathematical definition
 
@@ -481,7 +481,7 @@ $(val_dict[:count_fraction_grid])
         min_solved = count_or_fraction(min_solved)
         subset_size = count_or_fraction(subset_size)
         if isa(n_subsets, Integer)
-            assert_nonempty_nonneg_finite_val(n_subsets - 2, "n_subsets - 2")
+            assert_least_count(n_subsets, 2, "n_subsets")
         end
         assert_nonempty_gt0_finite_val(max_comb, :max_comb)
         assert_time_dependent_substitution(SubsetResampling,
@@ -829,7 +829,7 @@ Run the subset resampling optimisation, and return the averaged portfolio.
  3. Resolve the fees on the full asset universe with [`fees_constraints`](@ref), and put them on the investable universe with [`investable_fees_view`](@ref), giving `fees`.
  4. Reduce `pr`, `sr` and `rd` to the investable universe with [`investable_reduction`](@ref), giving `rdr`. `N` is the number of investable assets.
  5. Resolve `subset_size` and `n_subsets` on `pr` with [`get_subset_size`](@ref) and [`get_n_subsets`](@ref).
- 6. Draw the subsets with [`sample_unique_assets`](@ref), giving `asset_idx`. When `binomial(N, subset_size)` is at most `max_comb`, the subsets are distinct. Otherwise the function draws each subset alone, and two subsets can be equal.
+ 6. Draw the subsets with [`sample_unique_assets`](@ref), giving `asset_idx`. The subsets are distinct.
  7. For each column of `asset_idx`, view `sr.opt` and `rdr` on the subset with [`port_opt_view`](@ref) and optimise the view, giving `ress`. The loop runs on the executor `sr.ex`.
  8. Build the weight bounds `wb` over the ``N`` assets with [`weight_bounds_constraints`](@ref).
  9. Average and finalise the subset weights with [`subset_resampling_finaliser`](@ref), giving `retcode`, `w` and the levels `wl`. The first subset result that holds an efficient frontier selects its frontier method. Name the subsets that the average drops in one warning.

@@ -49,7 +49,7 @@ Where:
 
 # Algorithm
 
- 1. Filter the date range. Check the type of each bound. A bound that is `nothing` becomes the first or the last timestamp of `X`. `idx1` is the first observation of `X` at or after `date0`, through `searchsortedfirst`. `idx2` is the last observation at or before `date1`, through `searchsortedlast`. Throw when `idx1 > idx2`, because the window then holds no observation.
+ 1. Filter the date range. Check that the timestamps of `X` are unique through [`assert_unique_timestamps`](@ref). Check the type of each bound. A bound that is `nothing` becomes the first or the last timestamp of `X`. `idx1` is the first observation of `X` at or after `date0`, through `searchsortedfirst`. `idx2` is the last observation at or before `date1`, through `searchsortedlast`. Throw when `idx1 > idx2`, because the window then holds no observation.
  2. Make `ret`, the period return of each asset, from the values at `idx1` and `idx2`.
  3. Take the dot product of `ret` and `wb`. This is `ret_b`, the benchmark return of the whole universe.
  4. Read the class of each asset from column `col` of `asset_classes`. Build `sets_mat`, the membership matrix. Its entry is `true` when the asset belongs to the class.
@@ -70,6 +70,7 @@ Where:
 
 # Validation
 
+  - The timestamps of `X` are unique. Raises an `ArgumentError` that names the first repeated timestamp. See [`assert_unique_timestamps`](@ref).
   - `date0` and `date1` compare with the timestamps of `X`. Raises an `ArgumentError`. See [`assert_timestamp_type`](@ref).
   - The window holds at least one observation of `X`. Raises an `ArgumentError` that names both bounds.
 
@@ -79,6 +80,7 @@ Where:
 
 # Related
 
+  - [`assert_unique_timestamps`](@ref)
   - [`VecNum`](@ref)
   - [`performance_summary`](@ref): It summarises one realised return series. This function splits one period across the classes.
   - [`calc_net_returns`](@ref): It gives the net return series of a portfolio, and it charges fees. This function charges no fees.
@@ -92,11 +94,12 @@ function brinson_attribution(X::TimeSeries.TimeArray, w::VecNum, wb::VecNum,
                              asset_classes::DataFrames.DataFrame, col,
                              date0::Option{<:Dates.AbstractTime} = nothing,
                              date1::Option{<:Dates.AbstractTime} = nothing)
+    assert_unique_timestamps(X, "asset prices (X)")
     ts = TimeSeries.timestamp(X)
     assert_timestamp_type(eltype(ts), typeof(date0), :date0)
     assert_timestamp_type(eltype(ts), typeof(date1), :date1)
-    #! The timestamps of a TimeArray are sorted and unique, so each bound is a binary
-    #! search. A missing bound is the first or the last timestamp, whose search gives the
+    #! The timestamps of a TimeArray are sorted, and the check above refuses a repeated one,
+    #! so each bound is a binary search for one row. A missing bound is the first or the last timestamp, whose search gives the
     #! first or the last position.
     idx1 = searchsortedfirst(ts, something(date0, first(ts)))
     idx2 = searchsortedlast(ts, something(date1, last(ts)))

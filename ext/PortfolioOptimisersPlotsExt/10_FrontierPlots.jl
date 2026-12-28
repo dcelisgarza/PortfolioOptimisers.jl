@@ -73,9 +73,9 @@ function PortfolioOptimisers.plot_efficient_frontier(res_vec::AbstractVector{<:O
                                    max_score = max_score, kwargs...)
 end
 # Mark the best portfolio by `score` with a star, among the portfolios that the figure draws and
-# that have a finite score: `argmin` and `argmax` return the position of a `NaN`, and a number
-# that is not finite is not a best, as `sort_by_measure` states. With no such portfolio there is
-# no best one, and the figure takes no star.
+# that have a finite score: `argmin` and `argmax` return the position of a `NaN`, and an infinite
+# number has no point on an axis and no place on the scale of the colours. With no such portfolio
+# the figure takes no star.
 function frontier_star!(plt, best::F, score::VecNum, x::VecNum, y::VecNum;
                         kwargs...) where {F}
     fin = findall(i -> isfinite(score[i]) && isfinite(x[i]) && isfinite(y[i]),
