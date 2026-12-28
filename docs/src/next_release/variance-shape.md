@@ -10,8 +10,9 @@ Before, these calls returned a vector of length `N`:
 
 - `var(ve, X; dims)` and `std(ve, X; dims)`, with and without a `pnl` argument, when `ve` is an [`ExpWeightedVariance`](@ref), a [`RegimeAdjustedExpWeightedVariance`](@ref), or a [`WindowedVariance`](@ref) around one of them
 - `var(ve)`, `std(ve)`, `var(ve, state)` and `std(ve, state)` of a folded [`SimpleVariance`](@ref), `ExpWeightedVariance` or `RegimeAdjustedExpWeightedVariance`, and `var(ve)` and `std(ve)` of a folded `WindowedVariance` with a [`SeedWindow`](@ref)
-- `var(ce)` and `std(ce)` of a folded covariance estimator, such as [`Covariance`](@ref), and of one in an [`Online`](@ref) wrapper
-- `warmup_variance(ve)` of a folded `ExpWeightedVariance`, `RegimeAdjustedExpWeightedVariance` or `SimpleVariance`
+- `var(ve)` and `std(ve)` of a `WindowedVariance` with a [`RollingWindow`](@ref) in an [`Online`](@ref) wrapper, around an `ExpWeightedVariance` or a `RegimeAdjustedExpWeightedVariance`
+- `var(ce)` and `std(ce)` of a folded covariance estimator, such as [`Covariance`](@ref), and of one in an `Online` wrapper
+- `warmup_variance(ve)` of each estimator whose `var(ve)` changes, which includes a folded covariance estimator and a folded `WindowedVariance` with a `SeedWindow`
 
 **These calls change.** Code that reads the variance as a vector takes `vec` of it:
 
@@ -26,4 +27,4 @@ Before, `var(ve, X)` alone gave the vector.
 
 **A call that threw now works.** An [`ImpliedVolatilityRegression`](@ref) takes an `ExpWeightedVariance` or a `RegimeAdjustedExpWeightedVariance` in `ve`, when its `min_obs` is not more than the window `ws`. Before, `cov(ImpliedVolatility(; ppy, alg = ImpliedVolatilityRegression(; ve)), X; iv)` raised a `DimensionMismatch`.
 
-No number moves. The priors, the covariance estimators, the regressions and the variance series read the variance of each asset as before. A variance estimator of your own that returns a vector still works in them. [`VarianceExpectedReturns`](@ref) and [`StandardDeviationExpectedReturns`](@ref) return the shape that their `ce` gives, so with such an estimator their mean is a vector.
+No number moves. The priors, the covariance estimators, the regressions and the variance series read the variance of each asset as before. A variance estimator of your own that returns a vector still works in them.

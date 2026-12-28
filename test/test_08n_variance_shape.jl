@@ -106,6 +106,15 @@ end
         @test size(VSH.warmup_variance(folded)) == row
         @test isapprox(VSH.warmup_variance(folded), var(folded); rtol = 1e-12)
     end
+    # A rolling window in an `Online` reads its buffer through the batch verb.
+    for ve in
+        (WindowedVariance(; ve = ew, window = 5), WindowedVariance(; ve = ra, window = 5))
+        buffered = partial_fit!(VSH.update_online_estimator(Online(ve)), X)
+        for f in (var, std)
+            @test size(f(buffered)) == row
+            @test isapprox(f(buffered), f(ve, X); rtol = 1e-10)
+        end
+    end
     # The shape costs no inference and no element type.
     for f in (var, std)
         @test (@inferred f(ew, X)) isa Matrix{Float64}
@@ -143,6 +152,7 @@ end
         @test size(var(folded)) == size(std(folded)) == (1, 4)
         @test isapprox(vec(var(folded)), diag(cov(folded)); rtol = 1e-10)
         @test std(folded) == sqrt.(var(folded))
+        @test VSH.warmup_variance(folded) == var(folded)
     end
 end
 
@@ -168,6 +178,20 @@ end
             @test mean(StandardDeviationExpectedReturns(; ce = ve), X) == std(ve, X)
             @test mean(VarianceExpectedReturns(; ce = ve), permutedims(X); dims = 2) ==
                   var(ve, permutedims(X); dims = 2)
+        end
+        # The estimator of a user gives a vector, and its mean is still a row or a column.
+        user = VectorVariance(SimpleVariance())
+        for X in (tall, square),
+            (E, f) in
+            ((VarianceExpectedReturns, var), (StandardDeviationExpectedReturns, std))
+
+            Xt = permutedims(X)
+            @test f(user, X) isa Vector
+            m, mt = mean(E(; ce = user), X), mean(E(; ce = user), Xt; dims = 2)
+            @test size(m) == (1, size(X, 2))
+            @test size(mt) == (size(X, 2), 1)
+            @test isapprox(m, f(X; dims = 1); rtol = 1e-10)
+            @test isapprox(mt, f(Xt; dims = 2); rtol = 1e-10)
         end
     end
     @testset "The realised volatility of each window" begin
