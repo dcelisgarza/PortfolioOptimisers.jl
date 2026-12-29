@@ -1550,7 +1550,7 @@ With no levels, add the objective with [`set_clustering_weight_finaliser_alg!`](
  2. Add the objective over the assets of stage zero, and solve. A solve that succeeds has the answer, unless [`penalty_stage`](@ref) puts the penalty before level zero. A least weight that is not zero does that.
  3. Otherwise solve the stages with [`solve_level_stages!`](@ref). A stage that fails is a failure of the programme, so the fallback chain of the head can run. The answer of an earlier stage is not the limit.
  4. After a failure, call [`warn_quadratic_hold`](@ref).
- 5. Give each asset that is still fixed its least weight exactly, and not to the tolerance of the solver.
+ 5. Read the weights with [`solved_weights`](@ref). Give each asset that is still fixed its least weight exactly, and not to the tolerance of the solver.
  6. When a level above zero is the active one, call [`warn_integer_levels`](@ref).
 
 # Arguments
@@ -1572,6 +1572,7 @@ With no levels, add the objective with [`set_clustering_weight_finaliser_alg!`](
   - [`programme_finalised_weights`](@ref)
   - [`divides_by_target`](@ref)
   - [`solve_projection_programme!`](@ref)
+  - [`solved_weights`](@ref)
 """
 function solve_finaliser_programme!(model::JuMP.Model, alg::WfF_ProjG, wi::VecNum,
                                     ::WeightBounds, ::Nothing,
@@ -1599,7 +1600,7 @@ function solve_finaliser_programme!(model::JuMP.Model, alg::WfF_ProjG, wi::VecNu
         warn_quadratic_hold(model)
         return res, nothing
     end
-    x = JuMP.value.(w)
+    x = solved_weights(model)
     held = JuMP.is_fixed.(w)
     x[held] .= lo[held]
     if m > 0

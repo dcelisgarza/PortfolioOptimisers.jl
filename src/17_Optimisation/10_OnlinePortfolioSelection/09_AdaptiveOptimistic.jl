@@ -128,7 +128,7 @@ function solve_projection_programme!(model::JuMP.Model, proj::DiagonalProjection
     end
     w = get_w(model)
     # JuMP reads a solution only before the model changes.
-    w1 = JuMP.value.(w)
+    w1 = solved_weights(model)
     zer = findall(iszero, proj.h)
     if isempty(zer)
         return res, w1
@@ -151,7 +151,7 @@ function solve_projection_programme!(model::JuMP.Model, proj::DiagonalProjection
     JuMP.@objective(model, Min, so * t_sel)
     res = optimise_JuMP_model!(model, slv)
     if res.success
-        return res, JuMP.value.(w)
+        return res, solved_weights(model)
     end
     # The point of the first stage is a minimiser of the projection, so the step keeps it
     # (#1778). The known failures come on a face of one point, where it is the limit too.

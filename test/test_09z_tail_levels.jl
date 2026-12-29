@@ -134,6 +134,9 @@ struct OpenLevelFormulation <: PortfolioOptimisers.ValueatRiskFormulation end
              PowerNormDrawdownatRisk, RelativePowerNormDrawdownatRisk, ValueatRiskRange,
              ConditionalValueatRiskRange, EntropicValueatRiskRange,
              RelativisticValueatRiskRange, PowerNormValueatRiskRange,
+             DistributionallyRobustConditionalValueatRisk,
+             DistributionallyRobustConditionalValueatRiskRange,
+             DistributionallyRobustConditionalDrawdownatRisk,
              OrderedWeightsArrayConditionalValueatRisk, OrderedWeightsArrayTailGini)
             @test_throws DomainError R(; alpha = 1 + eps())
             @test_throws DomainError R(; alpha = -eps())
@@ -152,12 +155,6 @@ struct OpenLevelFormulation <: PortfolioOptimisers.ValueatRiskFormulation end
         for a in (0, 1)
             @test_throws DomainError ValueatRisk(; alpha = a, alg = user)
             @test_throws DomainError ValueatRiskRange(; alpha = 0.05, beta = a, alg = user)
-        end
-        # The distributionally robust programmes divide by the level.
-        for R in (DistributionallyRobustConditionalValueatRisk,
-                  DistributionallyRobustConditionalValueatRiskRange,
-                  DistributionallyRobustConditionalDrawdownatRisk)
-            @test_throws DomainError R(; alpha = 0)
         end
         @test_throws DomainError OrderedWeightsArrayTailGini(; alpha_i = 0.05, alpha = 0.05)
         @test_throws DomainError owa_tg(5; alpha_i = -eps(), alpha = 0.05)

@@ -1155,6 +1155,8 @@ A prior result reduces to the Investable Mask before the finite difference, so n
 
 A measure whose value is a root, of the entropic, the relativistic or the power norm family, finds its root once at `w`, and the function takes the finite difference of the expected loss under the Worst-Case Distribution at that root, from [`worst_case_distribution`](@ref). By the envelope theorem, that expected loss has the gradient of the measure at `w`. The expected loss is linear in the returns, so the contributions sum to the risk to the rounding of the arithmetic, and the function finds one root for each measure, not `2N`.
 
+A distributionally robust tail measure at the level zero is infinite for a short position. At a zero weight its derivative is that of the long side, as [`LongSideDerivative`](@ref) states, and the contribution of the asset is zero. A portfolio with a short position has an infinite risk, and its contributions are `NaN`.
+
 The contributions are those of the target weights. Under a Weight Drift the return series of a fold is not linear in one weight vector, so the contributions sum to the realised risk of the fold only to first order in the drift. A weight path holds no single vector for the finite difference to move.
 
 # Mathematical definition
@@ -1315,6 +1317,8 @@ Compute the gradient of a risk measure with respect to the weights, with one ent
 The gradient is the derivative of the figure that [`expected_risk`](@ref) reports, at the weights that the caller gives, without a homogeneity correction. The marginal figure of [`risk_contribution`](@ref) divides by the degree of the measure, so that Euler's theorem gives the risk back. On a [`Variance`](@ref) the two differ by a factor of two.
 
 Three measures have a closed form, and the function uses it. Every other measure, and a [`MeanReturn`](@ref) that is charged fees, takes the two-sided finite difference at the step `delta`, which costs `2N` evaluations of the measure. A measure whose value is a root, of the entropic, the relativistic or the power norm family, finds its root once, and the finite difference evaluates the expected loss under the Worst-Case Distribution at that root, as in [`risk_contribution`](@ref). The fee is not linear in the weights, so a `MeanReturn` with fees has no closed form here. Where the gradient is not defined at the point, such as at a tie inside a maximum, at a scenario on a Value-at-Risk atom, or at a zero variance under the square root, the finite difference returns the chord across the kink. The closed form of the standard deviation falls back to the finite difference at a zero variance.
+
+A measure that is infinite for a short position takes the derivative of the long side at a zero weight, as [`LongSideDerivative`](@ref) states.
 
 A vector of measures differentiates the scalarised aggregate by the chain rule, with each element at its own `settings.scale`. Under [`SumScalariser`](@ref) it sums the gradients of the elements. Under [`MaximumScalariser`](@ref) and [`MinimumScalariser`](@ref) it takes the gradient of the element that the scalariser picks, and at a tie the earliest such element, where the subgradient is a set. Under [`LogSumExpScalariser`](@ref) it takes the softmax-weighted sum, which is smooth everywhere. An element with a closed form keeps it inside a vector whose other elements use the finite difference.
 

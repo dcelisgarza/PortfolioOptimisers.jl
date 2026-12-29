@@ -1,10 +1,12 @@
 ```@meta
-Description = "JuMP model setup, private API of PortfolioOptimisers.jl: process_model, optimise_JuMP_model!, check_solved_model!, set_initial_w!, set_w!, …"
+Description = "JuMP model setup, private API of PortfolioOptimisers.jl: register_long_only_row!, solved_weights, process_model, optimise_JuMP_model!, check_solved_model!, …"
 ```
 
 # [JuMP model setup: private API](@id private-api-jump-model-setup)
 
 ```@docs
+register_long_only_row!
+solved_weights
 process_model
 optimise_JuMP_model!
 check_solved_model!
