@@ -909,9 +909,9 @@ Score the top-minus-bottom spread of a Return Forecast, one column per quantile.
   - `q::ForecastQuantileSpreadResult`: The five fields below. Earlier releases returned a `NamedTuple` of the same fields.
 
       + `spread::MatNum`: The spread, `evaluation dates × quantiles`, `NaN` below `fe.min_count`.
-      + `ann_mean::VecNum`: Annualised mean of each column.
-      + `ann_vol::VecNum`: Annualised standard deviation of each column.
-      + `ann_ir::VecNum`: Their ratio.
+      + `ann_return::VecNum`: Annualised mean of each column.
+      + `ann_volatility::VecNum`: Annualised standard deviation of each column.
+      + `sharpe::VecNum`: Their ratio.
       + `hit_rate::VecNum`: The fraction of the finite dates of each column that are positive.
 
 # Related

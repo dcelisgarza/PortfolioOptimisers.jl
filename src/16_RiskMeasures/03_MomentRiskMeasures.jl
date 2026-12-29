@@ -1193,7 +1193,7 @@ function factory(r::LowOrderMoment, pr::AbstractPriorResult, args...; kwargs...)
     r = resolve_deferred_quantities(r, pr)
     w = nothing_scalar_array_selector(r.w, pr.w)
     mu = nothing_scalar_array_selector(r.mu, pr.mu)
-    alg = factory(r.formulation, w)
+    alg = factory(r.moment, w)
     return LowOrderMoment(; settings = r.settings, moment = alg, w = w, mu = mu)
 end
 """

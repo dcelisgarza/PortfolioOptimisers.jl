@@ -547,7 +547,7 @@ function set_robust_tail_projection!(model::JuMP.Model, i::Any, r::AbstractRiskM
     # The distance of each entry to the support. Only the entries outside it are not zero,
     # so the sparse product adds a term for each of them alone.
     C = SparseArrays.sparse(pa - ambiguity)
-    pa = state_set!(model, prefix, keys.p_a, i, JuMP.@expression(model, pa))
+    pa = state_set!(model, prefix, keys.pa, i, JuMP.@expression(model, pa))
     ps = state_set!(model, prefix, keys.ps, i, JuMP.@expression(model, series + C * w))
     return ps, pa, r.r - dbar
 end

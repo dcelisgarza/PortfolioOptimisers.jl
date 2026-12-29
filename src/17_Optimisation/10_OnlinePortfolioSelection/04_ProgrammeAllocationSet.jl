@@ -295,7 +295,7 @@ end
 # it, so `set.wb` keeps its meaning (ADR 0237). `r` and `ret` are fields of the set.
 @forward_properties ProgrammeAllocationSet begin
     forward(cbe, wb, sbgt, gbgt, lt, st, lcse, cte, gcarde, sgcarde, smtx, sgmtx, slt, sst,
-            sglt, sgst, conc, tn, sets, tr, ple, ccnt, cobj, ss, card, scard, l2c, lpc,
+            sglt, sgst, conc, tn, sets, tr, ple, ccnt, cobj, big_m, card, scard, l2c, lpc,
             linfc, l1, l2, lp, linf, xbgt; settable)
 end
 function port_opt_view(set::ProgrammeAllocationSet, i, args...)

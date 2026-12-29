@@ -506,7 +506,7 @@ function graph_manifest_specs(mf::DataFrames.DataFrame)
               ArgumentError("a manifest of Exogenous Graphs has the columns kind, graph, key and label, and this table has no column $(join(missing_cols, ", "))"))
     specs = GraphManifestEntry[]
     for r in eachrow(mf)
-        graph_manifest_row!(specs, panel_text(r.template), panel_text(r.graph),
+        graph_manifest_row!(specs, panel_text(r.kind), panel_text(r.graph),
                             graph_table_key(r.key), panel_text(r.label))
     end
     return specs

@@ -188,7 +188,7 @@ end
 # Each slot of the block is a property of the finaliser, as it is of every owner (ADR 0237).
 @forward_properties JuMPWeightFinaliser begin
     forward(cbe, wb, sbgt, gbgt, lt, st, lcse, cte, gcarde, sgcarde, smtx, sgmtx, slt, sst,
-            sglt, sgst, conc, tn, sets, tr, ple, ccnt, cobj, ss, card, scard, l2c, lpc,
+            sglt, sgst, conc, tn, sets, tr, ple, ccnt, cobj, big_m, card, scard, l2c, lpc,
             linfc, l1, l2, lp, linf, xbgt; settable)
 end
 function needs_previous_weights(wf::JuMPWeightFinaliser)::Bool

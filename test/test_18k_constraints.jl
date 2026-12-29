@@ -1540,7 +1540,7 @@ end
     @test isa(res.retcode, OptimisationSuccess)
     @test haskey(res.model, :sw_mip_st_1_)
     @test !haskey(res.model, :big_m)
-    @test res.model[:sss_1_] ≈ 2.4
+    @test res.model[:sbig_m_1_] ≈ 2.4
     @test isapprox(res.w, mip_book(MinimumRisk(); kw..., big_m = 1000.0).w; atol = 1e-8)
     # A stated `ohf` scales `k`, and the gate rows keep `k` at or below the constant, so the
     # constant scales with it (#2302). A constant of 500 made this feasible book fail.

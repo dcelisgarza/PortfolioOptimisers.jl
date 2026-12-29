@@ -277,7 +277,7 @@ function estimated_perp_run(ctx::NamedTuple, shift::Tuple, f::Number)
     sig = exp.(grid.xf)
     V = one(f) .+ cols.vt ./ sig
     gp = cols.g .+ log.(V ./ f)
-    rp = cols.r .+ (cols.ret ./ sig .- cols.vt ./ sig .^ 2) ./ V
+    rp = cols.r .+ (cols.rt ./ sig .- cols.vt ./ sig .^ 2) ./ V
     return mahalanobis_level_sum!(grid, gp, rp, shift, n, bufs)
 end
 """
@@ -356,14 +356,14 @@ function estimated_mahalanobis_dependence(::RootMeanSquaredAdjusted, b::Number,
     (; grid, cols, bufs, n) = ctx
     T = typeof(b)
     # `vt` reaches 1e21 at the top of the lattice of a small block, so the step is scaled to it.
-    sc = max(maximum(abs, cols.vt; init = one(T)), maximum(abs, cols.ret; init = one(T)))
+    sc = max(maximum(abs, cols.vt; init = one(T)), maximum(abs, cols.rt; init = one(T)))
     ep = sqrt(eps(T)) / sc
     C = Complex{T}
     cbufs = (; dg = zeros(C, size(bufs.dg)), dr = zeros(C, size(bufs.dr)),
              v = zeros(C, length(bufs.v)), e = zeros(C, length(bufs.e)),
              lv = map(x -> zeros(C, length(x)), bufs.lv))
     J = mahalanobis_level_sum!(grid, complex.(cols.g, ep .* cols.vt),
-                               complex.(cols.r, ep .* cols.ret), shift, n, cbufs)[2]
+                               complex.(cols.r, ep .* cols.rt), shift, n, cbufs)[2]
     c = (one(decay) - decay) / (one(decay) - decay^K)
     return (b - imag(J) / ep / (n * c)) / centring_factor(EstimatedCentring(), decay, K + 1)
 end

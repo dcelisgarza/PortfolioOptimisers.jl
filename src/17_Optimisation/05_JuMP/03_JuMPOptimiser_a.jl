@@ -496,7 +496,7 @@ end
 # set it, so `opt.wb` and the search key `"opt.wb"` keep their meaning (ADR 0237).
 @forward_properties JuMPOptimiser begin
     forward(cbe, wb, sbgt, gbgt, lt, st, lcse, cte, gcarde, sgcarde, smtx, sgmtx, slt, sst,
-            sglt, sgst, conc, tn, sets, tr, ple, ccnt, cobj, ss, card, scard, l2c, lpc,
+            sglt, sgst, conc, tn, sets, tr, ple, ccnt, cobj, big_m, card, scard, l2c, lpc,
             linfc, l1, l2, lp, linf, xbgt; settable)
 end
 function time_dependent_candidate_fields(opt::JuMPOptimiser)::Tuple
