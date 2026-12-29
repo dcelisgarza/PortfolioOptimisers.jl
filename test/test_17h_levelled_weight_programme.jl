@@ -592,7 +592,8 @@ end
         # A custom term can be a reward, so a row holds it. HiGHS refuses that row, and the
         # warning names the way out.
         own = (; lcse = slot, cobj = OwnPenalty2946())
-        rc, w = @test_logs((:warn, r"pen = LevelZeroPenaltyPlacement"), match_mode = :any,
+        rc, w = @test_logs((:warn, r"placement = LevelZeroPenaltyPlacement"),
+                           match_mode = :any,
                            fin(rel(LInfNorm()), c, k, free(4); slv = highs, own...))
         @test isa(rc, OptimisationFailure)
         @test haskey(rc.res, :highs)

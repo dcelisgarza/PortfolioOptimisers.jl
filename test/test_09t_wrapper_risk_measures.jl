@@ -475,12 +475,12 @@ end
             end
             # The head names the reader that its warning missed.
             pex = EmpiricalPrior(; x_src = ExcessSource())
-            @test_logs (:warn, r"r\.r1\.ucs\.pe") HierarchicalRiskParity(;
-                                                                         r = RiskRatio(;
-                                                                                       num = usv,
-                                                                                       den = sd),
-                                                                         opt = HierarchicalOptimiser(;
-                                                                                                     pe = pex))
+            @test_logs (:warn, r"r\.num\.ucs\.pe") HierarchicalRiskParity(;
+                                                                          r = RiskRatio(;
+                                                                                        num = usv,
+                                                                                        den = sd),
+                                                                          opt = HierarchicalOptimiser(;
+                                                                                                      pe = pex))
         end
     end
 

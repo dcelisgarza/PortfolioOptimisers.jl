@@ -262,7 +262,7 @@ struct NoOrientationScorer <: PortfolioOptimisers.AbstractAssetScorer end
             catch e
                 e
             end
-            @test err isa IsEmptyError && occursin("p cannot be empty", err.msg)
+            @test err isa IsEmptyError && occursin("grid cannot be empty", err.msg)
         end
     end
 

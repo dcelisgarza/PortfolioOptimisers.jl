@@ -1080,11 +1080,11 @@ end
         raw_step = r"`OnlinePortfolioSelection` holds a reader that states `x_src = ExcessSource\(\)`.*: `OnlinePortfolioSelection`\."
         @test_logs (:warn, raw_step) OPS(; rule = md(xs))
         # A prior at `nothing` beside a step of the Excess Frame warns with its path.
-        raw_loss = r"read the raw returns data: `alg.obj.pe`\."
+        raw_loss = r"read the raw returns data: `rule.obj.pe`\."
         @test_logs (:warn, raw_loss) OPS(; rule = md(nothing), x_src = xs)
         # The paths of a rule over rules name each expert.
         mix = ExpertMixture(; experts = [md(nothing), md(xs)])
-        @test_logs (:warn, r"`alg.experts\[1\].obj.pe`\.") OPS(; rule = mix)
+        @test_logs (:warn, r"`rule.experts\[1\].obj.pe`\.") OPS(; rule = mix)
         # A stated mix is silent, and so is a group with no reader of the Excess Frame.
         @test_logs OPS(; rule = md(xs), x_src = DataSource())
         @test_logs OPS(; rule = md(DataSource()), x_src = xs)
