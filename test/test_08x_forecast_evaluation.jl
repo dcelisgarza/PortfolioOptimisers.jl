@@ -1939,8 +1939,8 @@ end
         t = forecast_holding_period(fe, a2; n = 2, mt = OverlapMeanTest())
         df = DataFrame(t)
         @test size(df) == (2, 20)
-        @test !("dates" in names(df))
-        @test metadata(df, "dates") == t.dates
+        @test !("idx" in names(df))
+        @test metadata(df, "idx") == t.dates
         @test df.spearman_mean_ic == t.spearman_mean_ic
         @test_throws DimensionMismatch PO.rebuild_struct(t, (; mean_coverage = [0.5]))
         @test_throws DomainError PO.rebuild_struct(t, (; pearson_p_value = [0.1, 2.0]))

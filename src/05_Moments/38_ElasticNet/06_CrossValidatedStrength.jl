@@ -160,6 +160,60 @@ end
 """
 $(DocStringExtensions.TYPEDEF)
 
+Abstract supertype of the grids of strengths that a [`CrossValidatedStrength`](@ref) tries.
+
+All concrete types that state such a grid should subtype `AbstractStrengthGrid`.
+
+# Interfaces
+
+To add a grid, subtype `AbstractStrengthGrid` and implement the method below. The verb is `public` and not exported, so define the method on the qualified name, `PortfolioOptimisers.strength_grid`.
+
+## `strength_grid`
+
+  - `strength_grid(grid::MyGrid, gmax::Real) -> VecNum`: Gives the strengths to try.
+
+### Arguments
+
+  - `grid`: The concrete subtype instance.
+  - `gmax`: The smallest strength at which the penalty removes every coefficient that it reads, positive.
+
+### Returns
+
+  - `gamma::VecNum`: The strengths, in descending order.
+
+# Related
+
+  - [`EstimatorStrengthGrid`](@ref)
+  - [`StrengthGrid`](@ref)
+  - [`CrossValidatedStrength`](@ref)
+  - [`strength_grid`](@ref)
+"""
+abstract type AbstractStrengthGrid <: AbstractAlgorithm end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+Takes the grid that the estimator that holds the strength rule supplies.
+
+It is the default grid of a [`CrossValidatedStrength`](@ref). One solve can cost much more in one estimator than in another, so each estimator states its own default grid through [`resolve_strength_grid`](@ref). [`GraphicalLassoCovariance`](@ref) takes 20 strengths down to `gmax / 100`.
+
+# Examples
+
+```jldoctest
+julia> EstimatorStrengthGrid()
+EstimatorStrengthGrid()
+```
+
+# Related
+
+  - [`AbstractStrengthGrid`](@ref)
+  - [`StrengthGrid`](@ref)
+  - [`CrossValidatedStrength`](@ref)
+  - [`resolve_strength_grid`](@ref)
+"""
+struct EstimatorStrengthGrid <: AbstractStrengthGrid end
+"""
+$(DocStringExtensions.TYPEDEF)
+
 Spreads the strengths of a cross validation evenly on a log scale below the largest useful one.
 
 The largest strength is the smallest one at which the penalty removes every coefficient that it reads. Section 2.5 of [friedman2010](@cite) builds the path of an elastic net in this way.
@@ -205,6 +259,8 @@ StrengthGrid
 
 # Related
 
+  - [`AbstractStrengthGrid`](@ref)
+  - [`EstimatorStrengthGrid`](@ref)
   - [`CrossValidatedStrength`](@ref)
   - [`MiddleOfPath`](@ref)
   - [`strength_grid`](@ref)
@@ -213,7 +269,7 @@ StrengthGrid
 
   - $(ref_dict[:friedman2010]) Section 2.5.
 """
-@concrete struct StrengthGrid <: AbstractAlgorithm
+@concrete struct StrengthGrid <: AbstractStrengthGrid
     """
     The number of strengths.
     """
@@ -255,6 +311,35 @@ function strength_grid(grid::StrengthGrid, gmax::Real)
     return gmax .* grid.ratio .^ range(0, 1; length = grid.n)
 end
 """
+    resolve_strength_grid(grid::AbstractStrengthGrid, ce::StatsBase.CovarianceEstimator)
+        -> AbstractStrengthGrid
+    resolve_strength_grid(grid::EstimatorStrengthGrid, ce::GraphicalLassoCovariance)
+        -> StrengthGrid
+
+Return the grid of strengths that an estimator tries.
+
+A grid that states its strengths is the answer itself. An [`EstimatorStrengthGrid`](@ref) gives the default grid of `ce`. An estimator with no default grid has no method for it.
+
+# Arguments
+
+  - `grid`: The grid of the strength rule.
+  - `ce`: The estimator that holds the strength rule.
+
+# Returns
+
+  - `grid::AbstractStrengthGrid`: A grid with a method of [`strength_grid`](@ref).
+
+# Related
+
+  - [`AbstractStrengthGrid`](@ref)
+  - [`EstimatorStrengthGrid`](@ref)
+  - [`strength_grid`](@ref)
+  - [`graphical_lasso_strength`](@ref)
+"""
+function resolve_strength_grid(grid::AbstractStrengthGrid, ::StatsBase.CovarianceEstimator)
+    return grid
+end
+"""
 $(DocStringExtensions.TYPEDEF)
 
 Sets the strength of a penalty by a cross validation over a grid of strengths.
@@ -272,7 +357,7 @@ $(DocStringExtensions.FIELDS)
     CrossValidatedStrength(;
         cv::CrossValidationEstimator = KFold(),
         sel::AbstractStrengthSelection = LowestError(),
-        grid::Option{<:StrengthGrid} = nothing
+        grid::AbstractStrengthGrid = EstimatorStrengthGrid()
     ) -> CrossValidatedStrength
 
 Keywords correspond to the struct's fields.
@@ -295,6 +380,8 @@ julia> CrossValidatedStrength(; cv = KFold(; n = 10), sel = StandardErrorRule())
 
   - [`AbstractPenaltyStrength`](@ref)
   - [`AbstractStrengthSelection`](@ref)
+  - [`AbstractStrengthGrid`](@ref)
+  - [`EstimatorStrengthGrid`](@ref)
   - [`StrengthGrid`](@ref)
   - [`StrengthCurveResult`](@ref)
   - [`GraphicalLassoCovariance`](@ref)
@@ -313,12 +400,12 @@ julia> CrossValidatedStrength(; cv = KFold(; n = 10), sel = StandardErrorRule())
     """
     sel
     """
-    The grid of the strengths, or `nothing` for the default grid of the estimator that holds the rule.
+    The grid of the strengths. [`EstimatorStrengthGrid`](@ref) takes the default grid of the estimator that holds the rule.
     """
     grid
     function CrossValidatedStrength(cv::CrossValidationEstimator,
                                     sel::AbstractStrengthSelection,
-                                    grid::Option{<:StrengthGrid})
+                                    grid::AbstractStrengthGrid)
         @argcheck(!splits_by_date(cv),
                   ArgumentError("the cross-validation scheme of a CrossValidatedStrength must not cut its folds at dates, because the estimator that holds it reads no dates. Use a scheme that counts observations, such as KFold or IndexWalkForward."))
         return new{typeof(cv), typeof(sel), typeof(grid)}(cv, sel, grid)
@@ -326,7 +413,7 @@ julia> CrossValidatedStrength(; cv = KFold(; n = 10), sel = StandardErrorRule())
 end
 function CrossValidatedStrength(; cv::CrossValidationEstimator = KFold(),
                                 sel::AbstractStrengthSelection = LowestError(),
-                                grid::Option{<:StrengthGrid} = nothing)::CrossValidatedStrength
+                                grid::AbstractStrengthGrid = EstimatorStrengthGrid())::CrossValidatedStrength
     return CrossValidatedStrength(cv, sel, grid)
 end
 """
@@ -446,5 +533,7 @@ function strength_curve(sel::AbstractStrengthSelection, gamma::VecNum, loss::Mat
     return StrengthCurveResult(gamma, avg, se, select_strength(sel, avg, se))
 end
 
-export LowestError, StandardErrorRule, StrengthGrid, CrossValidatedStrength
-public AbstractStrengthSelection, StrengthCurveResult, reads_observations, select_strength
+export LowestError, StandardErrorRule, StrengthGrid, EstimatorStrengthGrid,
+       CrossValidatedStrength
+public AbstractStrengthSelection, AbstractStrengthGrid, StrengthCurveResult,
+       reads_observations, select_strength, strength_grid

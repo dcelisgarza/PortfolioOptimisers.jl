@@ -3585,10 +3585,10 @@ end
     @test df.field == ["mcap", "sector", "beta"]
     @test df.kind == [:numeric, :categorical, :tensor]
     @test df.cells == [9, 9, 18]
-    @test df.missing ≈ [4 / 9, 1 / 9, 2 / 18] rtol = 1e-15
+    @test df.missing_rate ≈ [4 / 9, 1 / 9, 2 / 18] rtol = 1e-15
     @test df.active_cells == [8, 8, 16]
     # mcap: active and missing at (1, 1), (2, 3), (3, 2) and (3, 3); (1, 3) is inactive.
-    @test df.active_missing ≈ [4 / 8, 1 / 8, 2 / 16] rtol = 1e-15
+    @test df.active_missing_rate ≈ [4 / 8, 1 / 8, 2 / 16] rtol = 1e-15
     # Asset 3 is active at observations 2 and 3, and mcap is missing at both.
     @test df.assets_missing == [1, 0, 0]
     by = describe(pnl; by = "sector")
@@ -3596,7 +3596,7 @@ end
     @test by.level == ["Tech", "Energy", "Tech", "Energy"]
     # Tech: (1, 1), (2, 1), (3, 1), (3, 3); (2, 3) is not observed and (1, 3) is inactive.
     @test by.cells == [4, 3, 8, 6]
-    @test by.missing ≈ [2 / 4, 1 / 3, 2 / 8, 0 / 6] rtol = 1e-15
+    @test by.missing_rate ≈ [2 / 4, 1 / 3, 2 / 8, 0 / 6] rtol = 1e-15
     @test_throws ArgumentError describe(pnl; by = "mcap")
     @test_throws KeyError describe(pnl; by = "industry")
 end
@@ -3611,21 +3611,21 @@ end
     df = describe(pnl)
     @test df.cells == [3, 3]
     @test df.active_cells == [3, 3]
-    @test df.missing == df.active_missing
+    @test df.missing_rate == df.active_missing_rate
     @test df.assets_missing == [1, 0]
     by = describe(pnl; by = "sector")
     @test by.cells == [2, 1, 0]
     # A share over no cell is NaN.
-    @test isnan(by.missing[3])
-    @test by.missing[1:2] == [0.0, 1.0]
+    @test isnan(by.missing_rate[3])
+    @test by.missing_rate[1:2] == [0.0, 1.0]
     empty = AssetPanel(; amsk = trues(2, 2), emsk = trues(2, 2))
     @test size(describe(empty)) == (0, 7)
     # A share is a Float64 also when no row holds one. An empty comprehension over the
     # abstract Panel Fields gave a column of `Any` (#1453).
     df = describe(empty)
-    @test eltype(df.missing) == eltype(df.active_missing) == Float64
+    @test eltype(df.missing_rate) == eltype(df.active_missing_rate) == Float64
     only_by = AssetPanel(; pf = PO.AbstractPanelField[pnl.pf[2]])
-    @test eltype(describe(only_by; by = "sector").missing) == Float64
+    @test eltype(describe(only_by; by = "sector").missing_rate) == Float64
 end
 
 @testset "panel_info prints the dimensions, the masks, the fields and the levels" begin
@@ -3734,7 +3734,7 @@ end
     df = describe(pnl)
     # The oracle gives each share as a percentage; the stored file holds it over 100.
     ref = parity_load("AssetPanelSummary", "Small", "Describe")
-    r = parity_compare([df.missing df.active_missing], ref; name = "describe")
+    r = parity_compare([df.missing_rate df.active_missing_rate], ref; name = "describe")
     @test r.ok
     # The oracle's rows are level by level; ours are field by field.
     by = describe(pnl; by = "industry")
@@ -3745,7 +3745,7 @@ end
                           by.level[i] == lv[Int(row[2]) + 1], eachindex(by.field))
            for row in eachrow(ref)]
     @test by.cells[ord] == Int.(ref[:, 3])
-    r = parity_compare(by.missing[ord], ref[:, 4]; name = "describe by industry")
+    r = parity_compare(by.missing_rate[ord], ref[:, 4]; name = "describe by industry")
     @test r.ok
 end
 

@@ -470,8 +470,8 @@ function census_cases(rd::ReturnsResult)
                        (a.amsk, a.emsk, n))),
                 ((:describe, :panel_active_cells), "the active columns and the levels",
                  r -> (d = describe(r.pnl);
-                       (d.active_cells, d.active_missing, d.assets_missing,
-                        Matrix(describe(r.pnl; by = "industry")[:, [:cells, :missing]])))),
+                       (d.active_cells, d.active_missing_rate, d.assets_missing,
+                        Matrix(describe(r.pnl; by = "industry")[:, [:cells, :missing_rate]])))),
                 ((:panel_info_levels,), "the level groups",
                  r -> sprint(io -> CENSUS_PO.panel_info_levels(io, r.pnl,
                                                                panel_field(r.pnl,

@@ -250,7 +250,7 @@ A share is a `Float64` fraction in `[0, 1]`, not a percentage. A table that repo
 
 # Returns
 
-  - `df::DataFrames.DataFrame`: With `by = nothing`, the columns `field`, `kind`, `cells`, `missing` (the share of the cells, a fraction in `[0, 1]`), `active_cells`, `active_missing` (the share of the active cells, a fraction in `[0, 1]`) and `assets_missing` (the count of assets whose active cells are all missing). With `by`, the columns `field`, `level`, `cells` (the count of cells of the level) and `missing` (their share, a fraction in `[0, 1]`). A share over no cell is `NaN`.
+  - `df::DataFrames.DataFrame`: With `by = nothing`, the columns `field`, `kind`, `cells`, `missing_rate` (the share of the cells, a fraction in `[0, 1]`), `active_cells`, `active_missing_rate` (the share of the active cells, a fraction in `[0, 1]`) and `assets_missing` (the count of assets whose active cells are all missing). With `by`, the columns `field`, `level`, `cells` (the count of cells of the level) and `missing_rate` (their share, a fraction in `[0, 1]`). A share over no cell is `NaN`.
 
 # Examples
 
@@ -265,21 +265,21 @@ julia> pnl = AssetPanel(;
                                                     codes = [1 2; 1 2; 1 2])],
                         amsk = Bool[1 1; 1 1; 1 0], emsk = Bool[1 1; 1 1; 1 0]);
 
-julia> select(describe(pnl), :field, :missing, :active_missing, :assets_missing)
+julia> select(describe(pnl), :field, :missing_rate, :active_missing_rate, :assets_missing)
 2×4 DataFrame
- Row │ field   missing   active_missing  assets_missing
-     │ String  Float64   Float64         Int64
-─────┼──────────────────────────────────────────────────
-   1 │ mcap    0.333333             0.2               0
-   2 │ sector  0.0                  0.0               0
+ Row │ field   missing_rate  active_missing_rate  assets_missing
+     │ String  Float64       Float64              Int64
+─────┼───────────────────────────────────────────────────────────
+   1 │ mcap        0.333333                  0.2               0
+   2 │ sector      0.0                       0.0               0
 
 julia> describe(pnl; by = "sector")
 2×4 DataFrame
- Row │ field   level   cells  missing
+ Row │ field   level   cells  missing_rate
      │ String  String  Int64  Float64
-─────┼─────────────────────────────────
-   1 │ mcap    Tech        3  0.333333
-   2 │ mcap    Energy      2  0.0
+─────┼─────────────────────────────────────
+   1 │ mcap    Tech        3      0.333333
+   2 │ mcap    Energy      2      0.0
 ```
 
 # Related
@@ -300,10 +300,10 @@ function DataFrames.describe(pnl::AssetPanel; by::Option{<:AbstractString} = not
                                     kind = Symbol[panel_field_kind(f)
                                                   for f in each_panel_field(pnl)],
                                     cells = Int[c.cells for c in cs],
-                                    missing = Float64[c.missing / c.cells for c in cs],
+                                    missing_rate = Float64[c.missing / c.cells for c in cs],
                                     active_cells = Int[c.active for c in cs],
-                                    active_missing = Float64[c.active_missing / c.active
-                                                             for c in cs],
+                                    active_missing_rate = Float64[c.active_missing /
+                                                                  c.active for c in cs],
                                     assets_missing = Int[c.assets_missing for c in cs])
     end
     g = panel_field(pnl, by)
@@ -324,7 +324,7 @@ function DataFrames.describe(pnl::AssetPanel; by::Option{<:AbstractString} = not
         push!(shares, m / c)
     end
     return DataFrames.DataFrame(; field = field_names, level = levels, cells = counts,
-                                missing = shares)
+                                missing_rate = shares)
 end
 """
     panel_level_coverage(f::AbstractPanelField, g::CategoricalPanelField, k::Integer,

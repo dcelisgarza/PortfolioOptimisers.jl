@@ -580,7 +580,7 @@ end
         # -0.0045 and -0.0065 are the REPL's own numbers for the first and the last row.
         @test isapprox(df[1, "Eq"], -0.0045)
         @test isapprox(df[4, "Eq"], -0.0065)
-        @test names(df) == ["index", "Eq", "Bd", "Total"]
+        @test names(df) == ["effect", "Eq", "Bd", "Total"]
     end
 
     @testset "the identity holds, per class and overall" begin

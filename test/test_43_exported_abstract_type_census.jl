@@ -222,6 +222,9 @@
     #2948, the maintainer's ruling on its question 3): `FreeOffFactor` and `HedgedOffFactor`
     subtype it, and the field `off_factor` of a `FactorRiskContribution` and of a
     `FactorRiskBudgeting` holds one of them or `nothing`.
+    `AbstractStrengthGrid` joined with its `# Interfaces` section on 2026-12-29 (issue #2882,
+    the maintainer's ruling): `EstimatorStrengthGrid` and `StrengthGrid` subtype it, and the
+    field `grid` of a `CrossValidatedStrength` holds one of them.
     =#
     #! format: off
     allowed_public = Set([
@@ -413,6 +416,7 @@
         :AbstractSparsePortfolioAlgorithm,
         :AbstractStepWeighting,
         :AbstractStrengthDivergence,
+        :AbstractStrengthGrid,
         :AbstractStrengthSelection,
         :AbstractSubsetShrinkageIntensity,
         :AbstractSubspaceShareTest,

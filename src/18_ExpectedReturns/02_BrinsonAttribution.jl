@@ -76,7 +76,7 @@ Where:
 
 # Returns
 
-  - `df::DataFrame`: DataFrame with one row each for asset allocation, security selection, interaction and the total effect. It has one column for each asset class, and a `Total` column.
+  - `df::DataFrame`: DataFrame with one row each for asset allocation, security selection, interaction and the total effect. The column `effect` names the rows. The table has one column for each asset class, and a `Total` column.
 
 # Related
 
@@ -113,8 +113,8 @@ function brinson_attribution(X::TimeSeries.TimeArray, w::VecNum, wb::VecNum,
     unique_classes = unique(classes)
 
     df = DataFrames.DataFrame(;
-                              index = ["Asset Allocation", "Security Selection",
-                                       "Interaction", "Total Excess Return"])
+                              effect = ["Asset Allocation", "Security Selection",
+                                        "Interaction", "Total Excess Return"])
 
     # Precompute class membership matrix for efficiency
     sets_mat = [class_j == class_i for class_j in classes, class_i in unique_classes]

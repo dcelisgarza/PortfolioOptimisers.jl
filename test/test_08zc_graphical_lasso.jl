@@ -80,7 +80,14 @@ end
     @test_throws DomainError StrengthGrid(; ratio = 1.0)
     @test_throws DomainError StrengthGrid(; ratio = 0.0)
     cvs = CrossValidatedStrength()
-    @test cvs.cv isa KFold && cvs.sel isa LowestError && isnothing(cvs.grid)
+    @test cvs.cv isa KFold && cvs.sel isa LowestError
+    # The default grid is the one of the estimator that holds the rule.
+    @test cvs.grid === EstimatorStrengthGrid()
+    @test GLP.resolve_strength_grid(cvs.grid, GraphicalLassoCovariance()) ==
+          StrengthGrid(; n = 20, ratio = 1e-2)
+    @test GLP.resolve_strength_grid(StrengthGrid(), GraphicalLassoCovariance()) ==
+          StrengthGrid()
+    @test_throws TypeError CrossValidatedStrength(; grid = nothing)
     @test_throws ArgumentError CrossValidatedStrength(;
                                                       cv = DateWalkForward(10, 5;
                                                                            period = Day(1)))

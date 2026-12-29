@@ -551,7 +551,7 @@ end
 
 Write a [`ForecastWindowResult`](@ref) as a table, with one row per period.
 
-The columns are the fields of the Result in the order of the struct, less `dates`. `dates` is the common date set of every row, one value for the whole table, so it is table-level metadata, and `DataFrames.metadata(df, "dates")` reads it.
+The columns are the fields of the Result in the order of the struct, less `dates`. `dates` is the common date set of every row, one value for the whole table, so it is table-level metadata, and `DataFrames.metadata(df, "idx")` reads it.
 
 # Arguments
 
@@ -572,7 +572,7 @@ julia> fe = forecast_evaluation(alpha, PortfolioOptimisers.forward_mean_returns(
 
 julia> df = DataFrame(forecast_holding_period(fe, alpha; n = 2));
 
-julia> (size(df), names(df)[1:3], metadata(df, "dates"))
+julia> (size(df), names(df)[1:3], metadata(df, "idx"))
 ((2, 20), ["period", "horizon", "lag"], [1, 2, 3])
 ```
 
@@ -589,7 +589,7 @@ function DataFrames.DataFrame(t::ForecastWindowResult)
             df[!, f] = collect(getfield(t, f))
         end
     end
-    DataFrames.metadata!(df, "dates", t.dates; style = :note)
+    DataFrames.metadata!(df, "idx", t.dates; style = :note)
     return df
 end
 """
