@@ -95,6 +95,10 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Lists the fields of a [`PriorCarryState`](@ref) that the display shows, every field but the Spare State and the leases.
 
+# Returns
+
+  - `fields::Tuple`: The names of the fields to render, `(:buf, :named, :cmsk)`.
+
 # Related
 
   - [`show_fields`](@ref)
