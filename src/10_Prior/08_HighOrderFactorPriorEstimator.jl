@@ -1029,6 +1029,62 @@ function factor_residual_config(pe::HighOrderFactorPriorEstimator)
     # declaration (see [`factor_residual_config`](@ref)).
     return factor_residual_config(pe.pe)
 end
+# `robust_fit_keywords` documents every method.
+function robust_fit_keywords(pe::EmpiricalPrior)
+    return robust_fit_keywords(pe.me, pe.ce)
+end
+function robust_fit_keywords(pe::Union{FactorPrior, HighOrderPriorEstimator,
+                                       HighOrderFactorPriorEstimator, BlackLittermanPrior,
+                                       EntropyPoolingPrior, MeucciEntropyPoolingPrior})
+    return robust_fit_keywords(pe.pe)
+end
+"""
+    prior_and_location(pe::AbstractPriorEstimator, rd::ReturnsResult; strict::Bool = false,
+                       kwargs...) -> Tuple{AbstractPriorResult, VecNum}
+    prior_and_location(pe::AbstractPriorEstimator; strict::Bool = false, kwargs...)
+        -> Tuple{AbstractPriorResult, VecNum}
+
+Returns the result of a prior and the location that its `sigma` is about.
+
+This is [`covariance_and_location`](@ref) for a prior. The keywords of [`robust_fit_keywords`](@ref) make the prior and its location read one fit of a robust covariance estimator. The form with no data reads the state that `pe` holds.
+
+# Algorithm
+
+ 1. With returns data, drop the observations of a Shared Series gap with [`shared_series_fit`](@ref), as [`prior`](@ref) does.
+ 2. Fit the prior, giving `pr`.
+ 3. Read the location of `pr` with [`prior_forecast_location`](@ref), over the same rows.
+
+# Arguments
+
+  - $(arg_dict[:pe])
+  - $(arg_dict[:rd])
+  - `strict`: Passed to [`prior`](@ref).
+  - `kwargs...`: More keyword arguments for the prior and for the location.
+
+# Returns
+
+  - `pr::AbstractPriorResult`: The prior result.
+  - `c::VecNum`: The location, `assets × 1`.
+
+# Related
+
+  - [`covariance_and_location`](@ref)
+  - [`prior_forecast_location`](@ref)
+  - [`robust_fit_keywords`](@ref)
+  - [`forecast_moments`](@ref)
+"""
+function prior_and_location(pe::AbstractPriorEstimator, rd::ReturnsResult;
+                            strict::Bool = false, kwargs...)
+    pe, rd = shared_series_fit(pe, rd, returns_source(pe), reads_factor_returns(pe))
+    kw = robust_fit_keywords(pe)
+    pr = prior(pe, rd; strict = strict, kw..., kwargs...)
+    return pr, prior_forecast_location(pe, pr, rd; kw..., kwargs...)
+end
+function prior_and_location(pe::AbstractPriorEstimator; strict::Bool = false, kwargs...)
+    kw = robust_fit_keywords(pe)
+    pr = prior(pe; strict = strict, kw..., kwargs...)
+    return pr, prior_forecast_location(pe, pr; kw..., kwargs...)
+end
 
 export HighOrderFactorPriorEstimator
 public cokurtosis_processor, cokurtosis_expected_returns, coskewness_expected_returns

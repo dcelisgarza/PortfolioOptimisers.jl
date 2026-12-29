@@ -1,11 +1,10 @@
 ```@meta
-Description = "Covariance Forecast Evaluation, private API of PortfolioOptimisers.jl: forecast_location, prior_forecast_location, prior_state_location, carried_location, …"
+Description = "Covariance Forecast Evaluation, private API of PortfolioOptimisers.jl: prior_forecast_location, prior_state_location, carried_location, horizon_location, …"
 ```
 
 # Covariance Forecast Evaluation: private API
 
 ```@docs
-PortfolioOptimisers.forecast_location
 PortfolioOptimisers.prior_forecast_location
 PortfolioOptimisers.prior_state_location
 PortfolioOptimisers.carried_location

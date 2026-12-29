@@ -896,12 +896,12 @@ This method makes the estimate on the buffer route. [`Online`](@ref) seeds this 
   - [`Online`](@ref)
 """
 function Statistics.cov(ce::PortfolioOptimisersCovariance{<:Any, <:Any,
-                                                          <:SampleBufferState})
-    return Statistics.cov(ce, partial_fit_cache(ce))
+                                                          <:SampleBufferState}; kwargs...)
+    return Statistics.cov(ce, partial_fit_cache(ce); kwargs...)
 end
 function Statistics.cor(ce::PortfolioOptimisersCovariance{<:Any, <:Any,
-                                                          <:SampleBufferState})
-    return Statistics.cor(ce, partial_fit_cache(ce))
+                                                          <:SampleBufferState}; kwargs...)
+    return Statistics.cor(ce, partial_fit_cache(ce); kwargs...)
 end
 
 """

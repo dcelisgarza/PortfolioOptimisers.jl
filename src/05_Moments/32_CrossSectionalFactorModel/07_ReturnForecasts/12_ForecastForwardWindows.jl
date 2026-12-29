@@ -618,7 +618,7 @@ Score one Return Forecast against a grid of forward windows, on one common date 
   - `w`: Cross-sectional weight history `observations × assets`, or `nothing` for equal weights.
   - `grid`: One `(horizon, lag)` pair per period, from [`forecast_window_grid`](@ref).
   - `min_count`: Least number of assets a cross-section needs, for the date rule and for the statistics alike.
-  - `ppy`: Periods per year of the annualised columns, which every window carries.
+  - `ppy`: Observations per year of the annualised columns, which every window carries.
   - `mt`: The Mean Test of the t-statistics, the p-values and the intervals.
   - $(arg_dict[:constant_series])
 
@@ -707,7 +707,9 @@ A deeper window matures later, so it scores fewer dates at the end of the sample
 
 The set shrinks as `n` grows. The rows of one table are comparable with each other, but a table at one depth is not comparable with a table at another depth. To compare two depths, read the deeper table and truncate it.
 
-`n` is a keyword and not a field of the evaluation, so a caller reads the table at a second depth without a second pairing to build `fe`, which can cost a rolling refit. `ppy` is a keyword for the same reason: annualisation is a linear rescale, the mean times `ppy` and the ratio times its square root, so `ppy = 1` gives the per-period table of an evaluation whose summary is annualised.
+`n` is a keyword and not a field of the evaluation, so a caller reads the table at a second depth without a second pairing to build `fe`, which can cost a rolling refit. `ppy` is a keyword for the same reason: annualisation is a linear rescale, the mean times `ppy` and the ratio times its square root. `ppy = 1` gives the table for one observation of an evaluation whose summary is annualised.
+
+The ratio of a row reads the `horizon` of that row, through [`forecast_book_summary`](@ref). A book whose returns are not correlated in time has the same expected ratio at each period. A ratio that falls as the period grows shows a forecast that fades.
 
 # The test of a deeper row reads the overlap
 
@@ -746,7 +748,7 @@ The stride between two dates is the base evaluation's, and it does not grow with
       + `dates::Vector{Int}`: The common evaluation dates every row was computed on.
       + `spearman_mean_ic`, `spearman_ic_ir`, `spearman_t_stat`, `spearman_p_value`, `spearman_mean_ci_lower`, `spearman_mean_ci_upper`: The Spearman coefficient's summary, from [`forecast_ic_summary`](@ref) at `mt`.
       + `pearson_mean_ic`, `pearson_ic_ir`, `pearson_t_stat`, `pearson_p_value`, `pearson_mean_ci_lower`, `pearson_mean_ci_upper`: The Pearson coefficient's summary.
-      + `rank_ann_return`, `rank_sharpe`: The annualised return and the ratio of the `:rank` book, from [`forecast_portfolio`](@ref), at `ppy` periods per year.
+      + `rank_ann_return`, `rank_sharpe`: The annualised return and the ratio of the `:rank` book, from [`forecast_portfolio`](@ref), at `ppy` observations per year.
       + `zscore_ann_return`, `zscore_sharpe`: The same two figures of the `:zscore` book.
       + `mean_coverage`: The mean of the finite entries of [`forecast_coverage`](@ref).
 
