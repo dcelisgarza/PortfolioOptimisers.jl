@@ -256,18 +256,23 @@ array. The read, the step, `copy` and `merge_states` compare the two numbers and
   refused. The one that it got owns its arrays, and the retry takes the spare ones again.
 - A view keeps a lost lease and does not throw. A batch call slices an estimator and reads no state,
   so a refusal there would break a call whose answer is right.
-- The second step from one estimator could take new arrays, and the members of both results would be
-  right. Both steps also append their rows at the same place of the row buffer and of the Fold
-  Context, so the first result would read the rows of the second with no error. The refusal of the
-  first result covers those rows too.
+- The second step from one estimator writes over the spare arrays, and the first result is refused.
+  It could take new arrays, and both results would be right. But a prior cannot tell a second step
+  from the retry after a step that threw, so each retry would make a new accumulator.
+
+**Two steps from one estimator do not share a row.** The row buffer and the timestamps of a Fold
+Context have spare capacity, and each step wrote its rows at the end that it knew. So the second step
+wrote over the rows of the first, and the first result read them with no error. A `SampleBufferState`
+now shares the counter `tip` of the written rows with each buffer on the same arrays. Only the newest
+buffer appends in place, and an older one copies its rows first. A vector column does the same: its
+view appends in place only when it reaches the end of the backing vector. A stream pays one
+comparison of integers for each step. A second step and a retry pay one copy of the rows.
 
 What stays outside the rule is in the docstring of `partial_fit!`: a step on a moment estimator
-itself, a member that the caller reads out of an old prior, a member that keeps its state outside
-its `cache` field, and two folds that start from one estimator when the second one takes no array of
-the first result. The last case holds for the first step after a block or a copy, and for a prior
-under `Online`. Only the shared rows are then wrong, and the moments of the members are right.
-`partial_fit` has none of these limits. Of the pitfalls of the Decision, the first now holds for a
-moment estimator that the caller steps itself, and the second holds for the row buffers alone.
+itself, a member that the caller reads out of an old prior, and a member that keeps its state outside
+its `cache` field.
+`partial_fit` has none of these limits. Of the pitfalls of the Decision, the first two now hold for a
+moment estimator that the caller steps itself.
 
 A restore of the old values after a `catch` was the alternative. It doubles the step at 500 assets,
 because it copies the accumulator before a fold that then reads it again. Each verb needs the

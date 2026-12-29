@@ -5,7 +5,7 @@
 julia = "1.13.5"
 code_complexity = "0.2.0"
 julia_syntax = "1.0.2"
-commit = "7900a493a7"
+commit = "17185db0e8"
 
 [file]
 "ext/PortfolioOptimisersCovarianceEstimationExt.jl" = { cyc = 7, cog = 6, arg = 5, macros = [] }
@@ -52,7 +52,7 @@ commit = "7900a493a7"
 "src/01_Base/12_NormError.jl" = { cyc = 2, cog = 2, arg = 4, macros = [] }
 "src/01_Base/13_KappaLog.jl" = { cyc = 1, cog = 0, arg = 2, macros = [] }
 "src/01_Base/14_PartialFit.jl" = { cyc = 5, cog = 6, arg = 6, macros = [] }
-"src/01_Base/15_Online_a.jl" = { cyc = 6, cog = 6, arg = 14, macros = [] }
+"src/01_Base/15_Online_a.jl" = { cyc = 7, cog = 7, arg = 15, macros = [] }
 "src/01_Base/15_Online_b.jl" = { cyc = 5, cog = 6, arg = 8, macros = [] }
 "src/01_Base/15_Online_c.jl" = { cyc = 8, cog = 8, arg = 3, macros = [] }
 "src/01_Base/16_CoveragePolicy.jl" = { cyc = 9, cog = 15, arg = 5, macros = [] }

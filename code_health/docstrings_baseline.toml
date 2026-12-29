@@ -31,8 +31,8 @@ commit = "b0bd54d7d67"
 "src/01_Base/09_ObservationWeights.jl" = { long_sentence = 4, so_opener = 1, private_word = 1, bold_label = 4, no_typedef = 1, unknown_section = 3, words = 3191 }
 "src/01_Base/10_Assertions.jl" = { long_sentence = 5, so_opener = 2, section_order = 1, words = 2782 }
 "src/01_Base/13_KappaLog.jl" = { long_sentence = 1, words = 167 }
-"src/01_Base/14_PartialFit.jl" = { long_sentence = 4, so_opener = 9, rationale = 1, private_word = 1, words = 4631 }
-"src/01_Base/15_Online_a.jl" = { long_sentence = 50, long_paragraph = 8, modal = 8, so_opener = 12, private_word = 1, notjust = 1, words = 8365 }
+"src/01_Base/14_PartialFit.jl" = { long_sentence = 4, so_opener = 9, rationale = 1, private_word = 1, words = 4573 }
+"src/01_Base/15_Online_a.jl" = { long_sentence = 50, long_paragraph = 8, modal = 7, so_opener = 12, private_word = 1, notjust = 1, words = 8511 }
 "src/01_Base/15_Online_b.jl" = { long_sentence = 51, long_paragraph = 10, modal = 13, so_opener = 12, rationale = 2, private_word = 5, notjust = 2, filler = 2, summary_long = 4, words = 8261 }
 "src/01_Base/15_Online_c.jl" = { long_sentence = 8, so_opener = 6, words = 3603 }
 "src/01_Base/16_CoveragePolicy.jl" = { long_sentence = 27, long_paragraph = 2, modal = 4, so_opener = 3, history = 1, filler = 2, bold_label = 2, words = 5824 }
@@ -70,9 +70,9 @@ commit = "b0bd54d7d67"
 "src/03_InputData/14_CrossSectionalTransforms.jl" = { long_sentence = 24, modal = 5, so_opener = 2, private_word = 1, fancy_is = 1, filler = 1, summary_long = 1, words = 3852 }
 "src/03_InputData/15_FeatureSelector.jl" = { long_sentence = 21, long_paragraph = 3, modal = 2, so_opener = 6, words = 4965 }
 "src/03_InputData/16_PanelDataFrame.jl" = { long_sentence = 10, so_opener = 3, words = 2772 }
-"src/03_InputData/17_ReturnsBufferState.jl" = { long_sentence = 30, long_paragraph = 2, modal = 3, private_word = 1, summary_link = 1, summary_long = 1, words = 4161 }
+"src/03_InputData/17_ReturnsBufferState.jl" = { long_sentence = 30, long_paragraph = 2, modal = 3, private_word = 1, summary_link = 1, summary_long = 1, words = 4218 }
 "src/03_InputData/18_PreprocessingPartialFit.jl" = { long_sentence = 26, modal = 2, so_opener = 11, private_word = 1, summary_long = 1, words = 4538 }
-"src/03_InputData/19_AssetPanelConcat.jl" = { long_sentence = 12, so_opener = 4, words = 3798 }
+"src/03_InputData/19_AssetPanelConcat.jl" = { long_sentence = 12, so_opener = 4, words = 3802 }
 "src/03_InputData/20_PanelFieldValues.jl" = { long_sentence = 4, long_paragraph = 1, so_opener = 2, words = 1276 }
 "src/03_InputData/21_AssetPanelSummary.jl" = { long_sentence = 9, long_paragraph = 1, summary_long = 1, field_prose_repeat = 2, words = 2735 }
 "src/03_InputData/22_PanelRoundTrip.jl" = { long_sentence = 14, summary_link = 1, words = 4894 }

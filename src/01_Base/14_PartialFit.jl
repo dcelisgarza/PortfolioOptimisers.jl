@@ -16,7 +16,7 @@ A prior, an optimiser, a [`Pipeline`](@ref) and a [`Blend`](@ref) keep their val
 That estimator keeps its values until the next step. A prior writes the new states of its members into the arrays of an earlier step, see [`PriorCarryState`](@ref). Two steps can write over the arrays of an estimator:
 
   - The second step after it. An estimator from one step ago is right, and an estimator from two steps ago has lost its arrays.
-  - A second step from the estimator that it came from, when that estimator came from a step too. The result of the second step is right, and the result of the first step has lost its arrays.
+  - A second step from the estimator that it came from, when that estimator came from a step too. The result of the second step is right, and the result of the first step has lost its arrays. When the second step takes no array of the first result, both results are right. Each one has the rows of its own step, see [`SampleBufferState`](@ref).
 
 A prior that lost its arrays throws an `ArgumentError` at each use of its state. An optimiser, a [`Pipeline`](@ref) or a [`Blend`](@ref) that holds such a prior throws it too. The uses are a call with no data, a step, [`partial_fit`](@ref), [`copy_states`](@ref), [`merge_states`](@ref) and [`Resume`](@ref). A batch call reads no state, and it still answers.
 
@@ -24,7 +24,6 @@ The other cases below can leave wrong numbers in an estimator, and no later call
 
   - A step on a moment estimator itself, such as `partial_fit!(ce, X)` on a covariance. The fold writes into the arrays of `ce`, and the new count goes into the result alone. After every step, also after one that succeeds, the old `ce` describes neither the old sample nor the new one. A row of a wrong length is refused before the first write. An interrupt, or a refusal at a later row of a block, leaves a part of the block in the arrays.
   - A member that a caller reads out of an old prior, such as `cov(pe.ce)`. The prior knows that it lost its arrays, and the member does not.
-  - Two steps that start from one estimator, when the second step takes no array of the first result. Both steps append their rows at the same place of one buffer, so the first result then reads the rows of the second step. The moments of its members stay right. The case holds for an estimator that took its first block alone, and for a copy that took no step. It also holds for a prior under [`Online`](@ref) and for an [`OnlinePortfolioSelection`](@ref) that keeps rows.
   - A member of a caller that keeps its state outside a `cache` field, for example in a mutable field or in a global. The library cannot see that state and cannot protect it.
 
 The sign of such a fault is an estimate that a batch fit over the same observations does not give. The cure is to go back to a state that is right. [`partial_fit`](@ref) has none of these faults, because it folds a copy of each state. It leaves the estimator that it got as it was. A stream that needs the speed of `partial_fit!` can take a copy with [`copy_states`](@ref) before a step, and go back to that copy. An estimator that is already wrong has no repair: fit it again from the data.

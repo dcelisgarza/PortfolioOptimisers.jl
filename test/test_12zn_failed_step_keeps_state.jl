@@ -402,6 +402,58 @@ Statistics.cov(c::OwnCovariance; kwargs...) = c.cache.S ./ c.cache.n
         end
     end
 
+    @testset "Two steps from one estimator keep their own rows" begin
+        # The second step takes no member array here, so no result is refused. The rows lie in
+        # the buffer of the prior, in the Fold Context and in the buffer of a selection head.
+        refits = EmpiricalPrior(; me = MedianExpectedReturns(), ce = OwnCovariance())
+        online(est) = PO.update_online_estimator(est)
+        capped = online(Online(EmpiricalPrior(); max_history = 30))
+        fb = TimeDependent([InverseVolatility()]; default = EqualWeighted())
+        head = OnlinePortfolioSelection(; alg = NewtonStep(), fb = fb)
+        host(o) = (weights(o), copy(PO.held_timestamps(o)))
+        cases = ((refits, moments), (online(Online(EmpiricalPrior())), moments),
+                 (capped, moments),
+                 (online(InverseVolatility(; pe = Online(EmpiricalPrior()))), host),
+                 (head, o -> (host(o), fallback_rows(o))), (EqualWeighted(), host))
+        for (est, read) in cases
+            step(e, r) = partial_fit!(e, rows(r))
+            stream(k) = foldl((e, t) -> step(e, t:t), 41:k; init = step(est, 1:40))
+            # After a stream, after a copy, and after a first block.
+            for (a, t) in
+                ((stream(44), 45), (PO.copy_states(stream(44)), 45), (stream(40), 41))
+                before = deepcopy(read(a))
+                right = deepcopy(read(stream(t)))
+                b = step(a, t:t)
+                d = step(b, (t + 1):(t + 1))
+                last_d = deepcopy(read(d))
+                # Other rows, so that a shared row shows, and the same row again.
+                c = step(a, (t + 9):(t + 10))
+                @test isequal(read(b), right) && isequal(read(d), last_d)
+                @test isequal(read(a), before) && !isequal(read(c), right)
+                @test isequal(read(step(a, t:t)), right)
+            end
+        end
+        # The moments of the members and the rows are both right in the first steps of a prior.
+        a = partial_fit!(EmpiricalPrior(), X[1:40, :])
+        b = partial_fit!(a, X[41:41, :])
+        c = partial_fit!(a, X[50:50, :])
+        @test prior(b).X == X[1:41, :] && prior(c).X == X[[1:40; 50], :]
+        # The newest buffer appends in place, and an older one copies.
+        s = partial_fit!(partial_fit!(PO.SampleBufferState(), X[1:9, :]), X[10:10, :])
+        n1 = partial_fit!(s, X[11:11, :])
+        n2 = partial_fit!(s, X[12:12, :])
+        @test n1.X === s.X && n1.tip === s.tip && n2.X !== s.X
+        @test PO.sample_buffer(n1) == X[1:11, :] && PO.sample_buffer(n2) == X[[1:10; 12], :]
+        @test partial_fit!(n1, X[12:12, :]).X === s.X
+        @test !occursin("tip", sprint(show, MIME"text/plain"(), s))
+        # A vector of the caller takes no entry.
+        v = [1, 2]
+        w = PO.fold_column(v, [3], nothing)
+        @test w == 1:3 && v == 1:2
+        @test PO.fold_column(w, [4], nothing) == 1:4 &&
+              PO.fold_column(w, [5], nothing) == [1, 2, 3, 5]
+    end
+
     @testset "What ends the lease on the arrays, and what does not" begin
         mat(r) = X[r, :]
         steps(pe, r) = foldl((e, t) -> partial_fit!(e, mat(t:t)), r; init = pe)

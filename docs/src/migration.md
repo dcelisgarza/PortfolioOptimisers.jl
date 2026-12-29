@@ -4489,6 +4489,8 @@ A `partial_fit!` of a prior, an optimiser, a [`Pipeline`](@ref) or a [`Blend`](@
 
 **An estimator from two steps ago now throws.** The estimator that a step starts from stays right until the next step. The next step writes over its arrays. In a stream, a second `partial_fit!` from one estimator writes over the arrays of the result of the first. The prior in such an estimator throws an `ArgumentError` when you read it with no data, step it, copy it or [`Resume`](@ref) a Result that holds it. Before, a read of an old estimator gave wrong numbers with no message. To keep an estimator for longer, step with [`partial_fit`](@ref).
 
+**Two steps from one estimator keep their own rows.** When two `partial_fit!` calls started from one estimator, the rows of the second replaced those of the first in both results. An [`Online`](@ref) prior and the scenarios of an [`EmpiricalPrior`](@ref) then gave wrong numbers with no message. Each result now has the rows of its own step.
+
 **A Result stays resumable for one hand step.** After one `partial_fit!(res.opt, rows)`, `Resume(res)` still continues the run. After the second step it throws. Before, it threw after the first one. `partial_fit(res.opt, rows)` leaves the Result resumable, as before.
 
 A prior that takes steps now keeps the arrays of its members twice. For a covariance of 500 assets the second accumulator is 2 MB of `Float64`.

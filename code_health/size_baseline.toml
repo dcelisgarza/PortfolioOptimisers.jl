@@ -6,7 +6,7 @@
 [provenance]
 julia = "1.13.5"
 julia_syntax = "1.0.2"
-commit = "7900a493a7"
+commit = "17185db0e8"
 
 [file]
 "ext/PortfolioOptimisersCovarianceEstimationExt.jl" = { code = 144 }
@@ -53,7 +53,7 @@ commit = "7900a493a7"
 "src/01_Base/12_NormError.jl" = { code = 107 }
 "src/01_Base/13_KappaLog.jl" = { code = 3 }
 "src/01_Base/14_PartialFit.jl" = { code = 193 }
-"src/01_Base/15_Online_a.jl" = { code = 457 }
+"src/01_Base/15_Online_a.jl" = { code = 463 }
 "src/01_Base/15_Online_b.jl" = { code = 340 }
 "src/01_Base/15_Online_c.jl" = { code = 193 }
 "src/01_Base/16_CoveragePolicy.jl" = { code = 399 }
