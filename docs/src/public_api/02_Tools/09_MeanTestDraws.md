@@ -1,5 +1,5 @@
 ```@meta
-Description = "Mean test draws, public API of PortfolioOptimisers.jl: ObservationDraws, QuadratureSumDraws, EigenSumDraws, wild_bootstrap_statistics, …"
+Description = "Mean test draws, public API of PortfolioOptimisers.jl: ObservationDraws, ToleranceNodeCount, QuadratureSumDraws, EigenSumDraws, wild_bootstrap_statistics, …"
 ```
 
 # Mean test draws
@@ -8,6 +8,7 @@ Description = "Mean test draws, public API of PortfolioOptimisers.jl: Observatio
 
 ```@docs
 ObservationDraws
+ToleranceNodeCount
 QuadratureSumDraws
 EigenSumDraws
 wild_bootstrap_statistics

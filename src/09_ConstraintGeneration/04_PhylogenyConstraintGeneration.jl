@@ -345,7 +345,7 @@ end
 
 Check the length of `B` against a number of clusters `k`.
 
-The second method is the no-op of the value check on a slot that holds a rule. An algorithm that chooses the number of clusters, or a rule that computes the ceiling from the number of assets, fixes no count here, and it puts no bound on `B`. The default [`OptimalNumberClusters`](@ref) holds two rules, so this check does nothing for it. Any other type or arity is a `MethodError`.
+The second method is the no-op of the value check on a slot that holds a rule. An algorithm that chooses the number of clusters, or a rule that computes the ceiling from the number of assets, fixes no count here. It puts no bound on `B`. The default [`OptimalNumberClusters`](@ref) holds two rules, so this check does nothing for it. Any other type or arity is a `MethodError`.
 
 # Arguments
 

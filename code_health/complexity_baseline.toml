@@ -5,7 +5,7 @@
 julia = "1.13.6"
 code_complexity = "0.2.0"
 julia_syntax = "1.0.2"
-commit = "df56fc8139"
+commit = "9e9ba0bc00"
 
 [file]
 "ext/PortfolioOptimisersCovarianceEstimationExt.jl" = { cyc = 7, cog = 6, arg = 5, macros = [] }
@@ -243,7 +243,7 @@ commit = "df56fc8139"
 "src/06_Distance/05_FeatureDistance.jl" = { cyc = 9, cog = 11, arg = 6, macros = ["@propagatable"] }
 "src/06_Distance/06_FeatureDistanceActiveRows.jl" = { cyc = 6, cog = 6, arg = 5, macros = [] }
 "src/06_Distance/07_BlendDistance.jl" = { cyc = 5, cog = 8, arg = 4, macros = ["@propagatable"] }
-"src/06_Distance/08_PrecomputedDistance.jl" = { cyc = 4, cog = 4, arg = 8, macros = [] }
+"src/06_Distance/08_PrecomputedDistance.jl" = { cyc = 4, cog = 3, arg = 8, macros = [] }
 "src/07_JuMPModelOptimisation.jl" = { cyc = 5, cog = 7, arg = 2, macros = [] }
 "src/08_Phylogeny/01_Base_Phylogeny.jl" = { cyc = 5, cog = 5, arg = 2, macros = [] }
 "src/08_Phylogeny/02_Clusters.jl" = { cyc = 2, cog = 1, arg = 5, macros = ["@propagatable"] }

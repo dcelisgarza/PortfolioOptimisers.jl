@@ -574,6 +574,30 @@ end
             @test isequal(f(E(; decay = d), Xg),
                           f(E(; decay = d, min_obs = 8, regime_min_obs = 4), Xg))
         end
+        # A search sets `decay` through a lens, after the construction. The warm-up follows the
+        # decay of the candidate. In v0.84.0 the constructor stored the count, so a candidate
+        # kept the count of the decay before it, 40 here, and asset 4 with 30 observations had
+        # no moment. A stated count stays, and it gives the result of v0.84.0.
+        lens = PortfolioOptimisers.parse_lens("decay")
+        for (f, E) in ((mean, ExpWeightedExpectedReturns), (var, ExpWeightedVariance),
+                       (cov, ExpWeightedCovariance), (var, RegimeAdjustedExpWeightedVariance),
+                       (cov, RegimeAdjustedExpWeightedCovariance))
+            rule = PortfolioOptimisers.Accessors.set(E(), lens, d)
+            held = PortfolioOptimisers.Accessors.set(E(; min_obs = 40), lens, d)
+            @test ew_warmup(E()) == 40 && ew_warmup(rule) == 8 && ew_warmup(held) == 40
+            @test isfinite(f(rule, Xg)[end]) && isnan(f(held, Xg)[end])
+        end
+        for E in (RegimeAdjustedExpWeightedVariance, RegimeAdjustedExpWeightedCovariance)
+            rule = PortfolioOptimisers.Accessors.set(E(), lens, d)
+            @test ew_regime_warmup(E()) == 20 && ew_regime_warmup(rule) == 4
+            # `regime_decay` is a number that the constructor computes, so it stays.
+            @test rule.regime_decay == E().regime_decay
+        end
+        # The two decays of the covariance: the slower one gives the count.
+        ra = PortfolioOptimisers.Accessors.set(RegimeAdjustedExpWeightedCovariance(),
+                                               PortfolioOptimisers.parse_lens("cor_decay"),
+                                               exp2(-inv(100.0)))
+        @test ew_warmup(ra) == 100
     end
     @test all(h -> round(Int, PortfolioOptimisers.decay_half_life(exp2(-inv(h)))) == h,
               1:500)

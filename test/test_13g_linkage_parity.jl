@@ -789,6 +789,12 @@ end
     S, Dc = cor_and_dist(de, nothing, D)
     @test Dc == D && Dc !== de.D
     @test S == 1 .- D
+    @test de.S === ComplementSimilarity()
+    @test_throws TypeError PrecomputedDistance(; D = D, S = nothing)
+    # An algorithm maps the distance of the call.
+    dA = PrecomputedDistance(; D = D, S = ExponentialSimilarity())
+    @test cor_and_dist(dA, nothing, D)[1] ==
+          PortfolioOptimisers.distance_to_similarity(ExponentialSimilarity(); D = D)
     @test distance(de, nothing, D) == D
     @test distance(de, nothing, nothing) == D
     @test_throws DimensionMismatch distance(de, nothing, D[:, 1:2])
@@ -797,7 +803,7 @@ end
     @test cor_and_dist(dS, nothing, D)[1] == 2 .* D
     v = PortfolioOptimisers.port_opt_view(dS, [1, 3])
     @test v.D == D[[1, 3], [1, 3]] && v.S == 2 .* D[[1, 3], [1, 3]]
-    @test isnothing(PortfolioOptimisers.port_opt_view(de, [2, 3]).S)
+    @test PortfolioOptimisers.port_opt_view(de, [2, 3]).S === ComplementSimilarity()
     @test !PortfolioOptimisers.reads_returns_matrix(de)
     @test !PortfolioOptimisers.reads_sample_values(de)
     # A fit drops an asset whose diagonal entry is `NaN`, for HERC and NCO too.

@@ -21,7 +21,8 @@ $(DocStringExtensions.FIELDS)
 
 # Constructors
 
-    PrecomputedDistance(; D::MatNum, S::Option{<:MatNum} = nothing,
+    PrecomputedDistance(; D::MatNum,
+                        S::Union{MatNum, AbstractSimilarityMatrixAlgorithm} = ComplementSimilarity(),
                         nx::Option{<:VecStr} = nothing) -> PrecomputedDistance
 
 Keywords correspond to the struct's fields.
@@ -29,7 +30,7 @@ Keywords correspond to the struct's fields.
 ## Validation
 
   - `D` is a non-empty square matrix. Raises a `DimensionMismatch` otherwise.
-  - `S` is `nothing` or a matrix of the size of `D`. Raises a `DimensionMismatch` otherwise.
+  - `S` has the size of `D` when it is a matrix. Raises a `DimensionMismatch` otherwise.
   - `nx` is `nothing`, or it holds one name for each row of `D`. Raises a `DimensionMismatch` otherwise.
   - The names of `nx` are unique. Raises an `ArgumentError` otherwise.
 
@@ -39,7 +40,7 @@ Keywords correspond to the struct's fields.
 julia> PrecomputedDistance(; D = [0.0 0.5; 0.5 0.0], nx = ["A", "B"])
 PrecomputedDistance
    D ┼ 2×2 Matrix{Float64}
-   S ┼ nothing
+   S ┼ ComplementSimilarity()
   nx ┴ Vector{String}: [\"A\", \"B\"]
 ```
 
@@ -57,20 +58,19 @@ PrecomputedDistance
     """
     D
     """
-    The similarity matrix, `assets × assets`, that the reader pairs with `D`, or `nothing` for `1 - D`, the map of [`ComplementSimilarity`](@ref).
+    The similarity matrix, `assets × assets`, that the reader pairs with `D`, or the algorithm that maps `D` to it. The default [`ComplementSimilarity`](@ref) gives `1 - D`.
     """
     S
     """
     The names of the assets of the rows of `D`, or `nothing`. With names, a reader selects the assets of its call by name. Without them, `D` holds the assets of the call in their order.
     """
     nx
-    function PrecomputedDistance(D::MatNum, S::Option{<:MatNum}, nx::Option{<:VecStr})
+    function PrecomputedDistance(D::MatNum,
+                                 S::Union{MatNum, AbstractSimilarityMatrixAlgorithm},
+                                 nx::Option{<:VecStr})
         @argcheck(!isempty(D) && size(D, 1) == size(D, 2),
                   DimensionMismatch("`PrecomputedDistance.D` must be a non-empty square matrix, one row and one column per asset, but it has size $(size(D))."))
-        if !isnothing(S)
-            @argcheck(size(S) == size(D),
-                      DimensionMismatch("`PrecomputedDistance.S` has size $(size(S)), but `D` has size $(size(D)). State the similarity of the same assets, or `nothing` to take `1 - D`."))
-        end
+        assert_precomputed_similarity(S, D)
         if !isnothing(nx)
             @argcheck(length(nx) == size(D, 1),
                       DimensionMismatch("`PrecomputedDistance.nx` names $(length(nx)) assets, but `D` has $(size(D, 1)) rows. Name the asset of each row of `D`."))
@@ -80,7 +80,8 @@ PrecomputedDistance
         return new{typeof(D), typeof(S), typeof(nx)}(D, S, nx)
     end
 end
-function PrecomputedDistance(; D::MatNum, S::Option{<:MatNum} = nothing,
+function PrecomputedDistance(; D::MatNum,
+                             S::Union{MatNum, AbstractSimilarityMatrixAlgorithm} = ComplementSimilarity(),
                              nx::Option{<:VecStr} = nothing)::PrecomputedDistance
     return PrecomputedDistance(D, S, nx)
 end
@@ -270,6 +271,72 @@ function precomputed_block(M::MatNum, idx::AbstractVector{<:Integer})
     return M[idx, idx]
 end
 """
+    precomputed_similarity(S::MatNum, D::MatNum, idx) -> MatNum
+    precomputed_similarity(alg::AbstractSimilarityMatrixAlgorithm, D::MatNum, idx) -> MatNum
+
+Return the similarity matrix that a [`PrecomputedDistance`](@ref) pairs with its distance over the assets of the call.
+
+# Algorithm
+
+ 1. On a matrix, copy the rows and the columns `idx` with [`precomputed_block`](@ref).
+ 2. On an algorithm, map `D` with [`distance_to_similarity`](@ref).
+
+# Arguments
+
+  - `S`, `alg`: The `S` field of the estimator.
+  - `D`: The distance matrix over the assets of the call.
+  - `idx`: The rows of the assets of the call, or `Colon()` for every row.
+
+# Returns
+
+  - `S::MatNum`: Similarity matrix, `assets × assets`.
+
+# Related
+
+  - [`cor_and_dist`](@ref)
+  - [`ComplementSimilarity`](@ref)
+"""
+function precomputed_similarity(S::MatNum, ::MatNum, idx)
+    return precomputed_block(S, idx)
+end
+function precomputed_similarity(alg::AbstractSimilarityMatrixAlgorithm, D::MatNum, ::Any)
+    return distance_to_similarity(alg; D = D)
+end
+"""
+    assert_precomputed_similarity(S::MatNum, D::MatNum) -> Nothing
+    assert_precomputed_similarity(::AbstractSimilarityMatrixAlgorithm, ::MatNum) -> Nothing
+
+Check that the similarity matrix of a [`PrecomputedDistance`](@ref) has the size of its distance matrix.
+
+An algorithm maps the distance matrix itself, so its method checks nothing.
+
+# Arguments
+
+  - `S`: The `S` field of the estimator.
+  - `D`: The distance matrix.
+
+# Validation
+
+  - `size(S) == size(D)`. Raises a `DimensionMismatch` otherwise.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`PrecomputedDistance`](@ref)
+"""
+function assert_precomputed_similarity(S::MatNum, D::MatNum)::Nothing
+    @argcheck(size(S) == size(D),
+              DimensionMismatch("`PrecomputedDistance.S` has size $(size(S)), but `D` has size $(size(D)). State the similarity of the same assets, or an algorithm that maps `D` to it, such as `ComplementSimilarity()`."))
+    return nothing
+end
+function assert_precomputed_similarity(::AbstractSimilarityMatrixAlgorithm,
+                                       ::MatNum)::Nothing
+    return nothing
+end
+"""
     cor_and_dist(de::PrecomputedDistance, ce, X; dims::Int = 1, nx = nothing, pr = nothing,
                  rd = nothing, kwargs...)
 
@@ -278,7 +345,8 @@ Return copies of the similarity matrix and of the distance matrix of `de` over t
 # Algorithm
 
  1. Find the rows of the assets of the call with [`precomputed_rows`](@ref).
- 2. Take `D` at those rows. Take `S` from `de.S` at those rows, or `1 - D` when `de.S` is `nothing`.
+ 2. Take `D` at those rows, with [`precomputed_block`](@ref).
+ 3. Take the similarity of those rows with [`precomputed_similarity`](@ref).
 
 # Arguments
 
@@ -303,12 +371,7 @@ function cor_and_dist(de::PrecomputedDistance, ce, X; dims::Int = 1, nx = nothin
                       pr = nothing, rd = nothing, kwargs...)
     idx = precomputed_rows(de, X, dims, isnothing(nx) ? feature_asset_names(pr, rd) : nx)
     D = precomputed_block(de.D, idx)
-    S = if isnothing(de.S)
-        distance_to_similarity(ComplementSimilarity(); D = D)
-    else
-        precomputed_block(de.S, idx)
-    end
-    return S, D
+    return precomputed_similarity(de.S, D, idx), D
 end
 
 export PrecomputedDistance

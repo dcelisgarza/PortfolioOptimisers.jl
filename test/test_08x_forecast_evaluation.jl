@@ -1097,15 +1097,17 @@ end
         @test mt.alg isa ObservationDraws
         qs = WildBootstrapMeanTest(; kernel = QuadraticSpectralKernel())
         @test qs.alg isa QuadratureSumDraws
-        @test isnothing(qs.alg.tol) && isnothing(qs.alg.nodes)
+        @test qs.alg.nodes === ToleranceNodeCount() && qs.alg.nodes.tol === eps
         @test WildBootstrapMeanTest(; kernel = QuadraticSpectralKernel(),
                                     alg = EigenSumDraws()).alg isa EigenSumDraws
         @test_throws ConflictingArgumentError WildBootstrapMeanTest(;
                                                                     alg = QuadratureSumDraws())
-        @test_throws DomainError QuadratureSumDraws(; tol = 0)
-        @test_throws DomainError QuadratureSumDraws(; tol = 1)
+        @test_throws DomainError ToleranceNodeCount(; tol = 0)
+        @test_throws DomainError ToleranceNodeCount(; tol = 1)
+        @test_throws TypeError ToleranceNodeCount(; tol = nothing)
         @test_throws DomainError QuadratureSumDraws(; nodes = 0)
-        @test QuadratureSumDraws(; tol = 1e-10, nodes = 7).nodes == 7
+        @test_throws TypeError QuadratureSumDraws(; nodes = nothing)
+        @test QuadratureSumDraws(; nodes = 7).nodes == 7
         @test QuadratureSumDraws().form isa FeatureLongRunForm
         @test QuadratureSumDraws(; form = ExactLongRunForm()).form isa ExactLongRunForm
         # A seed gives a private copy, so the caller's generator does not move.
@@ -1167,7 +1169,17 @@ end
             @test PO.quadrature_error_bound(N, c) <= log(tol)
             @test N == 1 || PO.quadrature_error_bound(N - 1, c) > log(tol)
         end
-        # A count overrides the derivation, and a count too small gives a wrong kernel.
+        # The default count is the one of the machine epsilon of the angle, to the bit.
+        for b in (1.0, 0.4, 0.1, 0.02), E in (Float64, Float32)
+            c = 6 * E(pi) / (5 * E(b))
+            @test ToleranceNodeCount()(c) == PO.quadrature_node_count(c, eps(E))
+            @test ToleranceNodeCount(; tol = 1e-8)(c) == PO.quadrature_node_count(c, 1e-8)
+        end
+        # A rule of the caller reads the angle.
+        Phi = PO.quadrature_kernel_features(k, QuadratureSumDraws(; nodes = c -> 5), 37,
+                                            3.7)
+        @test size(Phi, 2) == 10
+        # A stated count overrides the rule, and a count too small gives a wrong kernel.
         Phi = PO.quadrature_kernel_features(k, QuadratureSumDraws(; nodes = 4), 300, 30.0)
         @test size(Phi, 2) == 8
         @test maximum(abs, Phi * Phi' - PO.kernel_weight_matrix(k, 300, 30.0)) > 1e-3

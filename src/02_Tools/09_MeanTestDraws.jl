@@ -113,13 +113,62 @@ struct FeatureLongRunForm <: AbstractLongRunForm end
 """
 $(DocStringExtensions.TYPEDEF)
 
+Gives the least number of quadrature nodes whose error bound is at most a tolerance.
+
+An instance is the default `nodes` of [`QuadratureSumDraws`](@ref). A call with the largest angle `c` that the test reads gives the count of [`quadrature_node_count`](@ref).
+
+# Fields
+
+$(DocStringExtensions.FIELDS)
+
+# Constructors
+
+    ToleranceNodeCount(; tol::Union{Real, Function} = eps) -> ToleranceNodeCount
+
+Keywords correspond to the struct's fields.
+
+## Validation
+
+  - `0 < tol < 1`, when it is a number. Raises a `DomainError`.
+
+# Examples
+
+```jldoctest
+julia> ToleranceNodeCount(; tol = 1e-14)(6 * pi / (5 * 0.1))
+19
+```
+
+# Related
+
+  - [`QuadratureSumDraws`](@ref)
+  - [`quadrature_node_count`](@ref)
+"""
+@concrete struct ToleranceNodeCount <: AbstractAlgorithm
+    """
+    Bound on the error of the quadrature at every lag, in `(0, 1)`, or a rule that gives it from the element type of the weights. The default `eps` gives the machine epsilon. The weight at lag zero is one, so the bound is relative to the largest weight.
+    """
+    tol
+    function ToleranceNodeCount(tol::Union{Real, Function})
+        assert_unit_interval(tol, :tol)
+        return new{typeof(tol)}(tol)
+    end
+end
+function ToleranceNodeCount(; tol::Union{Real, Function} = eps)::ToleranceNodeCount
+    return ToleranceNodeCount(tol)
+end
+function (rule::ToleranceNodeCount)(c::Real)
+    return quadrature_node_count(c, resolve_value(rule.tol, typeof(c)))
+end
+"""
+$(DocStringExtensions.TYPEDEF)
+
 Draws the statistic of each draw from a few Gaussian sums, through quadrature features of the [`QuadraticSpectralKernel`](@ref).
 
 The quadratic spectral kernel is the cosine transform of a weight on a bounded band, so a Gauss-Legendre rule of ``2N`` nodes on the band writes the matrix of its weights as ``\\mathbf{\\Phi} \\mathbf{\\Phi}^{\\intercal}``, with ``2N`` features per entry. The statistic of a draw reads the multipliers only through the sum of the product and its sums against the centred features. These ``2N + 1`` sums are jointly Gaussian, with the covariance ``\\mathbf{H}^{\\intercal} \\mathbf{H}``, so the test draws them directly. A draw then costs ``O(N^{2})``, whatever the length of the series.
 
 The observed statistic reads the weighted sum of the observed series by the rule `form`. The default [`FeatureLongRunForm`](@ref) reads it through the same features, so the whole test costs ``O(P K)`` once and ``O(K^{2})`` per draw, with ``K = 2N``. [`ExactLongRunForm`](@ref) reads the exact sum over every lag, at ``O(P^{2})``.
 
-The largest angle that the test reads, ``c``, sets the number of nodes. Under [`FiniteEntrySpan`](@ref), ``c < 6 \\pi / (5 b)``, so the count depends on the bandwidth fraction `b` and not on the length of the series. The count is the smallest ``N`` whose bound on the error of the quadrature, at every lag, is at most `tol`. The bound is that of Gauss quadrature for a function analytic in the Bernstein ellipse ``E_{\\rho}``, minimised over ``\\rho``. Measured at a tolerance of `1e-14`, it agrees with the smallest sufficient count to one node: 9 nodes at `b = 0.4`, 19 at `b = 0.1` and 114 at `b = 0.01`. A fixed count is wrong at a small `b`: 32 nodes give an error of 0.57 at `b = 0.02`.
+The largest angle that the test reads, ``c``, sets the number of nodes. Under [`FiniteEntrySpan`](@ref), ``c < 6 \\pi / (5 b)``, so the count depends on the bandwidth fraction `b` and not on the length of the series. The default rule, [`ToleranceNodeCount`](@ref), takes the smallest ``N`` whose bound on the error, at every lag, is at most its tolerance. The bound is that of Gauss quadrature for a function analytic in the Bernstein ellipse ``E_{\\rho}``, minimised over ``\\rho``. Measured at a tolerance of `1e-14`, it agrees with the smallest sufficient count to one node: 9 nodes at `b = 0.4`, 19 at `b = 0.1` and 114 at `b = 0.01`. A fixed count is wrong at a small `b`: 32 nodes give an error of 0.57 at `b = 0.02`.
 
 # Mathematical definition
 
@@ -153,8 +202,7 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     QuadratureSumDraws(;
-        tol::Option{<:Real} = nothing,
-        nodes::Option{<:Integer} = nothing,
+        nodes::Union{Integer, Function, ToleranceNodeCount} = ToleranceNodeCount(),
         form::AbstractLongRunForm = FeatureLongRunForm(),
     ) -> QuadratureSumDraws
 
@@ -162,8 +210,7 @@ Keywords correspond to the struct's fields.
 
 ## Validation
 
-  - `0 < tol < 1`, when given. Raises a `DomainError`.
-  - `nodes > 0`, when given. Raises a `DomainError`.
+  - `nodes > 0`, when it is a count. Raises a `DomainError`.
   - A [`WildBootstrapMeanTest`](@ref) whose kernel is not the [`QuadraticSpectralKernel`](@ref) refuses it. Raises a [`ConflictingArgumentError`](@ref).
 
 # Examples
@@ -171,8 +218,8 @@ Keywords correspond to the struct's fields.
 ```jldoctest
 julia> WildBootstrapMeanTest(; kernel = QuadraticSpectralKernel()).alg
 QuadratureSumDraws
-    tol ┼ nothing
-  nodes ┼ nothing
+  nodes ┼ ToleranceNodeCount
+        │   tol ┴ typeof(eps): eps
    form ┴ FeatureLongRunForm()
 
 julia> PortfolioOptimisers.quadrature_node_count(6 * pi / (5 * 0.1), 1e-14)
@@ -185,6 +232,7 @@ julia> PortfolioOptimisers.quadrature_node_count(6 * pi / (5 * 0.1), 1e-14)
   - [`ObservationDraws`](@ref)
   - [`EigenSumDraws`](@ref)
   - [`AbstractLongRunForm`](@ref)
+  - [`ToleranceNodeCount`](@ref)
   - [`QuadraticSpectralKernel`](@ref)
   - [`WildBootstrapMeanTest`](@ref)
 
@@ -195,32 +243,23 @@ julia> PortfolioOptimisers.quadrature_node_count(6 * pi / (5 * 0.1), 1e-14)
 """
 @concrete struct QuadratureSumDraws <: AbstractBootstrapDraws
     """
-    Bound on the error of the quadrature at every lag that the test reads, in `(0, 1)`, or `nothing` for the machine epsilon of the kernel weights. The weight at lag zero is one, so the bound is relative to the largest weight.
-    """
-    tol
-    """
-    Number of positive nodes of the rule, or `nothing` to derive it from `tol`. A count overrides the derivation, and a count below the derived one gives a kernel with an error above `tol`.
+    Number of positive nodes, or a rule that gives it from the largest angle of the span. The default is [`ToleranceNodeCount`](@ref). A count below the one of the default gives a kernel with a larger error.
     """
     nodes
     """
     Rule that computes the weighted sum of the observed series, an [`AbstractLongRunForm`](@ref).
     """
     form
-    function QuadratureSumDraws(tol::Option{<:Real}, nodes::Option{<:Integer},
+    function QuadratureSumDraws(nodes::Union{Integer, Function, ToleranceNodeCount},
                                 form::AbstractLongRunForm)
-        if !isnothing(tol)
-            assert_unit_interval(tol, :tol)
-        end
-        if !isnothing(nodes)
-            @argcheck(nodes > zero(nodes), DomainError(nodes, "nodes must be > 0"))
-        end
-        return new{typeof(tol), typeof(nodes), typeof(form)}(tol, nodes, form)
+        assert_gt0(nodes, :nodes)
+        return new{typeof(nodes), typeof(form)}(nodes, form)
     end
 end
-function QuadratureSumDraws(; tol::Option{<:Real} = nothing,
-                            nodes::Option{<:Integer} = nothing,
+function QuadratureSumDraws(;
+                            nodes::Union{Integer, Function, ToleranceNodeCount} = ToleranceNodeCount(),
                             form::AbstractLongRunForm = FeatureLongRunForm())::QuadratureSumDraws
-    return QuadratureSumDraws(tol, nodes, form)
+    return QuadratureSumDraws(nodes, form)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -544,12 +583,12 @@ end
 
 Return the quadrature features of the quadratic spectral kernel at every entry of a span.
 
-The number of positive nodes is `alg.nodes`, or [`quadrature_node_count`](@ref) at the largest angle of the span and the tolerance of `alg`. The nodes and the weights come from [`gauss_legendre_positive_nodes`](@ref). [`QuadratureSumDraws`](@ref) states the features.
+The number of positive nodes is `alg.nodes`, or what that rule gives at the largest angle of the span. The nodes and the weights come from [`gauss_legendre_positive_nodes`](@ref). [`QuadratureSumDraws`](@ref) states the features.
 
 # Arguments
 
   - `kernel`: The kernel.
-  - `alg`: The draw algorithm, which holds the tolerance and the count.
+  - `alg`: The draw algorithm, which holds the count or its rule.
   - `P`: The length of the span.
   - `B`: The bandwidth, in entries.
 
@@ -566,8 +605,7 @@ function quadrature_kernel_features(::QuadraticSpectralKernel, alg::QuadratureSu
                                     P::Integer, B::Real)
     a = 6 * oftype(one(B) / B, pi) / 5
     c = a * (P - 1) / B
-    tol = isnothing(alg.tol) ? eps(typeof(c)) : alg.tol
-    N = isnothing(alg.nodes) ? quadrature_node_count(c, tol) : alg.nodes
+    N = resolve_value(alg.nodes, c)
     u, w = gauss_legendre_positive_nodes(N, typeof(c))
     Phi = Matrix{typeof(c)}(undef, P, 2 * N)
     for l in 1:N
@@ -598,6 +636,7 @@ Return the least number of positive Gauss-Legendre nodes whose bound on the erro
 
 # Related
 
+  - [`ToleranceNodeCount`](@ref)
   - [`QuadratureSumDraws`](@ref)
   - [`quadrature_kernel_features`](@ref)
 """
@@ -810,6 +849,6 @@ function sum_draw_factor(d::VecNum, f::AbstractVector{Bool}, n::Integer, Phi::Ma
 end
 
 export ObservationDraws, QuadratureSumDraws, EigenSumDraws, ExactLongRunForm,
-       FeatureLongRunForm
+       FeatureLongRunForm, ToleranceNodeCount
 public AbstractLongRunForm, wild_bootstrap_statistics, assert_bootstrap_draws,
        observed_long_run_form
