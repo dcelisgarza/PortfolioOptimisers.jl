@@ -803,8 +803,11 @@ function mcd_fit(ce::MinimumCovarianceDeterminant, smp::MinimumCovarianceDetermi
     mu, sigma = mcd_units(smp.scl, smp.loc, m, S, C, f, T)
     w = zeros(eltype(sigma), size(smp.X, 1))
     w[idx] .= one(eltype(w))
-    return RobustCovarianceResult(mu, sigma, d2, w,
-                                  robust_outliers(rho, d2, length(mu), ce.q), rho), C
+    fit = RobustCovarianceResult(mu, sigma, d2, w,
+                                 robust_outliers(rho, d2, length(mu), ce.q), rho)
+    # `mcd_units` takes a factor alone, so `C` is one here. Without a rule for an exact fit the
+    # compiler does not see it, and the pair would then take memory of its own.
+    return fit, C::LinearAlgebra.Cholesky
 end
 """
     mcd_fit_scale(rho::Nothing, c::Number, tgt::Option{<:MatNum}) -> Tuple{Number, Number}
@@ -1203,8 +1206,9 @@ function mcd_reweight(rw::MinimumCovarianceDeterminantReweighting,
     c, a = any(out) ? (c, rw.q) : (one(c), one(rw.q))
     idx = findall(.!out)
     rho = mcd_intensity(smp.intensity, smp.Y, idx, c, !isnothing(smp.centre))
-    # The kept observations can be an exact fit. The rule then gives the fit.
-    return first(mcd_fit(ce, smp, idx, c, a, rho, ce.exact_fit, raw))
+    # The kept observations can be an exact fit. The rule then gives the fit. This step does not
+    # read the factor, and the inlined call makes no pair of the two.
+    return first(@inline mcd_fit(ce, smp, idx, c, a, rho, ce.exact_fit, raw))
 end
 """
     mcd_reweight_message(rw, ce::MinimumCovarianceDeterminant, n::Integer, p::Integer) -> Option{String}
