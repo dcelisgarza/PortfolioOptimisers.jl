@@ -1460,7 +1460,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Makes room for `t` further observations in a [`SampleBufferState`](@ref), and returns the buffer that has it.
 
-This is the growth part of the fold of the buffer. It writes no observation. It drops the rows that the cap pushes out, and when the block does not fit after the valid region, it copies the region to the front of new backing matrices. The new matrices are larger when the old capacity is too small.
+This is the growth part of the fold of the buffer. It writes no observation. It drops the rows that the cap pushes out. When the block does not fit after the valid region, it copies the region to the front of new backing matrices. The new matrices are larger when the old capacity is too small.
 
 These steps make an append cost amortised `O(1)`. A drop moves `off` and copies no row, so a capped buffer pays nothing for the observation that it drops. The masks, the factor rows, the series and the timestamp of that observation drop with it, because the same `off` and `n` index them. A compaction at the same capacity happens only when the valid region and the block fill at most half of the backing matrix. So it copies at most half of the matrix, and at least half of the matrix is free after the append. A growth at least doubles the capacity until the clamp at twice the cap stops it, and it copies fewer rows than the old capacity. So all the growths of a buffer copy fewer rows than its last capacity. A block longer than twice the capacity grows the matrix to fit the valid region and the block, and the next growth doubles it. A capped buffer never holds more than twice its cap, so a cap of `w` costs at most `2w` rows.
 
