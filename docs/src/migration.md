@@ -4376,7 +4376,126 @@ An unknown variance makes the standard errors `NaN` under the default rule. `unk
 
 A negative entry that no standard error reads, and a call without `se = true`, give the result of before.
 
-## From v0.82.3 to v0.83.0
+## From v0.82.3 to v0.82.4
+
+### [A test portfolio of a covariance forecast has finite weights](@id migration-next-finite-test-portfolio)
+
+[`covariance_forecast_evaluation`](@ref), [`covariance_forecast_step`](@ref) and [`covariance_forecast_portfolio`](@ref) now throw an `IsNonFiniteError` when a test portfolio in `w` holds a `NaN` or an infinite entry. The error names the portfolio, `w` or `w[k]`, and its first bad asset. Before, `w = [1.0, NaN]` gave a number at each step where the second asset was not active, and `NaN` at each other step, with no message.
+
+Write a weight of zero for an asset that the portfolio does not hold, for example `w = [1.0, 0.0]`.
+
+### [The annual figures of a forecast evaluation](@id migration-next-forecast-evaluation-window)
+
+A forecast evaluation at `horizon = h` scores its books on the mean return of a window of `h` observations. [`forecast_portfolio`](@ref) read that mean as the return of one observation, so its annualised volatility was too small by the square root of `h`, and its Sharpe ratio was too large by the same factor. It now reads the window. No call changes, and an evaluation at `horizon = 1` keeps every bit.
+
+With `ppy = 252` and `horizon = 5`, a Sharpe ratio of `11.4` becomes `5.1`. Correct a ratio that you stored by dividing it by `sqrt(horizon)`, and check each threshold that you set on one.
+
+These numbers move at a horizon above one, written `h`.
+
+| Figure | Change |
+| --- | --- |
+| `ann_volatility` of the books, `ann_vol` of the spreads | larger by `sqrt(h)` |
+| `sharpe` and `sortino` of the books, `ann_ir` of the spreads | smaller by `sqrt(h)` |
+| `cvar` of the books | larger by `h`: it is the tail return of one window |
+| `max_drawdown` of the books | larger by the smaller of `h` and `step`, so overlapping windows count no return twice |
+| `calmar` of the books | smaller by the same number |
+| `sharpe_stderr` of the books | smaller by `sqrt(h)` when no windows overlap. With `step < h` it reads the number of independent windows, so it falls less, keeps its value, or rises in a short sample |
+| `ppy` of `forecast_portfolio(fe).summary` | `ppy / h`, the number of windows in a year. `fe.ppy` does not change |
+
+The annualised return, the hit rate, the turnover, the information coefficients and the calibration do not move.
+
+The same figures move in [`forecast_quantile_spread`](@ref), [`forecast_evaluation_summary`](@ref), [`forecast_holding_period`](@ref) and [`forecast_decay`](@ref), and in the figures that draw them. In a table of holding periods, each row reads its own window. Before, the Sharpe ratio grew with the depth of the row, also for a book whose returns are independent.
+
+[`plot_forecast_cumulative_returns`](@ref) and [`plot_forecast_quantile_returns`](@ref) draw the returns of the windows. Before, they added one observation for each window, so a path at `step = horizon` was too low by the factor `h`.
+
+#### Two evaluations with equal targets
+
+`forecast_evaluation_summary` refused two evaluations whose forward targets are equal but hold two copies of a covariance estimator with observation weights. It named `target` as the difference. It now compares the estimators by value, and it gives the summary.
+
+Two targets whose weights have different types stay two questions. An example is `AnalyticWeights` and `FrequencyWeights` with the same entries.
+
+### [The forecast location of a robust estimator](@id migration-next-forecast-location-robust)
+
+Read this section if you use [`covariance_forecast_evaluation`](@ref) with one of these estimators, alone, in a wrapper or as the `ce` of an [`EmpiricalPrior`](@ref):
+
+- a robust estimator: [`MinimumCovarianceDeterminant`](@ref), [`TylerCovariance`](@ref), [`SCovariance`](@ref) or [`MMCovariance`](@ref);
+- an estimator that takes its variances from a `ve` field, such as [`GerberCovariance`](@ref) or [`KendallCovariance`](@ref), when that `ve` does not centre on the sample mean.
+
+An evaluation of a [`FactorPrior`](@ref) or a [`HighOrderFactorPriorEstimator`](@ref) also moves when a window has a gap in a factor return. The section [*A gap in a factor return*](@ref migration-next-forecast-location-robust-factor-gap) below states it.
+
+An online evaluation of a bare [`EmpiricalPrior`](@ref), or of a [`HighOrderPriorEstimator`](@ref) over one, also moves while its `me` is in its warm-up, such as an [`ExpWeightedExpectedReturns`](@ref) with fewer observations than its `min_obs`. The prior prices no asset there, so the step has no score. The batch evaluation already gave no score. Before, the online evaluation scored the covariance alone.
+
+Each other evaluation keeps its values, up to rounding.
+
+#### Scores that move
+
+The evaluation centres the test rows on the location that the forecast is about. For these estimators it used the sample mean of the window. Outliers move the sample mean, and the robust scatter does not read it, so the score blamed a right matrix for a wrong centre.
+
+The evaluation now reads the location of the fit. For a `ve`, it reads the centre of the `ve`, which is zero under [`PreCentred`](@ref).
+
+This window has 400 rows, and 5 % of them are outliers at +0.30. The next 20 rows have no outlier.
+
+```julia
+ce = MinimumCovarianceDeterminant()
+res = covariance_forecast_evaluation(ce, rd, IndexWalkForward(400, 20))
+```
+
+| Diagnostic of the step | Before | Now |
+| --- | --- | --- |
+| `mahalanobis_ratio` | 3.163 | 0.945 |
+| `standardised_return` | -11.50 | -0.15 |
+| `qlike` | -365.5 | -498.6 |
+
+A right forecast has a ratio near 1. A comparison of a robust estimator with another one can change its order, so run it again.
+
+#### [A gap in a factor return](@id migration-next-forecast-location-robust-factor-gap)
+
+A prior that reads factor returns drops each observation with a missing factor return. The evaluation did not drop it when it read the location. So a gap in one factor gave a location of `NaN`, and the step had no score. A gap in each factor at one observation raised an `IsEmptyError`.
+
+The location now reads the observations that the prior kept, so each such step has a score. A [`HighOrderPriorEstimator`](@ref) over a [`FactorPrior`](@ref) moves in the same way. A summary over these steps reads more steps than before. The online schemes already dropped the observation, so their values do not move.
+
+#### An estimator of your own
+
+Two names are public now, so that an estimator of your own can state its location: `PortfolioOptimisers.forecast_location` and `PortfolioOptimisers.robust_fit_keywords`. Their docstrings state the full contract.
+
+An estimator that states no location keeps the sample mean, and it needs no change. If it centres on another vector, add a method that returns that vector:
+
+```julia
+function PortfolioOptimisers.forecast_location(ce::MyCovariance, X::PortfolioOptimisers.MatNum;
+                                               dims::Int = 1, kwargs...)
+    return my_centre(ce, X, dims)
+end
+```
+
+A wrapper around another estimator adds two methods. The second one makes the matrix and the location of a robust estimator share one fit:
+
+```julia
+function PortfolioOptimisers.forecast_location(ce::MyWrapper, X::PortfolioOptimisers.MatNum;
+                                               kwargs...)
+    return PortfolioOptimisers.forecast_location(ce.ce, X; kwargs...)
+end
+function PortfolioOptimisers.robust_fit_keywords(ce::MyWrapper)
+    return PortfolioOptimisers.robust_fit_keywords(ce.ce)
+end
+```
+
+The `cov` of the wrapper must pass its `kwargs...` to the estimator that it holds.
+
+## From v0.82.4 to v0.82.5
+
+### [A step that throws keeps the old estimator](@id migration-next-failed-step-keeps-state)
+
+A `partial_fit!` of a prior, an optimiser, a [`Pipeline`](@ref) or a [`Blend`](@ref) that throws now leaves the estimator that it started from as it was. Before, the parts of the step that ran before the error stayed in the old estimator. Its next read then gave wrong numbers with no message. No call of a library estimator changes its form, and a stream with no error keeps its numbers.
+
+A prior that takes steps now keeps the arrays of its members twice. For a covariance of 500 assets the second accumulator is 2 MB of `Float64`.
+
+**A moment estimator of your own needs a copy and a keyword constructor.** A prior now gives such a member a copy of its state to update at each step. The state, a subtype of [`AbstractPartialFitState`](@ref), needs a `Base.copy` method that shares no array with the original. The estimator needs a keyword constructor that takes every field. The interface asked for both before, because [`partial_fit`](@ref) uses them, but `partial_fit!` did not call them. Without them, the step of the prior now throws a `MethodError`.
+
+**An online selection rule of your own needs the copy too.** When the state of the rule is a subtype of [`AbstractPartialFitState`](@ref), an [`OnlinePortfolioSelection`](@ref) now copies it before each block of rows. This applies to `partial_fit!` and to `optimise(opt, rd)`. Without a `Base.copy` method for the state, both throw a `MethodError`.
+
+**A prior or an optimiser of your own makes its own step safe.** The docstring of [`partial_fit!`](@ref) gives the rule and the simplest form. It also lists the cases that can still leave wrong numbers.
+
+## From v0.82.5 to v0.83.0
 
 ### [Two ordered weights array measures share one network](@id migration-next-shared-sorting-network)
 

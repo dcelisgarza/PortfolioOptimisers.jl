@@ -665,7 +665,8 @@ function opinion_pooling_cache(res::LowOrderPrior, pc::Option{<:NamedTuple})
 end
 """
     opinion_pooling_weights(pe::OpinionPoolingPrior, X::MatNum, F::Option{<:MatNum},
-                            pnl::Option{<:AssetPanel}; strict::Bool = false, kwargs...)
+                            pnl::Option{<:AssetPanel}; strict::Bool = false,
+                            robust_fits::Option{<:RobustFitRecord} = nothing, kwargs...)
 
 Pools the opinions of an [`OpinionPoolingPrior`](@ref) into the consensus weights of the observations.
 
@@ -686,6 +687,7 @@ Pools the opinions of an [`OpinionPoolingPrior`](@ref) into the consensus weight
   - `F`: Optional factor returns matrix.
   - $(arg_dict[:pnl_prior])
   - `strict`: Passed to every opinion. If `true`, an opinion with a view that names an asset that its `sets` does not hold raises an error. If `false`, the opinion drops that view with a warning. Default is `false`.
+  - `robust_fits`: The [`RobustFitRecord`](@ref) of the caller, or `nothing`. The method does not read it. The opinions can run in parallel, and a record takes one writer, so no opinion gets it.
   - `kwargs...`: More keyword arguments, passed to every opinion.
 
 # Validation
@@ -706,7 +708,9 @@ Pools the opinions of an [`OpinionPoolingPrior`](@ref) into the consensus weight
   - [`pin_prior_choice`](@ref)
 """
 function opinion_pooling_weights(pe::OpinionPoolingPrior, X::MatNum, F::Option{<:MatNum},
-                                 pnl::Option{<:AssetPanel}; strict::Bool = false, kwargs...)
+                                 pnl::Option{<:AssetPanel}; strict::Bool = false,
+                                 robust_fits::Option{<:RobustFitRecord} = nothing,
+                                 kwargs...)
     T = size(X, 1)
     M = length(pe.pes)
     ow = isnothing(pe.w) ? range(inv(M), inv(M); length = M) : pe.w

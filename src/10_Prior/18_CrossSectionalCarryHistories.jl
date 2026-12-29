@@ -212,7 +212,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Makes the state of the carry fold of a Cross-Sectional Factor Prior the newest state of its lineage, before a step.
 
-A step appends to the histories and to the buffer `buf` in place, into the spare rows of their backings, with [`cross_sectional_fold_append`](@ref). A state that a later step passed shares those backings with the later state, whose rows sit in the spare rows of the earlier one. So a step of the earlier state takes a copy of it first, which starts a lineage of its own. The later state and every Result read out of it keep their rows. The factor prior and the variance estimators fold in place, as every fold does, so the copy holds their state after the later step. To fold one state into two streams, copy it with [`partial_fit`](@ref) before the first of them.
+A step appends to the histories and to the buffer `buf` in place, into the spare rows of their backings, with [`cross_sectional_fold_append`](@ref). A state that a later step passed shares those backings with the later state, whose rows sit in the spare rows of the earlier one. So a step of the earlier state takes a copy of it first, which starts a lineage of its own. The later state and every Result read out of it keep their rows. The state from one step before the newest also keeps its factor prior and its variance estimators, because a step folds them into other arrays. A state from two or more steps before can hold a factor prior that a later step changed, see [`partial_fit!`](@ref). To fold one state into two streams, copy it with [`partial_fit`](@ref) before the first of them.
 
 # Arguments
 

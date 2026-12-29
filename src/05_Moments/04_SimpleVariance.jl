@@ -1095,7 +1095,7 @@ function partial_fit!(ve::SimpleVariance{<:Any, <:Any, <:Any, <:Any,
                                          <:Option{<:SimpleVarianceState}}, X::MatNum;
                       dims::Int = 1,
                       active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing)
-    return fold_rows(ve, X, dims, active_mask)
+    return fold_rows(partial_fit!, ve, X, dims, active_mask)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -1424,6 +1424,25 @@ function variance_observation_weights(ve::Covariance, X::MatNum; kwargs...)
 end
 function variance_observation_weights(::StatsBase.CovarianceEstimator, ::MatNum; kwargs...)
     return nothing
+end
+# `forecast_location` documents every method. A policy folds the window, so the centre is the
+# running mean of the fold.
+function forecast_location(ve::SimpleVariance, X::MatNum; kwargs...)
+    return forecast_location(ve, ve.cvg, X; kwargs...)
+end
+function forecast_location(ve::SimpleVariance, ::Nothing, X::MatNum; dims::Int = 1,
+                           active_mask = nothing, kwargs...)
+    me = something(ve.me, SimpleExpectedReturns())
+    return vec(weighted_centre(X, me, ve.w; dims = dims, kwargs...))
+end
+function forecast_location(::SimpleVariance, cvg::CoveragePolicy, X::MatNum; dims::Int = 1,
+                           active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
+                           kwargs...)
+    return forecast_location(partial_fit!(SimpleVariance(; cvg = cvg), X; dims = dims,
+                                          active_mask = active_mask))
+end
+function forecast_location(::Any, state::SimpleVarianceState)
+    return state.mu
 end
 function reads_active_mask(::Union{Covariance{<:Any, <:Any, <:Any, <:Any, <:CoveragePolicy},
                                    SimpleVariance{<:Any, <:Any, <:Any, <:CoveragePolicy}})

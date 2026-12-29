@@ -18,7 +18,8 @@ $(DocStringExtensions.FIELDS)
     PriorCarryState(;
         buf::SampleBufferState = SampleBufferState(),
         named::Set{Int} = Set{Int}(),
-        cmsk::BitVector = fold_coverage(BitVector(), buf)
+        cmsk::BitVector = fold_coverage(BitVector(), buf),
+        spare::Option{<:Tuple} = nothing
     ) -> PriorCarryState
 
 Keywords correspond to the struct's fields. The default is the empty state that a first fold builds. The default `cmsk` is the Coverage Universe of the rows that `buf` keeps, through [`fold_coverage`](@ref).
@@ -34,6 +35,7 @@ Keywords correspond to the struct's fields. The default is the empty state that 
   - `buf`: Sliced to the selected indices through [`port_opt_view`](@ref).
   - `named`: Renumbered onto the selected indices, so an asset named before the slice is still named after it.
   - `cmsk`: Indexed at the selected indices.
+  - `spare`: `nothing`.
 
 # Related
 
@@ -57,16 +59,34 @@ Keywords correspond to the struct's fields. The default is the empty state that 
     Coverage Universe of every row that the members folded, `true` at each asset with a finite return and an active row at every such row. It is empty before the first fold. [`fold_coverage`](@ref) states the rule.
     """
     cmsk
-    function PriorCarryState(buf::SampleBufferState, named::Set{Int}, cmsk::BitVector)
+    """
+    The Spare State of the two members: `me` and `ce` as they were before the last step, or `nothing`. The next step writes the new states of the members into their arrays. A steady stream makes no new accumulator, and the members that the prior holds keep their values when a step throws. No call reads a number from it, and it doubles the arrays of the members. [`Base.copy`](@ref), [`merge_states`](@ref) and [`port_opt_view`](@ref) give a state without it, and the display does not show it. The type of the field does not name the type of the members, so the first steps do not change the type of the prior.
+    """
+    spare::Union{Nothing, Tuple}
+    function PriorCarryState(buf::SampleBufferState, named::Set{Int}, cmsk::BitVector,
+                             spare::Option{<:Tuple} = nothing)
         @argcheck(isnothing(buf.max_history),
                   ArgumentError("a `PriorCarryState` keeps every row that the members of its prior fold, so its buffer takes no cap, but `buf` has a `max_history` of $(buf.max_history). Cut the rows of the prior result with the `max_scenarios` of the `EmpiricalPrior`, or window the whole fit with `Online(pe; max_history)`."))
-        return new{typeof(buf), typeof(named), typeof(cmsk)}(buf, named, cmsk)
+        return new{typeof(buf), typeof(named), typeof(cmsk)}(buf, named, cmsk, spare)
     end
 end
 function PriorCarryState(; buf::SampleBufferState = SampleBufferState(),
                          named::Set{Int} = Set{Int}(),
-                         cmsk::BitVector = fold_coverage(BitVector(), buf))::PriorCarryState
-    return PriorCarryState(buf, named, cmsk)
+                         cmsk::BitVector = fold_coverage(BitVector(), buf),
+                         spare::Option{<:Tuple} = nothing)::PriorCarryState
+    return PriorCarryState(buf, named, cmsk, spare)
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Lists the fields of a [`PriorCarryState`](@ref) that the display shows, every field but the Spare State.
+
+# Related
+
+  - [`show_fields`](@ref)
+"""
+function show_fields(::PriorCarryState)
+    return (:buf, :named, :cmsk)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -262,7 +282,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Copies a [`PriorCarryState`](@ref), so that the copy shares no array and no set with the original.
 
-The method copies the named-asset set for the reason it copies the backing matrix. `prior(pe)` with no data writes into the set, so a copy that shared it records its notices in the set of the original. The method copies the coverage record too.
+The method copies the named-asset set for the reason it copies the backing matrix. `prior(pe)` with no data writes into the set, so a copy that shared it records its notices in the set of the original. The method copies the coverage record too. The copy holds no Spare State, so it is the smaller state to save.
 
 # Arguments
 
@@ -1481,33 +1501,6 @@ end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Folds an observation into a member of an outer estimator that carries the observations, where that member folds.
-
-This is the fold half of the rule for an outer estimator with mixed members. An outer estimator that carries the observations folds every member that folds, and leaves the other members as they are, because it can run their batch verb over its own rows in the call with no data. [`supports_partial_fit`](@ref) answers the question from the type of the member and its `cache` field. So for an outer estimator of concrete members the compiler resolves the branch, and the outer estimator folds no member that must not fold.
-
-# Arguments
-
-  - `est`: The member to fold.
-  - `args...`: The observations, forwarded to [`partial_fit!`](@ref).
-  - `kwargs...`: Additional keyword arguments, forwarded to [`partial_fit!`](@ref).
-
-# Returns
-
-  - `est`: The member with the state after the last observation, or the member unchanged where it does not fold.
-
-# Related
-
-  - [`supports_partial_fit`](@ref)
-  - [`partial_fit!`](@ref)
-  - [`EmpiricalPrior`](@ref)
-  - [`HighOrderPriorEstimator`](@ref)
-"""
-function fold_member(est, args...; kwargs...)
-    return supports_partial_fit(est) ? partial_fit!(est, args...; kwargs...) : est
-end
-"""
-$(DocStringExtensions.TYPEDSIGNATURES)
-
 Reads the estimate of a member out of its fold, or refits the member over the rows of the outer estimator.
 
 This half of the rule for an outer estimator with mixed members reads the estimate, and [`fold_member`](@ref) is the fold half. A member that the outer estimator folded answers from its state. A member that the outer estimator did not fold answers from the matrix that the outer estimator passes. `f` is the batch verb of the member, for example `Statistics.mean`, `Statistics.cov`, [`coskewness`](@ref) or [`cokurtosis`](@ref). The one-argument method of the same verb reads the estimate from the state, and every family that folds follows this convention.
@@ -1569,9 +1562,10 @@ The fold takes a factor observation and drops it, because `prior(EmpiricalPrior(
 
  1. Refuse a prior whose fit reads data that a matrix does not carry, with [`assert_matrix_step`](@ref). Orient a matrix `X`, a matrix `iv` and the two masks beside them to `observations × assets` with `dims_oriented`, transposing them when `dims == 2`. Orient the other keywords with [`dims_oriented_keywords`](@ref). A matrix `X` then takes the steps below in [`fold_carry_block`](@ref), over its unmarked observations and their active mask, which [`shared_series_member_rows`](@ref) gives.
  2. Under the horizon method, take `log1p` of the observations of step 1.
- 3. Append every arithmetic observation, with `iv`, `ivpa` and the marks `gaps`, to the carry state through [`fold_carry`](@ref). The keywords go with them, less the estimation mask when [`carry_record_kwargs`](@ref) drops it. A member can fold in place, so the carry state checks the step first. The carry state records the Coverage Universe of the unmarked observations. No member that folds reads `iv`, and a member that does not fold reads it from the carried buffer at the call with no data.
- 4. Fold `pe.me` and `pe.ce` through [`fold_carry_members`](@ref), on the observations of step 2 under the horizon method and on the observations of step 1 otherwise. At the first step, when `pe.cache` is `nothing`, it first refuses a member that holds a state.
- 5. Under the horizon method, join the Coverage Universe of the log-returns of step 2 to that record with [`fold_coverage`](@ref). A return of -1 has no finite log, so the asset leaves the record, as it leaves the batch fit. Return the estimator with its members and its `cache` field rebound.
+ 3. Append every arithmetic observation, with `iv`, `ivpa` and the marks `gaps`, to the carry state through [`fold_carry`](@ref). The keywords go with them, less the estimation mask when [`carry_record_kwargs`](@ref) drops it. The carry state records the Coverage Universe of the unmarked observations. No member that folds reads `iv`, and a member that does not fold reads it from the carried buffer at the call with no data.
+ 4. Under the horizon method, join the Coverage Universe of the log-returns of step 2 to that record with [`fold_coverage`](@ref). A return of -1 has no finite log, so the asset leaves the record, as it leaves the batch fit.
+ 5. Record the members from before the step as the Spare State of the new carry state, with [`carry_spare`](@ref).
+ 6. Fold `pe.me` and `pe.ce` through [`fold_carry_members`](@ref), on the observations of step 2 under the horizon method and on the observations of step 1 otherwise. At the first step, when `pe.cache` is `nothing`, it first refuses a member that holds a state. The folds change no array that `pe` reads. Return the estimator with its members and its `cache` field rebound.
 
 # Arguments
 
@@ -1611,9 +1605,8 @@ function partial_fit!(pe::EmpiricalPrior{<:Any, <:Any, Nothing, <:Any, <:Any,
                       ::Option{<:VecNum_MatNum} = nothing; iv::Option{<:VecNum} = nothing,
                       ivpa::Option{<:Num_VecNum} = nothing, kwargs...)
     assert_matrix_step(pe)
-    # The carry state refuses a step before a member folds in place.
-    cache = fold_carry(pe.cache, x; iv = iv, ivpa = ivpa,
-                       carry_record_kwargs(pe, values(kwargs))...)
+    cache = carry_spare(fold_carry(pe.cache, x; iv = iv, ivpa = ivpa,
+                                   carry_record_kwargs(pe, values(kwargs))...), pe)
     pe = fold_carry_members(pe, x, nothing, nothing, (; iv = iv, ivpa = ivpa); kwargs...)
     return rebuild_struct(pe, (; cache = cache))
 end
@@ -1625,9 +1618,10 @@ function partial_fit!(pe::EmpiricalPrior{<:Any, <:Any, <:Number, <:Any, <:Any,
     xl = log1p.(x)
     cache = fold_carry(pe.cache, x; iv = iv, ivpa = ivpa,
                        carry_record_kwargs(pe, values(kwargs))...)
-    pe = fold_carry_members(pe, xl, nothing, nothing, (; iv = iv, ivpa = ivpa); kwargs...)
     # The members fold the log-returns, and a return of -1 has no finite log.
-    return rebuild_struct(pe, (; cache = fold_coverage(cache, xl; kwargs...)))
+    cache = carry_spare(fold_coverage(cache, xl; kwargs...), pe)
+    pe = fold_carry_members(pe, xl, nothing, nothing, (; iv = iv, ivpa = ivpa); kwargs...)
+    return rebuild_struct(pe, (; cache = cache))
 end
 function partial_fit!(pe::EmpiricalPrior{<:Any, <:Any, <:Any, <:Any, <:Any,
                                          <:Option{<:PriorCarryState}}, X::MatNum,
@@ -1663,10 +1657,11 @@ The matrix form of [`partial_fit!`](@ref) and the step over a [`ReturnsResult`](
 # Algorithm
 
  1. Take the unmarked observations and their masks with [`shared_series_member_rows`](@ref). Under the horizon method, take `log1p` of them.
- 2. Append every arithmetic observation, with its marks `gaps` and with the part of `rows` that [`carry_record_kwargs`](@ref) keeps, to the carry state through [`fold_carry`](@ref). A member can fold in place, so the carry state checks the step first. A step that it refuses leaves `pe` as it was.
- 3. Fold `pe.me` and `pe.ce` over the observations of step 1 through [`fold_carry_members`](@ref).
- 4. Under the horizon method, join the Coverage Universe of the log-returns to the record of the carry state with [`fold_coverage`](@ref).
- 5. Pin the first choice of a prior in `pe.me` under a [`PinnedChoice`](@ref), with [`pin_buffer_choice`](@ref).
+ 2. Append every arithmetic observation, with its marks `gaps` and with the part of `rows` that [`carry_record_kwargs`](@ref) keeps, to the carry state through [`fold_carry`](@ref).
+ 3. Under the horizon method, join the Coverage Universe of the log-returns to the record of the carry state with [`fold_coverage`](@ref).
+ 4. Record the members from before the step as the Spare State of the new carry state, with [`carry_spare`](@ref).
+ 5. Fold `pe.me` and `pe.ce` over the observations of step 1 through [`fold_carry_members`](@ref). The two folds write into the Spare State of `pe`, and into no array that `pe` reads. `pe` keeps its values when a part of the step throws.
+ 6. Pin the first choice of a prior in `pe.me` under a [`PinnedChoice`](@ref), with [`pin_buffer_choice`](@ref).
 
 # Arguments
 
@@ -1689,6 +1684,7 @@ The matrix form of [`partial_fit!`](@ref) and the step over a [`ReturnsResult`](
 
   - [`EmpiricalPrior`](@ref)
   - [`PriorCarryState`](@ref)
+  - [`carry_spare`](@ref)
   - [`fold_carry_members`](@ref)
   - [`carry_step_kwargs`](@ref)
 """
@@ -1697,9 +1693,8 @@ function fold_carry_block(pe::EmpiricalPrior{<:Any, <:Any, Nothing}, X::MatNum,
                           rows::NamedTuple; kwargs...)
     Xm, kw = shared_series_member_rows(X, gaps; kwargs...,
                                        member_estimation_kwargs(rows)...)
-    # The carry state refuses a step before a member folds in place.
-    cache = fold_carry(pe.cache, X; dims = 1, gaps = gaps, kwargs...,
-                       carry_record_kwargs(pe, rows)...)
+    cache = carry_spare(fold_carry(pe.cache, X; dims = 1, gaps = gaps, kwargs...,
+                                   carry_record_kwargs(pe, rows)...), pe)
     pe = fold_carry_members(pe, Xm, rd, gaps, rows; dims = 1, kw...)
     return pin_buffer_choice(rebuild_struct(pe, (; cache = cache)))
 end
@@ -1711,9 +1706,9 @@ function fold_carry_block(pe::EmpiricalPrior{<:Any, <:Any, <:Number}, X::MatNum,
     Xl = log1p.(Xm)
     cache = fold_carry(pe.cache, X; dims = 1, gaps = gaps, kwargs...,
                        carry_record_kwargs(pe, rows)...)
-    pe = fold_carry_members(pe, Xl, rd, gaps, rows; dims = 1, kw...)
     # The members fold the log-returns, and a return of -1 has no finite log.
-    cache = fold_coverage(cache, Xl; dims = 1, kw...)
+    cache = carry_spare(fold_coverage(cache, Xl; dims = 1, kw...), pe)
+    pe = fold_carry_members(pe, Xl, rd, gaps, rows; dims = 1, kw...)
     return pin_buffer_choice(rebuild_struct(pe, (; cache = cache)))
 end
 """

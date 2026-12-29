@@ -212,6 +212,10 @@ function Base.copy(x::SampleBufferState)
                              copy_buffer_array(x.iv), copy_column(x.ivpa), x.P,
                              copy_buffer_array(x.G), x.max_history)
 end
+# A fold appends after the rows that `state` reads, and a compaction writes new arrays.
+function spare_state(state::SampleBufferState, ::Any)
+    return state
+end
 """
     copy_buffer_array(M::Nothing) -> Nothing
     copy_buffer_array(M::AbstractArray) -> AbstractArray

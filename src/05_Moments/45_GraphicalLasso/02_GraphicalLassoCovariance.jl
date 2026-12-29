@@ -1209,6 +1209,13 @@ function partial_fit!(ce::GraphicalLassoCovariance_NoCache, x::VecNum; kwargs...
     inner = partial_fit!(ce.ce, x; kwargs...)
     return inner === ce.ce ? ce : rebuild_struct(ce, (; ce = inner))
 end
+# The estimator keeps no state of its own, so `ce.ce` takes the Spare State.
+function fold_spare(ce::GraphicalLassoCovariance_NoCache, spare, X::VecNum_MatNum;
+                    kwargs...)
+    assert_folds_strength(ce.strength)
+    inner = fold_spare(ce.ce, isa(spare, typeof(ce)) ? spare.ce : nothing, X; kwargs...)
+    return inner === ce.ce ? ce : rebuild_struct(ce, (; ce = inner))
+end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
@@ -1313,6 +1320,10 @@ end
 function fitted_centre_estimator(ce::GraphicalLassoCovariance, ddof::Integer)
     inner = fitted_centre_estimator(ce.ce, ddof)
     return typeof(inner) === typeof(ce.ce) ? ce : rebuild_struct(ce, (; ce = inner))
+end
+# `robust_fit_keywords` documents every method.
+function robust_fit_keywords(ce::GraphicalLassoCovariance)
+    return robust_fit_keywords(ce.ce)
 end
 
 export CorrelationScale, FullMatrixPenalty, GraphicalLassoCovariance, OffDiagonalPenalty,

@@ -407,6 +407,12 @@ function partial_fit!(ce::ThresholdedCovariance{<:Any, <:Any, <:Any, Nothing}, x
     inner = partial_fit!(ce.ce, x; kwargs...)
     return inner === ce.ce ? ce : rebuild_struct(ce, (; ce = inner))
 end
+# The estimator keeps no state of its own, so `ce.ce` takes the Spare State.
+function fold_spare(ce::ThresholdedCovariance{<:Any, <:Any, <:Any, Nothing}, spare,
+                    X::VecNum_MatNum; kwargs...)
+    inner = fold_spare(ce.ce, isa(spare, typeof(ce)) ? spare.ce : nothing, X; kwargs...)
+    return inner === ce.ce ? ce : rebuild_struct(ce, (; ce = inner))
+end
 # The threshold estimator gives the returns and the keywords to `ce.ce` with no change, so
 # each answer about the sample is the answer of `ce.ce`. Each verb documents its methods.
 function supports_partial_fit(ce::ThresholdedCovariance)
@@ -481,6 +487,10 @@ end
 function fitted_centre_estimator(ce::ThresholdedCovariance, ddof::Integer)
     inner = fitted_centre_estimator(ce.ce, ddof)
     return typeof(inner) === typeof(ce.ce) ? ce : rebuild_struct(ce, (; ce = inner))
+end
+# `robust_fit_keywords` documents every method.
+function robust_fit_keywords(ce::ThresholdedCovariance)
+    return robust_fit_keywords(ce.ce)
 end
 
 export ThresholdedCovariance

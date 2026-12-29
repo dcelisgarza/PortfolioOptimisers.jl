@@ -1406,7 +1406,7 @@ Fold observations into a [`HighOrderPriorEstimator`](@ref), and pass them to its
 
 The estimator keeps no buffer. It builds `HighOrderPrior(; pr = pr, ...)` around the result of its embedded prior. The rows that `prior(pe)` with no data needs are the rows that the embedded prior holds. A buffer in this estimator is a second copy of the sample.
 
-The estimator always passes the fold to `pe.pe`, because that member holds the rows. An embedded prior that cannot fold refuses here, and names the wrapper that gives it a buffer. This refusal is correct, because the estimator has no rows of its own to give it. The factor observations go with the rows, as the batch verb passes `F` to the embedded prior. The tree of the embedded prior decides what to do with them. `pe.kte` and `pe.ske` go through [`fold_comoment`](@ref). `prior(pe)` with no data has rows for them, and it refits a co-moment that did not fold. So `HighOrderPriorEstimator(; ske = Coskewness(; alg = SemiMoment()))` needs no wrapper, and it keeps one copy of the sample.
+The estimator always passes the fold to `pe.pe`, because that member holds the rows. An embedded prior that cannot fold refuses here, and names the wrapper that gives it a buffer. This refusal is correct, because the estimator has no rows of its own to give it. The factor observations go with the rows, as the batch verb passes `F` to the embedded prior. The tree of the embedded prior decides what to do with them. `pe.kte` and `pe.ske` go through [`fold_comoment`](@ref), which changes no array of the two members. `pe` keeps its values when a part of the step throws. `prior(pe)` with no data has rows for them, and it refits a co-moment that did not fold. So `HighOrderPriorEstimator(; ske = Coskewness(; alg = SemiMoment()))` needs no wrapper, and it keeps one copy of the sample.
 
 # Algorithm
 
@@ -1492,15 +1492,16 @@ Fold the observations of a step into a co-moment of a [`HighOrderPriorEstimator`
 
 # Returns
 
-  - `est`: The folded co-moment when [`folds_comoment`](@ref) answers `true`, and `est` with no change otherwise.
+  - `est`: The folded co-moment when [`folds_comoment`](@ref) answers `true`, and `est` with no change otherwise. The fold changes no array of `est`.
 
 # Related
 
   - [`folds_comoment`](@ref)
+  - [`fold_spare`](@ref)
   - [`partial_fit!`](@ref)
 """
 function fold_comoment(est, state::SampleBufferState, X; kwargs...)
-    return folds_comoment(est, state) ? partial_fit!(est, X; kwargs...) : est
+    return folds_comoment(est, state) ? fold_spare(est, nothing, X; kwargs...) : est
 end
 """
     comoment_step(x::VecNum; active_mask = nothing, kwargs...) -> Tuple{VecNum, NamedTuple}
