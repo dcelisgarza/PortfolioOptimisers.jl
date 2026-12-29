@@ -56,8 +56,10 @@ end
             ConditionalValueatRiskEntropyPooling DegreeCentrality Denoise DistanceCovariance
             DistanceDistance EntropicValueatRiskView GeneralisedLinearModel KMeansAlgorithm
             Knuth KruskalTree LinearModel OptimEntropyPooling PCA PPCA PositiveDefinite
-            PrimTree RelativisticValueatRiskView SequentialEntropicValueatRiskViewConstraint
+            RelativisticValueatRiskView SequentialEntropicValueatRiskViewConstraint
             SequentialRelativisticValueatRiskViewConstraint StressCentrality"""),
+        ("kwargs", "empty, because `Graphs.prim_mst` takes no keyword; the other two trees forward it",
+         "PrimTree"),
         ("kwargs", "they go to `isapprox`", "Fees FeesEstimator"),
         ("kwargs", "the keywords of the call of an inner fit", """
             GraphicalLassoSample SharedRowSample"""),
@@ -69,9 +71,10 @@ end
             TurnoverEstimator VarianceRatioConstants"""),
         ("v", "the vector of a `VectorScalar`", "VectorScalar"),
         ("v", "a value or a symbol inside a private struct", """
-            CrossSectionalLoopBuffers ElasticNetProblem GradientAverageState
-            OptimisticMirrorDescentState ReportCell ShrinkageLaw SplitValues
+            CrossSectionalLoopBuffers OptimisticMirrorDescentState ReportCell SplitValues
             WindowStatistics"""),
+        ("v", "a symbol of the formula, in a struct that a user's own algorithm reads", """
+            ElasticNetProblem GradientAverageState ShrinkageLaw"""),
         ("x", "the loss series of a view constraint", """
             ConicEntropicValueatRiskViewConstraint
             ConicRelativisticValueatRiskViewConstraint GridEntropicValueatRiskViewConstraint
@@ -86,8 +89,8 @@ end
             LpRegularisation NormBallUncertaintySet NormBallUncertaintySetAlgorithm
             PowerNormDrawdownatRisk PowerNormValueatRisk RelativePowerNormDrawdownatRisk"""),
         ("p", "an exponent", """
-            BlendedInverseVarianceWeights EvenMoment MarketCapWeights PowerBlend
-            PowerSubsetSize"""),
+            BlendedInverseVarianceWeights MarketCapWeights PowerBlend PowerSubsetSize"""),
+        ("p", "the symbol of the formula, for a moment of order `2p`", "EvenMoment"),
         ("p", "a vector of probabilities or of expert weights in a private struct", """
             ExpertMixtureState FollowTheLeadingHistoryState RobustTailDual"""),
         ("p", "the products of the columns with a residual in a private struct", """
@@ -98,7 +101,7 @@ end
                  "ConstraintBlock" => "the L1 and the L2 norm",
                  "DoubleBootstrapResult" => "the errors of type 1 and of type 2",
                  "FullGerberIQ" => "`n1` to `n21` and the `d` constants, the symbols of the source",
-                 "PartialGerberIQ" => "`n1` to `n21`, the symbols of the source",
+                 "PartialGerberIQ" => "`n1` to `n10`, the symbols of the source",
                  "ResolvedConstraintBlock" => "as `ConstraintBlock`",
                  "SmythBrobyCovariance" => "`c1` to `c3`, the constants of the source")
 
@@ -189,5 +192,18 @@ end
         end
         @test added == String[]
         @test sort!(collect(setdiff(keys(PAIRS), found))) == String[]
+    end
+
+    @testset "a reason that names a fact of the source is true" begin
+        public_structs = [(n, s)
+                          for (n, reason, structs) in KEEP
+                          if occursin("private struct", reason)
+                          for s in split(structs) if Base.ispublic(PO, Symbol(s))]
+        @test isempty(public_structs)
+        # A numbered name in the reason of a pair is a field of that struct.
+        no_field = [(s, m[1]) for (s, reason) in PAIRS
+                    for m in eachmatch(r"`([a-z]+\d+)`", reason)
+                    if !(m[1] in get(fields, s, String[]))]
+        @test isempty(no_field)
     end
 end
