@@ -617,10 +617,15 @@ end
     @test isnothing(pe.assert_resource_cap(CountOf(3), 3, :x, :max_x))
     @test_throws DomainError pe.assert_resource_cap(CountOf(4), 3, :x, :max_x)
     # A radius is a number, or the rule that sizes it. A `Bool` is neither.
-    @test isnothing(pe.assert_radius(0.0, :kappa))
-    @test isnothing(pe.assert_radius(VarianceFraction(), :kappa))
-    @test_throws DomainError pe.assert_radius(-1.0, :kappa)
-    @test_throws ArgumentError pe.assert_radius(true, :kappa)
+    @test isnothing(pe.assert_radius_not_bool(0.0, :kappa))
+    @test isnothing(pe.assert_radius_not_bool(VarianceFraction(), :kappa))
+    @test_throws ArgumentError pe.assert_radius_not_bool(true, :kappa)
+    # The range check of the constructors reads a number, and a rule has none yet.
+    @test isnothing(pe.assert_nonempty_nonneg_finite_val(VarianceFraction(), :kappa))
+    @test_throws DomainError OrthogonalUncertaintySet(; kappa = -1.0)
+    @test_throws ArgumentError OrthogonalUncertaintySet(; kappa = true)
+    @test_throws ArgumentError EllipsoidalUncertaintySet(; sigma = [1.0;;], k = true,
+                                                         class = pe.MuUncertaintySetClass())
 end
 @testset "assert_gt0 over each of its five shapes" begin
     pe = PortfolioOptimisers

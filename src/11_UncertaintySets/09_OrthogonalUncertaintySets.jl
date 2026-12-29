@@ -379,11 +379,11 @@ function orthogonality_weights(::InverseIdiosyncraticVarianceMetric,
 end
 function orthogonality_weights(::BenchmarkWeightMetric,
                                rr::AbstractLoadingsRegressionResult)
-    return throw(IsNothingError("`BenchmarkWeightMetric` reads the benchmark weight history `bw` off the loadings block, and a `$(nameof(typeof(rr)))` carries none. A block fitted per asset over the observations states no cross-sectional weight.\nUse `InverseIdiosyncraticVarianceMetric` or `metric = nothing`, or fit the prior with a cross-sectional factor model, which fills `bw`.\nGot\nrr => $(nameof(typeof(rr)))\nbw => absent"))
+    return throw(IsNothingError("`BenchmarkWeightMetric` reads the benchmark weight history `bw` off the loadings block, and a `$(nameof(typeof(rr)))` carries none. A block fitted per asset over the observations states no cross-sectional weight.\nUse `InverseIdiosyncraticVarianceMetric` or `weighting = nothing`, or fit the prior with a cross-sectional factor model, which fills `bw`.\nGot\nrr => $(nameof(typeof(rr)))\nbw => absent"))
 end
 function orthogonality_weights(::RegressionWeightMetric,
                                rr::AbstractLoadingsRegressionResult)
-    return throw(IsNothingError("`RegressionWeightMetric` reads the regression weight history `rw` off the loadings block, and a `$(nameof(typeof(rr)))` carries none. A block fitted per asset over the observations states no cross-sectional weight.\nUse `InverseIdiosyncraticVarianceMetric` or `metric = nothing`, or fit the prior with a cross-sectional factor model, which fills `rw`.\nGot\nrr => $(nameof(typeof(rr)))\nrw => absent"))
+    return throw(IsNothingError("`RegressionWeightMetric` reads the regression weight history `rw` off the loadings block, and a `$(nameof(typeof(rr)))` carries none. A block fitted per asset over the observations states no cross-sectional weight.\nUse `InverseIdiosyncraticVarianceMetric` or `weighting = nothing`, or fit the prior with a cross-sectional factor model, which fills `rw`.\nGot\nrr => $(nameof(typeof(rr)))\nrw => absent"))
 end
 function orthogonality_weights(::BenchmarkWeightMetric, rr::CrossSectionalFactorModel)
     w = rr.bw
@@ -650,7 +650,8 @@ OrthogonalUncertaintySet
                   DomainError(alpha, "alpha must be in (0, 1)"))
         # A rule states no number yet, so its range is checked where the number lands, in
         # `CompactCovarianceUncertaintySet`'s own constructor.
-        assert_radius(kappa, :kappa)
+        assert_radius_not_bool(kappa, :kappa)
+        assert_nonempty_nonneg_finite_val(kappa, :kappa)
         return new{typeof(alpha), typeof(mu_radius), typeof(scaling), typeof(kappa),
                    typeof(weighting), typeof(mtx_sqrt), typeof(leverage_one_variance)}(alpha,
                                                                                        mu_radius,

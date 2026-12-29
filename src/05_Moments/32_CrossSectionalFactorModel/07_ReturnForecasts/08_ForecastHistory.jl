@@ -173,7 +173,7 @@ A member that carries no history costs the first fit and one refit at each row o
 # Algorithm
 
  1. Check that `step` is at least one.
- 2. Fit the member on the whole sample with [`return_forecast`](@ref), into `forecast`.
+ 2. Fit the member on the whole sample with [`return_forecast`](@ref), into `rf`.
  3. Return `rf.hist` when the Result carries a history.
  4. Otherwise build the history with [`forecast_history_refit`](@ref) from the forecast `rf.mu`, at the stride `step`.
 

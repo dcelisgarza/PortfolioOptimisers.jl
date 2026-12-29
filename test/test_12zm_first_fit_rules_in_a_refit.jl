@@ -187,6 +187,12 @@ end
     seeded = EmpiricalPrior(; me = mean_seed())
     @test refused(EmpiricalPrior(; me = PriorExpectedReturns(; pe = seeded)),
                   "me.pe.me.rule")
+    # The message names the keyword of the rule that keeps the window.
+    @test occursin("`step_rule = FoldOnStep()`",
+                   message(() -> partial_fit!(EmpiricalPrior(;
+                                                             me = PriorExpectedReturns(;
+                                                                                       pe = seeded)),
+                                              X)))
     semi = Covariance(; deviation = DownsideDeviation(), me = mean_seed())
     @test !PO.supports_partial_fit(semi)
     @test refused(EmpiricalPrior(; ce = semi), "ce.me.rule")

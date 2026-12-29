@@ -245,7 +245,7 @@ end
                   HighOrderPriorEstimator(; pe = NoFoldProbe()))
             msg = message(() -> PriorExpectedReturns(; pe = p, step_rule = FoldOnStep()))
             @test occursin("does not fold without `Online`", msg) &&
-                  occursin("RefitOnRead()", msg)
+                  occursin("Set `step_rule = RefitOnRead()`", msg)
             @test PriorExpectedReturns(; pe = p).step_rule === RefitOnRead()
         end
         # A prior of the caller that folds a whole step through `fold_prior_step`.
@@ -422,7 +422,7 @@ end
         @test PO.fold_rule_path([1, "a" => me]) == "[2].step_rule"
         @test isnothing(PO.fold_rule_path(PriorExpectedReturns()))
         # The forecaster of an online selection head.
-        @test occursin("holds a `FoldOnStep` at `rule`",
+        @test occursin("holds a `FoldOnStep` at `step_rule`",
                        message(() -> ForecastReversion(; me = me)))
         # Two nested priors, each under the rule, fold.
         nested = PriorExpectedReturns(; pe = EmpiricalPrior(; me = me),

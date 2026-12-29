@@ -188,7 +188,7 @@ function assert_prior_step_rule(::AbstractPriorStepRule, ::Any)::Nothing
 end
 function assert_prior_step_rule(::FoldOnStep, pe)::Nothing
     @argcheck(folds_unwrapped(pe),
-              ArgumentError("`FoldOnStep()` folds each observation into the inner prior, and `$(nameof(typeof(pe)))` does not fold without `Online`. Set `rule = RefitOnRead()`, which fits the inner prior again over the rows of the outer prior."))
+              ArgumentError("`FoldOnStep()` folds each observation into the inner prior, and `$(nameof(typeof(pe)))` does not fold without `Online`. Set `step_rule = RefitOnRead()`, which fits the inner prior again over the rows of the outer prior."))
     return nothing
 end
 """
@@ -896,7 +896,7 @@ function assert_member_rules(est, field::Symbol, name::AbstractString, folds::Bo
     end
     path = refit_window_path(est)
     @argcheck(isnothing(path),
-              ArgumentError("`$name` holds a `SeedWindow` at `$(tree_path(field, path))`, and each call with no data fits that member again over the rows. The step records no start of the window, so the refit cannot keep the window of the first fit. Set the rule to `RollingWindow()`. For a prior that a `PriorExpectedReturns` holds in the `me` of an `EmpiricalPrior`, `rule = FoldOnStep()` keeps the window."))
+              ArgumentError("`$name` holds a `SeedWindow` at `$(tree_path(field, path))`, and each call with no data fits that member again over the rows. The step records no start of the window, so the refit cannot keep the window of the first fit. Set the rule to `RollingWindow()`. For a prior that a `PriorExpectedReturns` holds in the `me` of an `EmpiricalPrior`, `step_rule = FoldOnStep()` keeps the window."))
     return nothing
 end
 # The methods of `pending_choice`, `pin_prior_choice` and `adopt_pinned_choice`, which

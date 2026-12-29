@@ -1293,7 +1293,7 @@ The four discordant weights need a case split. The template compares a concordan
 
 !!! note
 
-    The clamp is a necessary and sufficient condition on the template, and the statistic needs no other condition. `sc` needs no restriction, because [`Gerber2`](@ref) computes its denominator in the units of the pair. The shipped defaults are exactly on the bound, so the clamp does not change them.
+    The clamp is a necessary and sufficient condition on the template, and the statistic needs no other condition. `scaler` needs no restriction, because [`Gerber2`](@ref) computes its denominator in the units of the pair. The shipped defaults are exactly on the bound, so the clamp does not change them.
 
 # Mathematical definition
 
@@ -1820,7 +1820,7 @@ This method lowers all fifteen weights to that bound. A discordant channel follo
 
 !!! note
 
-    The clamp is a necessary and sufficient condition on the template, and the statistic needs no other condition. `sc` needs no restriction, because [`Gerber2`](@ref) computes its denominator in the units of the pair. Each shipped default meets the bound, so the clamp does not change a default.
+    The clamp is a necessary and sufficient condition on the template, and the statistic needs no other condition. `scaler` needs no restriction, because [`Gerber2`](@ref) computes its denominator in the units of the pair. Each shipped default meets the bound, so the clamp does not change a default.
 
 # Mathematical definition
 

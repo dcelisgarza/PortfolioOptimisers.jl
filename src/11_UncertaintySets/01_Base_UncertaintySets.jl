@@ -226,7 +226,7 @@ Computes the radius ``\\kappa`` of a compact covariance uncertainty set from the
 
 The radius of a [`CompactCovarianceUncertaintySet`](@ref) then changes when the sample or the factor span changes. A member goes in the `kappa` field of an [`OrthogonalUncertaintySet`](@ref), whose type bound is [`Num_CptRad`](@ref). A plain number in that field is the radius, and [`k_compact`](@ref) returns it unchanged.
 
-**This family is separate from the Calibration Rules, and the two do not mix.** A **Calibration Rule** reads `(pr, w, slv, ctx)` and nothing more. These four inputs cannot size the compact radius, because its units change with a different field of the same estimator. The penalty is ``\\kappa \\lVert (\\mathbf{I} - \\mathbf{Q}\\mathbf{Q}^{\\intercal})\\mathbf{C}\\boldsymbol{w} \\rVert_{2}^{2}`` with ``\\mathbf{C} = \\mathbf{W}^{-1/2}``. Under `metric = nothing`, ``\\kappa`` has the units of a variance. Under [`InverseIdiosyncraticVarianceMetric`](@ref), it has no units.
+**This family is separate from the Calibration Rules, and the two do not mix.** A **Calibration Rule** reads `(pr, w, slv, ctx)` and nothing more. These four inputs cannot size the compact radius, because its units change with a different field of the same estimator. The penalty is ``\\kappa \\lVert (\\mathbf{I} - \\mathbf{Q}\\mathbf{Q}^{\\intercal})\\mathbf{C}\\boldsymbol{w} \\rVert_{2}^{2}`` with ``\\mathbf{C} = \\mathbf{W}^{-1/2}``. Under `weighting = nothing`, ``\\kappa`` has the units of a variance. Under [`InverseIdiosyncraticVarianceMetric`](@ref), it has no units.
 
 A rule that reads only the Prior Result must select one of the two units, and it is wrong under the other. So a rule of this family computes the radius **inside the family**, which has the metric, the loadings block and the span. The mean radius of the same estimator follows the same pattern through [`k_norm_ball`](@ref) and the `radius` field. A field that holds a radius also accepts the rule that computes it.
 
@@ -264,13 +264,12 @@ The field holds the radius, or a rule of [`AbstractCompactRadiusAlgorithm`](@ref
 """
 const Num_CptRad = Union{AbstractCompactRadiusAlgorithm, Number}
 """
-    assert_radius(val::Number, sym::Sym_Str) -> Nothing
-    assert_radius(val::Bool, sym::Sym_Str)
-    assert_radius(::AbstractCompactRadiusAlgorithm, ::Sym_Str) -> Nothing
+    assert_radius_not_bool(::Num_CptRad, ::Sym_Str) -> Nothing
+    assert_radius_not_bool(val::Bool, sym::Sym_Str)
 
-Check a radius that a caller states.
+Refuse a `Bool` as the radius of a set.
 
-A `Bool` is an `Integer` in Julia, so the range check alone takes `true` as the radius one. The second method refuses it by name. A rule states no number yet, so the third method checks nothing. The constructor of the set checks the number that the rule gives.
+A `Bool` is an `Integer` in Julia, so a range check takes `true` as the radius one. The method over a `Bool` refuses it by name, and the other method accepts every number and every rule. The constructor of the set checks the range of the radius with a separate call.
 
 # Arguments
 
@@ -280,7 +279,6 @@ A `Bool` is an `Integer` in Julia, so the range check alone takes `true` as the 
 # Validation
 
   - `val` is not a `Bool`. Raises an `ArgumentError`.
-  - `val` is finite, and `val >= 0`. Raises a `DomainError`.
 
 # Returns
 
@@ -292,15 +290,13 @@ A `Bool` is an `Integer` in Julia, so the range check alone takes `true` as the 
   - [`OrthogonalUncertaintySet`](@ref)
   - [`CompactCovarianceUncertaintySet`](@ref)
   - [`NormBallUncertaintySet`](@ref)
+  - [`EllipsoidalUncertaintySet`](@ref)
 """
-function assert_radius(val::Number, sym::Sym_Str)::Nothing
-    return assert_nonempty_nonneg_finite_val(val, sym)
-end
-function assert_radius(val::Bool, sym::Sym_Str)
-    return throw(ArgumentError("$sym is a radius, so it must be a number and not a Bool. Got\n$sym => $val."))
-end
-function assert_radius(::AbstractCompactRadiusAlgorithm, ::Sym_Str)::Nothing
+function assert_radius_not_bool(::Num_CptRad, ::Sym_Str)::Nothing
     return nothing
+end
+function assert_radius_not_bool(val::Bool, sym::Sym_Str)
+    return throw(ArgumentError("$sym is a radius, so it must be a number and not a Bool. Got\n$sym => $val."))
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -1796,8 +1792,7 @@ EllipsoidalUncertaintySet
                                        centre::Option{<:ArrNum}, chol::Option{<:MatNum})
         @argcheck(!isempty(sigma), IsEmptyError("sigma cannot be empty"))
         assert_matrix_issquare(sigma, :sigma)
-        @argcheck(!isa(k, Bool),
-                  ArgumentError("k is a radius, so it must be a number and not a Bool. Got\nk => $k."))
+        assert_radius_not_bool(k, :k)
         @argcheck(k >= zero(k), DomainError(k, "k must be >= 0"))
         if isa(centre, ArrNum)
             @argcheck(length(centre) == size(sigma, 1),

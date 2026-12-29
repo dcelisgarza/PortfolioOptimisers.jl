@@ -267,7 +267,7 @@ Penalises every entry of the precision matrix, with the diagonal.
 
 The problem is that of [`OffDiagonalPenalty`](@ref) on ``\\mathbf{S} + \\gamma \\mathbf{I}``. Each variance rises by the strength times the square of the scale of its asset. Under a [`CorrelationScaler`](@ref) it is ``1 + \\gamma`` times the variance of the inner estimator. The higher variances lower the loss out of sample when the sample is short for its number of assets.
 
-`constant` sets the variance of an asset whose own variance is zero. It has an effect when the asset has a scale, as with `scale = nothing`. Under a [`CorrelationScaler`](@ref) the scale of the asset is zero, and ``1 + \\gamma`` times zero is zero, so each rule keeps the variance of zero.
+`constant` sets the variance of an asset whose own variance is zero. It has an effect when the asset has a scale, as with `scaler = nothing`. Under a [`CorrelationScaler`](@ref) the scale of the asset is zero, and ``1 + \\gamma`` times zero is zero, so each rule keeps the variance of zero.
 
 # Fields
 

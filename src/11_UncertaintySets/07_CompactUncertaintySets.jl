@@ -107,7 +107,8 @@ CompactCovarianceUncertaintySet
     centre
     function CompactCovarianceUncertaintySet(kappa::Number, C::VecNum, Q::MatNum, R::MatNum,
                                              centre::Option{<:MatNum})
-        assert_radius(kappa, :kappa)
+        assert_radius_not_bool(kappa, :kappa)
+        assert_nonempty_nonneg_finite_val(kappa, :kappa)
         @argcheck(!isempty(C), IsEmptyError("C cannot be empty"))
         @argcheck(all(isfinite, C), IsNonFiniteError("all entries of C must be finite"))
         @argcheck(all(x -> x >= zero(x), C),

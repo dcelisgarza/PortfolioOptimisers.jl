@@ -3581,7 +3581,7 @@ end
         # `floor(Int, sqrt(64)) = 8`.
         res64 = balanced_hclust(6)
         D64 = zeros(64, 64)
-        function onc_k(k, mk = nothing)
+        function onc_k(k, mk = SquareRootClusterCeiling())
             return PortfolioOptimisers.optimal_number_clusters(OptimalNumberClusters(;
                                                                                      k = k,
                                                                                      max_k = mk),

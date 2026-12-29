@@ -627,7 +627,7 @@ $(DocStringExtensions.FIELDS)
         alpha::Num_SigCal = 0.05,
         beta::Num_SigCal = alpha,
         p_a::Number = 2.0,
-        p_b::Number = pa,
+        p_b::Number = p_a,
         w::Option{<:ObsWeights} = nothing
     ) -> PowerNormValueatRiskRange
 

@@ -3061,7 +3061,7 @@ end
                              dn1 = d2 + 1.5 * rand(rngb), dn2 = d2,
                              Dict(Symbol("n$i") => rand(rngb) for i in 1:21)...)
             sc = if trial % 3 == 0
-                nothing
+                PairMeanGerberIQScaler()
             else
                 (if trial % 3 == 1
                      (x, y) -> (min(x, y), min(x, y))

@@ -483,7 +483,7 @@ The estimate of [bailey2014deflated](@cite) interpolates between one trial, when
 
 !!! warning
 
-    Do not give the result as `ntrials` to [`deflated_sharpe_ratio`](@ref). That function takes the dispersion across the trials, which already holds a common correlation. The two together correct for the correlation two times, and the benchmark is too low. Use [`MatchedMaximumTrials`](@ref) there.
+    Do not give the result as `n_trials` to [`deflated_sharpe_ratio`](@ref). That function takes the dispersion across the trials, which already holds a common correlation. The two together correct for the correlation two times, and the benchmark is too low. Use [`MatchedMaximumTrials`](@ref) there.
 
 # Mathematical definition
 

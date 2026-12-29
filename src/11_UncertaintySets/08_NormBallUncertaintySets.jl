@@ -119,7 +119,8 @@ NormBallUncertaintySet
     function NormBallUncertaintySet(kappa::Number, L::MatNum, p::Number, class::C,
                                     centre::Option{<:ArrNum}) where {C <:
                                                                      AbstractUncertaintySetClass}
-        assert_radius(kappa, :kappa)
+        assert_radius_not_bool(kappa, :kappa)
+        assert_nonempty_nonneg_finite_val(kappa, :kappa)
         @argcheck(!isnan(p) && p >= one(p), DomainError(p, "p must be >= 1"))
         @argcheck(size(L, 1) > zero(Int), IsEmptyError("L must have at least one row"))
         @argcheck(all(isfinite, L), IsNonFiniteError("all entries of L must be finite"))

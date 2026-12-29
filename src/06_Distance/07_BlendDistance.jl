@@ -274,7 +274,7 @@ $(DocStringExtensions.FIELDS)
         blend::AbstractDistanceBlendAlgorithm = QuadraticBlend(),
         scaler::Union{Nothing, AbstractDistanceScaleAlgorithm,
                      AbstractVector{<:Option{<:AbstractDistanceScaleAlgorithm}}} = nothing,
-        sim::AbstractSimilarityMatrixAlgorithm = blend_similarity(alg, des, w)
+        sim::AbstractSimilarityMatrixAlgorithm = blend_similarity(blend, des, w)
     ) -> BlendDistance
 
 Keywords correspond to the struct's fields. The keyword `des` has no default. The constructor sets `sim` to [`blend_similarity`](@ref) of `blend`, `des` and `w`, so the printed object shows the resolved similarity. Under [`QuadraticBlend`](@ref), parts with a positive weight that hold one `sim` of the chord family give that `sim`, so a blend of [`WalkDistance`](@ref) parts takes [`OrthantChordSimilarity`](@ref). Every other blend takes the similarity of its rule. The field `w` keeps the weights as the caller states them, and the kernel divides them by their sum.

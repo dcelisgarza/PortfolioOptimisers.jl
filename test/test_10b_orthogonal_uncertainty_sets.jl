@@ -458,6 +458,7 @@ struct ProbeMatrixProcessing1955 <: PortfolioOptimisers.AbstractMatrixProcessing
             @test isa(err, PortfolioOptimisers.IsNothingError)
             @test occursin(field, err.msg)
             @test occursin("Regression", err.msg)
+            @test occursin("`weighting = nothing`", err.msg)
         end
         # The same block carries no `esigma` either, so the default metric refuses.
         @test_throws PortfolioOptimisers.IsNothingError ucs(OrthogonalUncertaintySet(),

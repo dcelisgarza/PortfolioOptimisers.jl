@@ -940,7 +940,7 @@ Normalise a net co-movement matrix in place by the geometric mean of its own dia
 
 Only the [`GerberComovementTwo`](@ref) markers reach the acting method. The fall-through method does nothing, so a caller can call this function for every marker. It writes into `rho` and into nothing else. The marker and the estimator that holds the marker do not change.
 
-The Gerber IQ family does not call this function. When `sc` is not pair-separable, the thresholds of an asset change from one pair to the next. The magnitude class of an asset in a pair is then not the class that the diagonal records, and the ratio can leave `[-1, 1]`. [`gerber_IQ`](@ref) divides by the two diagonal projections of the pair instead, which [`iq_add_diagonal`](@ref) accumulates. The other three families compare each asset with a threshold in its own units. The diagonal entry of an asset is then correct for every pair, so this function gives the correct result.
+The Gerber IQ family does not call this function. When `scaler` is not pair-separable, the thresholds of an asset change from one pair to the next. The magnitude class of an asset in a pair is then not the class that the diagonal records, and the ratio can leave `[-1, 1]`. [`gerber_IQ`](@ref) divides by the two diagonal projections of the pair instead, which [`iq_add_diagonal`](@ref) accumulates. The other three families compare each asset with a threshold in its own units. The diagonal entry of an asset is then correct for every pair, so this function gives the correct result.
 
 # Algorithm
 

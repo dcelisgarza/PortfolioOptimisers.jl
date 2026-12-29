@@ -3342,7 +3342,7 @@ end
         @test all(0 .<= filter(isfinite, h.mean_coverage) .<= 1)
         # The rule of a constant series reaches the two books of every row, and no coefficient.
         for (f, t) in ((forecast_holding_period, h), (forecast_decay, d))
-            tc = f(fe, rd, csfm; n = 3, mt = OverlapMeanTest(),
+            tc = f(fe, rd, csfm; n_periods = 3, mt = OverlapMeanTest(),
                    constant = EverySpreadConstant())
             @test any(isfinite, t.rank_sharpe) && any(isfinite, t.zscore_sharpe)
             @test all(isnan, tc.rank_sharpe) && all(isnan, tc.zscore_sharpe)
