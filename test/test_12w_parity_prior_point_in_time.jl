@@ -2,7 +2,7 @@
 Parity of the Cross-Sectional Factor Prior on a point-in-time panel, output by output (#1384,
 map #1375).
 
-Every stored case under `test/assets/Parity_CrossSectionalFactorPrior_<Case>_<Output>.csv.gz` is
+Every stored case `Parity_CrossSectionalFactorPrior_<Case>_<Output>.csv.gz` is
 the oracle fit of a market factor and the two passthrough styles, on the panels of
 `parity_harness.jl`, which list late, delist, list again, skip a holiday and keep an asset outside
 the estimation universe. The factor covariance and the idiosyncratic variance are stated

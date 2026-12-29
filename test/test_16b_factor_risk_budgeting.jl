@@ -1,7 +1,7 @@
 include(joinpath(@__DIR__, "test16_setup.jl"))
 
 @testset "Factor Risk Budgeting" begin
-    df = CSV.read(joinpath(@__DIR__, "./assets/FactorRiskBudgeting1.csv.gz"), DataFrame)
+    df = CSV.read(testdata("FactorRiskBudgeting1.csv.gz"), DataFrame)
     opt = JuMPOptimiser(; pe = pr, slv = slv, sbgt = BudgetRange(; lb = 0, ub = nothing),
                         bgt = 1, wb = WeightBounds(; lb = nothing, ub = nothing))
     rr = regression(StepwiseRegression(), rd)
@@ -62,7 +62,7 @@ include(joinpath(@__DIR__, "test16_setup.jl"))
         @test success
     end
 
-    df = CSV.read(joinpath(@__DIR__, "./assets/FactorRiskBudgeting2.csv.gz"), DataFrame)
+    df = CSV.read(testdata("FactorRiskBudgeting2.csv.gz"), DataFrame)
     rr = regression(StepwiseRegression(; direction = BackwardElimination()), rd)
     for (i, r) in enumerate(rs)
         if i == 25

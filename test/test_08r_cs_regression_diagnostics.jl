@@ -1402,7 +1402,7 @@ FOUR CONVENTIONS SHAPE THE PROBES.
    estimation set of its observation rather than inside it with an unknown weight.
 
 4. THE STORED CASES ARE THE OUTPUT OF THE ORACLE.
-   `assets/CompositeExposure.csv.gz` and `assets/DerivedExposure.csv.gz` hold the oracle's
+   `CompositeExposure.csv.gz` and `DerivedExposure.csv.gz` hold the oracle's
    composite and derived members, driven on the synthetic panel the last testset rebuilds,
    with the same two raw Descriptors, the same weights, the same coverage threshold, the same
    two transforms and the same grouping. They compare cell by cell with `parity_compare` of
@@ -1818,14 +1818,13 @@ end
                          group = "industry", bw = "market_cap")
     Ld = factor_exposure(xd, rd, Lc)
     @testset "The composite matches the stored case cell by cell" begin
-        E = Matrix(CSV.read(joinpath(@__DIR__, "assets/CompositeExposure.csv.gz"),
-                            DataFrame))
+        E = Matrix(CSV.read(testdata("CompositeExposure.csv.gz"), DataFrame))
         @test size(Lc) == size(E)
         # Measured maxrel 3.9e-14 cell by cell, and the NaN pattern is equal.
         @test parity_compare(Lc, E; name = "composite").ok
     end
     @testset "The derived exposure matches the stored case cell by cell" begin
-        E = Matrix(CSV.read(joinpath(@__DIR__, "assets/DerivedExposure.csv.gz"), DataFrame))
+        E = Matrix(CSV.read(testdata("DerivedExposure.csv.gz"), DataFrame))
         @test size(Ld) == size(E)
         # Measured maxrel 4.4e-14 cell by cell, and the NaN pattern is equal.
         @test parity_compare(Ld, E; name = "derived").ok

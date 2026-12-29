@@ -48,11 +48,9 @@ end
     nx = string.('A':'E')
 
     rd = prices_to_returns(price_ingestion(PriceIngestion(),
-                                           TimeArray(CSV.File(joinpath(@__DIR__,
-                                                                       "./assets/SP500.csv.gz"));
+                                           TimeArray(CSV.File(exampledata("SP500.csv.gz"));
                                                      timestamp = :Date)[(end - 252):end];
-                                           F = TimeArray(CSV.File(joinpath(@__DIR__,
-                                                                           "./assets/Factors.csv.gz"));
+                                           F = TimeArray(CSV.File(exampledata("Factors.csv.gz"));
                                                          timestamp = :Date)[(end - 252):end]))
 
     # w_rd matches the number of assets in rd (SP500 slice, typically 20)

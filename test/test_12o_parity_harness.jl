@@ -504,7 +504,7 @@ end
 Parity of the cross-sectional diagnostics and the factor model summary on the block of a real fit
 (#1387, map #1375).
 
-Every stored case under `test/assets/Parity_CrossSectionalFactorModel_Diag<Panel><Case>_<Output>.csv.gz`
+Every stored case `Parity_CrossSectionalFactorModel_Diag<Panel><Case>_<Output>.csv.gz`
 is the oracle's diagnostics of its own fit of a configuration of `parity_grid.jl`, on the exchange
 `parity_write(dir, grid_fixture(fx); filled = true)` writes. The fit of each configuration is at
 parity (#1385), so each case measures the diagnostics of two blocks that agree. The panels list

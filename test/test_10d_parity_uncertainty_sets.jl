@@ -2,7 +2,7 @@
 Parity of the uncertainty sets from a fitted prior, and of the weights of the optimisations that
 read them (#1390, map #1375).
 
-Every stored case under `test/assets/Parity_<Unit>_<Case>_<Output>.csv.gz` is an oracle output:
+Every stored case `Parity_<Unit>_<Case>_<Output>.csv.gz` is an oracle output:
 
   - `OrthogonalUncertaintySet`, `PitSmall<Metric>` and `PitLarge<Metric>`: both orthogonal sets
     fitted on the Cross-Sectional Factor Prior of `test_12w` on the two panels of
