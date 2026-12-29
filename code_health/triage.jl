@@ -393,7 +393,7 @@ function report_table(c::Candidate)
     println(io, "| --- | ---: | --- | --- |")
     for r in first(c.reports, REPORTS_SHOWN)
         message = replace(strip(r.message), '\n' => " ", '|' => "\\|")
-        println(io, "| ", r.run, " | ", r.line, " | `", r.template, "` | ", message, " |")
+        println(io, "| ", r.run, " | ", r.line, " | `", r.kind, "` | ", message, " |")
     end
     if length(c.reports) > REPORTS_SHOWN
         println(io, "\n", length(c.reports) - REPORTS_SHOWN,

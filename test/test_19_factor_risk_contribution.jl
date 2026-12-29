@@ -549,12 +549,12 @@ end
                                                      settings = RiskMeasureSettings(;
                                                                                     ub = Frontier(;
                                                                                                   N = 3))),
-                                            MaximumReturn(), opt, false), rd)
+                                            MaximumReturn(), opt, nothing), rd)
     @test_throws ArgumentError optimise(frc(Variance(), MinimumRisk(),
                                             JuMPOptimiser(; pe = pr, slv = slv, wb = wb,
                                                           ret = ArithmeticReturn(;
                                                                                  settings = JuMPReturnsSettings(;
                                                                                                                 lb = Frontier(;
                                                                                                                               N = 3)))),
-                                            false), rd)
+                                            nothing), rd)
 end
