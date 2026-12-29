@@ -183,6 +183,35 @@ name says what the algorithm decides: `deviation`, `norm`, `formulation`, `rule`
 
 `test/test_94_field_name_census.jl` gates the rule, with a keep list for each generic name.
 
+## A slot of a value or of a rule holds the rule by default
+
+Where a slot takes a rule, or where its default comes from another field of the struct, the default is
+a rule that the slot shows. It is not `nothing` with the formula in a branch or in a method on
+`Nothing`, because a reader of the call then cannot see the rule or change its parameters (#2923).
+
+- **The slot takes a value or a rule**, for example `max_k::Union{Integer, Function, SquareRootClusterCeiling}`.
+  One private helper with two arms, `resolve_value(slot, args...)`, resolves it: a value comes back
+  unchanged, and a rule is called with `args`. A slot with a family of rules, such as a scaler or a
+  previous-weights source, keeps the verb of its family.
+- **The default is a callable struct that owns its parameters**, such as
+  `HalfLifeWarmup(; factor = 1, rounding = RoundNearestTiesUp)`. A parameter that only the rule
+  reads is a field of the rule, and not a second field or a keyword of the owner.
+- **The field keeps the rule**, as `PowerSubsetSize` does in `SubsetResampling`, and the reader
+  resolves it. A later change of a field that the rule reads, such as one by a search, then moves
+  the value too. Resolve in the constructor only where a kernel or an online step pays for the
+  call, or where the resolved value is itself what the caller reads, as the tail weights of
+  `OrderedWeightsArrayRange` are.
+- **A check on the slot is a method.** A shared check, such as `assert_gt0` or
+  `assert_nonempty`, has an arm for a rule that checks nothing. No constructor tests the slot with
+  `isa`.
+- **`nothing` stays** where it means that a step does not run or that the caller states no value:
+  no clamp, no floor, no limit. It also stays on a slot that takes a number alone and is sized from
+  the data of the call, such as `ohf` of `MaximumRatio`. ADR 0222 owns that rule.
+
+Test the default against the formula that it states, to the bit, and test that a stated value still
+wins. Review holds this rule: a signature does not show whether a `nothing` skips a step or hides a
+formula, so a census cannot separate the two.
+
 ## Capability Catalogue (required for every new public-facing addition)
 
 The **Capability Catalogue** lists every concrete type on the Choice Surface and every exported function. It is the user-facing inventory of what the package can do (see ADR 0040).

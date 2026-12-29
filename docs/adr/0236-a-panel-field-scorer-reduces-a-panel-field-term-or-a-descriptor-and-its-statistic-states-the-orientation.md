@@ -114,3 +114,8 @@ bigger median leverage is worse, and so is a bigger median illiquidity. The fiel
 - A statistic with observation weights, such as `MedianValue(; w)`, holds one weight for each
   observation of the returns data that it scores, and a gap in the panel cuts the weight of the
   gap.
+
+## Amendment (2026-12-29): the default orientation is the trait itself (#2923)
+
+The field `bib` holds a `Bool` or a rule of the statistic, and its default is the function
+`bigger_is_better` in place of `nothing`. The orientation of each statistic does not change.

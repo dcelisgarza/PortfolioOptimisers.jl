@@ -447,8 +447,8 @@ q = 0.05, min_obs = nothing, min_periods = nothing, rng = Random.default_rng(), 
   matrix of the weights. These sums are jointly Gaussian, so `QuadratureSumDraws` and
   `EigenSumDraws` draw them directly. `QuadratureSumDraws` takes the factor from a Gauss-Legendre
   rule on the band of the quadratic spectral kernel. Its node count depends on `b` alone, is the
-  least whose Bernstein-ellipse bound holds at the `tol` of its rule, `ToleranceNodeCount`
-  (`trefethen2019`, Theorem 19.3), and a caller can give a count. A fixed count is wrong at a small `b`: 32 nodes err by 0.57 at `b = 0.02`.
+  least whose Bernstein-ellipse bound holds at `tol` (`trefethen2019`, Theorem 19.3), and a caller
+  can give a count. A fixed count is wrong at a small `b`: 32 nodes err by 0.57 at `b = 0.02`.
   `EigenSumDraws` takes an exact eigen factor, so it reads every kernel. `QuadratureSumDraws` is the
   default of the quadratic spectral kernel: at 5,000 dates and 9,999 draws a test took 22 s under
   `ObservationDraws` and 11 ms under it. `ObservationDraws` is the default of every other kernel.
@@ -588,3 +588,9 @@ spread was `0.358`. The standard error is `0.356` with the pairs, and `0.504` wi
 A horizon of one keeps every bit. `summary.ppy` of a book is the number of windows in a year, and
 `ppy` of the evaluation and of its summary keeps the observations in a year. Issue
 [#3186](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/3186) made the change.
+
+## Amendment (2026-12-29): the count of quadrature nodes is a rule (#2923)
+
+The field `tol` of `QuadratureSumDraws` moves into `ToleranceNodeCount(; tol = eps)`, the default of the
+field `nodes`. It takes the least count whose bound holds at `tol`, as before. A caller states a count,
+a rule with another tolerance, or a function of the largest angle.

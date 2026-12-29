@@ -337,3 +337,8 @@ Read each "under `IdentityMetric`" above as "under `metric = nothing`". `C = I` 
 carries the units of a variance. `k_compact` takes `metric::Option{<:AbstractOrthogonalityMetric}`,
 and one formula still serves every metric. `IdentityScaling` is removed in the same change:
 `scaling = nothing` is the default, and it gives `Λ = I`.
+
+## Amendment (2026-12-29): the equal-weight reference is a rule (#2923)
+
+`VarianceFraction.w0` admits `EqualReferenceWeights()` in place of `nothing`, and it is the default. It
+gives the same equal-weight portfolio.

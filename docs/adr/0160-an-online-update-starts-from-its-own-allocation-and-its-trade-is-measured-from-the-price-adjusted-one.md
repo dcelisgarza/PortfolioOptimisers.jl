@@ -201,3 +201,8 @@ folds in parallel otherwise.
   against the Price-Adjusted Allocation and the Held Step's success record.
 - The map's build sequence waits on no further decision of this ticket's; the evaluation surface
   is the last decision open.
+
+## Amendment (2026-12-29): the walk-forward with no stated source (#2923)
+
+Alternative 6 names `pws = nothing`. That setting is now `DriftDependentWeights()` on a scheme with no
+Weight Drift, or `TargetWeights()`. The refusal of a `tn` fee there does not change.

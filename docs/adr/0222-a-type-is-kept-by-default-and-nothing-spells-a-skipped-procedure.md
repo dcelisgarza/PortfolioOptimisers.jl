@@ -233,3 +233,36 @@ above. `ZeroStartCentring` is the location of the oracle, a rule with content of
 gone, with `PerTermHacFloor`. The floor restored a rule that made the variance too large, and the
 state with lags cannot give a negative variance now (ADR 0190, amendment of 2026-12-22). The rule of
 this ADR does not change.
+
+## Amendment (2026-12-29): a default that computes a value is a rule, not `nothing` (#2923)
+
+Part 2 of the Decision lets `nothing` state "a value sized from the resolved characteristic", and a
+pair mean. That part is replaced. A default that a formula computes from other values is a callable
+struct in the slot, and the struct owns the parameters of the formula. Under `nothing` the formula
+was in a branch or in a method on `Nothing`, so a caller could not see it in the printed estimator and
+could not change its parameters.
+
+`nothing` keeps its other uses: a skipped procedure, and the identity or the plain form of a step.
+The slots that change:
+
+| Field | Now | Was |
+| --- | --- | --- |
+| `min_obs`, `regime_min_obs` of the exponentially weighted moments | `HalfLifeWarmup()`, with `factor = 1 / 2` for the regime | `nothing`, and a keyword `rounding` |
+| `max_k` of `OptimalNumberClusters` | `SquareRootClusterCeiling()` | `nothing` |
+| `scaler` of `GerberIQCovariance` | `PairMeanGerberIQScaler()` | `nothing` |
+| `so` of `JuMPOptimiser` | `OWAObjectiveScale()` | `nothing` |
+| `min_k` of `MaximumRatio` and `RiskBudgeting` | `ScaleFloorEstimate()` | `nothing` |
+| `big_m` of a Constraint Block | `BoundBigM()` | `nothing` |
+| `pws` of a walk-forward | `DriftDependentWeights()` | `nothing` |
+| `owa_hi` of the ordered-weights ranges | `ReversedOWAWeights()` | `nothing` |
+| `bib` of `PanelFieldScorer` | `bigger_is_better` | `nothing` |
+| `w0` of `VarianceFraction` | `EqualReferenceWeights()` | `nothing` |
+| `nodes` of `QuadratureSumDraws` | `ToleranceNodeCount()` | `nothing`, and a field `tol` |
+| `S` of `PrecomputedDistance` | `ComplementSimilarity()` | `nothing` |
+
+So `PairMeanGerberIQScaler` is a name again. It is not an alias of `nothing`: the slot refuses
+`nothing`. The `ohf` of `MaximumRatio`, which the Decision names beside the floor, takes a number alone
+and is sized from the data, so it keeps `nothing`.
+
+`fill_limit` of `EmpiricalPrior` keeps `nothing`. It says that the caller states no limit, and the
+limit is then the number of the coverage policy, which can itself be absent.

@@ -152,3 +152,10 @@ finding stays open on those terms.
   that the discordant channel `n13` is clamped like any other, that a pair-dependent scaler answers
   the same matrix as a separable one on the volatility-spread sample, that the diagonal is exactly
   one under all three scalers, and that sixty random clamped templates never leave `[-1, 1]`.
+
+## Amendment (2026-12-29): the pair mean is a scaler (#2923)
+
+Cause 2 names `gerber_iq_scaling` and its fall-through to the pair mean. The function is removed. The
+field `scaler` holds the rule itself, and the kernel calls it with the two volatilities. The pair mean
+is `PairMeanGerberIQScaler()`, the default. The argument does not change: a scaler that reads both
+assets moves the class of an asset with its partner.
