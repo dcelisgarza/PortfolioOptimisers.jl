@@ -17,23 +17,21 @@ $(DocStringExtensions.FIELDS)
 
     ExpWeightedVariance(;
         decay::Number = exp2(-inv(40.0)),
-        min_obs::Option{<:Integer} = nothing,
+        min_obs::Int_Warmup = HalfLifeWarmup(),
         centring::AbstractCentring = EstimatedCentring(),
-        cache::Option{<:AbstractPartialFitState} = nothing,
-        rounding::RoundingMode = RoundNearestTiesUp
+        cache::Option{<:AbstractPartialFitState} = nothing
     ) -> ExpWeightedVariance
 
-    ExpWeightedVariance(decay::Number, min_obs::Option{<:Integer},
+    ExpWeightedVariance(decay::Number, min_obs::Int_Warmup,
                         centring::AbstractCentring,
-                        cache::Option{<:AbstractPartialFitState},
-                        rounding::RoundingMode = RoundNearestTiesUp)
+                        cache::Option{<:AbstractPartialFitState})
 
-Keywords correspond to the struct's fields, except `rounding`, which is an argument and not a field. The positional constructor takes it last. `min_obs = nothing` takes the default warm-up: the half-life of `decay`, which the constructor rounds to an integer by `rounding`, and at least one. The default `RoundNearestTiesUp` rounds to the nearest integer, and an exact half rounds up. A stated `min_obs` does not read `rounding`.
+Keywords correspond to the struct's fields. The default `min_obs` is the half-life of `decay`, and [`HalfLifeWarmup`](@ref) states the rule and its rounding.
 
 ## Validation
 
   - $(val_dict[:decay])
-  - `min_obs > 0`.
+  - $(val_dict[:min_obs])
 
 # Mathematical definition
 
@@ -78,7 +76,7 @@ julia> ce = ExpWeightedVariance();
 julia> ce.decay ≈ exp2(-inv(40.0))
 true
 
-julia> ce.min_obs
+julia> ce.min_obs(ce.decay)
 40
 
 julia> ve = WindowedVariance(; ve = ce, window = 500);
@@ -94,6 +92,7 @@ julia> pe.ve.window
   - [`WindowedVariance`](@ref)
   - [`AbstractVarianceEstimator`](@ref)
   - [`ExpWeightedVarianceState`](@ref)
+  - [`HalfLifeWarmup`](@ref)
   - [`ExpWeightedExpectedReturns`](@ref)
   - [`ExpWeightedCovariance`](@ref)
   - [`RegimeAdjustedExpWeightedVariance`](@ref)
@@ -107,7 +106,7 @@ julia> pe.ve.window
     """
     decay
     """
-    $(field_dict[:min_obs])
+    $(field_dict[:ew_min_obs])
     """
     min_obs
     """
@@ -118,15 +117,11 @@ julia> pe.ve.window
     $(field_dict[:ew_cache])
     """
     cache
-    function ExpWeightedVariance(decay::Number, min_obs::Option{<:Integer},
+    function ExpWeightedVariance(decay::Number, min_obs::Int_Warmup,
                                  centring::AbstractCentring,
-                                 cache::Option{<:AbstractPartialFitState},
-                                 rounding::RoundingMode = RoundNearestTiesUp)
+                                 cache::Option{<:AbstractPartialFitState})
         assert_unit_interval(decay, :decay)
-        if isnothing(min_obs)
-            min_obs = round_count(max(1, decay_half_life(decay)), rounding)
-        end
-        assert_nonempty_gt0_finite_val(min_obs, :min_obs)
+        assert_warmup(min_obs, :min_obs, decay)
         return new{typeof(decay), typeof(min_obs), typeof(centring), typeof(cache)}(decay,
                                                                                     min_obs,
                                                                                     centring,
@@ -134,11 +129,10 @@ julia> pe.ve.window
     end
 end
 function ExpWeightedVariance(; decay::Number = exp2(-inv(40.0)),
-                             min_obs::Option{<:Integer} = nothing,
+                             min_obs::Int_Warmup = HalfLifeWarmup(),
                              centring::AbstractCentring = EstimatedCentring(),
-                             cache::Option{<:AbstractPartialFitState} = nothing,
-                             rounding::RoundingMode = RoundNearestTiesUp)::ExpWeightedVariance
-    return ExpWeightedVariance(decay, min_obs, centring, cache, rounding)
+                             cache::Option{<:AbstractPartialFitState} = nothing)::ExpWeightedVariance
+    return ExpWeightedVariance(decay, min_obs, centring, cache)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -288,7 +282,7 @@ Variance method of [`exp_weighted_moment`](@ref). Reads the exponentially weight
 
 Applies the cold-start bias correction and sets every asset that is not ready to `NaN`. This method reads the cache and never writes it, so the same cache answers this call after every observation of a forward pass.
 
-`min_obs` is the count of the estimator by default. [`warmup_variance`](@ref) reads the same cache at a count of one.
+`min_obs` is the warm-up of the estimator by default. [`warmup_variance`](@ref) reads the same cache at a count of one.
 
 # Algorithm
 
@@ -313,7 +307,7 @@ Because ``0 < \\lambda < 1``, ``1 - \\lambda^{K_i} \\geq 1 - \\lambda > 0`` for 
   - [`warmup_variance`](@ref)
 """
 function exp_weighted_moment(cache::ExpWeightedVarianceState, est::ExpWeightedVariance,
-                             min_obs::Integer = est.min_obs)
+                             min_obs::Integer = resolve_value(est.min_obs, est.decay))
     variance = copy(cache.variance)
     K = centring_terms.(Ref(est.centring), cache.obs_count)
     counted = K .> zero(eltype(K))
@@ -447,12 +441,12 @@ The fallback cannot answer this estimator. It slices `X` once per row and passes
 # Returns
 
   - `val::Matrix{<:Number}`: Variance series, shaped as `(T, N)` if `dims == 1` or `(N, T)` if
-    `dims == 2`. An asset with fewer than `ce.min_obs` observations at row `t` is `NaN` there.
+    `dims == 2`. An asset with fewer observations than the warm-up of `ce.min_obs` at row `t` is `NaN` there.
 
 # Related
 
   - [`ExpWeightedVariance`](@ref)
-  - [`exp_weighted_moment(cache::ExpWeightedVarianceState, est::ExpWeightedVariance, min_obs::Integer = est.min_obs)`](@ref)
+  - [`exp_weighted_moment(cache::ExpWeightedVarianceState, est::ExpWeightedVariance, min_obs::Integer = resolve_value(est.min_obs, est.decay))`](@ref)
   - [`variance_series(ce::AbstractCovarianceEstimator, X::MatNum; dims::Int = 1, kwargs...)`](@ref)
 """
 function variance_series(ce::ExpWeightedVariance, X::MatNum; dims::Int = 1,

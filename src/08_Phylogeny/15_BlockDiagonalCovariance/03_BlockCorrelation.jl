@@ -197,8 +197,8 @@ function refit_estimator(ce::Union{ExpWeightedCovariance,
                                    RegimeAdjustedExpWeightedCovariance}, rows::VecInt,
                          min_obs::AbstractCountOrFraction)
     m = max(1, cross_sectional_least_count(min_obs, length(rows)))
-    return m < ce.min_obs ? rebuild_struct(ce, (; min_obs = oftype(ce.min_obs, m))) : ce,
-           rows
+    n = warmup_count(ce)
+    return rebuild_struct(ce, (; min_obs = min(oftype(n, m), n))), rows
 end
 function refit_estimator(ce::WindowedCovariance, rows::VecInt,
                          min_obs::Option{<:AbstractCountOrFraction})
@@ -1197,7 +1197,7 @@ function shared_row_correlation(ce::ExpWeightedCovariance{<:Any, <:Any,
         l *= d
         n += 1
     end
-    return if centring_ready(ce.centring, n, ce.min_obs)
+    return if centring_ready(ce.centring, n, warmup_count(ce))
         sij / sqrt(sii * sjj)
     else
         oftype(z, NaN)

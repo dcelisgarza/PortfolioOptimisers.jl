@@ -443,7 +443,8 @@ end
     @test BDC.refit_estimator(ew, 1:205, FractionOf(0.1))[1].min_obs == 21
     @test BDC.refit_estimator(ew, 1:205, FractionOf(0.1; rounding = RoundDown))[1].min_obs ==
           20
-    @test BDC.refit_estimator(ew, 1:T, CountOf(90))[1] === ew
+    @test BDC.warmup_count(BDC.refit_estimator(ew, 1:T, CountOf(90))[1]) ==
+          BDC.warmup_count(ew)
     @test BDC.refit_estimator(ew, 1:T, nothing)[1] === ew
     @test isnothing(BDC.refit_min_obs(nothing)) &&
           BDC.refit_min_obs(JointRows(; min_obs = 9)) === CountOf(9)

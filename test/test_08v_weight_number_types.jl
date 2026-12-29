@@ -391,16 +391,19 @@ end
     @testset "a `BigFloat` decay gives the default counts" begin
         d, db = 0.9, big"0.9"
         for E in (ExpWeightedExpectedReturns, ExpWeightedVariance, ExpWeightedCovariance)
-            @test E(; decay = db).min_obs === E(; decay = d).min_obs === 7
-            @test E(; decay = db, rounding = RoundDown).min_obs === 6
+            e, eb = E(; decay = d), E(; decay = db)
+            @test eb.min_obs(eb.decay) === e.min_obs(e.decay) === 7
+            dn = HalfLifeWarmup(; rounding = RoundDown)
+            @test E(; decay = db, min_obs = dn).min_obs(db) === 6
         end
         for E in (RegimeAdjustedExpWeightedVariance, RegimeAdjustedExpWeightedCovariance)
             e, eb = E(; decay = d), E(; decay = db)
-            @test eb.min_obs === e.min_obs === 7
-            @test eb.regime_min_obs === e.regime_min_obs === 3
+            @test eb.min_obs(eb.decay) === e.min_obs(e.decay) === 7
+            @test eb.regime_min_obs(eb.decay) === e.regime_min_obs(e.decay) === 3
         end
         # The slower of the two decays sets the warm-up.
-        @test RegimeAdjustedExpWeightedCovariance(; decay = d, cor_decay = big"0.95").min_obs ===
+        @test PO.warmup_count(RegimeAdjustedExpWeightedCovariance(; decay = d,
+                                                                  cor_decay = big"0.95")) ===
               14
     end
 

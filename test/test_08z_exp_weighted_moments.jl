@@ -34,6 +34,11 @@ reduce-and-expand root and answers a young asset that the Coverage Universe drop
 using Test, PortfolioOptimisers, Statistics, LinearAlgebra, StableRNGs
 include(joinpath(@__DIR__, "parity_harness.jl"))
 
+# The warm-up counts of an estimator, whether its slot holds a count or a rule.
+ew_warmup(e) = PortfolioOptimisers.resolve_value(e.min_obs, e.decay)
+ew_warmup(e::RegimeAdjustedExpWeightedCovariance) = PortfolioOptimisers.warmup_count(e)
+ew_regime_warmup(e) = PortfolioOptimisers.resolve_value(e.regime_min_obs, e.decay)
+
 # The oracle's answers on the fixture below, at `half_life = 10`.
 const EW_MU_MIN1 = [0.001292041816555475, 0.002114893063360849, 0.0033233997239623943,
                     0.006285777102402957]
@@ -484,10 +489,10 @@ end
                                                                 min_obs = 1), :cor_decay)
     end
     # The defaults the half-life states are the ones the constructors held before #1355.
-    @test ExpWeightedCovariance().min_obs == 40
-    @test RegimeAdjustedExpWeightedVariance().regime_min_obs == 20
+    @test ew_warmup(ExpWeightedCovariance()) == 40
+    @test ew_regime_warmup(RegimeAdjustedExpWeightedVariance()) == 20
     @test RegimeAdjustedExpWeightedCovariance().regime_decay == exp2(-inv(40.0))^2
-    @test RegimeAdjustedExpWeightedCovariance(; decay = 0.9, cor_decay = 0.99).min_obs ==
+    @test ew_warmup(RegimeAdjustedExpWeightedCovariance(; decay = 0.9, cor_decay = 0.99)) ==
           round(Int, PortfolioOptimisers.decay_half_life(0.99))
     @test PortfolioOptimisers.decay_half_life(0.5) == 1
     # An exact half of a half-life rounds up (#2876): the half-life of `exp2(-inv(162.5))` is
@@ -495,54 +500,80 @@ end
     let d162 = exp2(-inv(162.5)), d5 = exp2(-inv(5.0))
         @test PortfolioOptimisers.decay_half_life(d162) == 162.5
         @test PortfolioOptimisers.decay_half_life(d5) / 2 == 2.5
-        @test ExpWeightedExpectedReturns(; decay = d162).min_obs == 163
-        @test ExpWeightedVariance(; decay = d162).min_obs == 163
-        @test ExpWeightedCovariance(; decay = d162).min_obs == 163
-        @test RegimeAdjustedExpWeightedVariance(; decay = d162).min_obs == 163
-        @test RegimeAdjustedExpWeightedCovariance(; decay = d162).min_obs == 163
-        @test RegimeAdjustedExpWeightedVariance(; decay = d5).regime_min_obs == 3
-        @test RegimeAdjustedExpWeightedCovariance(; decay = d5).regime_min_obs == 3
-        # The `rounding` keyword picks the mode of the default, and a stated count ignores it.
-        dn = RoundDown
-        @test ExpWeightedExpectedReturns(; decay = d162, rounding = dn).min_obs == 162
-        @test ExpWeightedVariance(; decay = d162, rounding = dn).min_obs == 162
-        @test ExpWeightedCovariance(; decay = d162, rounding = dn).min_obs == 162
-        @test RegimeAdjustedExpWeightedVariance(; decay = d162, rounding = dn).min_obs ==
-              162
-        @test RegimeAdjustedExpWeightedCovariance(; decay = d162, rounding = dn).min_obs ==
-              162
-        @test RegimeAdjustedExpWeightedVariance(; decay = d5, rounding = dn).regime_min_obs ==
-              2
-        @test RegimeAdjustedExpWeightedCovariance(; decay = d5, rounding = RoundNearest).regime_min_obs ==
-              2
-        @test ExpWeightedVariance(; decay = d162, rounding = dn, min_obs = 7).min_obs == 7
-        @test ExpWeightedVariance(; decay = d162, rounding = RoundUp).min_obs == 163
-        # The positional constructor takes the mode last, and rounds a `nothing` warm-up by it.
-        ctr = PortfolioOptimisers.EstimatedCentring()
-        zsd = PortfolioOptimisers.ZeroStartDebias()
-        @test ExpWeightedExpectedReturns(d162, nothing, zsd, nothing).min_obs == 163
-        @test ExpWeightedExpectedReturns(d162, nothing, zsd, nothing, dn).min_obs == 162
-        @test ExpWeightedVariance(d162, nothing, ctr, nothing, dn).min_obs == 162
-        @test ExpWeightedCovariance(d162, nothing, ctr, nothing, SharedRowVariance(),
-                                    nothing, dn).min_obs == 162
-        @test ExpWeightedCovariance(d162, 9, ctr, nothing, SharedRowVariance(), nothing,
-                                    dn).min_obs == 9
-        rv = RegimeAdjustedExpWeightedVariance(; decay = d5)
-        rvd = RegimeAdjustedExpWeightedVariance(rv.decay, nothing, rv.hac_lags,
-                                                rv.regime_method, rv.regime_decay, nothing,
-                                                rv.regime_mult_bounds, rv.min_val,
-                                                rv.centring, rv.debias, rv.cache, dn)
-        @test (rvd.min_obs, rvd.regime_min_obs) == (5, 2)
-        rc = RegimeAdjustedExpWeightedCovariance(; decay = d5)
-        rcd = RegimeAdjustedExpWeightedCovariance(rc.decay, rc.cor_decay, nothing,
-                                                  rc.hac_lags, rc.hac_vol, rc.cor_vol,
-                                                  rc.regime_method, rc.regime_decay,
-                                                  nothing, rc.regime_target,
-                                                  rc.regime_mult_bounds, rc.min_val,
-                                                  rc.centring, rc.debias, rc.holiday,
-                                                  rc.pair_variance, rc.cache, dn)
-        @test (rcd.min_obs, rcd.regime_min_obs) == (5, 2)
-        @test (rc.min_obs, rc.regime_min_obs) == (5, 3)
+        @test ew_warmup(ExpWeightedExpectedReturns(; decay = d162)) == 163
+        @test ew_warmup(ExpWeightedVariance(; decay = d162)) == 163
+        @test ew_warmup(ExpWeightedCovariance(; decay = d162)) == 163
+        @test ew_warmup(RegimeAdjustedExpWeightedVariance(; decay = d162)) == 163
+        @test ew_warmup(RegimeAdjustedExpWeightedCovariance(; decay = d162)) == 163
+        @test ew_regime_warmup(RegimeAdjustedExpWeightedVariance(; decay = d5)) == 3
+        @test ew_regime_warmup(RegimeAdjustedExpWeightedCovariance(; decay = d5)) == 3
+        # The mode of the rule picks the count, and a stated count reads no rule.
+        dn = HalfLifeWarmup(; rounding = RoundDown)
+        dnr = HalfLifeWarmup(; factor = 1 / 2, rounding = RoundDown)
+        for E in (ExpWeightedExpectedReturns, ExpWeightedVariance, ExpWeightedCovariance,
+                  RegimeAdjustedExpWeightedVariance, RegimeAdjustedExpWeightedCovariance)
+            @test E(; decay = d162).min_obs === HalfLifeWarmup()
+            @test ew_warmup(E(; decay = d162, min_obs = dn)) == 162
+            @test E(; decay = d162, min_obs = 7).min_obs === 7
+            @test_throws DomainError E(; decay = d162, min_obs = 0)
+            # A rule of the user takes the decay, and the constructor checks its count.
+            @test ew_warmup(E(; decay = d5, min_obs = d -> d > 0.5 ? 11 : 4)) == 11
+            @test_throws DomainError E(; decay = d5, min_obs = d -> 0)
+            @test_throws TypeError E(; decay = d5, min_obs = d -> 2.5)
+            @test_throws TypeError E(; decay = d5, min_obs = nothing)
+        end
+        for E in (RegimeAdjustedExpWeightedVariance, RegimeAdjustedExpWeightedCovariance)
+            @test E(; decay = d5).regime_min_obs === HalfLifeWarmup(; factor = 1 / 2)
+            @test ew_regime_warmup(E(; decay = d5, regime_min_obs = dnr)) == 2
+            nr = HalfLifeWarmup(; factor = 1 / 2, rounding = RoundNearest)
+            @test ew_regime_warmup(E(; decay = d5, regime_min_obs = nr)) == 2
+            @test ew_regime_warmup(E(; decay = d5, regime_min_obs = 4)) == 4
+            @test_throws DomainError E(; decay = d5, regime_min_obs = d -> -1)
+        end
+        # The covariance with two decays passes both to its rule.
+        two(d) = 1
+        two(d, c) = 2
+        @test ew_warmup(RegimeAdjustedExpWeightedCovariance(; min_obs = two)) == 1
+        @test ew_warmup(RegimeAdjustedExpWeightedCovariance(; cor_decay = 0.99,
+                                                            min_obs = two)) == 2
+        @test_throws DomainError HalfLifeWarmup(; factor = 0)
+        @test_throws DomainError HalfLifeWarmup(; factor = Inf)
+    end
+    # The rule gives the number of the formula that the constructors held before it, for each
+    # mode and each number type.
+    let h(d) = -inv(log2(d)),
+        ties = RoundNearestTiesUp,
+        count = PortfolioOptimisers.round_count
+
+        for r in (ties, RoundNearest, RoundUp, RoundDown),
+            T in (Float32, Float64, BigFloat),
+            hl in (0.3, 1.0, 2.5, 7.0, 39.5, 40.0, 162.5, 5000.0)
+
+            d, c = T(exp2(-inv(hl))), T(0.97)
+            @test HalfLifeWarmup(; rounding = r)(d) === count(max(1, h(d)), r)
+            @test HalfLifeWarmup(; factor = 1 / 2, rounding = r)(d) ===
+                  count(max(1, h(d) / 2), r)
+            @test HalfLifeWarmup(; rounding = r)(d, c) === count(max(1, h(d), h(c)), r)
+            up = HalfLifeWarmup(; rounding = RoundUp)
+            @test PortfolioOptimisers.half_life_count(up, T(hl)) ===
+                  max(1, ceil(Int, T(hl)))
+        end
+    end
+    # An estimator whose decay changes takes the warm-up of the new decay, and the default gives
+    # the moments of the stated count.
+    let ce = ExpWeightedCovariance(), rebuild = PortfolioOptimisers.rebuild_struct
+        @test ew_warmup(rebuild(ce, (; decay = exp2(-inv(8.0))))) == 8
+        d = exp2(-inv(8.0))
+        for (f, E) in ((mean, ExpWeightedExpectedReturns), (var, ExpWeightedVariance),
+                       (cov, ExpWeightedCovariance), (var, RegimeAdjustedExpWeightedVariance),
+                       (cov, RegimeAdjustedExpWeightedCovariance))
+            @test isequal(f(E(; decay = d), Xg), f(E(; decay = d, min_obs = 8), Xg))
+        end
+        for (f, E) in ((var, RegimeAdjustedExpWeightedVariance),
+                       (cov, RegimeAdjustedExpWeightedCovariance))
+            @test isequal(f(E(; decay = d), Xg),
+                          f(E(; decay = d, min_obs = 8, regime_min_obs = 4), Xg))
+        end
     end
     @test all(h -> round(Int, PortfolioOptimisers.decay_half_life(exp2(-inv(h)))) == h,
               1:500)
@@ -742,7 +773,7 @@ end
     @test isapprox(lam .^ sb.obs_count .* sa.mu .+ sb.mu, sw.mu; atol = 1e-17)
 
     # The default warm-up is the half-life, rounded, and round-off does not move it.
-    @test all(h -> ExpWeightedExpectedReturns(; decay = exp2(-inv(h))).min_obs == h, 1:1000)
+    @test all(h -> HalfLifeWarmup()(exp2(-inv(h))) == h, 1:1000)
 end
 
 @testset "Exponentially weighted expected returns: the number type and the correction" begin

@@ -93,6 +93,150 @@ end
 """
 $(DocStringExtensions.TYPEDEF)
 
+Gives the warm-up of an exponentially weighted estimator from the half-life of its decay.
+
+An instance is the default `min_obs` and the default `regime_min_obs` of the exponentially weighted estimators. The estimator keeps the rule in the field and calls it with its decay where it reads the count. An estimator that a tuner rebuilds with another decay then takes the warm-up of that decay.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+n_{\\min} &= \\mathrm{round}\\left(\\max\\left(1,\\, f \\max_{k} h_k\\right)\\right)\\,, \\quad h_k = -\\frac{1}{\\log_2 \\lambda_k}\\,.
+\\end{align}
+```
+
+Where:
+
+  - ``n_{\\min}``: The warm-up, a count of observations.
+  - ``f``: The factor of the half-life, `factor`.
+  - ``\\lambda_k``: The ``k``-th decay factor of the call. One decay is the usual case. An estimator with two decays passes both, and the slower one sets the warm-up.
+  - ``h_k``: The half-life of ``\\lambda_k``, the count of observations over which a weight falls to one half.
+
+``\\mathrm{round}`` rounds by the field `rounding`. The default `RoundNearestTiesUp` rounds to the nearest integer, and an exact half rounds up. The computed ``-1 / \\log_2 \\lambda`` of ``\\lambda = 2^{-1/h}`` is often a small amount below the integer ``h``. A mode that truncates then loses one observation.
+
+After ``h`` valid observations the weight ``\\lambda^{h}`` that a cold start removes is one half.
+
+# Fields
+
+$(DocStringExtensions.FIELDS)
+
+# Constructors
+
+    HalfLifeWarmup(; factor::Number = 1, rounding::RoundingMode = RoundNearestTiesUp) -> HalfLifeWarmup
+    HalfLifeWarmup(factor::Number, rounding::RoundingMode) -> HalfLifeWarmup
+
+Keywords correspond to the struct's fields.
+
+## Validation
+
+  - `factor > 0`, and `factor` is finite.
+
+# Examples
+
+```jldoctest
+julia> HalfLifeWarmup()
+HalfLifeWarmup
+    factor ┼ Int64: 1
+  rounding ┴ RoundingMode{:NearestTiesUp}: RoundingMode{:NearestTiesUp}()
+
+julia> HalfLifeWarmup()(exp2(-inv(40.0)))
+40
+
+julia> HalfLifeWarmup(; factor = 1 / 2)(exp2(-inv(40.0)))
+20
+
+julia> HalfLifeWarmup()(exp2(-inv(40.0)), exp2(-inv(90.0)))
+90
+```
+
+# Related
+
+  - [`decay_half_life`](@ref)
+  - [`half_life_count`](@ref)
+  - [`ExpWeightedExpectedReturns`](@ref)
+  - [`ExpWeightedVariance`](@ref)
+  - [`ExpWeightedCovariance`](@ref)
+  - [`RegimeAdjustedExpWeightedVariance`](@ref)
+  - [`RegimeAdjustedExpWeightedCovariance`](@ref)
+"""
+@concrete struct HalfLifeWarmup <: AbstractAlgorithm
+    """
+    The factor of the half-life. A regime state takes one half, and an estimator of a moment takes one.
+    """
+    factor
+    """
+    $(field_dict[:rounding]) It rounds the scaled half-life to a count of observations.
+    """
+    rounding
+    function HalfLifeWarmup(factor::Number, rounding::RoundingMode)
+        assert_nonempty_gt0_finite_val(factor, :factor)
+        return new{typeof(factor), typeof(rounding)}(factor, rounding)
+    end
+end
+function HalfLifeWarmup(; factor::Number = 1,
+                        rounding::RoundingMode = RoundNearestTiesUp)::HalfLifeWarmup
+    return HalfLifeWarmup(factor, rounding)
+end
+function (w::HalfLifeWarmup)(decays::Number...)::Int
+    return half_life_count(w, maximum(decay_half_life, decays))
+end
+"""
+    half_life_count(w::HalfLifeWarmup, half_life::Number) -> Int
+
+Count of the observations of a half-life under a [`HalfLifeWarmup`](@ref): `factor * half_life` rounded by `rounding`, and at least one.
+
+A caller that holds the half-life passes it here. The half-life of the decay of a stated half-life is not always the stated number, so a call through the decay can round to another count.
+
+# Related
+
+  - [`HalfLifeWarmup`](@ref)
+  - [`half_life_min_obs`](@ref)
+  - [`round_count`](@ref)
+"""
+function half_life_count(w::HalfLifeWarmup, half_life::Number)::Int
+    return round_count(max(1, w.factor * half_life), w.rounding)
+end
+"""
+    const Int_Warmup = Union{Integer, Function, HalfLifeWarmup}
+
+Alias for the warm-up slot of an exponentially weighted estimator: a count of observations, or a rule that gives the count.
+
+[`resolve_value`](@ref) calls a rule with the decay of the estimator, `rule(decay)`. The `min_obs` of a [`RegimeAdjustedExpWeightedCovariance`](@ref) with a `cor_decay` calls it with both decays, `rule(decay, cor_decay)`. A rule returns an `Integer` that is at least one.
+
+# Related
+
+  - [`HalfLifeWarmup`](@ref)
+  - [`assert_warmup`](@ref)
+"""
+const Int_Warmup = Union{Integer, Function, HalfLifeWarmup}
+"""
+    assert_warmup(n::Integer, sym::Symbol, decays::Number...) -> Nothing
+    assert_warmup(rule::Union{Function, HalfLifeWarmup}, sym::Symbol, decays::Number...) -> Nothing
+
+Refuse a warm-up that is not a positive count.
+
+The constructor of the estimator holds the decays, so it checks the count of a rule there, and no reader of the count checks it again.
+
+# Validation
+
+  - The count is an `Integer`, else a `TypeError` for the count of a rule, and it is positive, else a `DomainError`.
+
+# Related
+
+  - [`Int_Warmup`](@ref)
+  - [`HalfLifeWarmup`](@ref)
+"""
+function assert_warmup(n::Integer, sym::Symbol, ::Number...)::Nothing
+    assert_nonempty_gt0_finite_val(n, sym)
+    return nothing
+end
+function assert_warmup(rule::Union{Function, HalfLifeWarmup}, sym::Symbol,
+                       decays::Number...)::Nothing
+    return assert_warmup(rule(decays...)::Integer, sym)
+end
+"""
+$(DocStringExtensions.TYPEDEF)
+
 Estimates expected returns by an exponentially weighted recursion that freezes on a holiday and resets on an inactive period.
 
 The state of each asset starts at zero, so a newly listed asset starts cold, and by default the answer divides out the weight that the zero start removes. `debias = nothing` keeps the undivided state, which shrinks the expected return of an asset with a short history toward zero, as [`ZeroStartDebias`](@ref) states. An asset with fewer than `min_obs` valid observations is `NaN`, and so is an asset that is inactive at the last observation.
@@ -147,20 +291,16 @@ $(DocStringExtensions.FIELDS)
 
     ExpWeightedExpectedReturns(;
         decay::Number = exp2(-inv(40.0)),
-        min_obs::Option{<:Integer} = nothing,
+        min_obs::Int_Warmup = HalfLifeWarmup(),
         debias::Option{<:AbstractZeroStartDebias} = ZeroStartDebias(),
-        cache::Option{<:AbstractPartialFitState} = nothing,
-        rounding::RoundingMode = RoundNearestTiesUp
+        cache::Option{<:AbstractPartialFitState} = nothing
     ) -> ExpWeightedExpectedReturns
 
-    ExpWeightedExpectedReturns(decay::Number, min_obs::Option{<:Integer},
+    ExpWeightedExpectedReturns(decay::Number, min_obs::Int_Warmup,
                                debias::Option{<:AbstractZeroStartDebias},
-                               cache::Option{<:AbstractPartialFitState},
-                               rounding::RoundingMode = RoundNearestTiesUp)
+                               cache::Option{<:AbstractPartialFitState})
 
-Keywords correspond to the struct's fields, except `rounding`, which is an argument and not a field. The positional constructor takes it last. `min_obs = nothing` takes the default warm-up below, which the constructor rounds by `rounding`. A stated `min_obs` does not read `rounding`.
-
-The default `min_obs` is the half-life ``h = -1 / \\log_2 \\lambda`` of [`decay_half_life`](@ref) rounded to an integer by `rounding`, and at least one. The default `RoundNearestTiesUp` rounds to the nearest integer, and an exact half rounds up. The half-life is the count of observations over which a weight falls to one half, so after ``h`` valid observations the weight ``\\lambda^{n_i}`` that the cold start removes is one half. The default `decay` is ``2^{-1/40}``, a half-life of 40. The rule rounds, and does not truncate, because ``-1 / \\log_2 \\lambda`` of ``\\lambda = 2^{-1/h}`` often comes back a small amount below the integer ``h``.
+Keywords correspond to the struct's fields. The default `min_obs` is the half-life of `decay`, and [`HalfLifeWarmup`](@ref) states the rule and its rounding.
 
 ## Validation
 
@@ -175,7 +315,7 @@ julia> me = ExpWeightedExpectedReturns();
 julia> me.decay ≈ exp2(-inv(40.0))
 true
 
-julia> me.min_obs
+julia> me.min_obs(me.decay)
 40
 
 julia> pe = EmpiricalPrior(; me = WindowedExpectedReturns(; me = me, window = 500));
@@ -188,6 +328,7 @@ julia> pe.me.window
 
   - [`AbstractExpectedReturnsEstimator`](@ref)
   - [`ExpWeightedExpectedReturnsState`](@ref)
+  - [`HalfLifeWarmup`](@ref)
   - [`ZeroStartDebias`](@ref)
   - [`WindowedExpectedReturns`](@ref)
   - [`ExpWeightedVariance`](@ref)
@@ -202,7 +343,7 @@ julia> pe.me.window
     """
     decay
     """
-    $(field_dict[:min_obs])
+    $(field_dict[:ew_min_obs])
     """
     min_obs
     """
@@ -213,15 +354,11 @@ julia> pe.me.window
     $(field_dict[:ew_cache])
     """
     cache
-    function ExpWeightedExpectedReturns(decay::Number, min_obs::Option{<:Integer},
+    function ExpWeightedExpectedReturns(decay::Number, min_obs::Int_Warmup,
                                         debias::Option{<:AbstractZeroStartDebias},
-                                        cache::Option{<:AbstractPartialFitState},
-                                        rounding::RoundingMode = RoundNearestTiesUp)
+                                        cache::Option{<:AbstractPartialFitState})
         assert_unit_interval(decay, :decay)
-        if isnothing(min_obs)
-            min_obs = round_count(max(1, decay_half_life(decay)), rounding)
-        end
-        assert_nonempty_gt0_finite_val(min_obs, :min_obs)
+        assert_warmup(min_obs, :min_obs, decay)
         return new{typeof(decay), typeof(min_obs), typeof(debias), typeof(cache)}(decay,
                                                                                   min_obs,
                                                                                   debias,
@@ -229,11 +366,10 @@ julia> pe.me.window
     end
 end
 function ExpWeightedExpectedReturns(; decay::Number = exp2(-inv(40.0)),
-                                    min_obs::Option{<:Integer} = nothing,
+                                    min_obs::Int_Warmup = HalfLifeWarmup(),
                                     debias::Option{<:AbstractZeroStartDebias} = ZeroStartDebias(),
-                                    cache::Option{<:AbstractPartialFitState} = nothing,
-                                    rounding::RoundingMode = RoundNearestTiesUp)::ExpWeightedExpectedReturns
-    return ExpWeightedExpectedReturns(decay, min_obs, debias, cache, rounding)
+                                    cache::Option{<:AbstractPartialFitState} = nothing)::ExpWeightedExpectedReturns
+    return ExpWeightedExpectedReturns(decay, min_obs, debias, cache)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -457,7 +593,7 @@ The method reads the cache and does not write it, so the same cache answers this
 
  1. Copy `cache.mu`.
  2. For each asset with `obs_count > 0`, read its entry through [`zero_start_mean`](@ref) under `est.debias`. The default divides it by `1 - decay^obs_count`, and `nothing` keeps it. An asset with `obs_count = 0` keeps its zero.
- 3. Set to `NaN` each asset that `cache.active` marks inactive, or that has `obs_count < est.min_obs`.
+ 3. Set to `NaN` each asset that `cache.active` marks inactive, or whose `obs_count` is below the warm-up of `est.min_obs`.
  4. Return the vector.
 
 # Arguments
@@ -467,7 +603,7 @@ The method reads the cache and does not write it, so the same cache answers this
 
 # Returns
 
-  - `mu::Vector{<:Number}`: Per-asset expected returns vector. An asset that is inactive, or that has fewer than `est.min_obs` valid observations, is `NaN`.
+  - `mu::Vector{<:Number}`: Per-asset expected returns vector. An asset that is inactive, or that has fewer valid observations than the warm-up of `est.min_obs`, is `NaN`.
 
 # Related
 
@@ -484,7 +620,8 @@ function exp_weighted_moment(cache::ExpWeightedExpectedReturnsState,
             mu[i] = zero_start_mean(est.debias, mu[i], est.decay, n)
         end
     end
-    not_ready = .!cache.active .| (cache.obs_count .< est.min_obs)
+    min_obs = resolve_value(est.min_obs, est.decay)
+    not_ready = .!cache.active .| (cache.obs_count .< min_obs)
     if any(not_ready)
         mu[not_ready] .= NaN
     end
@@ -833,4 +970,4 @@ function reads_active_mask(::ExpWeightedExpectedReturns)
     return true
 end
 public zero_start_mean
-export ExpWeightedExpectedReturns, ZeroStartDebias
+export ExpWeightedExpectedReturns, HalfLifeWarmup, ZeroStartDebias

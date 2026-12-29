@@ -550,10 +550,49 @@ A value check, such as [`assert_unit_interval`](@ref), has no number to test in 
 # Related
 
   - [`Option`](@ref)
+  - [`resolve_value`](@ref)
   - [`assert_unit_interval`](@ref)
   - [`count_or_fraction`](@ref)
 """
 const UnresolvedValue = Union{AbstractEstimator, AbstractAlgorithm, Function}
+"""
+    resolve_value(x::Union{Number, AbstractArray}, args...) -> Union{Number, AbstractArray}
+    resolve_value(rule::UnresolvedValue, args...) -> Any
+
+Take the value of a slot that holds a value or a rule.
+
+A value that the user states comes back unchanged. A rule is called with the arguments that its slot documents. The method that Julia selects is the algorithm, so a slot needs no branch and no `nothing` arm.
+
+# Arguments
+
+  - `x`: The value of the slot.
+  - `rule`: The rule of the slot, a callable struct or a function.
+  - `args...`: The arguments of the rule.
+
+# Returns
+
+  - `v`: The value `x`, or `rule(args...)`.
+
+# Examples
+
+```jldoctest
+julia> PortfolioOptimisers.resolve_value(5, 0.5)
+5
+
+julia> PortfolioOptimisers.resolve_value(HalfLifeWarmup(), 0.5)
+1
+```
+
+# Related
+
+  - [`UnresolvedValue`](@ref)
+"""
+function resolve_value(x::Union{Number, AbstractArray}, args...)
+    return x
+end
+function resolve_value(rule::UnresolvedValue, args...)
+    return rule(args...)
+end
 """
     const MatNum_VecMatNum = Union{MatNum, VecMatNum}
 

@@ -577,27 +577,23 @@ $(DocStringExtensions.FIELDS)
 
     RegimeAdjustedExpWeightedVariance(;
         decay::Number             = exp2(-inv(40.0)),
-        min_obs::Option{<:Integer} = nothing,
+        min_obs::Int_Warmup = HalfLifeWarmup(),
         hac_lags::Option{<:Integer} = nothing,
         regime_method::Option{<:AbstractRegimeAdjustedMethod} = FirstMomentRegimeAdjusted(),
         regime_decay::Number      = exp2(-2 / decay_half_life(decay)),
-        regime_min_obs::Option{<:Integer} = nothing,
+        regime_min_obs::Int_Warmup = HalfLifeWarmup(; factor = 1 / 2),
         regime_mult_bounds::Option{<:Tuple{Number, Number}} = (0.7, 1.6),
         min_val::Number           = 1e-12,
         centring::AbstractCentring = EstimatedCentring(),
         debias::Option{<:AbstractRegimeDebias} = ExactDebias(),
-        cache::Option{<:AbstractPartialFitState} = nothing,
-        rounding::RoundingMode    = RoundNearestTiesUp
+        cache::Option{<:AbstractPartialFitState} = nothing
     ) -> RegimeAdjustedExpWeightedVariance
 
     RegimeAdjustedExpWeightedVariance(decay, min_obs, hac_lags, regime_method,
                                       regime_decay, regime_min_obs, regime_mult_bounds, min_val,
-                                      centring, debias, cache,
-                                      rounding::RoundingMode = RoundNearestTiesUp)
+                                      centring, debias, cache)
 
-Keywords correspond to the struct's fields, except `rounding`, which is an argument and not a field. The positional constructor takes it last. `min_obs = nothing` and `regime_min_obs = nothing` take the default warm-ups, which the constructor rounds by `rounding`.
-
-The default `min_obs` is the half-life of `decay`, and the default `regime_min_obs` is half of it. Each rounds to an integer by `rounding`, and is at least one. The default `RoundNearestTiesUp` rounds to the nearest integer, and an exact half rounds up. A stated `min_obs` or `regime_min_obs` does not read `rounding`.
+Keywords correspond to the struct's fields. The default `min_obs` is the half-life of `decay`, and the default `regime_min_obs` is one half of it. [`HalfLifeWarmup`](@ref) states the rule and its rounding.
 
 ## Validation
 
@@ -616,8 +612,11 @@ julia> ce = RegimeAdjustedExpWeightedVariance();
 julia> ce.decay ≈ exp2(-inv(40.0))
 true
 
-julia> ce.min_obs
+julia> ce.min_obs(ce.decay)
 40
+
+julia> ce.regime_min_obs(ce.decay)
+20
 ```
 
 # Related
@@ -626,6 +625,7 @@ julia> ce.min_obs
   - [`LogRegimeAdjusted`](@ref)
   - [`FirstMomentRegimeAdjusted`](@ref)
   - [`RootMeanSquaredAdjusted`](@ref)
+  - [`HalfLifeWarmup`](@ref)
   - [`AbstractVarianceEstimator`](@ref)
   - [`partial_fit!`](@ref)
   - [`scenario_fill`](@ref)
@@ -643,7 +643,7 @@ julia> ce.min_obs
     """
     decay
     """
-    $(field_dict[:min_obs])
+    $(field_dict[:ew_min_obs])
     """
     min_obs
     """
@@ -682,28 +682,21 @@ julia> ce.min_obs
     Running state of an incremental fit, or `nothing` before the first call to [`partial_fit!`](@ref). It is the one Result this estimator holds, and its type bound is the enforcement of that exception. [`Statistics.var(ce::RegimeAdjustedExpWeightedVariance)`](@ref) reads it, and a fit over a matrix ignores it.
     """
     cache
-    function RegimeAdjustedExpWeightedVariance(decay::Number, min_obs::Option{<:Integer},
+    function RegimeAdjustedExpWeightedVariance(decay::Number, min_obs::Int_Warmup,
                                                hac_lags::Option{<:Integer},
                                                regime_method::Option{<:AbstractRegimeAdjustedMethod},
                                                regime_decay::Number,
-                                               regime_min_obs::Option{<:Integer},
+                                               regime_min_obs::Int_Warmup,
                                                regime_mult_bounds::Option{<:Tuple{Number,
                                                                                   Number}},
                                                min_val::Number, centring::AbstractCentring,
                                                debias::Option{<:AbstractRegimeDebias},
-                                               cache::Option{<:AbstractPartialFitState},
-                                               rounding::RoundingMode = RoundNearestTiesUp)
+                                               cache::Option{<:AbstractPartialFitState})
         assert_unit_interval(decay, :decay)
         assert_unit_interval(regime_decay, :regime_decay)
         assert_regime_debias(regime_method, debias, :RegimeAdjustedExpWeightedVariance)
-        if isnothing(min_obs)
-            min_obs = round_count(max(1, decay_half_life(decay)), rounding)
-        end
-        if isnothing(regime_min_obs)
-            regime_min_obs = round_count(max(1, decay_half_life(decay) / 2), rounding)
-        end
-        assert_nonempty_gt0_finite_val(min_obs, :min_obs)
-        assert_nonempty_gt0_finite_val(regime_min_obs, :regime_min_obs)
+        assert_warmup(min_obs, :min_obs, decay)
+        assert_warmup(regime_min_obs, :regime_min_obs, decay)
         if !isnothing(regime_mult_bounds)
             @argcheck(zero(regime_mult_bounds[1]) <
                       regime_mult_bounds[1] <
@@ -733,24 +726,25 @@ end
 # `<:` bound on each parameter makes each keyword call build its type again, and an online step
 # rebuilds the estimator through this constructor (`rebuild_struct`).
 function RegimeAdjustedExpWeightedVariance(; decay::Number = exp2(-inv(40.0)),
-                                           min_obs::Option{<:Integer} = nothing,
+                                           min_obs::Int_Warmup = HalfLifeWarmup(),
                                            hac_lags::Option{<:Integer} = nothing,
                                            regime_method::Option{<:AbstractRegimeAdjustedMethod} = FirstMomentRegimeAdjusted(),
                                            regime_decay::Number = exp2(-2 /
                                                                        decay_half_life(decay)),
-                                           regime_min_obs::Option{<:Integer} = nothing,
+                                           regime_min_obs::Int_Warmup = HalfLifeWarmup(;
+                                                                                       factor = 1 /
+                                                                                                2),
                                            regime_mult_bounds::Option{<:Tuple{Number,
                                                                               Number}} = (0.7,
                                                                                           1.6),
                                            min_val::Number = 1e-12,
                                            centring::AbstractCentring = EstimatedCentring(),
                                            debias::Option{<:AbstractRegimeDebias} = ExactDebias(),
-                                           cache::Option{<:AbstractPartialFitState} = nothing,
-                                           rounding::RoundingMode = RoundNearestTiesUp)::RegimeAdjustedExpWeightedVariance
+                                           cache::Option{<:AbstractPartialFitState} = nothing)::RegimeAdjustedExpWeightedVariance
     return RegimeAdjustedExpWeightedVariance(decay, min_obs, hac_lags, regime_method,
                                              regime_decay, regime_min_obs,
                                              regime_mult_bounds, min_val, centring, debias,
-                                             cache, rounding)
+                                             cache)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -1449,8 +1443,8 @@ function process_observation!(cache::RegimeAdjustedVarianceState,
     # A `regime_method` of `nothing` empties the mask, so no `z²` is formed and no regime state
     # advances. It is a conjunction rather than a branch, which keeps one code path. The gate
     # skips an estimate too young for its statistic to have a finite variance.
-    regime_mask = dvalid .&
-                  centring_ready.(Ref(ce.centring), cache.old_obs_count, ce.min_obs) .&
+    regime_mask = dvalid .& centring_ready.(Ref(ce.centring), cache.old_obs_count,
+                                            resolve_value(ce.min_obs, ce.decay)) .&
                   regime_bias_open.(Ref(ce.debias), 1, K) .& !isnothing(ce.regime_method)
     fill!(cache.z2, NaN)
     var_idx = regime_mask .& (cache.variance .>= ce.min_val)
@@ -1615,8 +1609,10 @@ estimate, so the multiplier of one before `regime_min_obs` holds even where `lo 
 
   - `cache::RegimeAdjustedVarianceState`: Online variance computation cache.
   - `ce::RegimeAdjustedExpWeightedVariance`: Variance estimator configuration.
-  - `min_obs`: The fewest observations of a variance that is not `NaN`, `ce.min_obs` by default.
-    The value has no effect on the regime state, which the pass computed under `ce.min_obs`.
+  - `min_obs`: The fewest observations of a variance that is not `NaN`, the warm-up of `ce.min_obs` by
+    default.
+    The value has no effect on the regime state, which the pass computed under the warm-up of
+    `ce.min_obs`.
 
 # Returns
 
@@ -1631,7 +1627,7 @@ estimate, so the multiplier of one before `regime_min_obs` holds even where `lo 
 """
 function regime_adjusted_variance(cache::RegimeAdjustedVarianceState,
                                   ce::RegimeAdjustedExpWeightedVariance,
-                                  min_obs::Integer = ce.min_obs)
+                                  min_obs::Integer = resolve_value(ce.min_obs, ce.decay))
     correction = ones(eltype(cache.variance), length(cache.variance))
     K = centring_terms.(Ref(ce.centring), cache.obs_count)
     counted = K .> zero(eltype(K))
@@ -1646,7 +1642,7 @@ function regime_adjusted_variance(cache::RegimeAdjustedVarianceState,
     end
 
     # The clamp bounds an estimate; the warm-up factor of one is no estimate, so it holds.
-    factor = if cache.n_regime_obs < ce.regime_min_obs
+    factor = if cache.n_regime_obs < resolve_value(ce.regime_min_obs, ce.decay)
         one(eltype(variance))
     elseif isnothing(ce.regime_mult_bounds)
         regime_multiplier(ce.regime_method, cache.regime_state)

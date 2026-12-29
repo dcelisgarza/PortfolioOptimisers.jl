@@ -1,5 +1,5 @@
 ```@meta
-Description = "Exp weighted expected returns, private API of PortfolioOptimisers.jl: ExpWeightedExpectedReturnsState, decay_half_life, process_observation!, …"
+Description = "Exp weighted expected returns, private API of PortfolioOptimisers.jl: Int_Warmup, ExpWeightedExpectedReturnsState, half_life_count, assert_warmup, …"
 ```
 
 # Exp weighted expected returns: private API
@@ -7,12 +7,15 @@ Description = "Exp weighted expected returns, private API of PortfolioOptimisers
 ## Types
 
 ```@docs
+Int_Warmup
 ExpWeightedExpectedReturnsState
 ```
 
 ## Functions
 
 ```@docs
+half_life_count
+assert_warmup
 decay_half_life
 process_observation!(cache::ExpWeightedExpectedReturnsState, me::ExpWeightedExpectedReturns, X::VecNum, amsk::Option{<:AbstractVector{<:Bool}})
 exp_weighted_pass!(f, est::ExpWeightedExpectedReturns, X::MatNum, dims::Int, amsk::Option{<:AbstractMatrix{<:Bool}}, state::Option{<:ExpWeightedExpectedReturnsState} = nothing)

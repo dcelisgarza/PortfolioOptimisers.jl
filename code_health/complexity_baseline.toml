@@ -5,7 +5,7 @@
 julia = "1.13.6"
 code_complexity = "0.2.0"
 julia_syntax = "1.0.2"
-commit = "17185db0e8"
+commit = "da5c263d33"
 
 [file]
 "ext/PortfolioOptimisersCovarianceEstimationExt.jl" = { cyc = 7, cog = 6, arg = 5, macros = [] }
@@ -45,7 +45,7 @@ commit = "17185db0e8"
 "src/01_Base/05_Preferences.jl" = { cyc = 26, cog = 33, arg = 1, macros = [] }
 "src/01_Base/06_Messages.jl" = { cyc = 5, cog = 9, arg = 6, macros = [] }
 "src/01_Base/07_Errors.jl" = { cyc = 2, cog = 1, arg = 2, macros = [] }
-"src/01_Base/08_TypeAliases.jl" = { cyc = 0, cog = 0, arg = 0, macros = [] }
+"src/01_Base/08_TypeAliases.jl" = { cyc = 1, cog = 0, arg = 2, macros = [] }
 "src/01_Base/09_ObservationWeights.jl" = { cyc = 5, cog = 4, arg = 5, macros = [] }
 "src/01_Base/10_Assertions.jl" = { cyc = 3, cog = 4, arg = 4, macros = [] }
 "src/01_Base/11_VecScalar.jl" = { cyc = 1, cog = 1, arg = 2, macros = [] }
@@ -145,10 +145,10 @@ commit = "17185db0e8"
 "src/05_Moments/28_CustomValueExpectedReturns.jl" = { cyc = 2, cog = 1, arg = 4, macros = [] }
 "src/05_Moments/29_ExpWeighted/01_ExpWeightedExpectedReturns.jl" = { cyc = 5, cog = 7, arg = 6, macros = [] }
 "src/05_Moments/29_ExpWeighted/02_ExpWeightedVariance.jl" = { cyc = 5, cog = 7, arg = 6, macros = [] }
-"src/05_Moments/29_ExpWeighted/03_ExpWeightedCovariance.jl" = { cyc = 5, cog = 7, arg = 7, macros = [] }
+"src/05_Moments/29_ExpWeighted/03_ExpWeightedCovariance.jl" = { cyc = 5, cog = 7, arg = 6, macros = [] }
 "src/05_Moments/29_ExpWeighted/04_ExpWeightedCentring.jl" = { cyc = 4, cog = 6, arg = 8, macros = [] }
-"src/05_Moments/30_RegimeAdjusted/01_RegimeAdjustedExpWeightedVariance.jl" = { cyc = 9, cog = 11, arg = 12, macros = ["@forward_properties"] }
-"src/05_Moments/30_RegimeAdjusted/02_RegimeAdjustedExpWeightedCovariance_a.jl" = { cyc = 12, cog = 26, arg = 18, macros = [] }
+"src/05_Moments/30_RegimeAdjusted/01_RegimeAdjustedExpWeightedVariance.jl" = { cyc = 9, cog = 11, arg = 11, macros = ["@forward_properties"] }
+"src/05_Moments/30_RegimeAdjusted/02_RegimeAdjustedExpWeightedCovariance_a.jl" = { cyc = 12, cog = 26, arg = 17, macros = [] }
 "src/05_Moments/30_RegimeAdjusted/02_RegimeAdjustedExpWeightedCovariance_b.jl" = { cyc = 8, cog = 12, arg = 6, macros = [] }
 "src/05_Moments/30_RegimeAdjusted/03_MahalanobisRegimeBias.jl" = { cyc = 8, cog = 9, arg = 8, macros = [] }
 "src/05_Moments/30_RegimeAdjusted/04_HacState.jl" = { cyc = 4, cog = 4, arg = 8, macros = [] }
@@ -517,7 +517,7 @@ commit = "17185db0e8"
 "src/21_Pipeline/11_WeightsToShares.jl" = { cyc = 5, cog = 5, arg = 10, macros = ["@forward_properties"] }
 "src/21_Pipeline/12_OnlineBlend.jl" = { cyc = 4, cog = 5, arg = 4, macros = [] }
 "src/22_Plotting.jl" = { cyc = 5, cog = 8, arg = 4, macros = [] }
-"src/23_Aliases.jl" = { cyc = 1, cog = 0, arg = 9, macros = [] }
+"src/23_Aliases.jl" = { cyc = 2, cog = 2, arg = 9, macros = [] }
 "src/24_Report/01_PredictionWeights.jl" = { cyc = 1, cog = 1, arg = 2, macros = [] }
 "src/24_Report/02_ReportModel.jl" = { cyc = 2, cog = 2, arg = 5, macros = [] }
 "src/24_Report/03_ReportWriters.jl" = { cyc = 9, cog = 11, arg = 4, macros = [] }

@@ -21,7 +21,7 @@ holds even where `lo > 1` or `hi < 1`.
     finite variance with [`restore_psd!`](@ref), which keeps the diagonal. The update keeps the
     state exactly symmetric, so the block is exactly symmetric and the read does not symmetrise
     it.
- 4. Find the multiplier: one while `cache.n_regime_obs < ce.regime_min_obs`, else
+ 4. Find the multiplier: one while `cache.n_regime_obs` is below the warm-up of `ce.regime_min_obs`, else
     [`regime_multiplier`](@ref) of the regime state, clamped to `ce.regime_mult_bounds` where it is
     not `nothing`.
  5. Return the matrix times the square of the multiplier.
@@ -35,8 +35,8 @@ holds even where `lo > 1` or `hi < 1`.
 
 # Returns
 
-  - `sigma::MatNum`: Regime-adjusted covariance matrix. An asset with fewer than `ce.min_obs`
-    observations, or one that is not active, is `NaN` in its own row and column.
+  - `sigma::MatNum`: Regime-adjusted covariance matrix. An asset with fewer observations than the
+    warm-up of `ce.min_obs`, or one that is not active, is `NaN` in its own row and column.
 
 # Related
 
@@ -49,7 +49,7 @@ function regime_adjusted_covariance(cache::RegimeAdjustedCovarianceState,
                                     repair::Bool = true)
     T = eltype(cache.covariance)
     sigma = bias_corrected_covariance(cache, ce)
-    not_ready = .!centring_ready.(Ref(ce.centring), cache.obs_count, ce.min_obs)
+    not_ready = .!centring_ready.(Ref(ce.centring), cache.obs_count, warmup_count(ce))
     if any(not_ready)
         sigma[not_ready, :] .= T(NaN)
         sigma[:, not_ready] .= T(NaN)
@@ -64,7 +64,7 @@ function regime_adjusted_covariance(cache::RegimeAdjustedCovarianceState,
     end
 
     # The clamp bounds an estimate; the warm-up factor of one is no estimate, so it holds.
-    factor = if cache.n_regime_obs < ce.regime_min_obs
+    factor = if cache.n_regime_obs < resolve_value(ce.regime_min_obs, ce.decay)
         one(T)
     elseif isnothing(ce.regime_mult_bounds)
         regime_multiplier(ce.regime_method, cache.regime_state)

@@ -162,7 +162,7 @@ const P1383_SMALL_MULT = [0.7562660923140582, 0.8580233539546605, 0.821142546327
 # The multiplier the report applies, read from the state after the fit.
 function p1383_mult(ce, X, am, em)
     c = partial_fit!(ce, X; amsk = am, emsk = em).cache
-    if c.n_regime_obs < ce.regime_min_obs
+    if c.n_regime_obs < P1383.resolve_value(ce.regime_min_obs, ce.decay)
         return one(eltype(X))
     end
     f = P1383.regime_multiplier(ce.regime_method, c.regime_state)

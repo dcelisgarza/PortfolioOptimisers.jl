@@ -27,22 +27,20 @@ $(DocStringExtensions.FIELDS)
 
     ExpWeightedCovariance(;
         decay::Number = exp2(-inv(40.0)),
-        min_obs::Option{<:Integer} = nothing,
+        min_obs::Int_Warmup = HalfLifeWarmup(),
         centring::AbstractCentring = EstimatedCentring(),
         holiday::Option{<:AbstractHolidayPairRule} = nothing,
         pair_variance::AbstractPairVarianceRule = SharedRowVariance(),
-        cache::Option{<:AbstractPartialFitState} = nothing,
-        rounding::RoundingMode = RoundNearestTiesUp
+        cache::Option{<:AbstractPartialFitState} = nothing
     ) -> ExpWeightedCovariance
 
-    ExpWeightedCovariance(decay::Number, min_obs::Option{<:Integer},
+    ExpWeightedCovariance(decay::Number, min_obs::Int_Warmup,
                           centring::AbstractCentring,
                           holiday::Option{<:AbstractHolidayPairRule},
                           pair_variance::AbstractPairVarianceRule,
-                          cache::Option{<:AbstractPartialFitState},
-                          rounding::RoundingMode = RoundNearestTiesUp)
+                          cache::Option{<:AbstractPartialFitState})
 
-Keywords correspond to the struct's fields, except `rounding`, which is an argument and not a field. The positional constructor takes it last. `min_obs = nothing` takes the default warm-up: the half-life of `decay`, the count of observations after which a weight halves. The constructor rounds it to an integer by `rounding`, and it is at least one. The default `RoundNearestTiesUp` rounds to the nearest integer, and an exact half rounds up. A stated `min_obs` does not read `rounding`.
+Keywords correspond to the struct's fields. The default `min_obs` is the half-life of `decay`, and [`HalfLifeWarmup`](@ref) states the rule and its rounding.
 
 ## Validation
 
@@ -101,7 +99,7 @@ julia> ce = ExpWeightedCovariance();
 julia> ce.decay ≈ exp2(-inv(40.0))
 true
 
-julia> ce.min_obs
+julia> ce.min_obs(ce.decay)
 40
 
 julia> pe = EmpiricalPrior(; ce = WindowedCovariance(; ce = ce, window = 500));
@@ -115,6 +113,7 @@ julia> pe.ce.window
   - [`WindowedCovariance`](@ref)
   - [`AbstractCovarianceEstimator`](@ref)
   - [`ExpWeightedCovarianceState`](@ref)
+  - [`HalfLifeWarmup`](@ref)
   - [`AbstractPairVarianceRule`](@ref)
   - [`AbstractHolidayPairRule`](@ref)
   - [`ExpWeightedExpectedReturns`](@ref)
@@ -130,7 +129,7 @@ julia> pe.ce.window
     """
     decay
     """
-    $(field_dict[:min_obs])
+    $(field_dict[:ew_min_obs])
     """
     min_obs
     """
@@ -149,31 +148,41 @@ julia> pe.ce.window
     $(field_dict[:ew_cache])
     """
     cache
-    function ExpWeightedCovariance(decay::Number, min_obs::Option{<:Integer},
+    function ExpWeightedCovariance(decay::Number, min_obs::Int_Warmup,
                                    centring::AbstractCentring,
                                    holiday::Option{<:AbstractHolidayPairRule},
                                    pair_variance::AbstractPairVarianceRule,
-                                   cache::Option{<:AbstractPartialFitState},
-                                   rounding::RoundingMode = RoundNearestTiesUp)
+                                   cache::Option{<:AbstractPartialFitState})
         assert_unit_interval(decay, :decay)
-        if isnothing(min_obs)
-            min_obs = round_count(max(1, decay_half_life(decay)), rounding)
-        end
-        assert_nonempty_gt0_finite_val(min_obs, :min_obs)
+        assert_warmup(min_obs, :min_obs, decay)
         return new{typeof(decay), typeof(min_obs), typeof(centring), typeof(holiday),
                    typeof(pair_variance), typeof(cache)}(decay, min_obs, centring, holiday,
                                                          pair_variance, cache)
     end
 end
 function ExpWeightedCovariance(; decay::Number = exp2(-inv(40.0)),
-                               min_obs::Option{<:Integer} = nothing,
+                               min_obs::Int_Warmup = HalfLifeWarmup(),
                                centring::AbstractCentring = EstimatedCentring(),
                                holiday::Option{<:AbstractHolidayPairRule} = nothing,
                                pair_variance::AbstractPairVarianceRule = SharedRowVariance(),
-                               cache::Option{<:AbstractPartialFitState} = nothing,
-                               rounding::RoundingMode = RoundNearestTiesUp)::ExpWeightedCovariance
-    return ExpWeightedCovariance(decay, min_obs, centring, holiday, pair_variance, cache,
-                                 rounding)
+                               cache::Option{<:AbstractPartialFitState} = nothing)::ExpWeightedCovariance
+    return ExpWeightedCovariance(decay, min_obs, centring, holiday, pair_variance, cache)
+end
+"""
+    warmup_count(ce::ExpWeightedCovariance) -> Integer
+    warmup_count(ce::RegimeAdjustedExpWeightedCovariance) -> Integer
+
+Fewest observations of an asset with a published variance, the `min_obs` of the estimator as a count.
+
+[`resolve_value`](@ref) calls a rule with `decay`. An estimator with a `cor_decay` passes both decays.
+
+# Related
+
+  - [`HalfLifeWarmup`](@ref)
+  - [`refit_estimator`](@ref)
+"""
+function warmup_count(ce::ExpWeightedCovariance)::Integer
+    return resolve_value(ce.min_obs, ce.decay)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -1025,7 +1034,7 @@ The method reads the state and does not write it, so a forward pass can call it 
 
 # Returns
 
-  - `sigma::MatNum`: Covariance matrix. The row and the column of an asset that is inactive, or that has fewer than `est.min_obs` valid observations, are `NaN`.
+  - `sigma::MatNum`: Covariance matrix. The row and the column of an asset that is inactive, or that has fewer valid observations than the warm-up of `est.min_obs`, are `NaN`.
 
 # Related
 
@@ -1038,7 +1047,8 @@ function exp_weighted_moment(cache::ExpWeightedCovarianceState, est::ExpWeighted
     T = eltype(cache.covariance)
     N = size(cache.covariance, 1)
     sigma = fill(T(NaN), N, N)
-    ready = cache.active .& centring_ready.(Ref(est.centring), cache.obs_count, est.min_obs)
+    ready = cache.active .&
+            centring_ready.(Ref(est.centring), cache.obs_count, warmup_count(est))
     if any(ready)
         idx = findall(ready)
         block = pair_covariance(pair_weighted_block(cache.covariance, cache.weight, idx),

@@ -1,5 +1,5 @@
 ```@meta
-Description = "Regime adjusted exp weighted covariance (a), private API of PortfolioOptimisers.jl: RegimeAdjustedCovarianceState, update_var_cor!, …"
+Description = "Regime adjusted exp weighted covariance (a), private API of PortfolioOptimisers.jl: RegimeAdjustedCovarianceState, warmup_decays, update_var_cor!, …"
 ```
 
 # Regime adjusted exp weighted covariance (a): private API
@@ -13,6 +13,7 @@ RegimeAdjustedCovarianceState
 ## Functions
 
 ```@docs
+warmup_decays
 update_var_cor!
 bias_corrected_covariance
 update_regime!
