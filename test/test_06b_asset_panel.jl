@@ -1983,14 +1983,14 @@ end
     pnl = panel_1399_timevarying()
     mf = panel_manifest(pnl; nx = ["A", "B", "C"], ts = TS_1399)
     @test names(mf) == ["kind", "field", "label", "group", "observed", "placeholder"]
-    @test mf.template[1:8] ==
+    @test mf.kind[1:8] ==
           ["panel", "observation", "observation", "observation", "observation", "asset",
            "asset", "asset"]
     @test mf.label[1:8] ==
           ["time-varying", "2024-01-01", "2024-01-02", "2024-01-03", "2024-01-04", "A", "B",
            "C"]
     # Each Panel Field in order; a level with no cell keeps its row.
-    @test mf.template[9:end] ==
+    @test mf.kind[9:end] ==
           ["numeric", "numeric", "categorical", "level", "level", "level", "tensor",
            "label", "label", "label", "tensor", "label"]
     @test isequal(mf.label[11:14], ["levels", "Energy", "Tech", "Unused"])
@@ -2004,8 +2004,7 @@ end
     # A static panel has no observation row, and the selections narrow the manifest as they
     # narrow the table.
     smf = panel_manifest(panel_1399_static(); fields = "sector", assets = ["3", "1"])
-    @test smf.template ==
-          ["panel", "asset", "asset", "categorical", "level", "level", "level"]
+    @test smf.kind == ["panel", "asset", "asset", "categorical", "level", "level", "level"]
     @test isequal(smf.label[1:3], ["static", "3", "1"])
     @test_throws DimensionMismatch panel_manifest(pnl; nx = ["A"])
     @test_throws DimensionMismatch panel_manifest(pnl; ts = TS_1399[1:2])
@@ -2123,7 +2122,7 @@ end
     @test_throws KeyError asset_panel(L, mf[:, 1:5])
     @test_throws "one \"panel\" row" asset_panel(L, mf[2:end, :])
     bad = copy(mf)
-    bad.template[9] = "vector"
+    bad.kind[9] = "vector"
     @test_throws "a \"level\" or a \"label\" row follows" asset_panel(L, bad)
     bad = copy(mf)
     bad.field[12] = "industry"
@@ -2249,7 +2248,7 @@ end
     @test panel_field(pnl, "mcap").pmsk == Bool[1 0; 0 0; 0 0]
     @test panel_field(pnl, "sector").pmsk == Bool[1 0; 0 0; 0 0]
     mf = panel_manifest(pnl; nx = ["A", "B"])
-    @test isequal(mf.placeholder[mf.template .∈ Ref(["numeric", "categorical", "tensor"])],
+    @test isequal(mf.placeholder[mf.kind .∈ Ref(["numeric", "categorical", "tensor"])],
                   [true, true, true])
     for decode in (true, false)
         w = panel_1399_trip(pnl; nx = ["A", "B"], layout = :wide, decode)

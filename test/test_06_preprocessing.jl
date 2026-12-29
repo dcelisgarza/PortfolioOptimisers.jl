@@ -3580,7 +3580,7 @@ end
     pnl = summary_small_panel()
     df = describe(pnl)
     @test df.field == ["mcap", "sector", "beta"]
-    @test df.template == [:numeric, :categorical, :tensor]
+    @test df.kind == [:numeric, :categorical, :tensor]
     @test df.cells == [9, 9, 18]
     @test df.missing_rate ≈ [4 / 9, 1 / 9, 2 / 18] rtol = 1e-15
     @test df.active_cells == [8, 8, 16]

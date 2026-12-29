@@ -485,10 +485,10 @@ end
     @test PO.graph_table_weight("0.5") == 0.5
     @test PO.graph_table_key(Int32(3)) === 3
     bad = copy(mf)
-    bad[bad.template .== "graph" .&& bad.graph .== "series", :label] .= "static"
+    bad[bad.kind .== "graph" .&& bad.graph .== "series", :label] .= "static"
     @test_throws ArgumentError exogenous_graphs(df, bad)
     none = copy(mf)
-    none[none.template .== "snapshot", :label] .= "none"
+    none[none.kind .== "snapshot", :label] .= "none"
     @test_throws ArgumentError exogenous_graphs(df, none)
 end
 
