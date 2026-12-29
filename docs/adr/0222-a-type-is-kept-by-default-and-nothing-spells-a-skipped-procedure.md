@@ -250,7 +250,7 @@ The slots that change:
 | `min_obs`, `regime_min_obs` of the exponentially weighted moments | `HalfLifeWarmup()`, with `factor = 1 / 2` for the regime | `nothing`, and a keyword `rounding` |
 | `max_k` of `OptimalNumberClusters` | `SquareRootClusterCeiling()` | `nothing` |
 | `scaler` of `GerberIQCovariance` | `PairMeanGerberIQScaler()` | `nothing` |
-| `so` of `JuMPOptimiser` | `OWAObjectiveScale()` | `nothing` |
+| `so` of `OWAJuMP` | `OWAObjectiveScale()` | `nothing` |
 | `min_k` of `MaximumRatio` and `RiskBudgeting` | `ScaleFloorEstimate()` | `nothing` |
 | `big_m` of a Constraint Block | `BoundBigM()` | `nothing` |
 | `pws` of a walk-forward | `DriftDependentWeights()` | `nothing` |

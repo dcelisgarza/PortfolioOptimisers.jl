@@ -15,7 +15,7 @@
                     NormalisedConstantRelativeRiskAversion(),
                     NormalisedConstantRelativeRiskAversion(; g = 0.25),
                     # MaximumEntropy needs a small objective scale to solve (#1834), and
-                    # the default `so = nothing` gives it 1e-3 (#1907).
+                    # the default `so`, an `OWAObjectiveScale`, gives it 1e-3 (#1907).
                     OWAJuMP(; obj = MaximumEntropy(), max_phi = 0.75, slv = slv),
                     OWAJuMP(; obj = MaximumEntropy(), slv = slv),
                     OWAJuMP(; obj = MaximumEntropy(), max_phi = 0.25, slv = slv),

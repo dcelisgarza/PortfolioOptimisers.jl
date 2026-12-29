@@ -4589,8 +4589,9 @@ Most of the changes are names alone, and they move no result. The changes are th
  5. [Switches that are now types](@ref migration-next-names-switches): the off-factor weights, the repair of a Schur complement, the degree centrality and the default grid of strengths.
  6. [A threshold rule includes its bounds](@ref migration-next-names-threshold).
  7. [One coefficient of determination](@ref migration-next-names-r2).
- 8. [Names that fail with no error](@ref migration-next-names-silent): a preference, a printing setting and a file of an earlier release.
- 9. [If you extend the library](@ref migration-next-names-extending).
+ 8. [Defaults that are now rules](@ref migration-next-names-rules): a slot that held `nothing` for a formula shows the formula.
+ 9. [Uses that change with no error](@ref migration-next-names-silent): a search over a decay, a preference, a printing setting and a file of an earlier release.
+ 10. [If you extend the library](@ref migration-next-names-extending).
 
 There is no alias for an old name. An old name of a type or of a function raises an `UndefVarError`, an old keyword raises a `MethodError` that names the keyword, and a read of an old field raises an error that names the field.
 
@@ -5024,7 +5025,7 @@ ScoreSelector(; score = SCM(), rule = ThresholdRule(; lb = nextfloat(0.0)))
 ZeroVarianceFilter(; tol = 0)
 ```
 
-`ZeroVarianceFilter` stays strict: it keeps the assets whose variance is above `tol`, as before. `ZeroVarianceFilter(; tol).rule.lb` is the next float above `tol`.
+`ZeroVarianceFilter` stays strict: it keeps the assets whose variance is above `tol`, as before. `ZeroVarianceFilter(; tol).rule.lb` is the smallest float above `tol`.
 
 ### [One coefficient of determination](@id migration-next-names-r2)
 
@@ -5039,7 +5040,64 @@ cross_sectional_regression_r2(csr, Z, X, W)
 
 One result changes. On an observation where every asset has the same return and the weights differ, `cross_sectional_regression_r2(csfm)` divided two rounding residues and could return a number as large as `-8e31`. It now returns `NaN`, because the ratio is not defined there. The two methods read a gap by their own rules, as before: a pair with a positive weight and a gap raises on a fitted model, and the method on bare histories leaves the pair out.
 
-### [Names that fail with no error](@id migration-next-names-silent)
+### [Defaults that are now rules](@id migration-next-names-rules)
+
+Some fields held `nothing`, and the library then computed the value from other values. The default of such a field is now the rule itself, a small struct that you can read, change and call. No default gives another number. If you leave the field out, change nothing. If you pass `nothing`, take it out or write the rule, because `nothing` there now raises a `TypeError`.
+
+| Field, by its name in v0.85.0 | Before | Now |
+| --- | --- | --- |
+| `min_obs` of `ExpWeightedExpectedReturns`, `ExpWeightedVariance`, `ExpWeightedCovariance`, `RegimeAdjustedExpWeightedVariance`, `RegimeAdjustedExpWeightedCovariance` | `nothing` | `HalfLifeWarmup()` |
+| `regime_min_obs` of the two regime-adjusted estimators | `nothing` | `HalfLifeWarmup(; factor = 1 / 2)` |
+| `max_k` of `OptimalNumberClusters` | `nothing` | `SquareRootClusterCeiling()` |
+| `scaler` of `GerberIQCovariance` | `nothing` | `PairMeanGerberIQScaler()` |
+| `sc` of `OWAJuMP` | `nothing` | `1.0` |
+| `so` of `OWAJuMP` | `nothing` | `OWAObjectiveScale()` |
+| `owa_hi` of `OrderedWeightsArrayRange` | `nothing` | `ReversedOWAWeights()` |
+| `min_k` of `MaximumRatio` and `RiskBudgeting` | `nothing` | `ScaleFloorEstimate()` |
+| `big_m` of `ConstraintBlock` and `JuMPOptimiser` | `nothing` | `BoundBigM()` |
+| `pws` of the walk-forwards | `nothing` | `DriftDependentWeights()` |
+| `bib` of `PanelFieldScorer` | `nothing` | `bigger_is_better` |
+| `w0` of `VarianceFraction` | `nothing` | `EqualReferenceWeights()` |
+| `nodes` of `QuadratureSumDraws` | `nothing` | `ToleranceNodeCount()` |
+| `S` of `PrecomputedDistance` | `nothing` | `ComplementSimilarity()` |
+
+A number, a vector or a function in one of these fields works as before.
+
+**The keyword `rounding` of the five exponentially weighted estimators, and the last positional argument of their constructors, are gone.** The mode is a field of the rule. **The field `tol` of `QuadratureSumDraws`** is a field of its rule too.
+
+```julia
+#! v0.84.0
+ExpWeightedCovariance(; decay = 0.97, rounding = RoundUp)
+QuadratureSumDraws(; tol = 1e-10)
+#! v0.85.0
+ExpWeightedCovariance(; decay = 0.97, min_obs = HalfLifeWarmup(; rounding = RoundUp))
+QuadratureSumDraws(; nodes = ToleranceNodeCount(; tol = 1e-10))
+```
+
+**The fields `min_obs` and `regime_min_obs` hold the rule and not the count.** Call the rule to read the count. `RegimeAdjustedExpWeightedCovariance` with a `cor_decay` calls its rule with both decays.
+
+```julia
+#! v0.84.0
+est.min_obs
+#! v0.85.0
+est.min_obs isa Integer ? est.min_obs : est.min_obs(est.decay)
+```
+
+**A stated `min_k` must be finite.** `min_k = Inf` passed the constructor before, and no scale then met the model. It raises a `DomainError`.
+
+### [Uses that change with no error](@id migration-next-names-silent)
+
+- **A decay that changes after the construction moves the warm-up.** The five exponentially weighted estimators stored the default count when you built them, so a search over `"decay"`, or an `Accessors.set` of the decay, kept the count of the first decay. The field now holds the rule, so each candidate takes the warm-up of its own decay. An asset with a history between the two counts then has a moment where it had `NaN`, or the reverse, and a search can select another candidate. `min_obs` and `regime_min_obs` follow `decay`, and `min_obs` of `RegimeAdjustedExpWeightedCovariance` follows `cor_decay` too. `regime_decay` is a number that the constructor computes, so it does not follow. State the count to keep the numbers of v0.84.0:
+
+  ```julia
+  ce = ExpWeightedCovariance()                       # half-life of 40
+  ce8 = Accessors.@set ce.decay = exp2(-1 / 8)       # half-life of 8
+  #! v0.84.0
+  ce8.min_obs                                        # 40, the count of the first decay
+  #! v0.85.0
+  ce8.min_obs(ce8.decay)                             # 8, the count of the new decay
+  ExpWeightedCovariance(; min_obs = 40)              # 40 under each decay, as in v0.84.0
+  ```
 
 - **`set_show_nothing_fields!(name, x)`**, `with_show_nothing_fields` and the preference `show_nothing_fields_by_type` take the name of a type as a `Symbol` or a string. An old type name there does nothing, with no message. Write the new name.
 - **A file with a serialised Result or state** holds the old names. Read it with the version that wrote it, or fit it again and write it again.
@@ -5051,6 +5109,8 @@ One result changes. On an observation where every asset has the same return and 
 - `PortfolioOptimisers._optimise`, the method that an optimiser of your own adds, is `PortfolioOptimisers.optimise_once`.
 - `SchurComplementParameters` has four type parameters and not five. A method on `SchurComplementParameters{<:Any, <:Any, <:Any, <:MyAlgorithm, <:Any}` drops the last one. `schur_repair_flag(alg, flag, gamma)` keeps its name, and its second argument states whether the bundle has a repair.
 - A rule for the off-factor weights subtypes `AbstractOffFactorAlgorithm` and adds a method of `set_off_factor_constraints!`.
+- A slot of a source, `pws`, is resolved with `PortfolioOptimisers.resolve_previous_weights_source`, which takes `DriftDependentWeights()` in place of `nothing`.
+- These internal functions are gone, because the slot holds the rule: `PortfolioOptimisers.gerber_iq_scaling`, `gerber_iq_eps`, `gerber_iq_gamma`, `owa_constraint_scale` and `owa_objective_scale`. The method of `get_mip_ss` on `nothing` is gone too.
 - A grid of strengths subtypes `AbstractStrengthGrid`, and an estimator with a default grid adds a method of `resolve_strength_grid`.
 
 The names below are internal. They are here for code that reaches them as `PortfolioOptimisers.<name>`.
