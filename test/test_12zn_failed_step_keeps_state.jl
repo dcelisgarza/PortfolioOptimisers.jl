@@ -537,6 +537,22 @@ Statistics.cov(c::OwnCovariance; kwargs...) = c.cache.S ./ c.cache.n
         @test M(partial_fit!(c, mat(47:47))) === M(b)
         @test M(c) !== M(b)
         @test all(!isnothing, c.cache.spare)
+        # The type of each leased field follows from its name, so a step builds no wrapper whose
+        # type only the run knows.
+        leased = PO.SpareArrays(c.ce, PO.ArrayLease())
+        accumulator(spare) = PO.spare_field(PO.spare_field(PO.spare_field(spare, :ce),
+                                                           :cache), :M)
+        @test (@inferred accumulator(leased)).x === M(c)
+        # The loops over the fields know the type of each field too. So a leased state costs no
+        # more than the wrapper of each field and a new lease above a plain one.
+        counted = partial_fit!(Covariance(; cvg = CoveragePolicy()), mat(1:40))
+        plain = PO.copy_states(counted)
+        held = PO.SpareArrays(PO.copy_states(counted), PO.ArrayLease())
+        function bytes(spare)
+            PO.spare_states(counted, spare)
+            return minimum(_ -> @allocated(PO.spare_states(counted, spare)), 1:5)
+        end
+        @test bytes(held) <= bytes(plain) + 640
         # `copy`, `merge_states`, a view and the display act the same with and without it.
         bare = copy(c.cache)
         @test isnothing(bare.spare) && isequal(PO.sample_buffer(bare), X[1:46, :])

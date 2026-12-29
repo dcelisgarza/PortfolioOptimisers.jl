@@ -730,6 +730,8 @@ end
 
 Reads field `f` of a Spare State, or answers `nothing` when there is none. The field of a [`SpareArrays`](@ref) keeps its lease.
 
+The type of that field follows from the value of `f`. So the method on a [`SpareArrays`](@ref), and each loop over the fields of a state or of an estimator, asks the compiler to propagate a constant `f`. Without it, the wrapper of each field has a type that only the run knows, and the fold of a covariance over 50 assets takes twice the time.
+
 # Related
 
   - [`spare_as`](@ref)
@@ -742,7 +744,7 @@ end
 function spare_field(spare, f)
     return getfield(spare, f)
 end
-function spare_field(spare::SpareArrays, f)
+Base.@constprop :aggressive function spare_field(spare::SpareArrays, f)
     return SpareArrays(getfield(spare.x, f), spare.lease)
 end
 """
@@ -768,7 +770,11 @@ Rebuilds a state from its fields, with each array written into the array that `s
 """
 function spare_fields(x::T, spare) where {T}
     y = spare_as(T, spare)
-    vals = ntuple(i -> spare_value(getfield(x, i), spare_field(y, i)), Val(fieldcount(T)))
+    vals = ntuple(Val(fieldcount(T))) do i
+        # The compiler then knows the type of field `i`, see `spare_field`.
+        Base.@constprop :aggressive
+        return spare_value(getfield(x, i), spare_field(y, i))
+    end
     return (Base.typename(T).wrapper)(vals...)::T
 end
 """
@@ -872,8 +878,12 @@ function spare_states(est::T,
                                     Union{AbstractEstimator, StatsBase.CovarianceEstimator}}
     old = spare_as(T, spare)
     fns = hasfield(T, :cache) ? (:cache, estimator_fields(est)...) : estimator_fields(est)
-    repl = NamedTuple{fns}(map(f -> spare_states(getfield(est, f), spare_field(old, f)),
-                               fns))
+    vals = map(fns) do f
+        # The compiler then knows the type of field `f`, see `spare_field`.
+        Base.@constprop :aggressive
+        return spare_states(getfield(est, f), spare_field(old, f))
+    end
+    repl = NamedTuple{fns}(vals)
     same = all(f -> getfield(repl, f) === getfield(est, f), fns)
     return same ? est : rebuild_struct(est, repl)
 end
