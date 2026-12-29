@@ -5087,17 +5087,18 @@ est.min_obs isa Integer ? est.min_obs : est.min_obs(est.decay)
 
 ### [Uses that change with no error](@id migration-next-names-silent)
 
-- **A decay that changes after the construction moves the warm-up.** The five exponentially weighted estimators stored the default count when you built them, so a search over `"decay"`, or an `Accessors.set` of the decay, kept the count of the first decay. The field now holds the rule, so each candidate takes the warm-up of its own decay. An asset with a history between the two counts then has a moment where it had `NaN`, or the reverse, and a search can select another candidate. `min_obs` and `regime_min_obs` follow `decay`, and `min_obs` of `RegimeAdjustedExpWeightedCovariance` follows `cor_decay` too. `regime_decay` is a number that the constructor computes, so it does not follow. State the count to keep the numbers of v0.84.0:
+- **A decay that changes after the construction moves the warm-up.** The five exponentially weighted estimators stored the default count when you built them, so a search over `"decay"`, or an `Accessors.set` of the decay, kept the count of the first decay. The field now holds the rule, so each candidate takes the warm-up of its own decay. An asset with a history between the two counts then has a moment where it had `NaN`, or the reverse, and a search can select another candidate. `min_obs` and `regime_min_obs` follow `decay`, and `min_obs` of `RegimeAdjustedExpWeightedCovariance` follows `cor_decay` too. `regime_decay` is a number that the constructor computes, so it does not follow.
 
   ```julia
-  ce = ExpWeightedCovariance()                       # half-life of 40
-  ce8 = Accessors.@set ce.decay = exp2(-1 / 8)       # half-life of 8
+  ce = ExpWeightedCovariance()
+  ce8 = Accessors.@set ce.decay = exp2(-1 / 8)
   #! v0.84.0
-  ce8.min_obs                                        # 40, the count of the first decay
+  ce8.min_obs
   #! v0.85.0
-  ce8.min_obs(ce8.decay)                             # 8, the count of the new decay
-  ExpWeightedCovariance(; min_obs = 40)              # 40 under each decay, as in v0.84.0
+  ce8.min_obs(ce8.decay)
   ```
+
+  The default half-life is 40 observations, and the new one is 8. The first read gives 40, and the second one gives 8. To keep the count of v0.84.0 under each decay, state it: `ExpWeightedCovariance(; min_obs = 40)`.
 
 - **`set_show_nothing_fields!(name, x)`**, `with_show_nothing_fields` and the preference `show_nothing_fields_by_type` take the name of a type as a `Symbol` or a string. An old type name there does nothing, with no message. Write the new name.
 - **A file with a serialised Result or state** holds the old names. Read it with the version that wrote it, or fit it again and write it again.
